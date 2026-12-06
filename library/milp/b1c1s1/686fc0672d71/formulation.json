@@ -1,0 +1,291 @@
+{
+  "generator_sha256": "686fc0672d717f7dc6f8c4fd23bde2354bfb10875edaa4da8b9a1ab430f0cc3e",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T23:37:47+00:00",
+  "title": "Capacitated multi-level lot sizing with shared tooling",
+  "summary": "Choose production or receipt quantities $x_{i,t}$, ending inventories $s_{i,t}$, and tool setups $u_{g,t}$ to minimize holding and setup costs. The plan must meet finished-product demand $d_{i,t}$ on time and supply components when their parent items are produced. Each tooling-dependent item requires all tools in $G^{\\mathrm{req}}_{i}$ to be set up and faces a per-period lot limit $L$; production and applicable setup times must fit within workstation capacity $C_r$.",
+  "formulation_summary": "The model plans production, inventory and tool setups over 16 periods. Each finished unit consumes one intermediate and one direct component, and each intermediate consumes one unit of each of two further components in the same period. Starting from zero inventory, the model meets finished-product demand while minimizing holding and setup costs. Workstation capacities limit production, and a tooling-dependent item can be produced only when all its required tools are set up, with a limit of 480 units per item and period.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i in J, t in T} h[i] * s[i,t] + sum_{g in G, t in T} f[g] * u[g,t]"
+  },
+  "variables": [
+    {
+      "name": "s",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Nonnegative units of item i in inventory at the end of period t, for every item in J and period in T."
+    },
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Nonnegative units of item i produced or received in period t, for every item in J and period in T."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Nonnegative fraction of the period lot limit authorized for item i in K and period t in T. The tooling rows imply an upper bound of one."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "type": "binary",
+      "description": "One if tool g in G is set up in period t in T, and zero otherwise. Each activation incurs its full setup cost and setup time, even if the tool is idle."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "tooling",
+      "indices": [
+        "i",
+        "g",
+        "t"
+      ],
+      "expression": "y[i,t] <= u[g,t] for i in K, g in G_req[i], t in T",
+      "optional": false
+    },
+    {
+      "name": "component",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "x[i,t] + s[i,t-1] - s[i,t] = x[parent[i],t] for i in J_comp, t in T, with s[i,0] = 0 as opening data",
+      "optional": false
+    },
+    {
+      "name": "lotlimit",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "x[i,t] <= lot_limit * y[i,t] for i in K, t in T",
+      "optional": false
+    },
+    {
+      "name": "demand",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "x[i,t] + s[i,t-1] - s[i,t] = d[i,t] for i in J_fin, t in T with t >= 2",
+      "optional": false
+    },
+    {
+      "name": "processing",
+      "indices": [
+        "r",
+        "t"
+      ],
+      "expression": "sum_{i in J_run[r]} a[i] * x[i,t] <= C[r] for r in R_proc, t in T",
+      "optional": false
+    },
+    {
+      "name": "assembly",
+      "indices": [
+        "r",
+        "t"
+      ],
+      "expression": "sum_{i in J_run[r]} a[i] * x[i,t] + sum_{g in G_time[r]} b[g] * u[g,t] <= C[r] for r in R_asm, t in T",
+      "optional": false
+    },
+    {
+      "name": "opening",
+      "indices": [
+        "i"
+      ],
+      "expression": "x[i,1] - s[i,1] = 0 for i in J_fin",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set T to periods 1 through 16. Let n = product_pairs, an integer from 1 to 64 with default 8. Create 2n products in consecutive pairs, each with a first and a second variant. Pack eight pairs per bay, with any remaining pairs in a final bay, giving m = ceil(n / 8) bays. Each bay has two receiving stations, one fabrication station and one assembly station. R_proc contains the 3m receiving and fabrication stations, and R_asm contains the m assembly stations. Per-period capacity C[r] is 120 at each receiving station, 7500 at fabrication and 400 at assembly. 2. 2. Use an inferred five-item bill of materials for each product. Create items in role order F, I, A, B, C and in product order within each role. The full item set J has 10n members. J_fin contains the 2n finished items F, whose identifiers equal their product identifiers. J_comp contains the other 8n items. For each product, parent[i] is F for its intermediate I and component A, and I for its components B and C. Each parent consumes one unit of each child per unit of same-period production. Opening stock is zero for every item. 3. 3. Assign each item to one station in its bay. J_run[r] contains the items assigned to station r, and a[i] is station time per unit. F uses assembly at rate 1. I uses fabrication at rate 50 for the first variant and 2 for the second. A uses fabrication at rate 0.5 for first variants in the first six pair positions of each bay and 1 otherwise. C uses the first receiving station at rate 0.2 for the first variant and the second station at rate 1 for the second. B takes 1 on every route. It uses fabrication in bays with at least two pairs and the same receiving station as its product's C in a one-pair bay. 4. 4. Create the tool set G with one dedicated die per product and two shared fixtures per bay, for 2n + 2m tools. Define G_req[i] as the set of tools required by item i. F requires its die and both fixtures. A and B require their product's die. I requires the first fixture for the first variant and its product's die for the second. C requires no tool. K consists of the 8n items with at least one required tool. Set lot_limit to 480 units per item in K per period. 5. 5. Assign each tool g a setup cost f[g] and a setup time b[g] on its bay's assembly station. Each first-variant die has cost 50 and time 2. For second-variant dies, the pairs (cost, time) cycle through (10, 10), (30, 20), (500, 40) and (600, 0), starting at the first pair in each bay. The first and second fixtures cost 800 and 1200 respectively, both with zero setup time. G_time[r] contains the tools with positive setup time assigned to station r and is empty for receiving and fabrication. 6. 6. Use the seed for the random draws. Assign synthetic per-unit, per-period holding rates h[i] separately for each role. For each successive block of eight products, uniformly shuffle a fresh copy of that role's eight rates and assign them in order, using only the needed prefix for a partial block. The catalogs are F [5, 5, 5, 5, 6.27, 6.27, 6.50, 6.50], I [3, 3, 3, 3.25, 3.75, 4.25, 4.50, 4.75], A [0.75, 0.95, 1.08, 1.20, 1.32, 1.50, 2.50, 3], B [0.10, 0.20, 0.20, 0.25, 0.25, 0.25, 0.50, 0.50] and C [0.02, 0.02, 0.02, 0.02, 0.05, 0.05, 0.05, 0.10]. 7. 7. Generate synthetic orders with zero base orders and zero firm demand in period one. Draw an independent uniform peak phase from {0, 1, 2, 3} for each pair, shared by both variants. For each product p and period t from 2 through 16, draw a base order independently from a continuous triangular distribution on [0, 25] with mode 0. Round to the nearest integer with ties to even, add 4 if (t - 2) modulo 4 equals the pair's phase, and cap at 25 to obtain the provisional lot q[p,t]. 8. 8. Let l = demand_load, from 0.6 to 1.0 with default 0.9. In each period from 2 through 16, calculate each station's provisional load L[r,t] by summing a[i] * q[product of i,t] over its routed items. Reserve setup time B[r] = sum_{g in G_time[r]} b[g], counting every die with positive time. For each bay and period, take the minimum of l / 0.9 and all ratios l * (C[r] - B[r]) / L[r,t] for stations in that bay with positive load. Multiply each product's provisional lot by this common bay multiplier, round down, and cap at 25. The result is the firm demand d[i,t] for its finished item, in whole units from 0 to 25.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in J}\\sum_{t \\in T} h_{i}s_{i,t} + \\sum_{g \\in G}\\sum_{t \\in T} f_{g}u_{g,t}",
+    "variables": {
+      "s": {
+        "symbol": "s_{i,t}",
+        "domain": "s_{i,t} \\ge 0",
+        "forall": "i \\in J,\\ t \\in T"
+      },
+      "x": {
+        "symbol": "x_{i,t}",
+        "domain": "x_{i,t} \\ge 0",
+        "forall": "i \\in J,\\ t \\in T"
+      },
+      "y": {
+        "symbol": "y_{i,t}",
+        "domain": "y_{i,t} \\ge 0",
+        "forall": "i \\in K,\\ t \\in T"
+      },
+      "u": {
+        "symbol": "u_{g,t}",
+        "domain": "u_{g,t} \\in \\{0,1\\}",
+        "forall": "g \\in G,\\ t \\in T"
+      }
+    },
+    "constraints": {
+      "tooling": {
+        "rows": [
+          "y_{i,t} \\le u_{g,t}"
+        ],
+        "forall": "i \\in K,\\ g \\in G^{\\mathrm{req}}_{i},\\ t \\in T",
+        "condition": ""
+      },
+      "component": {
+        "rows": [
+          "x_{i,t} + \\begin{cases} 0 & t = 1 \\\\ s_{i,t-1} & t \\ge 2 \\end{cases} - s_{i,t} = x_{p_{i},t}"
+        ],
+        "forall": "i \\in J^{\\mathrm{comp}},\\ t \\in T",
+        "condition": ""
+      },
+      "lotlimit": {
+        "rows": [
+          "x_{i,t} \\le L y_{i,t}"
+        ],
+        "forall": "i \\in K,\\ t \\in T",
+        "condition": ""
+      },
+      "demand": {
+        "rows": [
+          "x_{i,t} + s_{i,t-1} - s_{i,t} = d_{i,t}"
+        ],
+        "forall": "i \\in J^{\\mathrm{fin}},\\ t \\in T \\text{ with } t \\ge 2",
+        "condition": ""
+      },
+      "processing": {
+        "rows": [
+          "\\sum_{i \\in J^{\\mathrm{run}}_{r}} a_{i}x_{i,t} \\le C_{r}"
+        ],
+        "forall": "r \\in R^{\\mathrm{proc}},\\ t \\in T",
+        "condition": ""
+      },
+      "assembly": {
+        "rows": [
+          "\\sum_{i \\in J^{\\mathrm{run}}_{r}} a_{i}x_{i,t} + \\sum_{g \\in G^{\\mathrm{time}}_{r}} b_{g}u_{g,t} \\le C_{r}"
+        ],
+        "forall": "r \\in R^{\\mathrm{asm}},\\ t \\in T",
+        "condition": ""
+      },
+      "opening": {
+        "rows": [
+          "x_{i,1} - s_{i,1} = 0"
+        ],
+        "forall": "i \\in J^{\\mathrm{fin}}",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "J",
+        "meaning": "Set of all items",
+        "field": "items"
+      },
+      {
+        "symbol": "T",
+        "meaning": "Planning periods 1 through 16",
+        "field": "periods"
+      },
+      {
+        "symbol": "h_{i}",
+        "meaning": "Synthetic holding cost per unit of item i per period",
+        "field": "items"
+      },
+      {
+        "symbol": "G",
+        "meaning": "Set of all tools",
+        "field": "tools"
+      },
+      {
+        "symbol": "f_{g}",
+        "meaning": "Cost to set up tool g for one period",
+        "field": "tools"
+      },
+      {
+        "symbol": "K",
+        "meaning": "Items with at least one required tool, derived from item tool requirements",
+        "field": ""
+      },
+      {
+        "symbol": "G^{\\mathrm{req}}_{i}",
+        "meaning": "Tools required by item i",
+        "field": "items"
+      },
+      {
+        "symbol": "J^{\\mathrm{comp}}",
+        "meaning": "Intermediate and component items, derived from item roles",
+        "field": ""
+      },
+      {
+        "symbol": "p_{i}",
+        "meaning": "Parent item that consumes item i in the inferred bill of materials",
+        "field": "items"
+      },
+      {
+        "symbol": "L",
+        "meaning": "Lot limit of 480 units per tooling-dependent item per period",
+        "field": "lot_limit"
+      },
+      {
+        "symbol": "J^{\\mathrm{fin}}",
+        "meaning": "Finished items, derived from item roles",
+        "field": ""
+      },
+      {
+        "symbol": "d_{i,t}",
+        "meaning": "Synthetic firm demand for finished item i in period t",
+        "field": "demand"
+      },
+      {
+        "symbol": "J^{\\mathrm{run}}_{r}",
+        "meaning": "Items routed to station r, derived from item station assignments",
+        "field": ""
+      },
+      {
+        "symbol": "a_{i}",
+        "meaning": "Station time per unit of item i",
+        "field": "items"
+      },
+      {
+        "symbol": "C_{r}",
+        "meaning": "Time capacity of station r per period",
+        "field": "resources"
+      },
+      {
+        "symbol": "R^{\\mathrm{proc}}",
+        "meaning": "Receiving and fabrication stations, derived from station types",
+        "field": ""
+      },
+      {
+        "symbol": "G^{\\mathrm{time}}_{r}",
+        "meaning": "Tools assigned to station r with positive setup time, derived from tool assignments and setup times",
+        "field": ""
+      },
+      {
+        "symbol": "b_{g}",
+        "meaning": "Time to set up tool g",
+        "field": "tools"
+      },
+      {
+        "symbol": "R^{\\mathrm{asm}}",
+        "meaning": "Assembly stations, derived from station types",
+        "field": ""
+      }
+    ]
+  }
+}

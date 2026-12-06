@@ -1,0 +1,182 @@
+{
+  "ready": true,
+  "family": "Cardinality-constrained Boolean quadratic programming",
+  "title": "Exact-cardinality selection with ordered-pair costs (QPLIB_3834 family)",
+  "formulation_summary": "Select exactly m of n indices. Each selected index contributes its linear cost and each ordered pair of selected indices contributes its matrix entry. The default has 50 binary decisions, one equality and 1,225 distinct cross products. The published model shows why both matrix directions matter: Q[1,2] = 85.11033726 and Q[2,1] = 67.805094795 give a combined cost of 152.915432055 when indices 1 and 2 are both selected.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i"
+      ],
+      "type": "binary",
+      "description": "For i = 1,...,n, x_i is 1 if index i is selected and 0 otherwise. Its bounds are 0 and 1. The model variable for index i is named x_i using the decimal index."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "Σ_i c_i x_i + Σ_i Q_ii x_i² + Σ_{i<j} (Q_ij + Q_ji) x_i x_j, where c = linear_coefficients and Q = matrix_q. This equals cᵀx + xᵀQx, with objective constant zero."
+  },
+  "constraints": [
+    {
+      "name": "cardinality",
+      "indices": [],
+      "expression": "Σ_{i=1}^n x_i = m",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "DATA_FIELDS": {
+      "n": "Integer count of selectable indices, labeled 1 through n.",
+      "m": "Integer count of indices that must be selected, from 0 through n inclusive.",
+      "linear_coefficients": "Length-n list of finite real costs in objective units. Position i−1 holds the individual cost c_i of selecting index i.",
+      "matrix_q": "List of n rows of n finite real costs in objective units. Row i−1, column j−1 holds the ordered-pair cost Q_ij. A diagonal entry contributes once when its index is selected."
+    },
+    "feasibility_witness": "Flat dictionary assigning every named binary variable its value in a feasible selection.",
+    "SOLUTION_FIELDS": {
+      "selected": "Length-n binary vector in index order. Position i−1 is 1 exactly when index i is selected."
+    },
+    "solution_mapping": "Read x_1 through x_n in index order and round the solver's integral values to obtain selected. In the reverse direction, assign each x_i the value at position i−1 of selected."
+  },
+  "parameter_schema": [
+    {
+      "name": "matrix_family",
+      "type": "integer",
+      "role": "data",
+      "description": "Active family index 4b+d, where b indexes BOUNDS and d indexes DENSITIES from zero.",
+      "default": 15,
+      "minimum": 0,
+      "maximum": 15,
+      "adjustable": true
+    },
+    {
+      "name": "matrix_replicate",
+      "type": "integer",
+      "role": "data",
+      "description": "Zero-based index of the active matrix among the five draws in its family.",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 4,
+      "adjustable": true
+    },
+    {
+      "name": "n",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of selectable indices.",
+      "default": 50,
+      "minimum": 6,
+      "maximum": 400,
+      "adjustable": true
+    },
+    {
+      "name": "selection_fraction",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Fraction selected, rounded to the nearest count with ties upward.",
+      "default": 0.2,
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "adjustable": true
+    }
+  ],
+  "data_recipe": [
+    "Use n selectable indices labeled 1 through n. Set m = floor(n × selection_fraction + 0.5). The default selects 10 of 50 indices.",
+    "Construct the feasibility witness before drawing costs. Set x_i to 1 for the first m indices and to 0 for the remaining n−m. This index-order choice is an assumption and gives exactly m ones.",
+    "For each seed, generate the complete synthetic experiment at the requested n. Cross the four bound pairs (−100,100), (−1,1), (0,1), (0,100) with the four densities 0.1, 0.5, 0.75, 1, and draw five matrices per family as required by the supplied problem definition.",
+    "Use one local random stream in bound-pair, density, then replicate order. This ordering is an implementation choice that lets the same seed reproduce all 80 matrices across cardinalities.",
+    "Extend the reference's zero diagonal to every synthetic matrix. Interpret density as an exact rounded count of occupied ordered off-diagonal positions. Choose floor(SD × n(n−1) + 0.5) such positions uniformly without replacement, using all positions at density one.",
+    "For each occupied position, draw its cost independently using equally spaced interior bin midpoints to implement the uniform distribution on the family interval. Leave every unoccupied position zero.",
+    "Store every matrix in matrix_catalog. Set matrix_q to matrix_catalog[matrix_family][matrix_replicate]. The default active draw is replicate 0 of the dense (0,100) family.",
+    "Use zero individual costs for synthetic instances as an inferred generation choice. The objective accepts supplied linear costs and diagonal costs and sums both directed entries of each selected pair."
+  ],
+  "boundary_conditions": [
+    "The model is static. Initial and final state conditions and interperiod conservation laws do not apply.",
+    "The cardinality equality counts each selected index once. At m = 0 the unique selection is empty and has objective zero. At m = n the unique selection contains every index and has objective Σ_i c_i + Σ_{i,j} Q_ij."
+  ],
+  "assumptions": {
+    "source_supported": [
+      "Lima and Grossmann's P1 allows real c and Q, binary decisions and one exact-cardinality equality. The computational study includes this direct MIQP formulation.",
+      "QPLIB_3834 has 50 binary variables, one linear row, zero square terms, and an indefinite objective matrix with 30 negative and 20 positive eigenvalues. MINLPLib displays ordered products in both directions."
+    ],
+    "user_specified": [
+      "The reference selects 10 of 50 indices and belongs to Q(0,100,1). Synthetic data are permitted. The alternate case selects 40 of 50."
+    ],
+    "synthetic_data": [
+      "Each seed produces a new realization of the specified matrix family. The default uses the published uniform bounds 0 and 100, so generated entries can fall below the reference's observed lower value of about 5."
+    ],
+    "inferred_model": [
+      "Scaling uses a rounded selection fraction. Synthetic instances extend the reference's zero diagonal to every family, use zero linear coefficients, and sample ordered off-diagonal positions with exact rounded density and independent values.",
+      "For the default family, any two distinct indices give a principal Hessian block with zero diagonal and positive off-diagonal entry Q_ij + Q_ji. Its eigenvalues have opposite signs, so every default realization has an indefinite objective."
+    ]
+  },
+  "evidence_links": [
+    "https://www.minlp.org/problems/prob/166/Problem_statement.pdf",
+    "https://www.minlp.org/problems/ver/215/over/Session_description.pdf",
+    "https://sites.google.com/site/cbqppaper",
+    "https://www.minlplib.org/cardqp_iqp.html",
+    "https://qplib.zib.de/QPLIB_3834.html"
+  ],
+  "limitations": [
+    "The retrieved MINLPLib expression ends partway through the matrix. The specification reproduces the formulation and sampling family. The published objective value 3760.715066 applies to the original coefficients.",
+    "The default matches the benchmark dimensions. Solve time for synthetic draws remains unmeasured."
+  ],
+  "amendments": [
+    {
+      "attempt": 1,
+      "reason": "source_conflict",
+      "parameter_schema": [
+        {
+          "name": "matrix_family",
+          "type": "integer",
+          "role": "data",
+          "description": "Active family index 4b+d, where b indexes BOUNDS and d indexes DENSITIES from zero.",
+          "default": 15,
+          "minimum": 0,
+          "maximum": 15,
+          "adjustable": true
+        },
+        {
+          "name": "matrix_replicate",
+          "type": "integer",
+          "role": "data",
+          "description": "Zero-based index of the active matrix among the five draws in its family.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 4,
+          "adjustable": true
+        },
+        {
+          "name": "n",
+          "type": "integer",
+          "role": "size",
+          "description": "Number of selectable indices.",
+          "default": 50,
+          "minimum": 6,
+          "maximum": 400,
+          "adjustable": true
+        },
+        {
+          "name": "selection_fraction",
+          "type": "number",
+          "role": "difficulty",
+          "description": "Fraction selected, rounded to the nearest count with ties upward.",
+          "default": 0.2,
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "adjustable": true
+        }
+      ],
+      "data_recipe": [
+        "Use n selectable indices labeled 1 through n. Set m = floor(n × selection_fraction + 0.5). The default selects 10 of 50 indices.",
+        "Construct the feasibility witness before drawing costs. Set x_i to 1 for the first m indices and to 0 for the remaining n−m. This index-order choice is an assumption and gives exactly m ones.",
+        "For each seed, generate the complete synthetic experiment at the requested n. Cross the four bound pairs (−100,100), (−1,1), (0,1), (0,100) with the four densities 0.1, 0.5, 0.75, 1, and draw five matrices per family as required by the supplied problem definition.",
+        "Use one local random stream in bound-pair, density, then replicate order. This ordering is an implementation choice that lets the same seed reproduce all 80 matrices across cardinalities.",
+        "Extend the reference's zero diagonal to every synthetic matrix. Interpret density as an exact rounded count of occupied ordered off-diagonal positions. Choose floor(SD × n(n−1) + 0.5) such positions uniformly without replacement, using all positions at density one.",
+        "For each occupied position, draw its cost independently using equally spaced interior bin midpoints to implement the uniform distribution on the family interval. Leave every unoccupied position zero.",
+        "Store every matrix in matrix_catalog. Set matrix_q to matrix_catalog[matrix_family][matrix_replicate]. The default active draw is replicate 0 of the dense (0,100) family.",
+        "Use zero individual costs for synthetic instances as an inferred generation choice. The objective accepts supplied linear costs and diagonal costs and sums both directed entries of each selected pair."
+      ]
+    }
+  ]
+}

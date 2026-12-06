@@ -1,0 +1,163 @@
+{
+  "problem": {
+    "title": "Weighted set multicover",
+    "description": "Weighted set multicover: choose a minimum-cost collection of candidate sets so that every element is covered at least as many times as its coverage requirement; each set can be chosen at most once.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "weighted_set_multicover",
+    "title": "Weighted set multicover",
+    "formulation_summary": "Let I = {0, ..., n_elements − 1} and J = {0, ..., n_sets − 1}. For each candidate j, S[j] is its set of member elements and c[j] is its selection cost. Each element i has an integer coverage requirement r[i]. One binary decision per candidate determines both total cost and coverage. The default construction gives 80 coverage rows and at most 400 binary variables.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "j"
+        ],
+        "type": "binary",
+        "description": "For j in J, x[j] is 1 if candidate set j is selected and 0 otherwise. Its binary domain permits one selection per set ID."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum(c[j] * x[j] for j in J)"
+    },
+    "constraints": [
+      {
+        "name": "cover",
+        "indices": [
+          "i"
+        ],
+        "expression": "sum(x[j] for j in J with i in S[j]) >= r[i], for each i in I",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "n_elements": "Number of elements. Element IDs run from 0 through n_elements − 1.",
+      "n_sets": "Number of candidate sets in the final pool. Set IDs run from 0 through n_sets − 1.",
+      "candidate_sets": "candidate_sets[j] is a sorted list of distinct element IDs belonging to set j. Each membership contributes one coverage unit.",
+      "set_costs": "set_costs[j] is the cost in common cost units of selecting set j once.",
+      "coverage_requirements": "coverage_requirements[i] is the minimum integer number of distinct selected set IDs that must contain element i.",
+      "locations": "locations[i] is the two-integer list [east, north] giving element i's synthetic location in grid units.",
+      "workloads": "workloads[i] is the positive integer service workload of element i in work units.",
+      "feasibility_witness": "Flat mapping from each model variable name x_j, using its decimal set ID, to its feasible binary value.",
+      "solution_fields": {
+        "selected_sets": "Binary vector indexed by set ID. Decoding places the integral value of x[j] at position j. Encoding assigns selected_sets[j] to x_j for every j."
+      }
+    },
+    "parameter_schema": [
+      {
+        "name": "n_elements",
+        "type": "integer",
+        "default": 80,
+        "minimum": 12,
+        "maximum": 640,
+        "role": "size",
+        "description": "Number of elements in the universe. Increasing it also increases the number of elements from which candidate sets are generated."
+      },
+      {
+        "name": "sets_per_element",
+        "type": "integer",
+        "default": 5,
+        "minimum": 3,
+        "maximum": 12,
+        "role": "difficulty",
+        "description": "Number of distinct candidate proposals sampled around each element. Larger values give more overlapping choices. A final set can serve several elements."
+      },
+      {
+        "name": "required_share",
+        "type": "number",
+        "default": 0.4,
+        "minimum": 0.1,
+        "maximum": 0.8,
+        "role": "difficulty",
+        "description": "Fraction of locally available coverage used to calculate each requirement. Increasing it weakly tightens every coverage row for a fixed pool."
+      }
+    ],
+    "data_recipe": [
+      "1. Create n_elements elements in ID order. [parameter: n_elements]",
+      "2. Use a synthetic service district for each consecutive block of 16 IDs. Arrange district centers 20 grid units apart on a square lattice with ceil(sqrt(number of districts)) columns, filling rows from the origin. For each element, draw independent uniform integer offsets from −12 to 12 on both axes and store its resulting location. Draw and store its workload uniformly from 1 through 6. [assumed: nearby service sites form overlapping districts and have varying workloads]",
+      "3. For each element i, find its eight nearest other elements by squared Euclidean distance, breaking ties by element ID. A local proposal contains i and either two, three, or four distinct neighbors from these eight. Each proposal is therefore a subset of the universe with unit membership. [assumed: modest local bundles give sparse candidates of different sizes]",
+      "4. Sample sets_per_element distinct proposals uniformly without replacement from the local proposal collection at each i. Use anchor ID order and lexicographic order of neighbor combinations within each cardinality before sampling. Retain the union of sampled proposals, merging identical member lists and assigning IDs in order of first occurrence. Set n_sets to the resulting pool size. Every element retains at least sets_per_element distinct candidates because its own proposals differ. [parameter: sets_per_element]",
+      "5. For each retained candidate, set its cost to 10 plus the sum of member workloads plus the east–west and north–south spans of its members. Each span is the maximum coordinate minus the minimum on that axis. [assumed: a common setup charge, one cost unit per work unit and one cost unit per grid unit of span give overlapping bundles different prices]",
+      "6. Take selection of every final candidate as the feasibility witness. Count the resulting coverage d[i] from the stored memberships. Set r[i] = ceil(required_share * d[i]). Since d[i] is positive and required_share is at most 0.8, the witness supplies at least r[i] units on every row. Record every x_j in the witness. [parameter: required_share]"
+    ],
+    "boundary_conditions": {
+      "initial_and_final_state": "Selection is static. Initial and terminal states do not apply.",
+      "conservation": "Coverage accumulates independently for each element. Selecting j supplies one unit simultaneously to every member of S[j]. Excess coverage is feasible.",
+      "indicators": "The selected_sets vector contains the complete decision. Each selected ID incurs its cost once, regardless of how many elements it covers."
+    },
+    "assumptions": {
+      "source_supported": "The supplied problem definition attributes to Vazirani the requirements that an element be “covered a specified integer number, re, of times”, that a set “can be picked at most once”, and that coverage requirements be met “at minimum cost”.",
+      "user_specified": "Use weighted set multicover with element-specific minimum coverage, binary selection by candidate ID, and selected_sets as the sole solution field. Synthetic instances are permitted.",
+      "synthetic_data": "District geometry, workloads, local proposal sampling, the cost formula and the demand fractions are generator choices. Geometry determines which synthetic candidates are offered. The stored candidate memberships determine coverage.",
+      "inferred_model": "The binary weighted sum and one covering inequality per element directly encode the stated decisions, costs and requirements. No auxiliary variables are needed."
+    },
+    "evidence_links": [
+      "https://www.ics.uci.edu/~vazirani/book.pdf"
+    ],
+    "limitations": [
+      "The supplied excerpts and problem definition provide no multicover benchmark dimensions, coefficient statistics or instance-generation distribution for calibration.",
+      "The default profile has a feasible all-selected witness by construction. SCIP time to first incumbent at that profile has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "n_elements",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of elements in the universe. Increasing it also increases the number of elements from which candidate sets are generated.",
+      "default": 80,
+      "minimum": 12,
+      "maximum": 640,
+      "adjustable": true
+    },
+    {
+      "name": "required_share",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Fraction of locally available coverage used to calculate each requirement. Increasing it weakly tightens every coverage row for a fixed pool.",
+      "default": 0.4,
+      "minimum": 0.1,
+      "maximum": 0.8,
+      "adjustable": true
+    },
+    {
+      "name": "sets_per_element",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Number of distinct candidate proposals sampled around each element. Larger values give more overlapping choices. A final set can serve several elements.",
+      "default": 5,
+      "minimum": 3,
+      "maximum": 12,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "cb766415560546eb3075d7f8726aadd12e4e51d4b93d4996e64961038b1fea79",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/set-multicover-description/cb7664155605/config.json --generator library/milp/set-multicover-description/cb7664155605/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

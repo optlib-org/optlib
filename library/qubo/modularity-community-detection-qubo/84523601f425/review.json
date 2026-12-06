@@ -1,0 +1,77 @@
+{
+  "semantic_checks": [
+    "L0029–L0032 compute each weighted degree from its adjacency row, use the sum of degrees as 2m, and compute every entry of B = A − ggᵀ/(2m). L0052–L0061 preserve symmetry, leave the diagonal zero, and ensure 2m > 0. Isolated nodes are allowed.",
+    "L0081–L0085 include B[i,i] once per bit and 2B[i,h] once per unordered pair within each label. The filter tests the modularity coefficient itself, so absent edges with nonzero degree-product contributions are included.",
+    "L0081–L0089 maximize the specified unnormalized score. For a node with r active labels, its penalty contribution is γr − 2γ·r(r−1)/2 − γ = −γ(r−1)². This identity uses binary integrality and includes the required constant.",
+    "For one-hot membership, dividing the objective by 2m gives Newman's modularity. For k = 2 the columns are y and 1−y. Since B has zero row sums, both columns contribute yᵀBy and the normalized score is yᵀBy/m.",
+    "The graph is static. There are no initial conditions, final conditions, interperiod balances, capacities, or big-M bounds. The only decision bounds are the binary bounds at L0077."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Provide one binary decision for every node and available label, with at most k occupied labels and unrestricted community sizes.",
+      "executable_code": "L0077–L0078: `columns = [[model.addVar(name=_bit_name(i, j), vtype='B', lb=0, ub=1)\n                for i in range(n)] for j in range(k)]`",
+      "reason": "The loops create exactly n bits for each of k labels. An entire column may be zero or contain all n nodes. The model adds no occupancy or size rows."
+    },
+    {
+      "requirement": "Enforce exactly one membership per node at every maximizer through the objective alone.",
+      "executable_code": "L0065–L0066: `gamma = 1 + max(abs(row[i]) + 2 * sum(abs(v) for h, v in enumerate(row) if h != i)\n                    for i, row in enumerate(matrix))`. L0086–L0089: `label_overlap = quicksum(columns[j][i] * columns[t][i]\n                             for i in range(n) for j in range(k) for t in range(j + 1, k))\n    objective = diagonal + same_label - 2 * gamma * label_overlap - n * gamma\n    set_nonlinear_objective(model, objective, 'maximize')`.",
+      "reason": "Flipping one bit at node i changes modularity by at most |B[i,i]| + 2Σ(h≠i)|B[i,h]|, which is at most γ−1. Adding a bit to an empty row or removing one from a row with multiple memberships recovers at least γ in penalty. Every such repair therefore strictly improves the objective. L0089 installs the complete objective once."
+    },
+    {
+      "requirement": "Map the sole solution field, membership, to the same named bits in both directions.",
+      "executable_code": "L0025: `return f'x_{i + 1}_{j + 1}'`. L0094–L0096: `return {'membership': [[int(round(values[_bit_name(i, j)]))\n                            for j in range(data['max_communities'])]\n                           for i in range(data['num_nodes'])]}`. L0101–L0102: `return {_bit_name(i, j): membership[i][j]\n            for i in range(data['num_nodes']) for j in range(data['max_communities'])}`.",
+      "reason": "Both mappings use node-major JSON positions and the same one-based variable names. Unused labels retain their columns, and every binary assignment round-trips."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The paper supports graph-specific penalty tuning. The analytic row bound plus one is the specification's inferred tuning rule for synthetic graphs.",
+    "Unit-weight friendships, balanced planted groups, and calibration to the Zachary mean degree are documented synthetic-data choices. The planted groups affect edge probabilities and impose no membership restrictions."
+  ],
+  "notes": "The objective recipe's carrier variable and row serve only to represent the quadratic objective, as allowed by the task. Every legal partition has a direct bit assignment, and every assignment with a membership violation admits a strictly improving repair.",
+  "source_alignment": "The supplied article excerpts support the adjacency and degree-based null model in Eqs. 2–4, the two-community identity in Eqs. 5–7, and the one-hot modularity relaxation in Eqs. 9–12. The code follows the problem definition's unit modularity multiplier, positive penalty magnitude subtracted in maximization, and retained constant −nγ.",
+  "harness_checked_notes": [
+    "L0040 assigns all nodes to label 1 and supplies every binary variable. Its penalty is zero and its modularity contribution is the sum of B, which is zero.",
+    "This was a static semantic review. Solver runtime, QPS round-trip, and harness execution were not independently measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Partition a weighted undirected graph into at most k communities of unrestricted size to maximize Newman's modularity, using one binary bit per node and label and a quadratic penalty for each node whose membership count differs from one.",
+    "checks": [
+      {
+        "requirement": "Generate a weighted undirected graph with a zero diagonal and a positive total degree.",
+        "executable_code": "L0043–L0050 divide the permitted 20–480 nodes into 2–8 balanced planted blocks of 10–60 nodes and compute within-block and between-block edge probabilities. L0052–L0057 sample each unordered pair once and copy its unit weight into both matrix entries. The diagonal stays zero. L0058–L0061 insert one within-block edge if the draw is empty, so the modularity denominator is always positive. The block balancing, unit weights and density calibration are synthetic choices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent every node-label membership and allow unused labels and unrestricted community sizes.",
+        "executable_code": "L0077–L0078 create all n*k binary variables, one column per label. L0079–L0090 add only the quadratic objective through the required recipe. No row requires a label to be occupied or bounds its size. The all-in-one assignment at L0040 is returned as witness data at L0067–L0068 and never fixes a model bit. L0093–L0102 map every bit to and from the node-by-label solution array.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Compute the full unnormalized modularity score for every label.",
+        "executable_code": "L0028–L0032 and L0075 compute g_i as the adjacency row sum, 2m as the sum of those degrees, and B[i,h] = A[i,h] - g_i*g_h/(2m) for every pair. For each label, L0081–L0085 include B[i,i]*x[i,j]^2 for every node and 2*B[i,h]*x[i,j]*x[h,j] for every i<h with nonzero B[i,h], including nonedges with a nonzero null-model contribution. A diagonal square takes values 0 and 1 with its bit. A pair product takes value 1 on (1,1) and 0 on (1,0), (0,1) and (0,0). Symmetry of B makes the resulting sum exactly x_j^T B x_j.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Subtract gamma times the squared membership violation for every node and maximize the resulting QUBO.",
+        "executable_code": "For a node with r selected labels, L0081–L0082 contribute gamma*r from the penalty part of the diagonal. L0086–L0088 count every unordered pair of its labels. Each product is 1 on (1,1) and 0 on (1,0), (0,1) and (0,0), so exactly r*(r-1)/2 pairs contribute. Including the per-node share of the constant at L0088 gives gamma*r - gamma*r*(r-1) - gamma = -gamma*(r-1)^2. This gives -gamma for zero labels, zero for one, and the prescribed penalty for every r from 2 through k. L0089 maximizes the complete expression with set_nonlinear_objective. All products are direct binary products.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Tune gamma to each generated network so that every maximizing assignment decodes to a partition.",
+        "executable_code": "L0064–L0068 set gamma to one plus the maximum over nodes of |B[i,i]| + 2*sum_{h!=i}|B[i,h]|. This bounds the absolute modularity change from flipping any one bit strictly below gamma. For an unassigned node, setting one bit recovers gamma in penalty. For a node with r>=2 labels, clearing one selected bit recovers gamma*(2*r-3), at least gamma. Either repair strictly improves the objective. For a move between labels in a valid partition, the diagonal cancels and each other node contributes at most 2*|B[i,h]| in absolute value, so gamma also exceeds every such move gain.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Recover Newman's modularity on valid partitions and retain a graph-dependent optimization problem.",
+        "executable_code": "With one label per node, L0081–L0089 sum B[i,h] over all ordered pairs sharing a label. Dividing by 2m gives Newman's modularity. For k=2 the columns are y and 1-y, and the zero row sums of B from L0029–L0032 reduce the normalized score to y^T B y/m. The score varies even among valid partitions. For example, L0052–L0057 can generate a graph with just two disjoint unit edges. Putting all nodes in one label gives modularity 0, while putting the two intact edges in separate labels gives 1/2. Which nodes form those edges depends on the draw.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

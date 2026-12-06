@@ -1,0 +1,83 @@
+{
+  "semantic_checks": [
+    "The model schedules every job exactly once in a single uninterrupted interval. It permits idle time before the first job and between jobs, including while a released job waits.",
+    "Every unordered pair has one binary order decision. Each value activates the correct precedence inequality, and the start bounds make the other inequality redundant.",
+    "The objective equals total weighted tardiness for every represented schedule, including schedules with idle time. Completion exactly on the due date incurs zero cost.",
+    "The solution mappings preserve the supplied real-valued starts in job order. L0033–L0039 encode the order of each pair correctly because positive-duration jobs in a feasible schedule have distinct starts. L0026 decodes those starts directly."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Initially the machine is available at time zero, and every job awaits its one required processing interval.",
+      "executable_code": "L0047 `jobs = list(range(n))`. L0080 `for j in jobs:`. L0081 `start = model.addVar(name=f's_{j}', vtype='C', lb=r[j], ub=horizon - p[j])`. L0087 `delay = start + p[j] - d[j]`.",
+      "reason": "Each job has exactly one start and a fixed completion at that start plus its positive duration. L0051 generates nonnegative releases, so the lower bound excludes processing before time zero and before release. The first job may start at zero if released then, or later."
+    },
+    {
+      "requirement": "At most one job may run at a time. One job may start exactly when another finishes.",
+      "executable_code": "L0092 `for i in range(j):`\nL0093 `before = model.addVar(name=f'before_{i}_{j}', vtype='B', lb=0, ub=1)`\nL0094 `model.addCons(starts[i] + p[i] <= start + (horizon - r[j]) * (1 - before), name=f'forward_{i}_{j}')`\nL0095 `model.addCons(start + p[j] <= starts[i] + (horizon - r[i]) * before, name=f'reverse_{i}_{j}')`",
+      "reason": "The consecutive identifiers make the loop cover each i < j exactly once. With before equal to one, i finishes by j's start. With zero, j finishes by i's start. Equality permits an immediate handoff, and strict separation permits idle time. In either inactive row, the right side is at least the horizon because the receiving job starts at or after its release. Every completion is at most the horizon."
+    },
+    {
+      "requirement": "All processing finishes by the model horizon. The final completion may occur earlier, and the final job incurs its own tardiness.",
+      "executable_code": "L0077 `horizon = max(r) + sum(p)`. L0081 sets `ub=horizon - p[j]` for every start. L0080 `for j in jobs:` includes the final scheduled job in L0087–L0091.",
+      "reason": "The upper bound explicitly gives start plus duration at most H for every job. No equality forces the last completion to H. For any feasible sequence, starting each job as early as its release and predecessor allow finishes by H, since even running that sequence consecutively from the latest release finishes by H. This adjustment can only decrease completion times and preserves the optimal value."
+    },
+    {
+      "requirement": "Minimize the sum of each job's positive weight times its exact tardiness.",
+      "executable_code": "L0083 `max_tardy = max(0.0, horizon - d[j])`\nL0084 `max_early = max(0.0, d[j] - (r[j] + p[j]))`\nL0085 `tardy = model.addVar(name=f't_{j}', vtype='C', lb=0.0, ub=max_tardy)`\nL0086 `late = model.addVar(name=f'late_{j}', vtype='B', lb=0, ub=1)`\nL0087 `delay = start + p[j] - d[j]`\nL0088 `model.addCons(tardy >= delay, name=f'delay_{j}')`\nL0089 `model.addCons(tardy <= max_tardy * late, name=f'ontime_{j}')`\nL0090 `model.addCons(tardy <= delay + max_early * (1 - late), name=f'penalty_{j}')`\nL0091 `costs.append(data['weights'][j] * tardy)`\nL0096 `model.setObjective(pyscipopt.quicksum(costs), 'minimize')`",
+      "reason": "With late equal to zero, tardiness is zero and delay must be nonpositive. The earliest-completion bound makes L0090 valid throughout that branch. With late equal to one, L0088 and L0090 force tardiness to equal delay, which must then be nonnegative. At zero delay both branches give zero. L0091 includes each weight exactly once."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic instances and requires start_times as the sole solution field.",
+    "The specification interprets the weight draws as discrete uniform and the release and slack draws as continuous uniform, conditional on the realized total processing time. L0049–L0059 implement those choices using each job's own release and duration in its due date.",
+    "The pairwise order variables, finite horizon, and tardiness indicators are documented formulation choices. Identifier order determines only the feasibility witness."
+  ],
+  "notes": "At a due-date tie, L0037 selects late equal to zero. The alternative indicator value represents the same start time and zero penalty. Even when a due date exceeds the horizon, L0083–L0090 admit every feasible start for that job with zero tardiness.",
+  "source_alignment": "Jouglet et al., supplied PDF pages 2 and 17, support the release restrictions, uninterrupted processing, single-machine capacity, weighted tardiness objective, and uniform sampling windows. Akturk and Ozdemir, supplied technical note page 1, explicitly allow idling with jobs available and specify independent jobs, integer processing times, and positive weights. The supplied dominance rules concern search procedures and impose no additional feasibility condition.",
+  "harness_checked_notes": [
+    "L0062–L0067 construct the identifier-order witness by starting each job at the later of its release and the preceding completion. L0032–L0039 assign its start, tardiness, late indicator, and every pair-order indicator.",
+    "This was a static semantic review. Harness execution, MPS roundtrip, and SCIP time to first incumbent were unverified."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Schedule every job exactly once on one machine in an uninterrupted interval starting at or after its release date, allowing idle time and minimizing total weighted tardiness.",
+    "checks": [
+      {
+        "requirement": "Generate the job data according to the specified uniform draws.",
+        "executable_code": "L0044–L0059 create jobs 0 through n−1 and index every array in that order. Each processing time and weight is a uniform integer draw from 1 through 10. With P equal to the sum of the drawn processing times, each release date is uniform on [0, pi1 × P]. Each due date is that job's release date plus its own processing time plus a separate uniform draw on [0, pi2 × P]. A zero window gives zero release time or zero slack, respectively.",
+        "verdict": "Pass. The synthetic data follow the specified ranges and preserve the required dependence of each due date on its job."
+      },
+      {
+        "requirement": "Schedule each job exactly once, without preemption or an early start.",
+        "executable_code": "L0080–L0082 create one continuous start s_j per generated job with s_j ≥ r_j. L0087 and L0094–L0095 use s_j + p_j as its completion, so each start represents one interval of the full processing duration. L0025–L0026 return every start in job order.",
+        "verdict": "Pass. Every job has one mandatory, uninterrupted interval and can start exactly at release."
+      },
+      {
+        "requirement": "Prevent overlap for every pair, allow consecutive intervals to touch, and permit idle gaps.",
+        "executable_code": "L0047, L0080 and L0092–L0095 cover every pair i < j. Write H for the horizon and C_j for s_j + p_j. With before = 1, the forward row requires C_i ≤ s_j. The reverse row is automatic because C_j ≤ H ≤ s_i + H − r_i. With before = 0, the reverse row requires C_j ≤ s_i. The forward row is automatic because C_i ≤ H ≤ s_j + H − r_j. Both active inequalities allow equality and positive gaps.",
+        "verdict": "Pass. The two binary cases encode both possible orders for every pair. The index order used to construct the witness at L0061–L0067 imposes no order in the model."
+      },
+      {
+        "requirement": "Check that the completion horizon preserves the scheduling optimum.",
+        "executable_code": "L0077 and L0081 bound every completion by H = max(r) + sum(p). For any feasible schedule, keep its job order and start each job at the later of its release and its predecessor's new completion, starting the first job at release. Each job finishes no later than before. The kth job then finishes by max(r) plus the sum of the first k processing times, so every completion is within H.",
+        "verdict": "Pass under the stated dominance rule. Every schedule excluded by the horizon has a schedule inside it with the same order and no greater weighted tardiness."
+      },
+      {
+        "requirement": "Charge exactly max(0, C_j − d_j) units of tardiness for each job, including zero at the due date.",
+        "executable_code": "At L0083–L0090 let D = C_j − d_j, U = max(0, H − d_j), and E = max(0, d_j − r_j − p_j). The start bounds give −E ≤ D ≤ U. With late = 0, the rows force t_j = 0 and require D ≤ 0. The remaining upper bound holds because D + E ≥ 0. With late = 1, the rows force t_j = D and require D ≥ 0, with D ≤ U already guaranteed. At D = 0 either binary value yields t_j = 0. These cases also hold when E or U is zero.",
+        "verdict": "Pass. The constraints force the exact tardiness for every feasible start, independently of minimization."
+      },
+      {
+        "requirement": "Minimize total weighted tardiness without fixing the optimal sequence.",
+        "executable_code": "L0080, L0091 and L0096 minimize the sum of w_j × t_j over every job. For a possible two-job draw with pi1 = pi2 = 0, unit processing times, and weights (1, 2), both jobs are due at time 1. Processing them back to back in index order costs 2, and reversing them costs 1. Swapping the drawn weights reverses the preferred order.",
+        "verdict": "Pass. The objective equals the specified sum, and the generated data can change which sequence minimizes it."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 1
+}

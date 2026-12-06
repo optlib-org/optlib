@@ -1,0 +1,101 @@
+{
+  "semantic_checks": [
+    "The model minimizes total hourly fuel cost over continuous generator outputs and one full Hermitian positive semidefinite voltage-product matrix of unrestricted rank.",
+    "Each bus has separate real and reactive balance equalities. Every branch contributes to both terminal bus admittance rows, including branches whose ratings were screened out.",
+    "Each retained branch has a separate apparent-power limit at each end. Generator bounds, voltage bounds and cost epigraphs use the specified units.",
+    "Initial conditions: none. Final conditions: none. The problem has one steady-state period, and L0219–L0225 enforce balance and voltage bounds through the last bus. There are no interperiod states, indicators, integer variables or big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Represent X = A + jB by the full real PSD embedding.",
+      "executable_code": "L0181 declares `matrices = [{'name': 'W', 'size': 2 * n}]`. L0193–L0198 impose `imdiag` for every i, `copy` for every j in `range(i, n)`, and `skew` for every i < j.",
+      "reason": "The copy equations identify both symmetric diagonal blocks with A. The cross-block equations force a zero diagonal and opposite transposed entries. With B[u,i] = W[n+u,i], these equations give W = [[A,−B],[B,A]]. Positive semidefiniteness of W is equivalent to positive semidefiniteness of X."
+    },
+    {
+      "requirement": "Assemble bus admittances from shunts and individual branch terminal rows.",
+      "executable_code": "L0083–L0084 initialize each diagonal with `complex(g, b) / base`. L0086–L0092 compute the two terminal rows using `z / abs(tap)**2`, `-y / tap.conjugate()`, `-y / tap` and `z`. L0093–L0095 add each terminal coefficient to its bus row.",
+      "reason": "The loop covers every branch row, splits charging equally, and applies the tap at the from end. Addition accumulates parallel circuits in nodal balances while `terminals` preserves their individual coefficients for flow limits."
+    },
+    {
+      "requirement": "Enforce generation minus demand equal to complex network injection at every bus.",
+      "executable_code": "L0165–L0168 use `weight = base * a.conjugate()` and `entries.append([['W', i, n + u], 1j * weight])` for i != u. L0169–L0173 split coefficients into real and imaginary parts. L0200–L0202 group generators by host bus. L0219–L0224 subtract their outputs and set the two rows equal to negative demand.",
+      "reason": "By matrix symmetry, W[i,n+u] = W[n+u,i] = B[u,i]. Each column therefore contributes base_mva times conj(a_i) times X[u,i], with the correct reactive sign and no off-diagonal doubling. The balance rows sum every generator at the bus, including an empty sum at a load-only bus."
+    },
+    {
+      "requirement": "Apply generator output bounds and squared bus voltage limits.",
+      "executable_code": "L0204–L0205 declare p and q with their respective lower and upper bounds. L0225 bounds `[['W', k, k], 1.0]` between `data['voltage_min'][k]**2.0` and `data['voltage_max'][k]**2.0`.",
+      "reason": "The continuous output bounds are indexed by generator. The voltage bounds apply to X[k,k] at every bus, including buses without generators."
+    },
+    {
+      "requirement": "Limit apparent power at both ends of each branch in limited_lines.",
+      "executable_code": "L0227–L0232 iterate over `data['limited_lines']` and `enumerate(data['line_endpoints'][ell])`, using `terminals[ell][end]` for each PSD block. L0234–L0236 set its upper entries to R+P, Q and R−P.",
+      "reason": "The smaller eigenvalue of this block is R−sqrt(P²+Q²). Its nonnegativity enforces the shared rating using the power at that particular terminal, so losses and charging can give the two ends different flows."
+    },
+    {
+      "requirement": "Minimize linear and quadratic fuel costs, including fixed real outputs.",
+      "executable_code": "L0201 iterates over every generator. L0208–L0212 append `[p, beta]` for zero alpha or `[t, 1.0]` for positive alpha. L0214–L0217 fix the cost block entries to 1, sqrt(2 alpha) p and 2(t−beta p). L0238–L0239 return the minimizing objective.",
+      "reason": "The Schur complement gives t ≥ alpha p² + beta p, and minimization makes the epigraph tight. Objective inclusion depends only on the cost coefficient, so a generator with equal real-output bounds still contributes its cost."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The network geometry, electrical parameters, fuel attributes and planted dispatch are documented synthetic inputs. The branch and generator count ratios come from the IEEE-118 benchmark.",
+    "L0133–L0135 interpret the paper's narrow real-output threshold in system per unit. This unit convention is a documented inference. The generated real intervals exceed the threshold.",
+    "The synthetic screening rule uses a radial load-only bus with zero shunt. Its balance fixes the receiving-end apparent power at its demand magnitude. L0141–L0145 and L0153–L0154 retain that branch for the tight rating and screen it for the loose rating."
+  ],
+  "notes": "The planted phasors establish a candidate rank-one operating point. The model builder reads network and operating data at L0177–L0181 and imposes no equality tying W to those phasors. Higher-rank voltage products remain admissible as required.",
+  "source_alignment": "The supplied Andersen–Hansson–Vandenberghe excerpts support the standard relaxation, SOC treatment of line flows and quadratic costs, benchmark counts, narrow real-bound preprocessing, inactive-limit screening and resistance floor. The detailed terminal coefficients and embedding identities were checked against the supplied problem definition and specification. The supplied MATPOWER manual excerpts do not reproduce the branch equations.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Seed reproducibility, witness residuals, SDPA roundtrip, solver feasibility and runtime were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Andersen–Hansson–Vandenberghe single-period semidefinite relaxation of AC optimal power flow minimizes generator fuel cost over an unrestricted-rank Hermitian positive semidefinite voltage-product matrix and continuous generator outputs subject to nodal power balances, generator bounds, squared voltage limits, and apparent-power limits at both ends of every retained branch.",
+    "checks": [
+      {
+        "requirement": "Generate a connected, meshed synthetic network with branch, bus, generator, load, and cost data.",
+        "executable_code": "L0055–L0077 attach every non-generator bus to a generator bus, connect each generator bus after the first to an earlier one, and add the shortest unused eligible edges. The first n−1 edges therefore span all buses, and L0103–L0104 request more than n−1 edges throughout the declared size range. L0112–L0120 assign branch parameters, unity taps, zero shifts and shunts, one generator at each of the first h buses, and voltage bounds of 0.94 to 1.06. L0122–L0132 derive loads and a dispatch from generated AC voltages. Each real-output maximum is 1.7 times that dispatch plus 10 MW. L0137–L0139 and L0150–L0152 form positive linear and quadratic cost coefficients from synthetic fuel prices and heat-input coefficients.",
+        "verdict": "Pass. The generated objects form a connected meshed AC network with a radial load bus. The layout, dispatch, and fuel data are synthetic."
+      },
+      {
+        "requirement": "Apply the resistance floor and the narrow-interval rule for real generation.",
+        "executable_code": "L0114 takes the maximum of 0.0001 and the proposed per-unit resistance for every branch. L0131–L0135 divide each real-output interval width in MW by base_mva, compare it strictly with 0.001, and set both endpoints to their midpoint if the test passes. The generated intervals are wide enough that none is fixed. L0136 and L0148–L0149 set reactive bounds independently.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Retain exactly the finite branch ratings active at the local AC solution.",
+        "executable_code": "L0059–L0071 make branch 0 the only branch incident on bus h. L0118–L0120 give that bus zero shunt and no generator. Its balance therefore fixes the receiving-end apparent power magnitude at D = hypot(pd[h], qd[h]) at every feasible AC solution. L0140–L0145 set the tight rating to D. For the loose rating, the unity-tap branch equations give I_from + I_to = j b(V_from + V_to)/2. The triangle inequality and the bus voltage bounds give the sending-end upper bound in L0143–L0144. The loose rating exceeds both that bound and D by at least 10 percent. L0153–L0154 assign zero ratings to all other branches and retain branch 0 exactly in the tight case.",
+        "verdict": "Pass. Activity is determined at every feasible AC operating point, so the generated retained set also agrees with screening at a local MATPOWER solution."
+      },
+      {
+        "requirement": "Build bus admittances and both terminal current rows from the MATPOWER branch data.",
+        "executable_code": "L0081–L0096 initialize each bus diagonal with (g + jb)/base_mva. For each branch they compute y = 1/(r + jx), z = y + j b_charging/2, and the complex from-end tap a, decoding zero tap magnitude as unity. The terminal coefficients in from/to column order are (z/|a|², −y/conj(a)) and (−y/a, z). Both rows are saved by branch index and accumulated into the corresponding bus rows for every branch, including those outside limited_lines.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Impose positive semidefiniteness on the full real embedding of X with unrestricted rank.",
+        "executable_code": "L0181 declares one PSD matrix W of order 2n. For every i, L0193–L0198 zero the cross-block diagonal. For every i ≤ j they equate the two diagonal-block entries, and for every i < j they make transposed entries of the upper-right block negatives of one another. By symmetry of W, writing A for its top-left block and B for its bottom-left block gives W = [[A, −B], [B, A]], with A symmetric and B skew-symmetric. This full PSD block represents exactly X = A + jB positive semidefinite, with no rank restriction.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Enforce real and reactive power balance and squared voltage bounds at every bus, and output bounds for every generator.",
+        "executable_code": "L0163–L0173 multiply base_mva·conj(a_i) by the real entry A[u,i] and, for i ≠ u, multiply j·base_mva·conj(a_i) by W[i,n+u] = B[u,i]. Splitting coefficients into real and imaginary parts therefore computes the two components of base_mva·Σ_i conj(a_i) X[u,i], which are the required Hermitian traces. L0200–L0205 group all generators by host bus and give each p and q its supplied lower and upper bounds. L0219–L0225 use every bus admittance row, subtract every local generator output, and equate the results to negative real and reactive demand. They also bound W[k,k] between the two squared voltage limits at every bus.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Enforce the shared apparent-power rating separately at both ends of every branch in limited_lines.",
+        "executable_code": "L0227–L0236 iterate over every retained branch and both ordered endpoints. Each iteration computes P and Q from that branch's own terminal row and fixes a separate 2 by 2 PSD block to [[R + P, Q], [Q, R − P]]. Its smaller eigenvalue is R − sqrt(P² + Q²), so each endpoint satisfies exactly the specified magnitude bound, including equality at capacity.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Minimize the full hourly fuel cost, including costs for fixed real outputs.",
+        "executable_code": "L0201–L0217 process every generator regardless of its output interval. For alpha = 0 the objective receives beta·p. For alpha > 0 it receives t with coefficient one, and the PSD block is fixed to [[1, sqrt(2 alpha)·p], [sqrt(2 alpha)·p, 2(t − beta·p)]]. Its Schur complement gives exactly t ≥ alpha·p² + beta·p. L0238–L0239 minimize the sum with zero additional constant. At a minimum each epigraph is tight. No binary products or logical decision variables occur.",
+        "verdict": "Pass."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

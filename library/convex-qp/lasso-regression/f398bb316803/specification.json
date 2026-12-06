@@ -1,0 +1,131 @@
+{
+  "ready": true,
+  "family": "L1-constrained least-squares regression",
+  "title": "Lasso regression as a convex quadratic program in signed coefficient parts",
+  "formulation_summary": "For one supplied bound t, fit a single signed coefficient vector across all n observations. Write β = u − v with nonnegative parts u and v. The budget on their total gives exactly the feasible signed coefficients: |u_j − v_j| ≤ u_j + v_j, and every β with ‖β‖₁ ≤ t has the feasible split u_j = max(β_j,0), v_j = max(−β_j,0). Each instance represents one point on the constrained Lasso path.",
+  "variables": [
+    {
+      "name": "u",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Additive part of predictor j's fitted coefficient, in response units per standardized predictor unit. Bounds are 0 ≤ u_j ≤ t."
+    },
+    {
+      "name": "v",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Subtractive part of predictor j's fitted coefficient, in the same units as u_j. Bounds are 0 ≤ v_j ≤ t."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "Minimize ‖y − X(u − v)‖₂² in squared response units. For assembly, let d_j denote the expression u_j − v_j, G = XᵀX and c = Xᵀy. The full objective is yᵀy − 2 Σ_j c_j d_j + Σ_j G_jj d_j² + 2 Σ_{j<k} G_jk d_j d_k. The Hessian in (u,v) is 2[X,−X]ᵀ[X,−X], which is positive semidefinite for every X."
+  },
+  "constraints": [
+    {
+      "name": "budget",
+      "indices": [],
+      "expression": "Σ_j (u_j + v_j) ≤ t, where t = l1_bound and the sum covers every predictor.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "indexing": "Observation i ranges from 1 to n and predictor j from 1 to p. Mathematical index 1 occupies JSON list position 0. Use the mathematical indices in model names, starting with u_1 and v_1.",
+    "data_fields": {
+      "n_observations": "Integer n, the number of sampled observations.",
+      "n_predictors": "Integer p, the number of ordered predictor columns.",
+      "design_matrix": "X, a dense real n-by-p list in observation-by-predictor order. Each entry is a predictor measurement in the standardized coordinates supplied to the fit.",
+      "response": "y, a length-n real list of centered outcomes in response units, in observation order.",
+      "l1_bound": "t, a nonnegative real scalar on the scale of the sum of absolute coefficients for the supplied X.",
+      "innovations": "Dimensionless independent standard Gaussian draws in observation-by-predictor order, of shape n by p, underlying the simulated measurements.",
+      "true_coefficients": "Length-p vector of generating slopes in predictor order, in response units per standardized predictor unit. Its nonzero entries record the sampled support and signs.",
+      "noise_draws": "Length-n vector of dimensionless standard Gaussian response-noise draws in observation order."
+    },
+    "feasibility_witness": "Flat mapping from every u_j and v_j model name to zero. The budget left side is zero and t is nonnegative.",
+    "solution_fields": {
+      "beta_plus": "Length-p list of additive fitted coefficient parts, in predictor order. Read directly from u.",
+      "beta_minus": "Length-p list of subtractive fitted coefficient parts, in predictor order. Read directly from v.",
+      "beta": "Length-p list of signed slopes in predictor order, with beta[j] = beta_plus[j] − beta_minus[j]."
+    },
+    "solution_mapping": "On import, assign u and v from the two supplied parts, preserving any overlap that satisfies the budget. On export, return both parts and their difference. Predictions and squared error use that difference."
+  },
+  "parameter_schema": [
+    {
+      "name": "n_observations",
+      "type": "integer",
+      "default": 442,
+      "minimum": 8,
+      "maximum": 3536,
+      "role": "size",
+      "description": "Number of independent observations. The default matches the observation count of the diabetes example identified in the task."
+    },
+    {
+      "name": "n_predictors",
+      "type": "integer",
+      "default": 96,
+      "minimum": 2,
+      "maximum": 768,
+      "role": "size",
+      "description": "Number of ordered, correlated measurements per observation. The default yields 192 continuous coefficient parts."
+    },
+    {
+      "name": "rho",
+      "type": "number",
+      "default": 0.8,
+      "minimum": 0,
+      "maximum": 0.95,
+      "role": "data",
+      "description": "Population correlation between adjacent raw predictors. Predictors k positions apart have correlation rho raised to k."
+    },
+    {
+      "name": "sigma",
+      "type": "number",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 3,
+      "role": "data",
+      "description": "Standard deviation of additive response noise before centering, in response units."
+    },
+    {
+      "name": "bound_fraction",
+      "type": "number",
+      "default": 0.4,
+      "minimum": 0,
+      "maximum": 1,
+      "role": "difficulty",
+      "description": "Fraction of the reference least-squares coefficient L1 norm available to the fit. Smaller values tighten the budget."
+    }
+  ],
+  "data_recipe": [
+    "1. Set n and p to the requested observation and predictor counts. [parameter: n_observations, n_predictors]",
+    "2. Draw independent standard Gaussian innovations z_ij. Within each observation set W_i1 = z_i1 and W_ij = rho W_i,j−1 + sqrt(1−rho²) z_ij for j ≥ 2. This gives the requested Gaussian rows with covariance rho^|j−k|. [parameter: rho]",
+    "3. Subtract each column mean of W and divide the centered column by its Euclidean norm to obtain X. For an exactly constant column in finite precision, use the centered unit contrast (1,−1,0,…)/sqrt(2). [source: \"standardized to have mean 0 and unit length\" https://arxiv.org/pdf/math/0406456]",
+    "4. Select s = ceil(p/10) predictor positions uniformly without replacement. Assign independent equiprobable signs and magnitude sqrt(n/s) to their true coefficients b_j. Set the remaining entries to zero. [assumed: a 10% support rounded upward gives a sparse signal, and the magnitude keeps its expected per-observation squared scale near one across sizes]",
+    "5. Draw independent standard Gaussian noise e_i, independent of predictors and slopes. Form the raw outcome h_i = Σ_j X_ij b_j + sigma e_i. [parameter: sigma]",
+    "6. Store y_i = h_i − mean(h) in observation order. [source: \"and that the response has mean 0\" https://arxiv.org/pdf/math/0406456]",
+    "7. Compute b_LS = X⁺y on the stored X and y using minimum-Euclidean-norm least squares. For numerical rank, discard singular values at or below max(n,p) times double-precision machine epsilon times the largest singular value. Set t = bound_fraction × Σ_j |b_LS,j|. [parameter: bound_fraction]",
+    "8. Record zero for every coefficient part in the feasibility witness. This satisfies the row even at t = 0. [assumed: the origin provides a deterministic feasible fit for every nonnegative budget]"
+  ],
+  "boundary_conditions": {
+    "budget_endpoints": "At t = 0 all fitted parts are zero and the objective is yᵀy. At bound_fraction = 1 the canonical split of the reference least-squares fit attains its residual sum of squares, up to numerical precision.",
+    "centering": "The generated X has centered unit-length columns and y has sample mean zero. Fit the supplied coordinates directly with intercept fixed at zero.",
+    "state_and_indicators": "The regression is static. Initial states, terminal states, conservation laws and indicator variables do not arise."
+  },
+  "assumptions": {
+    "source_supported": "Efron et al. give the L1 ball in equation (5.27), define the residual criterion S and coefficient norm T on page 31, and identify Figure 8 as the constrained diabetes fit over varying T. The supplied problem definition quotes the predictor and response standardization conventions.",
+    "user_specified": "Use nonnegative signed parts, a single shared L1 budget, and the unscaled residual sum of squares. The task permits a synthetic Gaussian design with distance-decaying predictor correlation, sparse slopes, Gaussian outcome noise and a budget tied to least squares.",
+    "synthetic_data": "The observations, predictor measurements, true slopes and outcomes are simulated. Predictor order determines population correlation. The default sample count is drawn from the diabetes example, while the simulated predictor count and support rule are design choices.",
+    "inferred_model": "The minimum-norm convention gives a reproducible budget when least-squares coefficients are nonunique, including p ≥ n after centering. The Gram expansion preserves the full objective and needs only the two coefficient-part families."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/math/0406456"
+  ],
+  "limitations": [
+    "The synthetic profile represents the Gaussian simulation option. It does not reproduce individual diabetes measurements, clinical interactions or the paper's numerical path.",
+    "The default sizes are proposed calibration settings. Solver runtime at those settings has not been measured."
+  ]
+}

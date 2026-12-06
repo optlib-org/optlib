@@ -1,0 +1,95 @@
+{
+  "semantic_checks": [
+    "L0166–L0169 create one binary variable bounded by 0 and 1 for every flight and gate. The same indicator selects the gate for arrival, departure and connections throughout the visit. L0205–L0214 map every matrix entry, including zero, to and from its corresponding variable.",
+    "L0172–L0174 and L0187–L0190 charge each local passenger the appropriate one-way walking time and each connecting passenger the walk from the incoming flight's gate to the outgoing flight's gate. L0200–L0201 minimize the complete penalized objective in one call. The code adds no explicit constraint.",
+    "On generated schedules, every invalid assignment admits a strict improvement. Removing a duplicate gate lowers the assignment square and cannot raise walking or conflict costs. Once each visit uses at most one gate, a missing or colliding visit has a free gate in its bank. Inserting or moving it there saves a penalty strictly greater than the possible walking-cost increase. Thus every minimum represents a valid assignment, where the objective equals passenger walking time.",
+    "The numerical bounds meet the specification. With at most 200 local passengers per category, 90 transfers per row or column, and walking times at most 20 minutes, both penalty weights are at most 11,601. Even at 288 visits the assignment constant is at most 3,341,088. The expanded linear and quadratic coefficients also remain below 10^7."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign each flight to exactly one gate through the squared assignment penalty, retaining its constant.",
+      "executable_code": "L0192 `diagonal = quicksum(v * v - 2 * v for row in x for v in row)`\nL0193 `gate_pairs = quicksum(row[a] * row[b] for row in x for b in gates for a in range(b))`\nL0194 `assignment_penalty = len(x) + diagonal + 2 * gate_pairs`",
+      "reason": "Each flight contributes one constant, every diagonal term and twice each unordered pair of distinct gates. For a flight with k selected gates the result is exactly (k − 1)², which penalizes both zero and multiple selections."
+    },
+    {
+      "requirement": "Penalize simultaneous use of each gate once per strictly conflicting ordered flight pair.",
+      "executable_code": "L0198–L0199 `conflict_penalty = quicksum(x[i][a] * x[j][a] for i in flights for j in flights if arrivals[i] < arrivals[j] < departures[i] + buffer for a in gates)`",
+      "reason": "The predicate inspects all flight pairs regardless of list order. Strict arrival ordering admits only the earlier-to-later orientation and excludes equal arrivals. An arrival exactly at the clearance deadline is permitted. The shared gate index makes the penalty apply only when both visits select that gate."
+    },
+    {
+      "requirement": "Use the specified worst-case weights with the documented positive margin.",
+      "executable_code": "L0175–L0176 `longest = [max(row) for row in walks]` and `shortest = [min(row) for row in walks]`. L0180–L0182 compute `outgoing = sum(transfers[i])`, `upper.append(max(local_cost[i][a] + outgoing * longest[a] for a in gates))` and `lower.append(min(local_cost[i][a] + outgoing * shortest[a] for a in gates))`. L0183–L0185 compute `epsilon = 1 + max(map(sum, zip(*transfers))) * max(longest)`, `lambda_one = max(upper) + epsilon` and `lambda_not = max(upper[i] - lower[i] for i in flights) + epsilon`.",
+      "reason": "The upper and lower gate extrema use the outgoing passenger total of the same flight. Their difference is taken before maximizing over flights. The maximum incoming column total times the largest walk bounds the additional incoming passenger cost of a repair, and the extra unit makes the improvement strict."
+    },
+    {
+      "requirement": "Start with gates clear, cover every complete visit within the day, and account for clearance through the final visit.",
+      "executable_code": "L0054 `available = list(range(55))`. L0063–L0065 set `arrival = 60 + 215 * k + offset` and `departures.append(arrival + rng.randint(30, 120))`. L0079 samples clearance durations with `rng.randint(10, 20)`, L0157 takes their maximum, and L0198–L0199 compare every pair of modeled visits.",
+      "reason": "Only modeled visits occupy gates. The first arrival is at or after minute 60. With at most six banks, the final departure is by minute 1309 and its buffer expires by minute 1329. The last visit participates in the same pair comparisons as every other visit. Occupancy follows directly from fixed visit times and the selected gate, so there is no terminal state variable to fix."
+    },
+    {
+      "requirement": "Reconcile onboard passenger totals and count each directed connection once.",
+      "executable_code": "L0140 `arriving = [loads[i][0] - sum(row) for i, row in enumerate(transfers)]`\nL0141 `departing = [loads[j][1] - sum(col) for j, col in enumerate(zip(*transfers))]`\nL0188–L0190 `transfer_time = quicksum(group * walks[a][b] * x[i][a] * x[j][b] for i in flights for j, group in enumerate(transfers[i]) if group for a in gates for b in gates)`",
+      "reason": "Subtracting the row from the inbound load and the column from the outbound load gives the two required passenger balances. On a valid assignment exactly one gate pair contributes for each directed booking, including a same-gate connection."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The banked timetable, terminal geometry, pedestrian speeds, clearance durations and passenger bookings are synthetic substitutes authorized by the task. Their numerical values are not attributed to the original airport.",
+    "The positive margin of one passenger-minute plus the maximum incoming transfer load times the maximum gate walk is the specification's inferred choice of epsilon."
+  ],
+  "notes": "The free-gate repair follows from the generated schedule. L0050 and L0150 give each bank at least as many gates as visits, and consecutive bank starts are 215 minutes apart while a bank clears within 194 minutes of its start. This establishes the penalty argument even when spare_gates is zero.",
+  "source_alignment": "The executable walking objective, strict conflict set and two penalty families match Sections II–III of the supplied retrieved paper excerpt. L0181–L0185 implement the problem definition's separate upper and lower gate extrema. Section IV supports the provenance of the original passenger counts and simulated times. The synthetic substitutes and the particular choice of epsilon are documented separately.",
+  "harness_checked_notes": [
+    "This was a static semantic review. No solver run, QPS roundtrip, witness validation or default solve-time measurement was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Stollenwerk–Lobe–Jung flight gate assignment QUBO minimizes total passenger walking time, with objective penalties for assigning a flight to anything other than one gate and for assigning two flights with strictly conflicting occupancy times to the same gate.",
+    "checks": [
+      {
+        "requirement": "Generate the flight visits, passenger counts, walking times and buffer used by the model.",
+        "executable_code": "L0049–L0067 and L0145–L0161 generate one arrival and one departure per visit, with 30–120 minutes on the ground. L0072–L0098 compute walking times from terminal distances and three sampled pedestrian speeds. L0157 takes the maximum of three sampled 10–20 minute clearance durations. L0103–L0142 generate inbound and outbound loads of 90–200, allocate 1–30 passengers per selected directed connection, and subtract outgoing and incoming transfers from the respective loads to obtain baggage-claim and check-in counts. These are synthetic estimates of the quantities in Section IV. The bank schedule, terminal geometry and booking procedure are generator assumptions.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use one binary decision per flight and gate, shared by arrival and departure, with all restrictions encoded in the objective.",
+        "executable_code": "L0166–L0169 create the complete flight-by-gate binary matrix. L0172–L0174 and L0187 multiply both local passenger costs by the same assignment bit. L0200–L0202 pass the quadratic expression to set_nonlinear_objective for minimization. The model adds no separate assignment or occupancy rows. L0205–L0214 read and write the full matrix.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Count arriving, departing and directed transfer passenger-minutes exactly once.",
+        "executable_code": "L0172–L0174 and L0187 sum (arriving_passengers[i] * gate_to_baggage_times[a] + departing_passengers[i] * check_in_to_gate_times[a]) * x[i,a] over every flight and gate. L0188–L0190 traverse every nonzero directed transfer count and every ordered gate pair. For endpoint bits (0,0), (0,1), (1,0) and (1,1), the direct product contributes respectively 0, 0, 0 and transfer_passengers[i,j] * gate_to_gate_times[a,b]. Skipped entries have zero coefficient.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Charge the full squared assignment penalty for each flight.",
+        "executable_code": "L0192–L0194 include one constant per flight, v*v - 2*v per gate, and twice the product for each gate pair a < b. The diagonal expression is 0 at v=0 and -1 at v=1. A pair product is 1 for (1,1) and 0 for (0,0), (0,1) and (1,0). With k selected gates, the row contributes 1 - k + k*(k-1) = (k-1)^2, including 1 for an unassigned flight and 0 for a singly assigned flight.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Penalize every same-gate conflict using both strict time comparisons.",
+        "executable_code": "L0195–L0199 scan every ordered pair of flights and every gate, including a product precisely when arrival[i] < arrival[j] < departure[i] + buffer. Equality at either boundary excludes the pair. For a qualifying pair at one gate, bits (1,1) contribute 1, while (0,0), (0,1) and (1,0) contribute 0. Strict arrival ordering prevents double counting.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use the specified worst-case penalty weights with positive epsilon.",
+        "executable_code": "L0175–L0182 take each walking-time row's maximum and minimum and use the outgoing transfer row sum S[i]. This gives upper[i] = max_a U[i,a] and lower[i] = min_g L[i,g]. L0183–L0185 use max_i upper[i] for T_one and max_i (upper[i] - lower[i]) for T_not. The latter equals max_(i,a,g) (U[i,a] - L[i,g]) because a and g vary independently for the same i. Both weights add the same positive epsilon, chosen as one plus the largest incoming passenger total times the largest gate-to-gate walk.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Ensure the QUBO minima are valid assignments on the generated schedules.",
+        "executable_code": "By L0192–L0200, removing an extra gate from a multiply assigned flight strictly reduces its square penalty and cannot increase any passenger or conflict term. Once each flight uses at most one gate, L0049–L0065 and L0149–L0151 ensure a gate unused by the other flights in its bank exists. Separate banks cannot conflict because 54 + 120 + 20 < 215. At that free gate, assigning an omitted flight increases local and outgoing cost by at most T_one. Moving a conflicting flight there increases those costs by at most T_not. In either case the incoming cost increase is at most epsilon - 1 by L0183, so the penalty removed strictly exceeds the possible cost increase.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve the passenger-time objective on valid assignments and avoid a data-independent optimum.",
+        "executable_code": "L0192–L0201 make both penalties zero on valid assignments, leaving exactly the passenger-time sum. Gate choices can change its minimizer. For example, L0072–L0097 allow a two-gate terminal in which either gate is more than 160 metres shallower than the other. The shallower gate then has strictly shorter baggage and check-in walks despite the 80-metre difference in pier positions. With two flights in separate banks, assigning both there also gives their transfer the minimum one-minute same-gate walk.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

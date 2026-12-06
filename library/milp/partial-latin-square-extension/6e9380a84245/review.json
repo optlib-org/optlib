@@ -1,0 +1,80 @@
+{
+  "semantic_checks": [
+    "The model uses both primitive inputs. It enumerates rows, columns and symbols from 1 through n and creates exactly one binary variable for each triple compatible with the givens.",
+    "Every feasible binary assignment defines a legal extension. Conversely, selecting the triples of any legal extension satisfies all three packing families. The objective equals the number of added symbols in both directions.",
+    "Both solution mappings use the same one-based i_j_k keys and variable prefix. L0196 decodes binary values at 0.5, and L0200–L0202 encode every eligible decision."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Initially, the occupied cells are exactly the givens. Every given keeps its original symbol, and additions must respect the givens in both their row and column.",
+      "executable_code": "L0141–L0147 initialize both symbol sets with set(range(1, n + 1)) and, for each given (i,j,k), execute `filled[i].add(j)`, `rows[i].remove(k)` and `columns[j].remove(k)`. L0148–L0152 enumerate `range(1, n + 1)` for each grid coordinate and yield symbols through `if j not in filled[i]:` and `for k in sorted(rows[i] & columns[j]):`.",
+      "reason": "The givens are fixed input. These tests exclude every conflicting addition and retain every symbol available in both the row and column of an empty cell."
+    },
+    {
+      "requirement": "Placement decisions are binary. Each cell holds at most one symbol, and each symbol appears at most once per row and per column.",
+      "executable_code": "L0181–L0182 use `for i, j, k in _eligible(data):` and `x = model.addVar(name=f'{PREFIX}{i}_{j}_{k}', vtype='B', lb=0, ub=1)`. L0184–L0185 use `for name in (f'cell_{i}_{j}', f'row_symbol_{i}_{k}', f'column_symbol_{j}_{k}'):` and `lines.setdefault(name, []).append(x)`. L0186–L0188 impose `model.addCons(quicksum(terms) <= 1, name=name)` for each nonempty group.",
+      "reason": "Two additions to the same cell share the (i,j) bound. Repeating a symbol in a row shares the (i,k) bound, and repeating it in a column shares the (j,k) bound. Every legal extension uses each such pair at most once."
+    },
+    {
+      "requirement": "The final grid may retain holes. Maximize the number of newly filled cells.",
+      "executable_code": "L0183 executes `variables.append(x)` once per eligible triple. L0188 imposes an upper bound of one per group. L0191 executes `model.setObjective(quicksum(variables), 'maximize')`.",
+      "reason": "For a selected set S, the cell bounds and eligibility give exactly |L| + |S| occupied cells and n² − |L| − |S| holes. The objective counts |S| with unit coefficients. Restoring the deleted QWH entries attains the upper bound n² − |L|, while QC permits an incomplete optimum."
+    },
+    {
+      "requirement": "An instance with no eligible triple has the empty extension and objective zero.",
+      "executable_code": "L0189–L0190 execute `if not variables:` followed by `model.addVar(name=EMPTY_VAR, vtype='B', lb=0, ub=0)`. L0191 sums the empty placement list. L0196 constructs the decision map over `_keys(data)`, and L0202 returns `values or {EMPTY_VAR: 0}`.",
+      "reason": "The auxiliary binary is fixed at zero. The represented decision map is empty and the objective is zero."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user requires the eligible-triple binary formulation and the sole solution field assign_symbol. Grouping triples by coordinate pair implements the source's compatibility condition exactly.",
+    "Conditioning QC draws on reaching the target and sampling QWH squares through independent relabelings of a cyclic Latin square are documented synthetic sampling choices. Section 4 specifies the generation schemes and target count."
+  ],
+  "notes": "A maximal yet incomplete QC grid is a valid boundary case. The fixed auxiliary binary represents its unique empty extension when all remaining cells are blocked.",
+  "source_alignment": "Haraguchi, Section 2, pp. 3–4, defines a feasible addition set by compatibility with L and pairwise Hamming distance of at least two. Eligibility enforces compatibility with L, and the three packing families exclude exactly the pairs of distinct additions at distance one. Maximizing their count gives the source's maximum-cardinality extension.",
+  "harness_checked_notes": [
+    "L0172–L0173 construct the zero-addition witness using the same eligible keys as the model, with the fixed-zero auxiliary for an empty key set.",
+    "This was a static semantic audit. Solver timing, MPS roundtrip and harness execution were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Haraguchi’s partial Latin square extension problem maximizes the number of initially empty cells filled while preserving every given entry, placing at most one symbol in each cell, and using each symbol at most once per row and per column.",
+    "checks": [
+      {
+        "requirement": "QC must generate floor(n²r) preassigned triples by random legal placements starting from an empty grid.",
+        "executable_code": "L0161–L0166 compute the target and call the seeded QC generator. For n ≤ 3, L0037–L0069 start with all triples available. Choosing a triple removes every triple sharing at least two coordinates with it, including itself. Each available cell has total move weight one, divided equally among its legal symbols. L0050–L0067 weight each move by its probability of reaching the target, giving the random placement process conditioned on success. For n > 3, L0076–L0104 select unvisited cells and choose symbols absent from both the row and column. A skipped cell has no legal symbol and cannot acquire one as more symbols are placed. L0117–L0135 explore alternative random choice histories after a failed trace and return only a trace with exactly the target count. L0103 converts all three coordinates to one-based labels.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "QWH must retain floor(n²r) entries of a Latin square of order n.",
+        "executable_code": "L0027–L0033 permute row residues, column residues, and symbol labels. For a fixed row, (a + b) % n visits every residue once as b varies, and the same holds for a fixed column as a varies. The resulting n² triples form a Latin square with one-based coordinates. L0162 and L0167–L0171 sample exactly the target number of distinct entries without replacement. The omitted entries therefore give a complete extension.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Provide one binary decision for every legal addition and preserve all preassigned entries.",
+        "executable_code": "L0141–L0147 record every given cell and remove its symbol from the available sets for its row and column. L0148–L0152 visit all n² cells and emit every symbol in the intersection of those sets for each empty cell. L0181–L0183 create one binary variable per emitted triple. Thus every individual addition compatible with the givens is represented, and every given remains fixed.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Assign at most one new symbol per cell.",
+        "executable_code": "For every eligible (i,j,k), L0181–L0188 place its variable in the group indexed by (i,j) and bound the sum of that entire group by one. Zero or one selected symbol satisfies the row. Any two selected symbols in the same cell violate it. An empty group already has sum zero.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Use each symbol at most once per row and at most once per column, counting givens and additions together.",
+        "executable_code": "L0181–L0188 also group every eligible variable by (i,k) across all eligible columns and by (j,k) across all eligible rows. Each group sum is at most one. Two additions repeating k in a row or column violate the corresponding inequality. Repetition with a given is already excluded by L0144–L0152. Every legal extension satisfies all three group families, and together the families exclude every conflict between additions.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Maximize the number of newly filled cells, including when the given square has no legal addition.",
+        "executable_code": "L0181–L0183 append each eligible binary variable exactly once, and L0191 maximizes their unweighted sum. Cell uniqueness makes this sum equal to the number of newly filled cells. Whenever a candidate exists, the empty extension scores zero and a singleton extension scores one. If there are no candidates, L0189–L0191 fix a placeholder to zero and maximize the empty sum, giving the required value zero. The model has no products, linked logical variables, or derived bounds requiring further case checks.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,115 @@
+{
+  "ready": true,
+  "family": "Fixed-profile electric vehicle charging scheduling",
+  "title": "Gan–Topcu–Low electric vehicle load balancing with uninterrupted charging",
+  "formulation_summary": "Each EV chooses one start for its four-hour charging session. All 81 starts that fit in the 24-hour horizon are available to every EV. Let n = num_evs, T = num_slots, L = charging_duration_slots, P = charging_power_kw, b[t] = base_load_kw[t], and A[i] = admissible_start_slots[i]. The EVs are coupled through aggregate demand d[t]. Squaring this demand gives a convex quadratic objective with one diagonal term per slot.",
+  "variables": [
+    {
+      "name": "s",
+      "indices": [
+        "i",
+        "tau"
+      ],
+      "type": "binary",
+      "description": "For EV i and tau in A[i], s[i,tau] equals 1 exactly when that EV starts charging at slot tau."
+    },
+    {
+      "name": "d",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Total demand in kW during slot t, bounded below by b[t] and above by b[t] + nP."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{t=0}^{T-1} d[t]^2"
+  },
+  "constraints": [
+    {
+      "name": "choice",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{tau in A[i]} s[i,tau] = 1 for each i = 0,...,n-1.",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "t"
+      ],
+      "expression": "d[t] = b[t] + P sum_{i=0}^{n-1} sum_{tau in A[i] : tau <= t < tau+L} s[i,tau] for each t = 0,...,T-1.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "DATA_FIELDS": {
+      "num_evs": "Number of EVs requiring one charging session each, indexed from 0.",
+      "num_slots": "Number of consecutive time slots, indexed from 0 in chronological order.",
+      "slot_minutes": "Duration of each time slot in minutes.",
+      "num_households": "Number of households represented by the inelastic load. Actual EV penetration is num_evs / num_households.",
+      "base_load_kw": "base_load_kw[t] is total inelastic residential demand in kW across all represented households during slot t.",
+      "charging_power_kw": "Power in kW drawn by each EV throughout its session.",
+      "charging_duration_slots": "Number of consecutive slots occupied by each charging session.",
+      "admissible_start_slots": "admissible_start_slots[i][k] is the integer start slot of EV i's kth admissible charging profile, in chronological order.",
+      "residential_components_kw": "Three synthetic per-household load components in kW per household, ordered as overnight baseload, morning peak increment, and evening peak increment."
+    },
+    "feasibility_witness": "Flat mapping from each exact binary variable name s_i_tau to its witness value. The balance equations determine every d_t.",
+    "SOLUTION_FIELDS": {
+      "starts_charging": "starts_charging[i][k] is the binary decision for EV i at tau = admissible_start_slots[i][k]. Each row contains exactly one 1."
+    },
+    "solution_mapping": "Decode each binary s_i_tau into its corresponding starts_charging entry. In reverse, assign every s_i_tau from that entry and compute every d_t from balance."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_evs",
+      "type": "integer",
+      "default": 100,
+      "minimum": 1,
+      "maximum": 800,
+      "role": "size",
+      "description": "Number of individually scheduled EVs. The default gives 8,100 binary start decisions and matches the 100-EV case in Figure 5."
+    },
+    {
+      "name": "penetration_percent",
+      "type": "integer",
+      "default": 100,
+      "minimum": 20,
+      "maximum": 240,
+      "role": "data",
+      "description": "Target EVs per 100 households. The generator rounds the implied household count up to a whole household. Figure 5's 20, 40, 60, 80 and 100 EV cases can each use 100 households by setting this percentage equal to the EV count."
+    }
+  ],
+  "data_recipe": [
+    "1. Instantiate num_evs individually indexed vehicles. [parameter: num_evs]",
+    "2. Set the target EV count per 100 households from the profile. [parameter: penetration_percent]",
+    "3. Interpret 100% penetration as one vehicle per household. [source: \"a 100% EV penetration case (one EV per household)\" https://arxiv.org/pdf/1401.7604]",
+    "4. Set num_households = ceil(100 × num_evs / penetration_percent). This recovers the target exactly whenever the implied household count is integral. [assumed: upward rounding gives a positive whole household count over the full profile range]",
+    "5. Construct 96 consecutive 15-minute slots beginning at 20:00 on February 13, 2011. [source: \"The scheduling horizon T is considered to be 24 hours, and discretized into 96 slots, each of 15 minutes.\" https://arxiv.org/pdf/1401.7604]",
+    "6. Give every EV the same rectangular session, with P = 3.3 kW and L = 4 × 60 / slot_minutes = 16 slots. [source: \"it consumes 3.3kW power consecutively for 4 hours\" https://arxiv.org/pdf/1401.7604]",
+    "7. For each EV, shift its complete session along the grid. Retain each integer tau satisfying 0 <= tau and tau + L <= T, in increasing order. [source: \"We also assume that each EV can start charging at 20:00, 20:15, ... , 16:00—as long as it can ﬁnish the 4-hour charging before the end of the time horizon.\" https://arxiv.org/pdf/1401.7604]",
+    "8. Use a common per-household residential day across penetration scenarios. The historical target is the SCE service-area average. [source: \"The base load is set to match the average residential load proﬁle in the service area of Southern California Edison from 20:00 on 02/13/2011 to 20:00 on 02/14/2011\" https://arxiv.org/pdf/1401.7604]",
+    "9. For the synthetic stand-in, use the seed alone to draw the three residential components independently and uniformly from [0.26,0.34], [0.18,0.28], and [0.45,0.65] kW per household, respectively. Store the draws as B, M, E in residential_components_kw. At each slot midpoint h = (20 + (t+0.5)/4) modulo 24, let r(h,c) = min(|h-c|,24-|h-c|). Set base_load_kw[t] = num_households × (B + M exp(-r(h,8)^2/(2 × 2^2)) + E exp(-r(h,19)^2/(2 × 3^2))). A shared seed gives the same per-household day at every penetration. [assumed: smooth morning and evening household activity peaks produce the requested residential shape and overnight valley with three interpretable load components]",
+    "10. Construct the feasibility witness by assigning every EV to its first admissible start and setting all its other indicators to zero. At each occupied slot balance gives b[t] + nP, and at every other slot it gives b[t]. [assumed: simultaneous charging supplies a legal witness independent of load flattening]"
+  ],
+  "boundary_conditions": [
+    "Slot 0 starts at 20:00. Start 80 is 16:00 the following day and occupies slots 80 through 95 inclusive. An EV may draw full power in slot 95 and finish exactly at 20:00.",
+    "Every modeled session begins and ends within the horizon. EV i draws P in its selected interval [tau,tau+L) and zero elsewhere. The initial and final modeled slot demands follow balance.",
+    "Each EV receives P × L × slot_minutes/60 = 13.2 kWh. Total energy is (slot_minutes/60) × sum_t b[t] + 13.2n kWh. Consequently mean demand is fixed and minimizing the stated objective also minimizes its variance."
+  ],
+  "assumptions": {
+    "source_supported": "Section II defines the squared aggregate-load objective. Section IV fixes the common charging pattern, full start range, time grid, residential load reference and penetration convention.",
+    "user_specified": "Use binary starts and a bounded mixed-integer QP. A synthetic residential trace with an evening peak and overnight valley is permitted when the original data are unavailable.",
+    "synthetic_data": "The three residential demand components, their sampling ranges, and the peak shapes and times are assumptions. The resulting trace approximates the residential day.",
+    "inferred_model": "The continuous aggregate-demand variable gives an exact sparse representation of the objective. Household rounding extends the penetration convention to arbitrary supported fleet sizes. Every EV retains the case study's full start range."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/1401.7604"
+  ],
+  "limitations": [
+    "The retrieved excerpts identify the SCE day and show plots but do not provide its 96 numerical readings. The synthetic trace does not reproduce those measurements exactly.",
+    "The default fleet size is grounded in Figure 5. Its solve time has not been measured."
+  ]
+}

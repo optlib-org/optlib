@@ -1,0 +1,80 @@
+{
+  "semantic_checks": [
+    "The code implements the minimum graph bisection SDP. It declares one symmetric PSD matrix X of order n and imposes no integrality or rank-one restriction.",
+    "Every vertex, including an isolated vertex, has a unit-diagonal equality. The single balance equality covers every vertex pair, including pairs without an edge.",
+    "Each edge of weight w contributes w(1 − X[i−1,j−1])/2 on the feasible set. For a balanced sign vector x and X = xxᵀ, this charges exactly w for a crossing edge and zero for an edge within either side.",
+    "PSD and the unit diagonal imply −1 ≤ X[a,b] ≤ 1 from each two-vertex principal minor. This static problem has no initial condition, terminal condition, flow, capacity, or big-M bound."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use an even vertex count and preserve all vertex labels in the PSD block.",
+      "executable_code": "L0024–L0027: half = int(profile['vertices_per_side'])\n    left = range(1, half + 1)\n    right = range(half + 1, 2 * half + 1)\n    n = len(left) + len(right)\nL0048: n = data['num_vertices']\nL0067: return {'sense': 'minimize', 'matrices': [{'name': 'X', 'size': n}], 'scalars': [],",
+      "reason": "Both ranges contain half vertices, giving n = 2 × half. The matrix order comes directly from the vertex count, so a label absent from the edge list still has a row and column."
+    },
+    {
+      "requirement": "Enforce X[a,a] = 1 for every index from 0 through n−1.",
+      "executable_code": "L0049: degree = [0.0] * n\nL0058–L0062: for a, weighted_degree in enumerate(degree):\n        if weighted_degree != 0.0:\n            objective.append([['X', a, a], 0.25 * weighted_degree])\n        constraints.append({'name': f'diag_{a + 1}', 'terms': [[['X', a, a], 1.0]],\n                            'lower': 1.0, 'upper': 1.0})",
+      "reason": "The equality is appended on every iteration. The degree test governs only the objective coefficient."
+    },
+    {
+      "requirement": "Enforce the sum of all entries of X equal to zero in one dense row.",
+      "executable_code": "L0064–L0066: balance = [[['X', a, b], 1.0 if a == b else 2.0]\n               for a, b in itertools.combinations_with_replacement(range(n), 2)]\n    constraints.append({'name': 'balance', 'terms': balance, 'lower': 0.0, 'upper': 0.0})",
+      "reason": "The iterator visits exactly the pairs 0 ≤ a ≤ b < n. Each diagonal contributes once and each strict upper-triangular entry represents both symmetric positions. The two zero bounds therefore enforce eᵀXe = 0."
+    },
+    {
+      "requirement": "Minimize ⟨Diag(Ae) − A,X⟩/4 using the stored undirected edge weights.",
+      "executable_code": "L0051–L0055: for i, j, weight in data['edge_weights']:\n        a, b = i - 1, j - 1\n        degree[a] += weight\n        degree[b] += weight\n        objective.append([['X', a, b], -0.5 * weight])\nL0060: objective.append([['X', a, a], 0.25 * weighted_degree])\nL0067–L0068: return {'sense': 'minimize', 'matrices': [{'name': 'X', 'size': n}], 'scalars': [],\n            'objective': {'constant': 0.0, 'terms': objective}, 'constraints': constraints}",
+      "reason": "Subtracting one maps each endpoint label to its matrix index. Each edge adds w/4 to both endpoint diagonal coefficients and −w/2 to its single stored off-diagonal coefficient. These are exactly the coefficients of the symmetric Laplacian inner product divided by four."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user supplies the G60 reference counts and unit weights and permits synthetic graphs. Uniform sampling of distinct unordered pairs at a fixed edge count and scaling that count to preserve mean degree are documented synthetic-data choices.",
+    "The retrieved formulation specifies the SDP completely. The inferred rudy invocation and unknown original seed are unnecessary for constructing the model."
+  ],
+  "notes": "As an adversarial check, the all-ones matrix satisfies PSD and every diagonal row but gives n² in the balance row and is excluded. The higher-rank matrix X = (nI − eeᵀ)/(n−1) satisfies every emitted constraint and has rank n−1, confirming that the relaxation admits nonintegral Gram matrices.",
+  "source_alignment": "Jansson, Section 4, pp. 14–15, gives the minimization objective, both equality families, and the removal of the rank-one constraint. At n = 7,000 the code gives 7,001 equalities and 24,510,500 constraint coefficients, matching the retrieved MOSEK log. That log reports a maximization primal value of −1928.0682198 with UNKNOWN status for the original graph. Under the user-specified sign convention its minimization counterpart is +1928.0682198. The retrieved Gset excerpt lists G60. Neither its edge list nor the DIMACS script text appears in the supplied excerpts.",
+  "harness_checked_notes": [
+    "This was a static semantic review. No solver run, SDPA roundtrip, or default-size runtime measurement was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The SDP relaxation of minimum graph bisection minimizes ⟨L,X⟩/4 for an even-order weighted undirected graph over symmetric positive semidefinite matrices X with unit diagonal and zero sum of all entries.",
+    "checks": [
+      {
+        "requirement": "Generate an even number of vertices and store each undirected edge once, with its weight applying in both endpoint orders.",
+        "executable_code": "L0024–L0029 set n = 2h and m = floor((17148n + 3500)/7000). L0033–L0036 add one fresh rank per iteration: if the draw already belongs to the set, the current upper endpoint is fresh because every earlier rank is smaller. L0039–L0044 map each rank to a unique pair i < j and emit weight 1.0. The ranks span all possible vertex pairs, including pairs within either label range. The fixed edge count scaled with n is a synthetic data choice.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use one positive semidefinite Gram matrix indexed by all vertices, with rank unrestricted by the formulation.",
+        "executable_code": "L0048 and L0067 declare one order-n semidefinite matrix block X using the full vertex count. L0061–L0068 reference its entries directly. There are no scalar variables, binary products, logical terms, derived variable bounds, or explicit rank restrictions.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce X[a,a] = 1 for every vertex, including isolated vertices.",
+        "executable_code": "L0049 allocates n degree entries. L0058–L0062 traverse all n entries and append a row with coefficient 1 on X[a,a] and both bounds equal to 1. The degree test controls only the objective term, so a vertex of degree zero still receives its diagonal equality.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the sum of all matrix entries equal to zero in one dense equality.",
+        "executable_code": "L0064–L0066 enumerate every 0 ≤ a ≤ b < n, including nonedges. The single row computes Σₐ X[a,a] + 2Σₐ<ᵦ X[a,b] and fixes it to zero. By symmetry this is exactly eᵀXe and uses all n(n+1)/2 independent entries.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the graph Laplacian inner product divided by four.",
+        "executable_code": "For each stored edge (i,j,w), L0051–L0055 add w to both endpoint degrees and assign −w/2 to X[i−1,j−1]. L0058–L0060 assign one quarter of each nonzero degree to its diagonal entry. With minimization and zero constant at L0067–L0068, each edge contributes w(X[i−1,i−1] + X[j−1,j−1] − 2X[i−1,j−1])/4. This sums to ⟨L,X⟩/4 and reduces to w(1 − X[i−1,j−1])/2 per edge on the feasible set.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve an objective whose value and optimizer can depend on the graph.",
+        "executable_code": "At h = 8, L0028 gives 39 edges. L0033–L0043 can select all 28 pairs among vertices 1–8 and the first 11 lexicographic pairs among vertices 9–16. Both halves are connected. Their balanced sign-vector Gram matrix has value 0, while swapping vertices 1 and 9 in the bisection gives value 14. At value 0 every edge must join identical unit Gram vectors. Connectivity and balance therefore force a unique optimal Gram matrix for this graph. Relabeling the graph by the same swap gives another possible edge set with a different optimal matrix.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

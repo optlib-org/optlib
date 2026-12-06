@@ -1,0 +1,88 @@
+{
+  "generator_sha256": "68f81f6d1ee95f74b3372fe589518a7525a50da076226e2d730b3e5c93f55543",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-26T15:34:19+00:00",
+  "title": "Minimum energy flow on a three-dimensional Laplace grid",
+  "summary": "The model chooses flows $x_{c}$ on grid connections and boundary faces so that the signed balance $\\sum_{c \\in C} a_{r,c} x_{c} = b_{r}$ holds at every node $r \\in R$. It minimizes the quadratic energy $\\frac{1}{2}\\sum_{c \\in C} d_{c} x_{c}^{2}$. Connection flows satisfy $x_{c} \\ge \\ell_{c}$, while boundary flows can take either sign and have zero weight $d_{c}=0$.",
+  "formulation_summary": "The expanded formulation of the Laplace discretization has one continuous variable per column and one balance equation per grid node. A two-node column contributes its value at its start and subtracts it at its end. A one-node boundary column contributes its value at its face node. The objective minimizes half the sum of squared two-node values, subject to the node balances and column lower bounds.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "0.5 * sum_{c in C} d[c] * x[c]^2"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "c"
+      ],
+      "type": "continuous",
+      "description": "Value of column c in generation order. Its lower bound is lower_bounds[c], with null denoting an unrestricted lower side. Every column is unbounded above."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "r"
+      ],
+      "expression": "sum_{(c,s) in a[r]} s * x[c] = constants[r] for every r in R",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use nx, ny and nz as the numbers of nodes along the three axes. Each is an integer from 3 through 160 and defaults to 60. All data are deterministic for the chosen dimensions. The seed has no effect. 2. 2. Enumerate nodes[r] = (i,j,k) with coordinates from 1 through nx, ny and nz respectively, varying i fastest and k slowest. The node index set R consists of the nx * ny * nz zero-based positions r = (i - 1) + nx * ((j - 1) + ny * (k - 1)). Set constants[r] = 1 at every node. 3. 3. Build the first block of two-node columns at starts with i < nx, j < ny and k < nz. Visit starts in node order and emit one column for each axis in X, Y, Z order. This gives 3 * (nx - 1) * (ny - 1) * (nz - 1) columns. Set lower_bounds[c] = 0 for each. 4. 4. Append three blocks of two-node columns, first at i = nx along Y and Z, then at j = ny along X and Z, and finally at k = nz along X and Y. In each block, both tangential start coordinates run from 1 through their respective axis length minus one. Visit starts in node order and emit axes in the listed order. These blocks add 2 * ((ny - 1) * (nz - 1) + (nx - 1) * (nz - 1) + (nx - 1) * (ny - 1)) columns. Set lower_bounds[c] = 1 for each. 5. 5. Label each two-node column in columns[c] by its axis and start coordinates. For column c starting at node r, put (c,+1) in a[r] and (c,-1) in the incidence list of the node one step higher along its axis. The corresponding index increments are 1, nx and nx * ny for X, Y and Z. Set the objective weight d[c] = 1. 6. 6. Append one-node columns for face normals X, Y and Z in that order. For each normal, visit the full range of tangential coordinate pairs in node order. At each pair visit the low face then the high face, emitting a column for each of the two tangential axes in X, Y, Z order. Label each column by its tangential axis and coordinates, replacing the normal coordinate by 0 on the low side or the normal axis length plus one on the high side. Put (c,+1) in a[r] at the actual face node. Retain each incident face's columns at edges and corners. This adds 4 * (ny * nz + nx * nz + nx * ny) columns, each with d[c] = 0 and lower_bounds[c] = null. The zero lower bounds in the first block and the free boundary values implement the specification's inferred bound assignment. 7. 7. Use the zero-based positions in the completed column list as the index set C. Every incidence coefficient omitted from a node's list is zero. The default grid has 680,223 columns and 216,000 node balances. Setting all three dimensions to 20 gives the benchmark dimensions of 27,543 columns and 8,000 balances.",
+  "changes": [
+    "The generator defaults to 60 nodes per axis. The specification identified 20 nodes per axis as the default benchmark grid."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\frac{1}{2}\\sum_{c \\in C} d_{c} x_{c}^{2}",
+    "variables": {
+      "x": {
+        "symbol": "x_{c}",
+        "domain": "x_{c} \\in \\mathbb{R},\\quad x_{c} \\ge \\ell_{c}",
+        "forall": "c \\in C"
+      }
+    },
+    "constraints": {
+      "balance": {
+        "rows": [
+          "\\sum_{c \\in C} a_{r,c} x_{c} = b_{r}"
+        ],
+        "forall": "r \\in R",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "C",
+        "meaning": "Column indices in generation order",
+        "field": "columns"
+      },
+      {
+        "symbol": "d_{c}",
+        "meaning": "Quadratic objective weight of column c",
+        "field": "d"
+      },
+      {
+        "symbol": "\\ell_{c}",
+        "meaning": "Lower bound of column c, with null interpreted as negative infinity",
+        "field": "lower_bounds"
+      },
+      {
+        "symbol": "a_{r,c}",
+        "meaning": "Signed incidence of column c at node r, zero for omitted entries",
+        "field": "a"
+      },
+      {
+        "symbol": "b_{r}",
+        "meaning": "Balance right-hand side at node r",
+        "field": "constants"
+      },
+      {
+        "symbol": "R",
+        "meaning": "Grid node indices in generation order",
+        "field": "nodes"
+      }
+    ]
+  }
+}

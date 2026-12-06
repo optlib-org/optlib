@@ -1,0 +1,373 @@
+{
+  "problem": {
+    "title": "Convex binary quadratic program with multidimensional knapsack constraints",
+    "description": "Choose a 0-1 vector x (n = 175) minimizing x'Qx/2 + c'x subject to 5 multidimensional knapsack constraints sum_j w_ij x_j <= f_i. Q is a dense random positive semidefinite matrix of low rank (31 positive eigenvalues), c a random vector; there are no other constraints. The benchmark instance QPLIB_10056 of Hans Mittelmann's Convex Discrete QPLIB benchmark is an instance of this problem; its data: Bonami-Lodi-Zarpellon generator (GERAD G-2017-106, Sec. 4.1): Q from MATLAB sprandsym with size n, density d in {0.2,...,1} and a prescribed spectrum (rank k uniform in [2,n]; extreme eigenvalues from ranges tied to n; the other k-2 nonzero eigenvalues uniform between them; all >= 0 for convex instances); c uniform with density d; knapsack weights and capacities generated as in Puchinger, Raidl and Pferschy (INFORMS J. Comput. 2010), uncorrelated with the objective. The sibling QPLIB_10050 shows integer weights in [1,1000], capacities f_i = 0.75 * sum_j w_ij, and linear coefficients in [-1,1].",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. The benchmark instance QPLIB_10056 has 175 variables, 175 of them binary and 5 linear constraints. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://www.gerad.ca/papers/G-2017-106.pdf",
+      "https://qplib.zib.de/QPLIB_10056.html",
+      "https://qplib.zib.de/"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Convex binary quadratic multidimensional knapsack",
+    "title": "Low-rank convex binary quadratic knapsack modeled on QPLIB_10056",
+    "formulation_summary": "Choose one subset of items. Selecting item j incurs its linear objective coefficient, contributes to a joint quadratic cost, and consumes its weight in each resource. The benchmark profile has 175 binary decisions, five capacity inequalities, and a positive semidefinite objective Hessian of rank 31.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "j"
+        ],
+        "type": "binary",
+        "description": "For j = 0,…,num_items−1, x_j is 1 exactly when item j is selected and 0 when it is omitted."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "Σ_j linear_coefficients[j] x_j + (1/2) Σ_j q[j][j] x_j² + Σ_{j<k} q[j][k] x_j x_k. This equals cᵀx + xᵀQx/2, including for fractional x."
+    },
+    "constraints": [
+      {
+        "name": "capacity",
+        "indices": [
+          "i"
+        ],
+        "expression": "Σ_j resource_weights[i][j] x_j ≤ resource_capacities[i] for i = 0,…,num_resources−1.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "num_items": "Integer n, the number of selectable items.",
+      "num_resources": "Integer m, the number of resource dimensions shared by all items.",
+      "q": "Dense-format n-by-n list of real numbers in objective units. Entry [j][k] is the symmetric objective Hessian coefficient for items j and k. Both triangles are stored.",
+      "eigenvalues": "Length-n list in objective units. Entry [t] gives prescribed spectral position t+1, with positive eigenvalues in decreasing order followed by zeros.",
+      "linear_coefficients": "Length-n list. Entry [j] is the linear objective cost of selecting item j, in objective units.",
+      "resource_weights": "m-by-n list of nonnegative integers. Entry [i][j] is item j's consumption in units of resource i.",
+      "resource_capacities": "Length-m list. Entry [i] is the available amount in units of resource i.",
+      "feasibility_witness": "Flat mapping from each exact variable name x_j, with j replaced by its zero-based decimal index, to its value in the empty selection."
+    },
+    "parameter_schema": [
+      {
+        "name": "capacity_fraction",
+        "type": "number",
+        "role": "difficulty",
+        "description": "Available fraction of each resource total.",
+        "default": 0.75,
+        "minimum": 0.25,
+        "maximum": 0.85,
+        "adjustable": true
+      },
+      {
+        "name": "density_level",
+        "type": "integer",
+        "role": "difficulty",
+        "description": "Target density in fifths for both the full symmetric Hessian and the linear cost vector.",
+        "default": 5,
+        "minimum": 1,
+        "maximum": 5,
+        "adjustable": true
+      },
+      {
+        "name": "num_items",
+        "type": "integer",
+        "role": "size",
+        "description": "Number of selectable items.",
+        "default": 175,
+        "minimum": 12,
+        "maximum": 1400,
+        "adjustable": true
+      },
+      {
+        "name": "num_resources",
+        "type": "integer",
+        "role": "size",
+        "description": "Number of knapsack resources.",
+        "default": 5,
+        "minimum": 1,
+        "maximum": 40,
+        "adjustable": true
+      }
+    ],
+    "data_recipe": [
+      "Read num_items, num_resources, capacity_fraction and density_level. Set the common target density d to density_level / 5. Record the empty selection by assigning zero to every x_j in the feasibility witness.",
+      "Condition on rank 31 at 175 items, five resources, capacity fraction 0.75 and density level 5. For every other profile draw rank k uniformly from the integers 2 through n.",
+      "Draw the smallest positive eigenvalue uniformly from [1/n, 2/n] and the largest independently from [sqrt(n)/2, sqrt(n)]. Draw k−2 independent uniform values between the realized extremes. Store the positive values in descending order followed by n−k zeros. The interval endpoints are synthetic assumptions.",
+      "For every density level, randomly permute the spectrum onto the diagonal of Q. Apply two-sided orthogonal coordinate-plane rotations with angles uniform on [0, 2π). Visit disjoint pairs in independently shuffled item orders for n.bit_length() rounds, followed if needed by adjacent pairs in a shuffled order traversed forward and backward. This is a portable synthetic prescribed-spectrum generator.",
+      "Count nonzeros in both triangles, counting each diagonal entry once. At the first rotation reaching or crossing round(d*n*n), retain the closer of the preceding and resulting matrices, keeping the preceding matrix on a tie.",
+      "Choose round(d*n) distinct linear-cost positions uniformly. Draw independent uniform costs in [−1, 1] on that support and assign zero elsewhere.",
+      "Using the sibling-instance calibration, draw each resource weight independently and uniformly from the integers 1 through 1000 without using objective data. Set each capacity to the configured fraction of its row sum, retaining fractional units. The empty selection consumes zero against every positive capacity."
+    ],
+    "boundary_conditions": {
+      "initial_final_state": "Selection is static. Initial and terminal states do not apply.",
+      "resource_accounting": "Each selected item's consumption counts once in every resource row. Capacity may remain unused. There are no flow or conservation equalities.",
+      "solution_fields": {
+        "selected": "Length-n binary vector in item order. Read selected[j] from x_j and map selected[j] back to the same x_j. This vector determines every consumption and the full objective."
+      }
+    },
+    "assumptions": {
+      "source_supported": "GERAD Section 4.1 gives the prescribed-spectrum construction, uniform rank law for its general ensemble, uniform linear costs at the same target density, and multidimensional knapsack rows generated independently of the objective. The QPLIB instance page gives the benchmark dimensions, curvature, rank and nonzero counts.",
+      "user_specified": "Use the pure binary, capacity-only specialization. Retain rank 31 at the benchmark size. Synthetic instances are permitted. The sibling's reported weight range, capacity fraction and linear-cost range provide numerical calibration.",
+      "synthetic_data": "Item consumptions, linear costs, positive eigenvalues, eigendirections and item labels carrying the Hessian blocks are seeded synthetic draws. Capacities and Q are derived from those draws.",
+      "inferred_model": "The mathematical formulation is specified. Generator assumptions are proportional rank and zero-row scaling, the eigenvalue interval endpoints, orthogonal mixing within the dense block, and the placement of rare zero consumptions."
+    },
+    "evidence_links": [
+      "https://www.gerad.ca/papers/G-2017-106.pdf",
+      "https://qplib.zib.de/QPLIB_10056.html"
+    ],
+    "limitations": [
+      "The retrieved materials provide structural statistics for QPLIB_10056. Its individual coefficients, realized eigenvalues and generation seed were not recovered.",
+      "The retrieved GERAD excerpt cites reference 26 for knapsack generation. Its detailed sampling procedure was not retrieved. The weight and capacity recipe uses the supplied sibling statistics and the target instance's Jacobian count.",
+      "The default sizes reproduce the benchmark dimensions. Solver time for the synthetic defaults has not been measured."
+    ],
+    "amendments": [
+      {
+        "attempt": 1,
+        "reason": "source_conflict",
+        "data_recipe": [
+          "Read n, m and the capacity fraction from the profile. Index items and resources from zero and record the empty selection as the feasibility witness.",
+          "For the benchmark profile of 175 items, five resources and capacity fraction 0.75, condition on rank 31. For every other profile, draw the rank k uniformly from the integers 2 through n.",
+          "Draw the smallest positive eigenvalue uniformly from [1/n, 2/n] and the largest independently from [sqrt(n)/2, sqrt(n)]. These interval endpoints are synthetic size-dependent assumptions.",
+          "Draw k−2 independent uniform eigenvalues between the realized extremes. Store the k positive eigenvalues in descending order followed by n−k zeros.",
+          "Use target density d = 1 for both Q and the linear cost vector. For a portable implementation of dense prescribed-spectrum generation, take the reduced QR factorization of an n-by-k matrix of independent standard-normal draws. Scale each orthonormal column by the square root of its assigned eigenvalue. Form the Gram matrix of the scaled rows and mirror one triangle for exact stored symmetry.",
+          "Draw each linear cost independently and uniformly from [−1, 1], using the sibling-instance range supplied in the task.",
+          "Draw each resource weight independently and uniformly from the integers 1 through 1000, using the supplied sibling-instance calibration. The weight distribution is independent of the objective coefficients.",
+          "Set each capacity to the configured capacity fraction times the sum of its own weight row, retaining fractional units. The empty selection consumes zero in every resource and satisfies every capacity."
+        ]
+      },
+      {
+        "attempt": 2,
+        "reason": "source_conflict",
+        "parameter_schema": [
+          {
+            "name": "capacity_fraction",
+            "type": "number",
+            "role": "difficulty",
+            "description": "Available fraction of each resource's total item weight.",
+            "default": 0.75,
+            "minimum": 0.25,
+            "maximum": 0.85,
+            "adjustable": true
+          },
+          {
+            "name": "density",
+            "type": "number",
+            "role": "difficulty",
+            "description": "Target fraction of nonzero entries in the full symmetric Hessian and in the linear cost vector.",
+            "default": 1.0,
+            "minimum": 0.2,
+            "maximum": 1.0,
+            "adjustable": true
+          },
+          {
+            "name": "num_items",
+            "type": "integer",
+            "role": "size",
+            "description": "Number of selectable items. QPLIB_10056 has 175.",
+            "default": 48,
+            "minimum": 12,
+            "maximum": 1400,
+            "adjustable": true
+          },
+          {
+            "name": "num_resources",
+            "type": "integer",
+            "role": "size",
+            "description": "Number of knapsack resources. QPLIB_10056 has five.",
+            "default": 4,
+            "minimum": 1,
+            "maximum": 40,
+            "adjustable": true
+          }
+        ],
+        "data_recipe": [
+          "Read the item count n, resource count m, capacity fraction and target density d from the profile. Record the empty selection as a witness.",
+          "Condition on rank 31 when n is 175, m is five and the capacity fraction is 0.75. Otherwise draw the integer rank k uniformly from 2 through n inclusive.",
+          "Draw the smallest positive eigenvalue uniformly from [1/n, 2/n] and the largest independently from [sqrt(n)/2, sqrt(n)]. Draw the other k-2 values independently and uniformly between those extremes. Store the positive spectrum in descending order followed by n-k zeros.",
+          "At d = 1, generate a dense orthonormal basis by reduced QR of an n-by-k standard Gaussian matrix. Scale its columns by the square roots of the positive eigenvalues, form the Gram matrix and mirror one triangle.",
+          "At d below one, randomly permute the prescribed spectrum onto a diagonal matrix. Apply orthogonal plane rotations on both sides using randomly paired item indices and uniform angles. Track nonzeros over both triangles. At the first crossing of round(d*n*n), retain the closer of the matrices before and after the rotation. A forward and reverse pass through a shuffled order propagates support if the initial random pairings have not reached the target.",
+          "Choose round(d*n) distinct linear-cost positions uniformly. Draw independent uniform costs in [-1, 1] on that support and assign zero elsewhere.",
+          "Draw each resource weight independently and uniformly from the integers 1 through 1000. Set each capacity to the profile fraction times the sum of its own weight row, retaining fractional units. The empty selection consumes zero in every row."
+        ]
+      },
+      {
+        "attempt": 3,
+        "reason": "source_conflict",
+        "parameter_schema": [
+          {
+            "name": "capacity_fraction",
+            "type": "number",
+            "role": "difficulty",
+            "description": "Available fraction of each resource total.",
+            "default": 0.75,
+            "minimum": 0.25,
+            "maximum": 0.85,
+            "adjustable": true
+          },
+          {
+            "name": "density",
+            "type": "number",
+            "role": "difficulty",
+            "description": "Target nonzero fraction for the full symmetric Hessian and the linear cost vector.",
+            "default": 1.0,
+            "minimum": 0.2,
+            "maximum": 1.0,
+            "adjustable": true
+          },
+          {
+            "name": "num_items",
+            "type": "integer",
+            "role": "size",
+            "description": "Number of selectable items.",
+            "default": 175,
+            "minimum": 12,
+            "maximum": 1400,
+            "adjustable": true
+          },
+          {
+            "name": "num_resources",
+            "type": "integer",
+            "role": "size",
+            "description": "Number of knapsack resources.",
+            "default": 5,
+            "minimum": 1,
+            "maximum": 40,
+            "adjustable": true
+          }
+        ],
+        "data_recipe": [
+          "Read all four profile parameters. Record the empty selection by assigning zero to each x_j in the feasibility witness.",
+          "Condition on rank 31 at 175 items, five resources, capacity fraction 0.75 and density 1. For every other profile draw the rank k uniformly from the integers 2 through n.",
+          "Draw the smallest positive eigenvalue uniformly from [1/n, 2/n] and the largest independently from [sqrt(n)/2, sqrt(n)]. Draw k−2 independent uniform values between the realized extremes. Store the positive values in descending order followed by n−k zeros.",
+          "For every density, randomly permute the spectrum onto the diagonal of Q. Apply orthogonal coordinate-plane rotations on both sides with angles uniform on [0, 2π). Visit disjoint pairs in independently shuffled item orders for n.bit_length() rounds, followed if needed by adjacent pairs in a shuffled order traversed forward and backward.",
+          "Count nonzeros in both triangles, counting each diagonal entry once. At the first rotation reaching or crossing round(d*n*n), retain the closer of the preceding and resulting matrices, keeping the preceding matrix on a tie.",
+          "Choose round(d*n) distinct linear-cost positions uniformly. Draw independent uniform costs in [−1, 1] on that support and assign zero elsewhere.",
+          "Draw resource weights independently and uniformly from the integers 1 through 1000 without using objective data. Set each capacity to the configured fraction times its row sum, retaining fractional units. All capacities are positive and the empty selection consumes zero in every row."
+        ]
+      },
+      {
+        "attempt": 4,
+        "reason": "source_conflict",
+        "parameter_schema": [
+          {
+            "name": "capacity_fraction",
+            "type": "number",
+            "role": "difficulty",
+            "description": "Available fraction of each resource total.",
+            "default": 0.75,
+            "minimum": 0.25,
+            "maximum": 0.85,
+            "adjustable": true
+          },
+          {
+            "name": "density_level",
+            "type": "integer",
+            "role": "difficulty",
+            "description": "Target density in fifths for both the full symmetric Hessian and the linear cost vector.",
+            "default": 5,
+            "minimum": 1,
+            "maximum": 5,
+            "adjustable": true
+          },
+          {
+            "name": "num_items",
+            "type": "integer",
+            "role": "size",
+            "description": "Number of selectable items.",
+            "default": 175,
+            "minimum": 12,
+            "maximum": 1400,
+            "adjustable": true
+          },
+          {
+            "name": "num_resources",
+            "type": "integer",
+            "role": "size",
+            "description": "Number of knapsack resources.",
+            "default": 5,
+            "minimum": 1,
+            "maximum": 40,
+            "adjustable": true
+          }
+        ],
+        "data_recipe": [
+          "Read num_items, num_resources, capacity_fraction and density_level. Set the common target density d to density_level / 5. Record the empty selection by assigning zero to every x_j in the feasibility witness.",
+          "Condition on rank 31 at 175 items, five resources, capacity fraction 0.75 and density level 5. For every other profile draw rank k uniformly from the integers 2 through n.",
+          "Draw the smallest positive eigenvalue uniformly from [1/n, 2/n] and the largest independently from [sqrt(n)/2, sqrt(n)]. Draw k−2 independent uniform values between the realized extremes. Store the positive values in descending order followed by n−k zeros. The interval endpoints are synthetic assumptions.",
+          "For every density level, randomly permute the spectrum onto the diagonal of Q. Apply two-sided orthogonal coordinate-plane rotations with angles uniform on [0, 2π). Visit disjoint pairs in independently shuffled item orders for n.bit_length() rounds, followed if needed by adjacent pairs in a shuffled order traversed forward and backward. This is a portable synthetic prescribed-spectrum generator.",
+          "Count nonzeros in both triangles, counting each diagonal entry once. At the first rotation reaching or crossing round(d*n*n), retain the closer of the preceding and resulting matrices, keeping the preceding matrix on a tie.",
+          "Choose round(d*n) distinct linear-cost positions uniformly. Draw independent uniform costs in [−1, 1] on that support and assign zero elsewhere.",
+          "Using the sibling-instance calibration, draw each resource weight independently and uniformly from the integers 1 through 1000 without using objective data. Set each capacity to the configured fraction of its row sum, retaining fractional units. The empty selection consumes zero against every positive capacity."
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "capacity_fraction",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Available fraction of each resource total.",
+      "default": 0.75,
+      "minimum": 0.25,
+      "maximum": 0.85,
+      "adjustable": true
+    },
+    {
+      "name": "density_level",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Target density in fifths for both the full symmetric Hessian and the linear cost vector.",
+      "default": 5,
+      "minimum": 1,
+      "maximum": 5,
+      "adjustable": true
+    },
+    {
+      "name": "num_items",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of selectable items.",
+      "default": 175,
+      "minimum": 12,
+      "maximum": 1400,
+      "adjustable": true
+    },
+    {
+      "name": "num_resources",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of knapsack resources.",
+      "default": 5,
+      "minimum": 1,
+      "maximum": 40,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "c75cb7f6e5db9de425417e6a6b8be55989abd5c266eecea9ca854ccb56f6b6aa",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/miqp/binary-convex-qp-multiknapsack/c75cb7f6e5db/config.json --generator library/miqp/binary-convex-qp-multiknapsack/c75cb7f6e5db/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

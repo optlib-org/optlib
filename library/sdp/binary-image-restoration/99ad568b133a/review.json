@@ -1,0 +1,80 @@
+{
+  "semantic_checks": [
+    "The feasible set is exactly the set of symmetric PSD matrices of order HW+1 with unit diagonal. The identity is feasible, so the relaxation admits full-rank solutions. Every binary labeling x also gives a feasible matrix [1;x][1;x]ᵀ.",
+    "The objective agrees with the specified restoration energy on every feasible matrix. At binary rank one, each pixel contributes (x_i−g_i)². An agreeing edge costs zero and a disagreeing edge costs 2λ, which is 6 for the arrow/bar instance.",
+    "Each 2-by-2 principal minor gives 1−X[i,j]² ≥ 0. Thus every relaxed label lies in [−1,1] and the disagreement measure (1−X[i,j])/2 lies in [0,1].",
+    "The image is static. There are no initial or terminal state conditions, flow balances, capacities, big-M bounds or prescribed foreground count. Boundary pixels obey the same unit-diagonal condition as interior pixels."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use one PSD block containing node 0 and every pixel, with unrestricted rank.",
+      "executable_code": "L0096–L0097: `w = data['width']` and `n = data['height'] * w`. L0110: `return {'sense': 'minimize', 'matrices': [{'name': 'X', 'size': n + 1}],`. L0111: `'scalars': [], 'objective': {'constant': constant, 'terms': terms},`.",
+      "reason": "Under the specified model format, this declaration puts every matrix entry in the same symmetric PSD block. The only additional constraints are the diagonal equalities at L0106–L0109."
+    },
+    {
+      "requirement": "Fix X[k,k] to one for every k from 0 through HW inclusive.",
+      "executable_code": "L0107: `{'name': f'diag_{k}', 'terms': [[['X', k, k], 1.0]], 'lower': 1.0, 'upper': 1.0}`. L0108: `for k in range(n + 1)`.",
+      "reason": "Both bounds equal one. The loop includes the homogenizing node at k=0 and the bottom-right pixel at k=n."
+    },
+    {
+      "requirement": "Couple every observation to its row-major pixel and minimize the squared-error relaxation.",
+      "executable_code": "L0098: `observed = data['noisy_grey_values']`. L0101: `constant = n + math.fsum(g * g for row in observed for g in row) + weight * len(edges)`. L0102–L0103: `terms = [[['X', 0, 1 + r * w + c], -2.0 * g]` followed by `for r, row in enumerate(observed) for c, g in enumerate(row) if g != 0.0]`. L0110 sets `'sense': 'minimize'`.",
+      "reason": "For i=1+rW+c the pixel contributes 1+g_i²−2g_i X[0,i]. Omitting a zero coefficient preserves this expression. The observations used here are scaled by `2.0 * level / 255.0 - 1.0` at L0076 and L0080, mapping the generated 8-bit levels into [−1,1]."
+    },
+    {
+      "requirement": "Charge λ(1−X[i,j]) once for each side-adjacent pixel pair, with open boundaries.",
+      "executable_code": "L0083–L0089: `for r in range(h):`, `for c in range(w):`, `i = 1 + r * w + c`, `if c + 1 < w:`, `edges.append([i, i + 1])`, `if r + 1 < h:`, `edges.append([i, i + w])`. L0099–L0100 read `edges = data['grid_edges']` and `weight = float(data['smoothness_weight'])`. L0101 adds `weight * len(edges)`. L0104–L0105: `if weight != 0.0:` and `terms.extend([[['X', i, j], -weight] for i, j in edges])`.",
+      "reason": "The right and lower tests produce H(W−1)+(H−1)W distinct upper-triangle pairs. The final column has no right edge and the final row has no lower edge. Each emitted pair receives the constant λ and the entry coefficient −λ."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task supplies the reference dimensions, scene weights, arrow/bar intensity and corruption estimates, Iceland flip estimate and checker tile size.",
+    "The specification identifies the arrow/bar geometry, ellipse-based island silhouette, checkerboard flip protocol, size scaling and fixed-count corruption placement as synthetic choices. The clean image and corruption mask describe the observations and impose no restrictions on restored labels."
+  ],
+  "notes": "The sparse upper-triangle encoding accounts for both symmetric entries of the matrix inner product. The coefficient on a grid pair is −λ, corresponding to −λ/2 in each symmetric position of L.",
+  "source_alignment": "The supplied Keuchel excerpts support SDP lifting for binary restoration. Shah et al., §2.2, explicitly describe relaxing rank one to a PSD matrix with an all-ones diagonal. The benchmark README lists checker, ice_2.0 and p_auss2. The exact energy and grid rules come from the problem definition. The supplied excerpts do not show Table 4.1 or the archived p_auss2 coefficients.",
+  "harness_checked_notes": [
+    "This was a semantic review of the supplied code. Seed replay, SDPA roundtrip, solver output and timing were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The binary image restoration SDP minimizes observation error and four-neighbour disagreement over a real positive semidefinite matrix of order HW+1 with every diagonal entry equal to one and unrestricted rank.",
+    "checks": [
+      {
+        "requirement": "Generate a rectangular image with normalized observations and a nonnegative smoothness weight.",
+        "executable_code": "L0027–L0031 and L0060–L0067 compute H and W from the pixel budget and scene aspect ratio, then evaluate one clean intensity at each of the H×W positions. L0076–L0080 map each observed 8-bit level v to 2v/255−1, which lies in [−1,1]. L0090–L0092 return the observations and the scene weight, respectively 3.0, 2.0 or 1.5.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Apply the specified image and noise rules, including binary salt-and-pepper noise for Iceland.",
+        "executable_code": "L0034–L0056 construct an eight-pixel checkerboard, a synthetic arrow and bar at levels 0 and 220, and a synthetic Iceland outline at levels 0 and 255. L0069–L0080 select distinct pixels using the rounded corruption count. Each selected arrow/bar pixel receives a uniform integer from 35 through 255. Each selected Iceland or checkerboard pixel changes from 0 to 255 or from 255 to 0. The baseline fractions are 70%, 20% and 20% for arrow/bar, Iceland and checkerboard, respectively. The checkerboard corruption rate is a synthetic choice.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Include every undirected side-adjacent pair exactly once.",
+        "executable_code": "L0082–L0089 visit every row and column. For pixel i=1+rW+c, the code emits (i,i+1) exactly when a column remains to the right and (i,i+W) exactly when a row remains below. This gives H(W−1)+(H−1)W distinct increasing pairs and prevents row wraparound.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Use the full lifted PSD matrix and fix its diagonal at every index, including the homogenizing node.",
+        "executable_code": "L0096–L0097 compute n=HW. L0110–L0112 declare one matrix block of order n+1 and zero scalar variables. Under the SDP model format's interpretation of a matrix block as a real symmetric PSD variable, this supplies the full cone. L0106–L0109 place coefficient 1 on X[k,k] with both bounds equal to 1 for each k from 0 through n. These are all the affine rows. The identity matrix of order n+1 is feasible, so the formulation permits full rank.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Minimize the exact lifted restoration energy, including its constant.",
+        "executable_code": "L0101 adds n+Σᵢgᵢ²+λ|E|. L0102–L0103 attach −2gᵢ to X[0,i] at the same row-major index used by the generator. L0104–L0105 attach −λ to X[i,j] once per edge. L0110 selects minimization. Grouping terms gives Σᵢ(1+gᵢ²−2gᵢX[0,i])+λΣ₍ᵢ,ⱼ₎∈E(1−X[i,j]). On a binary lift, labels +1 and −1 give pixel costs (1−gᵢ)² and (−1−gᵢ)². Edge pairs (+,+) and (−,−) cost zero, while (+,−) and (−,+) each cost 2λ. General SDP entries are relaxed correlations, so no binary-product linking rows are required.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Preserve the objective's dependence on both the decision matrix and the observations.",
+        "executable_code": "L0076–L0080 generate gᵢ from integer levels, so gᵢ is always nonzero. Starting from the identity, setting X[0,i]=X[i,0]=t for |t|≤1 preserves feasibility because the affected two-by-two block has eigenvalues 1±t. L0102–L0105 then change the objective by exactly −2gᵢt. Its preferred direction follows the sign of the observation.",
+        "verdict": "Pass."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

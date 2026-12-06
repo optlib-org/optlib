@@ -1,0 +1,1759 @@
+{
+  "entries": [
+    {
+      "id": "flight-gate-assignment-qubo/ec64afaabce5",
+      "family_id": "flight-gate-assignment-qubo",
+      "version": "ec64afaabce5",
+      "collection": "qubo",
+      "title": "Flight gate assignment as a QUBO (Stollenwerk-Lobe-Jung)",
+      "miplib_instance": null,
+      "description": "Assign each flight, one aircraft arriving at and departing from a single gate, to a gate so that the total transfer time of all passengers is least: n^arr_i arriving passengers walk from the gate to the baggage claim (time t^arr_alpha), n^dep_i departing passengers from check-in to the gate (t^dep_alpha), and n_ij transfer passengers from the gate alpha of flight i to the gate beta of flight j (t_alphabeta). Stollenwerk, Lobe and Jung (Flight gate assignment with a quantum annealer, 2018, Sections II and III) use binary x_ialpha and the objective T(x) = sum_ialpha (n^arr_i t^arr_alpha + n^dep_i t^dep_alpha) x_ialpha + sum_ialphajbeta n_ij t_alphabeta x_ialpha x_jbeta (1), every flight at exactly one gate (2), and no two flights i, j at the same gate when (i, j) is in P = {(i, j): t^in_i < t^in_j < t^out_i + t_buf}. The QUBO is q(x) = T(x) + lambda_one sum_i (sum_alpha x_ialpha - 1)^2 + lambda_not sum_alpha sum_(i,j) in P x_ialpha x_jalpha, with the worst-case penalty weights lambda_one = T_one + epsilon and lambda_not = T_not + epsilon of Section III.B.1, which make every minimum of q satisfy the constraints. The model uses the binary variables alone, with no other variables and no constraints, every penalty in the objective. As the QP contract requires, the quadratic objective is set with set_nonlinear_objective; the objective variable and the epigraph row that this recipe adds only carry the objective, which the harness reads back as the quadratic form in the binaries, and are not variables or constraints of the QUBO. Data: Their data (Section IV): transfer times and the buffer time from an agent-based simulation, and a one-day flight schedule of a mid-sized German airport for the passenger numbers; flights without arrival or departure time removed, flights on the ground for more than 120 minutes split into two, flights without transfer passengers removed, leaving 89 flights with 80 transfers and over 35 gates; instances are the connected components of the transfer passenger graph and random cuts of its largest component, with 3 to 16 flights and 2 to 16 gates. Synthetic instances: a day of flights with arrival times spread over the day and ground times of 30 to 120 minutes, up to 200 passengers per flight, a sparse transfer graph with up to a few dozen transfer passengers per pair, walking times of 1 to 20 minutes, a buffer of 10 to 20 minutes, 20 to 60 flights and 5 to 20 gates; with times in minutes and passengers as counts every coefficient stays below 1e7.",
+      "formulation_summary": "One binary decision assigns an aircraft visit to a gate for its entire turnaround. Minimize passenger walking time plus the Section III.B.1 penalties for missing or multiple assignments and for simultaneous use of a gate. Both penalties vanish on a valid assignment.",
+      "problem_class": "transportation",
+      "tags": [],
+      "created_utc": "2026-12-04T09:17:27.258974+00:00",
+      "workflow_version": "0.1.0",
+      "generator_sha256": "ec64afaabce59981cbdd7563940a6892b849cc71dc94e183b6b7546108c25dae",
+      "model": "gpt-6.2-astra",
+      "review_model": null,
+      "parameter_schema": [
+        {
+          "name": "num_flights",
+          "type": "integer",
+          "role": "size",
+          "description": "Number of aircraft visits. Peak bank size also scales the terminal's gate count.",
+          "default": 36,
+          "minimum": 2,
+          "maximum": 288,
+          "adjustable": true
+        },
+        {
+          "name": "spare_gates",
+          "type": "integer",
+          "role": "difficulty",
+          "description": "Additional gates above the base terminal capacity. Fewer spare gates tighten competition during arrival banks.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 10,
+          "adjustable": true
+        }
+      ],
+      "validated": {
+        "seeds": [
+          20261201,
+          20261202
+        ],
+        "profile": {
+          "num_flights": 36,
+          "spare_gates": 1
+        },
+        "usefulness": "passed",
+        "tiers": {
+          "hard": 2
+        },
+        "diversity": "ok",
+        "fidelity": null,
+        "crosscheck": "agree",
+        "dimensions": [
+          {
+            "variables": 252,
+            "constraints": 0,
+            "nonzeros": 0,
+            "integer_variables": 252,
+            "quadratic_nonzeros": 3143
+          }
+        ]
+      },
+      "difficulty_curve": null,
+      "definition": {
+        "url": "https://arxiv.org/pdf/1811.09465",
+        "relation": "other",
+        "title": "Flight Gate Assignment with a Quantum Annealer",
+        "authors": [
+          "Tobias Stollenwerk",
+          "Elisabeth Lobe",
+          "Martin Jung"
+        ],
+        "year": 2018
+      },
+      "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+      "data_rules": [
+        {
+          "field": "flights",
+          "rule": "Set N = int(num_flights). In schedule order, return the identifier formed by appending the decimal index i to 'F' for i = 0 through N \u2212 1.",
+          "basis": "parameter",
+          "evidence": "num_flights determines the number of identifiers and their index range."
+        },
+        {
+          "field": "gates",
+          "rule": "Set B = min(6, 2 floor(N/2)) for N = int(num_flights). Set G = max(2, ceil(N/B)) + int(spare_gates). In terminal order, return the identifier formed by appending the decimal index a to 'G' for a = 0 through G \u2212 1.",
+          "basis": "parameter",
+          "evidence": "num_flights determines the bank count B and base gate count. spare_gates adds capacity after the lower bound of two gates is applied."
+        },
+        {
+          "field": "feasibility_witness",
+          "rule": "Process banks k = 0 through B \u2212 1. Give bank k the next s = floor(N/B) + 1[k < N mod B] consecutive flight indices. Before drawing any times for that bank, draw an ordered uniform sample of s distinct gate indices from 0 through G \u2212 1. Start each bank with all gates eligible again. Pair the sampled gates in draw order with the bank's flights in index order and its arrival offsets in sorted order. Immediately after computing each flight's departure, write an integer for every gate a under the key 'x_i_a', substituting the decimal indices for i and a. Write 1 for the sampled gate and 0 for all others.",
+          "basis": "assumed",
+          "evidence": "Uniformly planting distinct gates within each bank is a synthetic feasibility construction. The bank sizes, spacing and time bounds make the assignment feasible. The gate identities only determine the witness entries."
+        },
+        {
+          "field": "arrival_times",
+          "rule": "After sampling the bank's gates, start with all integer offsets from 0 through 54. Draw one offset per flight, successively without replacement. At each draw, a remaining offset t has probability proportional to 1 + min(t, 54 \u2212 t). Remove the selected offset before the next draw. After all draws for the bank, sort its offsets in ascending order. For each flight in index order, append 60 + 215k + its sorted offset as the arrival minute, then generate that flight's departure.",
+          "basis": "assumed",
+          "evidence": "The problem statement asks for arrivals spread over the day. The bank starts, offset weights, sampling without replacement and sorted allocation are synthetic schedule assumptions."
+        },
+        {
+          "field": "departure_times",
+          "rule": "Immediately after appending arrival_times[i], draw a discrete uniform integer from 30 through 120 inclusive and add it to arrival_times[i]. Store the resulting departure minute. Complete the witness entries for i before processing the next flight.",
+          "basis": "assumed",
+          "evidence": "The problem statement specifies the ground-time range. The uniform distribution is a generator assumption. Each visit receives both times directly, and the duration bound is enforced by the draw."
+        },
+        {
+          "field": "terminal.pier_positions, terminal.gate_piers",
+          "rule": "After scheduling all flights, set the two pier attachment positions to [20, 100] metres from check-in. For each gate index a in terminal order, set its zero-based pier index to a mod 2.",
+          "basis": "parameter",
+          "evidence": "num_flights and spare_gates determine the gate index range through G. The two positions and alternating pier assignment are fixed synthetic layout choices."
+        },
+        {
+          "field": "terminal.gate_depths",
+          "rule": "For each gate a in index order, take p = terminal.gate_piers[a]. Compute the bay length L = 450 / floor((G + 1 \u2212 p)/2) metres. Draw U uniformly on [0.25, 0.75] for that gate and store (floor(a/2) + U)L metres as its depth from the pier attachment.",
+          "basis": "assumed",
+          "evidence": "The 450-metre pier, equal bays on each pier and uniform placement within the middle half of each bay are synthetic geometry assumptions."
+        },
+        {
+          "field": "terminal.pedestrian_speeds, terminal.clearance_durations",
+          "rule": "After drawing every gate depth, draw three discrete uniform integers from 60 through 84 inclusive, in order, as pedestrian speeds in metres per minute. Then draw three discrete uniform integers from 10 through 20 inclusive, in order, as clearance-agent service durations in minutes. Each draw permits repeated values.",
+          "basis": "assumed",
+          "evidence": "The pedestrian and clearance-agent counts, speed range and uniform sampling laws are synthetic. The clearance-duration range implements the problem statement's buffer range."
+        },
+        {
+          "field": "gate_to_baggage_times, check_in_to_gate_times, gate_to_gate_times",
+          "rule": "Use the same three simulated pedestrians for every route. For a route of length d metres compute M(d) = ceil(1 + (d/v\u2080 + d/v\u2081 + d/v\u2082)/3), where v\u2080, v\u2081 and v\u2082 are terminal.pedestrian_speeds. Write D\u2090 for gate a's depth and P\u2090 for its pier attachment position. First compute baggage times in gate order as M(D\u2090 + 120 \u2212 P\u2090), using hall position 120 metres for baggage claim. Next compute check-in times as M(P\u2090 + D\u2090), using hall position zero for check-in. Finally compute every ordered gate pair (a,b) in row-major order. On the same pier use M(|D\u2090 \u2212 D\u1d66|). On different piers use M(D\u2090 + |P\u2090 \u2212 P\u1d66| + D\u1d66). The one-minute allowance precedes rounding and gives a same-gate walk of one minute.",
+          "basis": "assumed",
+          "evidence": "The paper describes estimating transfer times from agent-based simulation. The generator assumes the hall and pier geometry, the check-in and baggage claim positions, the reuse of three sampled pedestrian speeds, the arithmetic mean of their travel times, the one-minute allowance and upward rounding."
+        },
+        {
+          "field": "flight_loads",
+          "rule": "After computing the walking times, visit flights in schedule order. For each flight draw its inbound onboard count first and its outbound onboard count second. Each is a separate discrete uniform integer draw from 90 through 200 inclusive. Store the ordered pair as a two-element list.",
+          "basis": "assumed",
+          "evidence": "The problem statement supplies the upper passenger limit. The lower bound, uniform law and separate inbound and outbound draws are synthetic booking assumptions."
+        },
+        {
+          "field": "transfer_passengers",
+          "rule": "Start with an empty destination list for every origin, zero origin counts for every destination and zero links. Pair consecutive banks (0,1), (2,3) and so on. For each pair, uniformly shuffle a copy of the earlier bank, then uniformly shuffle a copy of the later bank. Call the shuffled lists L and R. For h = 0 through max(|L|,|R|) \u2212 1, append destination R[h mod |R|] to the list for origin L[h mod |L|], increment that destination's origin count and increment links. This cycles the shorter list and covers every flight. Set the target to round(80N/89), using nearest-integer rounding with ties to even. Keep all initial links even if they exceed the target. Only when links is below target, enumerate every ordered pair (i,j) in flight-index order, with i outermost. Compute w = departure_times[j] \u2212 arrival_times[i]. Keep candidates with i \u2260 j, 30 \u2264 w \u2264 390 minutes and j absent from i's destination list. For each qualifying candidate draw one exponential time with rate 1/w. Draw all times before sorting candidates by increasing time, then i, then j. Scan once in that order. Accept a pair only if i currently has fewer than three destinations and j currently has fewer than three origins. On acceptance append j, increment its origin count and increment links. Stop at the target or retain the achieved count when candidates run out. Initialize an N by N matrix to zero. Visit origins in index order and their destinations in insertion order, drawing a discrete uniform integer from 1 through 30 inclusive into each linked cell. All other entries stay zero.",
+          "basis": "assumed",
+          "evidence": "The target uses the paper's reported 80 transfer links among 89 preprocessed flights. The bank pairing, cyclic coverage, wait filter, exponential ordering, degree limits and passenger-count draws are synthetic. The wait filter and degree checks apply only when adding candidates after the initial pairing."
+        },
+        {
+          "field": "arriving_passengers, departing_passengers",
+          "rule": "After assigning all transfer counts, first compute arriving_passengers[i] = flight_loads[i][0] \u2212 \u03a3\u2c7c transfer_passengers[i][j] for every flight i. Then compute departing_passengers[j] = flight_loads[j][1] \u2212 \u03a3\u1d62 transfer_passengers[i][j] for every flight j. Store the integer residuals directly. Each row and column has at most three positive entries of at most 30 passengers, so the minimum onboard load of 90 covers the subtraction.",
+          "basis": "parameter",
+          "evidence": "flight_loads supplies the inbound and outbound totals. Row sums and column sums of transfer_passengers determine the two residuals."
+        },
+        {
+          "field": "buffer_time",
+          "rule": "When assembling the return object after bookings, take the maximum of the three previously drawn terminal.clearance_durations, each an independent discrete uniform integer from 10 through 20 inclusive. Use this single integer number of minutes for every gate.",
+          "basis": "assumed",
+          "evidence": "The problem statement specifies the buffer range. Using three clearance agents, sampling their durations independently and uniformly, and taking the longest duration as the airport-wide buffer are synthetic assumptions."
+        }
+      ],
+      "data_fidelity": null,
+      "level": {
+        "level": 1,
+        "reason": "Flights arrive in groups with random arrival offsets, turnaround times and passenger loads. Gate locations and sampled walking speeds give walking times, the schedule and the longest sampled clearance time decide which flights conflict, and the schedule guides the choice of transfer connections, whose random passenger counts, subtracted from the loads, leave the passengers who use baggage claim or check-in."
+      }
+    },
+    {
+      "id": "ising-spin-glass/cdd7531c2451",
+      "family_id": "ising-spin-glass",
+      "version": "cdd7531c2451",
+      "collection": "qubo",
+      "title": "Ising spin-glass ground state (one-dimensional chain with power-law interactions)",
+      "miplib_instance": null,
+      "description": "Find spins (binary x, one per site) maximizing a cut / minimizing the Ising energy sum J_ij s_i s_j; written as an unconstrained binary QP. QPLIB_5721 (ising2.5-300_5555): 300 spins on a ring, about 77% of pairs coupled. The benchmark instance QPLIB_5721 of Hans Mittelmann's Binary Non-Convex QPLIB benchmark is an instance of this problem; its data: Biq Mac 'ising' classes (from F. Liers): one-dimensional Ising chain instances ising2.5-n_seed and ising3.0-n_seed, n in {100,...,300}; nodes evenly spaced on a cycle, w_ij proportional to eps_ij / r_ij^sigma with eps_ij standard Gaussian (mean 0, variance 1), r_ij the Euclidean distance between nodes, sigma = 2.5 or 3.0 (weights scaled to integers). The sibling class is 2D/3D toroidal grids with standard Gaussian weights.",
+      "formulation_summary": "Choose one binary spin per site. Each unordered pair contributes its signed coupling weight exactly when its spins differ. QPLIB_5721 has 300 binary variables, 34,576 coupled pairs, zero square terms and zero constraints. The generator reproduces the ring geometry and fits the expected coupling density at that size. Its disorder realization is synthetic.",
+      "problem_class": "engineering",
+      "tags": [],
+      "created_utc": "2026-11-26T17:44:13.898712+00:00",
+      "workflow_version": "0.1.0",
+      "generator_sha256": "cdd7531c24512c85d7dcf617afdcf4752bdef48a4a79d12c7982cf2cef86ea46",
+      "model": "gpt-6.2-astra",
+      "review_model": null,
+      "parameter_schema": [
+        {
+          "name": "num_sites",
+          "type": "integer",
+          "role": "size",
+          "description": "Number of physical sites on the ring.",
+          "default": 1536,
+          "minimum": 12,
+          "maximum": 2400,
+          "adjustable": true
+        },
+        {
+          "name": "steeper_decay",
+          "type": "boolean",
+          "role": "data",
+          "description": "False selects the named benchmark exponent 2.5. True selects the sibling one-dimensional chain exponent 3.0.",
+          "default": false,
+          "adjustable": true
+        }
+      ],
+      "validated": {
+        "seeds": [
+          20261201,
+          20261202
+        ],
+        "profile": {
+          "num_sites": 300,
+          "steeper_decay": false
+        },
+        "usefulness": "passed",
+        "tiers": {
+          "trivial": 1,
+          "easy": 1
+        },
+        "diversity": "ok",
+        "fidelity": null,
+        "crosscheck": "agree",
+        "dimensions": [
+          {
+            "variables": 300,
+            "constraints": 0,
+            "nonzeros": 0,
+            "integer_variables": 300,
+            "quadratic_nonzeros": 34476
+          }
+        ]
+      },
+      "difficulty_curve": null,
+      "definition": {
+        "url": "https://biqmac.aau.at/biqmaclib.pdf",
+        "relation": "submitter",
+        "title": "Biq Mac Library - A collection of Max-Cut and quadratic 0-1 programming instances of medium size",
+        "authors": [
+          "Angelika Wiegele"
+        ],
+        "year": 2007
+      },
+      "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+      "data_rules": [
+        {
+          "field": "num_sites",
+          "rule": "Convert the profile parameter num_sites to an integer and return the result as n.",
+          "basis": "parameter",
+          "evidence": "The input is num_sites. The generator uses the converted value for all site and pair indexing."
+        },
+        {
+          "field": "sigma",
+          "rule": "Set \u03c3 to 3.0 when steeper_decay is true and to 2.5 otherwise.",
+          "basis": "parameter",
+          "evidence": "The problem statement specifies both exponents. The parameter steeper_decay selects between them deterministically."
+        },
+        {
+          "field": "sites",
+          "rule": "List the integers from 1 through n inclusive in ascending cyclic order. The corresponding ring angle for site i is 2\u03c0(i\u22121)/n. The returned list contains only the integer identifiers.",
+          "basis": "parameter",
+          "evidence": "The field num_sites determines the full range. The problem statement specifies evenly spaced sites on a cycle."
+        },
+        {
+          "field": "feasibility_witness",
+          "rule": "Before initializing the random generator, create one key named x_i for each identifier i in sites, substituting the decimal identifier for i. Assign integer 0 to every key. This gives the all-minus-one spin assignment and constrains no generated field.",
+          "basis": "parameter",
+          "evidence": "The keys depend only on sites, and every value is fixed at 0. Every binary assignment is feasible in the requested unconstrained problem. The generator makes no optimality claim for this witness."
+        },
+        {
+          "field": "coupling_scale",
+          "rule": "Use the fixed calibration ring with N = 300 and exponent 2.5 for every profile. Compute u = sin(\u03c0/N), then p_d = (sin(\u03c0d/N)/u)^2.5 for d = 0 through N/2. For each d \u2265 1, set t_d = p_d/(2\u221a2). Give each separation multiplicity c_d = N except the diameter d = N/2, whose multiplicity is N/2. Start with L = 0 and H = 4p_(N/2). For exactly 64 iterations, take S = (L+H)/2 and compute E = \u03a3_d c_d erfc(t_d/S) over the positive separations using math.fsum. If E < 34576, set L = S. Otherwise set H = S. Return (L+H)/2 after the last update.",
+          "basis": "assumed",
+          "evidence": "QPLIB_5721 reports 34576 quadratic objective terms and zero square terms. Using that count as the expected number of nonzero rounded Gaussian couplings is the generator's assumption. The fixed reference ring, bisection procedure, and reuse of the resulting scale for every num_sites and steeper_decay setting are implementation choices. https://qplib.zib.de/QPLIB_5721.html"
+        },
+        {
+          "field": "disorder",
+          "rule": "Initialize one Python random.Random stream with seed after constructing the witness and before computing coupling_scale. The scale and distance computations consume no draws. Visit i in sites order. Draw a full row of n\u2212i successive standard Gaussian amplitudes with gauss(0.0, 1.0), append that row to disorder, then process its couplings before drawing the next row. Within a row, amplitude \u03b5_ij occupies disorder[i\u22121][j\u2212i\u22121] for j = i+1 through n. Retain every draw, including those whose coupling rounds to zero. The last row is empty.",
+          "basis": "assumed",
+          "evidence": "The problem statement specifies standard Gaussian amplitudes for the chain. The source excerpts identify the chain family but do not state its Gaussian sampling procedure. The seeded Python stream, pair order, and retention of all amplitudes are implementation choices for the synthetic realization."
+        },
+        {
+          "field": "couplings",
+          "rule": "Before drawing disorder, compute u = sin(\u03c0/n) and tabulate P_d = (sin(\u03c0d/n)/u)^\u03c3 for integer d from 0 through floor(n/2), using the current num_sites and sigma. Start with an empty coupling list. After drawing each disorder row i, visit its amplitudes in ascending j order. For each pair, set g = j\u2212i, d = min(g,n\u2212g), and v = coupling_scale \u00d7 (\u03b5_ij/P_d), dividing before multiplying. Set a = |v| and k = floor(a). Increase k by 1 exactly when a\u2212k \u2265 0.5, then assign w = \u2212k if v < 0 and w = k otherwise. Append [i,j,w] exactly when w is nonzero. The result lists each retained pair once in lexicographic order. Omitted pairs have weight zero.",
+          "basis": "parameter",
+          "evidence": "Given num_sites, sites, sigma, coupling_scale, and disorder, every record is deterministic. The problem statement specifies inverse-power Euclidean interactions on a ring and integer weights. The generator measures chords in nearest-neighbor units, rounds half-integers away from zero, and filters rounded zeros."
+        }
+      ],
+      "data_fidelity": null,
+      "level": {
+        "level": 1,
+        "reason": "Sites are evenly spaced on a ring. Each pair's weight is a scaled standard Gaussian draw divided by the chord distance to the chosen power, rounded to an integer, and only pairs with a nonzero weight enter the model."
+      }
+    },
+    {
+      "id": "ising-spin-glass-torus/de4db7a93ca9",
+      "family_id": "ising-spin-glass-torus",
+      "version": "de4db7a93ca9",
+      "collection": "qubo",
+      "title": "Ising spin-glass ground state on a 2D toroidal grid",
+      "miplib_instance": null,
+      "description": "Unconstrained binary QP (max-cut form) of an Ising spin glass on a 20x20 toroidal grid (400 spins, nearest-neighbour couplings). Grid variant of the Ising family. The benchmark instance QPLIB_5755 of Hans Mittelmann's Binary Non-Convex QPLIB benchmark is an instance of this problem; its data: Biq Mac t2g class (from F. Liers): n x n toroidal grid, n in {10,15,20}, couplings drawn from a Gaussian distribution with mean 0 and variance 1, three seeds per size.",
+      "formulation_summary": "Assign one binary label to each site. A bond contributes its signed weight exactly once when its endpoint labels differ. The default 20 \u00d7 20 torus has 400 binary variables, 800 distinct nearest-neighbour products and zero constraints. With physical spins s_i = 2x_i \u2212 1, the cut indicator is (1 \u2212 s_i s_j)/2, so maximizing the cut also minimizes the spin energy \u2211_e w_e s_i s_j.",
+      "problem_class": "engineering",
+      "tags": [],
+      "created_utc": "2026-11-26T18:57:17.397362+00:00",
+      "workflow_version": "0.1.0",
+      "generator_sha256": "de4db7a93ca9fd7c6f50dcbaede1d05540ab7d2c332106d88937d7ddca743cd0",
+      "model": "gpt-6.2-astra",
+      "review_model": null,
+      "parameter_schema": [
+        {
+          "name": "side_length",
+          "type": "integer",
+          "role": "size",
+          "description": "Sites per side. The minimum gives four distinct neighbours per site and nine sites overall. The maximum gives 25,600 sites and 51,200 undirected bonds.",
+          "default": 27,
+          "minimum": 3,
+          "maximum": 160,
+          "adjustable": true
+        }
+      ],
+      "validated": {
+        "seeds": [
+          20261201,
+          20261202
+        ],
+        "profile": {
+          "side_length": 20
+        },
+        "usefulness": "passed",
+        "tiers": {
+          "easy": 2
+        },
+        "diversity": "ok",
+        "fidelity": null,
+        "crosscheck": "agree",
+        "dimensions": [
+          {
+            "variables": 400,
+            "constraints": 0,
+            "nonzeros": 0,
+            "integer_variables": 400,
+            "quadratic_nonzeros": 800
+          }
+        ]
+      },
+      "difficulty_curve": null,
+      "definition": {
+        "url": "https://biqmac.aau.at/biqmaclib.pdf",
+        "relation": "submitter",
+        "title": "Biq Mac Library - A collection of Max-Cut and quadratic 0-1 programming instances of medium size",
+        "authors": [
+          "Angelika Wiegele"
+        ],
+        "year": 2007
+      },
+      "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+      "data_rules": [
+        {
+          "field": "side_length",
+          "rule": "Convert the required profile value named side_length to an integer n and return n. The generator does not check the schema bounds, clamp n, or supply a fallback.",
+          "basis": "parameter",
+          "evidence": "The side_length parameter supplies n directly."
+        },
+        {
+          "field": "spin_sites",
+          "rule": "After initializing a local random generator with seed, list the integers from 1 through n\u00b2 in ascending order. At zero-based row r and column c, the site identifier is 1 + r\u00b7n + c.",
+          "basis": "parameter",
+          "evidence": "side_length determines the number and order of identifiers. Creating spin_sites consumes no random draws."
+        },
+        {
+          "field": "bonds",
+          "rule": "Start with an empty list. Visit each identifier i in spin_sites order. Divide i \u2212 1 by n to obtain quotient r and remainder c. Append the rightward pair [i, spin_sites[r\u00b7n + ((c + 1) mod n)]], then the downward pair [i, spin_sites[((r + 1) mod n)\u00b7n + c]]. Both lookups use zero-based positions. This gives 2n\u00b2 undirected bonds in traversal order, including those that wrap across the last column or row. The generator neither sorts endpoints nor filters pairs.",
+          "basis": "parameter",
+          "evidence": "side_length supplies the row width and wraparound modulus. spin_sites supplies the traversal order and both endpoint identifiers."
+        },
+        {
+          "field": "bond_weights",
+          "rule": "The source specifies the Gaussian form. For the synthetic instances, the problem statement specifies mean 0.0 and variance 1.0, giving standard deviation 1.0. The generator initializes a local Python random.Random with seed before constructing spin_sites and bonds. Once bonds is complete, it traverses the list in order, calls gauss(0.0, 1.0) once per bond, and stores each signed float at the same position as its bond. Using successive draws as independent couplings and storing them directly are synthetic implementation choices. Every draw is retained without rounding, rescaling, clipping, filtering, repair, resampling, or fallback.",
+          "basis": "source",
+          "evidence": "\"two-dimensional toroidal grid graphs with gaussian distributed weights\" https://biqmac.aau.at/biqmaclib.html"
+        },
+        {
+          "field": "feasibility_witness",
+          "rule": "After drawing all weights, visit each identifier i in spin_sites order and assign the constant binary label 0 to the dictionary key formed by appending the decimal identifier to 'x_'. This assignment places every site on the same side and has cut weight zero for every draw. It constrains no generated field and fixes no model variable.",
+          "basis": "parameter",
+          "evidence": "spin_sites determines every witness key. Each value is the literal 0, independent of bonds, bond_weights, and seed."
+        }
+      ],
+      "data_fidelity": null,
+      "level": {
+        "level": 2,
+        "reason": "The grid size fixes the sites and bonds: each site connects to its right and lower neighbours, wrapping around the edges, and each bond has an independent Gaussian weight with mean zero and variance one."
+      }
+    },
+    {
+      "id": "max-2-sat-qubo/a064de9a670b",
+      "family_id": "max-2-sat-qubo",
+      "version": "a064de9a670b",
+      "collection": "qubo",
+      "title": "Maximum 2-satisfiability as a QUBO (Glover-Kochenberger-Du)",
+      "miplib_instance": null,
+      "description": "Given m clauses of two literals each over n Boolean variables, choose truth values that satisfy the most clauses. Glover, Kochenberger and Du write each clause as a quadratic penalty in the binary variables that is 1 exactly when the clause is unsatisfied (for x_i or x_j: (1 - x_i)(1 - x_j); a negated literal uses its complement 1 - x), so minimizing the sum of the clause penalties is a QUBO whose optimum is the fewest unsatisfied clauses. Data: Random Max-2-SAT formulas as Coppersmith, Gamarnik, Hajiaghayi and Sorkin study them: each clause picks two distinct variables uniformly at random and negates each with probability 1/2; the clause density m/n sets how many clauses stay unsatisfied (above density 1 a positive number does, with high probability).",
+      "formulation_summary": "Choose one truth value for each of the n variables and use it throughout the formula. Each clause occurrence contributes one unit exactly when both of its literals are false. The minimum objective value U* counts unsatisfied occurrences, so the maximum number satisfied is m \u2212 U*.",
+      "problem_class": "logic",
+      "tags": [],
+      "created_utc": "2026-12-03T01:22:37.509504+00:00",
+      "workflow_version": "0.1.0",
+      "generator_sha256": "a064de9a670b76a3307ca8a31298d7c6ee30f9581fc73c73fb61ae74cf73457d",
+      "model": "gpt-6.2-astra",
+      "review_model": null,
+      "parameter_schema": [
+        {
+          "name": "clause_density",
+          "type": "number",
+          "role": "difficulty",
+          "description": "Requested clauses per variable, c. The range spans both sides of the random 2-SAT threshold at c = 1.",
+          "default": 8,
+          "minimum": 0.5,
+          "maximum": 8.0,
+          "adjustable": true
+        },
+        {
+          "name": "num_variables",
+          "type": "integer",
+          "role": "size",
+          "description": "Number of Boolean variables available for clause sampling and truth assignment.",
+          "default": 96,
+          "minimum": 2,
+          "maximum": 2048,
+          "adjustable": true
+        }
+      ],
+      "validated": {
+        "seeds": [
+          20261201,
+          20261202
+        ],
+        "profile": {
+          "clause_density": 4.0,
+          "num_variables": 256
+        },
+        "usefulness": "passed",
+        "tiers": {
+          "hard": 2
+        },
+        "diversity": "near_duplicates",
+        "fidelity": null,
+        "crosscheck": "agree",
+        "dimensions": [
+          {
+            "variables": 256,
+            "constraints": 0,
+            "nonzeros": 0,
+            "integer_variables": 256,
+            "quadratic_nonzeros": 1208
+          }
+        ]
+      },
+      "difficulty_curve": null,
+      "definition": {
+        "url": "https://arxiv.org/pdf/1811.11538",
+        "relation": "other",
+        "title": "Quantum Bridge Analytics I: A Tutorial on Formulating and Using QUBO Models",
+        "authors": [
+          "Fred Glover",
+          "Gary Kochenberger",
+          "Yu Du"
+        ],
+        "year": 2019
+      },
+      "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+      "data_rules": [
+        {
+          "field": "num_variables",
+          "rule": "Convert profile['num_variables'] to an integer n and return n. The count includes every identifier from 1 through n, even if it appears in no clause.",
+          "basis": "parameter",
+          "evidence": "The num_variables parameter supplies n directly."
+        },
+        {
+          "field": "num_clauses",
+          "rule": "Multiply n by the clause_density parameter and take the floor. Return m = \u230an \u00d7 clause_density\u230b as the number of clause occurrences, counting repetitions.",
+          "basis": "source",
+          "evidence": "\"consisting of n variables and \u230acn\u230b random\nclauses\" https://arxiv.org/pdf/math/0306047"
+        },
+        {
+          "field": "feasibility_witness",
+          "rule": "After computing m, initialize a local pseudorandom generator with seed and define the identifiers as 1 through n inclusive. Before drawing any clause, create one dictionary entry for each identifier i, with key 'x_' followed by the decimal representation of i and integer value 0. This all-false assignment is feasible for the binary QUBO and constrains no clause draw.",
+          "basis": "parameter",
+          "evidence": "The num_variables field determines every witness key. The generator assigns the literal constant 0 to every key, independently of seed and clause_density."
+        },
+        {
+          "field": "clauses",
+          "rule": "Start with an empty list. For each of the m occurrences, use the seeded generator to sample two distinct identifiers uniformly without replacement from 1 through n. Sort them in increasing order. For the smaller identifier and then the larger, draw a fresh independent fair bit. For identifier i, store \u2212i if the bit is 1 and +i if it is 0. Append the signed pair immediately. Each occurrence starts from the full identifier range, so draws across occurrences are independent with replacement. Each of the four sign combinations on each unordered pair of distinct identifiers has probability 1/(4 \u00d7 binom(n, 2)) per draw. A clause repeating an identifier has probability zero. Keep every occurrence in draw order, including exact duplicates.",
+          "basis": "assumed",
+          "evidence": "The problem statement specifies the clause set as all four sign combinations on every unordered pair of distinct variables. This choice is recorded as an assumption for source attribution because the source passage establishes only the sampling rule over the clause set: \"choosing m clauses uniformly at random, with replacement\" https://arxiv.org/pdf/math/0306047"
+        }
+      ],
+      "data_fidelity": null,
+      "level": {
+        "level": 2,
+        "reason": "The number of clauses is the number of variables times the clause density, rounded down. Each clause has a pair of distinct variables drawn uniformly at random and a fair coin flip for each negation, independently of the other clauses, so clauses can repeat."
+      }
+    },
+    {
+      "id": "max-3-sat-qubo/cc6b6748d1de",
+      "family_id": "max-3-sat-qubo",
+      "version": "cc6b6748d1de",
+      "collection": "qubo",
+      "title": "Maximum 3-satisfiability as a QUBO (N\u00fc\u00dflein et al.)",
+      "miplib_instance": null,
+      "description": "Given a 3-SAT formula with n Boolean variables and m clauses of three literals, find a truth assignment that satisfies the most clauses. N\u00fc\u00dflein, Zielinski, Gabor, Linnhoff-Popien and Feld (Solving (Max) 3-SAT via quadratic unconstrained binary optimization, 2023, Section 4.1, Algorithm 1) build the QUBO N\u00fc\u00dflein_2n+m with two binary variables per Boolean variable v_j (x_2j = 1 for v_j true, x_2j+1 = 1 for v_j false), ordered as the literal list L = (v_0, not v_0, ..., v_n-1, not v_n-1), and one binary variable per clause. With R(L_i) the number of clauses containing literal L_i and R(L_i, L_i') the number containing both, the upper-triangular matrix Q has Q_ii = -R(L_i) for literal variables, Q_ii = 2 for clause variables, Q_2j,2j+1 = m + 1 between the two literals of a variable, Q_ii' = R(L_i, L_i') for other literal pairs, and Q_ic = -1 between literal L_i and every clause c containing it; the minimum energy is minus the largest number of satisfiable clauses. Section 3 recalls the Chancellor (n + m variables) and Choi (3m variables) encodings. The model uses the binary variables alone, with no other variables and no constraints, every penalty in the objective. As the QP contract requires, the quadratic objective is set with set_nonlinear_objective; the objective variable and the epigraph row that this recipe adds only carry the objective, which the harness reads back as the quadratic form in the binaries, and are not variables or constraints of the QUBO. Data: Random 3-SAT formulas: each clause picks three distinct variables uniformly at random and negates each with probability 1/2; the paper uses ceil(4.2 n) clauses for n variables, the critical ratio m/n near 4.2 where 3-SAT is hardest; above it most formulas are unsatisfiable, so the maximum falls below m; n from 50 to a few hundred.",
+      "formulation_summary": "Use Section 4.1, Algorithm 1. For n Boolean variables and m three-literal clauses, the QUBO has 2n literal bits and m clause auxiliary bits. Its minimum energy equals the negative of the maximum number of satisfied clauses. For a clause with t selected literals and auxiliary bit a, the clause contributes \u2212t + t(t\u22121)/2 + (2\u2212t)a. Minimizing over a gives 0 when t=0 and \u22121 when t is 1, 2 or 3. Selecting both signs of any variable adds m+1, which exceeds the maximum possible reward of m from all clauses combined.",
+      "problem_class": "logic",
+      "tags": [],
+      "created_utc": "2026-12-04T01:00:05.180747+00:00",
+      "workflow_version": "0.1.0",
+      "generator_sha256": "cc6b6748d1dee415be84db8984d95eeb0ebacc4693bf38037a8e38ca497da87b",
+      "model": "gpt-6.2-astra",
+      "review_model": null,
+      "parameter_schema": [
+        {
+          "name": "num_variables",
+          "type": "integer",
+          "role": "size",
+          "description": "Number of Boolean variables from which clauses are drawn. Three is the smallest size admitting a clause on three distinct variables.",
+          "default": 34,
+          "minimum": 3,
+          "maximum": 400,
+          "adjustable": true
+        }
+      ],
+      "validated": {
+        "seeds": [
+          20261201,
+          20261202
+        ],
+        "profile": {
+          "num_variables": 50
+        },
+        "usefulness": "passed",
+        "tiers": {
+          "medium": 1,
+          "hard": 1
+        },
+        "diversity": "ok",
+        "fidelity": null,
+        "crosscheck": "agree",
+        "dimensions": [
+          {
+            "variables": 310,
+            "constraints": 0,
+            "nonzeros": 0,
+            "integer_variables": 310,
+            "quadratic_nonzeros": 1253
+          }
+        ]
+      },
+      "difficulty_curve": null,
+      "definition": {
+        "url": "https://arxiv.org/pdf/2302.03536",
+        "relation": "cited",
+        "title": "Solving (Max) 3-SAT via Quadratic Unconstrained Binary Optimization",
+        "authors": [
+          "Jonas N\u00fc\u00dflein",
+          "Sebastian Zielinski",
+          "Thomas Gabor",
+          "Claudia Linnhoff-Popien",
+          "Sebastian Feld"
+        ],
+        "year": 2023
+      },
+      "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+      "data_rules": [
+        {
+          "field": "num_variables",
+          "rule": "After initializing a local Python random generator with seed, convert the profile parameter num_variables to an integer n and return n. This conversion consumes no random draw.",
+          "basis": "parameter",
+          "evidence": "The value comes directly from the profile parameter num_variables."
+        },
+        {
+          "field": "num_clauses",
+          "rule": "From n = num_variables, compute m = \u230a(21n + 4)/5\u230b using integer division. This equals \u23084.2n\u2309 and sets the number of entries generated for clauses.",
+          "basis": "source",
+          "evidence": "\"We then created random formulas with \u23084.2V\u2309 clauses.\" https://arxiv.org/pdf/2302.03536"
+        },
+        {
+          "field": "clauses",
+          "rule": "Start with an empty list. For each of the num_clauses entries, use the same seeded generator to draw an ordered triple of distinct variable indices uniformly without replacement from 0 through num_variables \u2212 1. Then, in sampled order, draw one independent fair bit b for each index j and store the literal ID 2j + b. A bit of 0 denotes the positive literal and a bit of 1 denotes its negation. Append the three IDs in that order. Each new clause draws from the full index range again. Repeated clauses are retained and counted separately.",
+          "basis": "assumed",
+          "evidence": "The problem statement specifies uniform sampling of three distinct variables and independent negation with probability 1/2. The paper supplies the random-formula clause count. The generator implements the requested synthetic draws with Python's sample and getrandbits, preserving draw order."
+        },
+        {
+          "field": "feasibility_witness",
+          "rule": "After generating clauses, create a dictionary with key x_i for every integer i from 0 through 2 \u00d7 num_variables + num_clauses \u2212 1 and set every value to the integer 0. The first 2 \u00d7 num_variables entries cover the literal bits and the remaining num_clauses entries cover the clause bits.",
+          "basis": "parameter",
+          "evidence": "The fields num_variables and num_clauses determine the key range. Every value is the constant 0."
+        }
+      ],
+      "data_fidelity": null,
+      "level": {
+        "level": 2,
+        "reason": "For n variables there are \u23084.2n\u2309 clauses, each over three distinct variables drawn uniformly, with each literal negated independently with probability one half. The QUBO coefficients follow from the clause count and which literals occur together or separately in the formula."
+      }
+    },
+    {
+      "id": "min-vertex-cover-qubo/efc2b05d9166",
+      "family_id": "min-vertex-cover-qubo",
+      "version": "efc2b05d9166",
+      "collection": "qubo",
+      "title": "Minimum vertex cover as a QUBO (Lucas; Glover-Kochenberger-Du)",
+      "miplib_instance": null,
+      "description": "Given a graph with vertex weights w_i, choose vertices of least total weight such that every edge has at least one chosen endpoint. The QUBO minimizes sum_i w_i x_i + P sum_{(i,j) in E} (1 - x_i - x_j + x_i x_j), where the penalty P exceeds every vertex weight, so that every optimum is a cover (Glover, Kochenberger and Du; Lucas). Data: Random graphs G(n, p) and random geometric graphs with unit weights or integer weights drawn uniformly.",
+      "formulation_summary": "Use one binary decision per vertex. The product (1 \u2212 x_i)(1 \u2212 x_j) equals 1 exactly when edge [i,j] is uncovered. If an unselected vertex i touches k \u2265 1 uncovered edges, selecting it changes the objective by w_i \u2212 kP < 0. Every optimum therefore covers every edge. On every cover the penalty vanishes, so the QUBO and minimum-weight vertex cover have the same optimal selections and value.",
+      "problem_class": "graphs",
+      "tags": [],
+      "created_utc": "2026-12-03T01:50:32.769321+00:00",
+      "workflow_version": "0.1.0",
+      "generator_sha256": "efc2b05d9166ceb1bd9f36d44a1b5ec7738f90515fd7a61ec9b9cbd6d9a814d6",
+      "model": "gpt-6.2-astra",
+      "review_model": null,
+      "parameter_schema": [
+        {
+          "name": "edge_probability",
+          "type": "number",
+          "role": "difficulty",
+          "description": "Probability of including each unordered vertex pair in G(n,p). Increasing it raises the expected number of edges to cover. Applies only when geometric is false.",
+          "default": 0.155,
+          "minimum": 0.01,
+          "maximum": 0.5,
+          "adjustable": true
+        },
+        {
+          "name": "geometric",
+          "type": "boolean",
+          "role": "data",
+          "description": "True selects a random geometric graph in the unit square. False selects G(n,p).",
+          "default": false,
+          "adjustable": true
+        },
+        {
+          "name": "num_vertices",
+          "type": "integer",
+          "role": "size",
+          "description": "Number of vertices in the graph.",
+          "default": 104,
+          "minimum": 1,
+          "maximum": 1280,
+          "adjustable": true
+        },
+        {
+          "name": "radius",
+          "type": "number",
+          "role": "difficulty",
+          "description": "Maximum Euclidean distance for a geometric edge, in unit-square length units. Increasing it adds coverage requirements for a fixed point set. Applies only when geometric is true.",
+          "default": 0.18,
+          "minimum": 0.02,
+          "maximum": 0.5,
+          "adjustable": true
+        },
+        {
+          "name": "weight_max",
+          "type": "integer",
+          "role": "data",
+          "description": "Inclusive upper bound on the discrete uniform vertex weight. A value of 1 gives unit weights.",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 100,
+          "adjustable": true
+        }
+      ],
+      "validated": {
+        "seeds": [
+          20261201,
+          20261202
+        ],
+        "profile": {
+          "edge_probability": 0.1,
+          "geometric": false,
+          "num_vertices": 160,
+          "radius": 0.18,
+          "weight_max": 1
+        },
+        "usefulness": "passed",
+        "tiers": {
+          "hard": 2
+        },
+        "diversity": "ok",
+        "fidelity": null,
+        "crosscheck": "agree",
+        "dimensions": [
+          {
+            "variables": 160,
+            "constraints": 0,
+            "nonzeros": 0,
+            "integer_variables": 160,
+            "quadratic_nonzeros": 1270
+          }
+        ]
+      },
+      "difficulty_curve": null,
+      "definition": {
+        "url": "https://arxiv.org/pdf/1811.11538",
+        "relation": "problem_class",
+        "title": "Quantum Bridge Analytics I: A Tutorial on Formulating and Using QUBO Models",
+        "authors": [
+          "Fred Glover",
+          "Gary Kochenberger",
+          "Yu Du"
+        ],
+        "year": 2019
+      },
+      "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+      "data_rules": [
+        {
+          "field": "num_vertices",
+          "rule": "Convert num_vertices to an integer n and return n. Vertex identifiers run from 0 through n \u2212 1, including vertices that receive no edges.",
+          "basis": "parameter",
+          "evidence": "generate_data lines 22 and 30 compute this field from num_vertices."
+        },
+        {
+          "field": "graph_parameters",
+          "rule": "Copy geometric as supplied, then convert edge_probability and radius to floats. Return all three under their original names for either graph family.",
+          "basis": "parameter",
+          "evidence": "generate_data lines 24\u201331 use geometric, edge_probability and radius directly."
+        },
+        {
+          "field": "feasibility_witness",
+          "rule": "Before generating the graph, create one key named x_i for each vertex identifier i, substituting the decimal identifier for i. Assign the integer 1 to every key. This selects every vertex, so every generated edge has a selected endpoint. The witness constrains no positions, edges, weights or penalty values.",
+          "basis": "parameter",
+          "evidence": "generate_data line 32 constructs the mapping from num_vertices and the constant 1. Lines 34\u201351 generate the remaining fields without consulting the mapping."
+        },
+        {
+          "field": "vertex_positions",
+          "rule": "When geometric is true, visit vertices in identifier order. For each vertex, take two successive uniform pseudorandom draws from [0, 1), first x and then y, and store [x, y] at that vertex's index. Keep the coordinates as drawn. When geometric is false, omit the field and consume no coordinate draws.",
+          "basis": "assumed",
+          "evidence": "The problem statement specifies a geometric graph in the unit square. The source excerpts give no coordinate sampling law. generate_data lines 34\u201336 implement the synthetic uniform draws and coordinate order."
+        },
+        {
+          "field": "edges",
+          "rule": "In either family, visit i in increasing vertex order and j in increasing order from i + 1 through num_vertices \u2212 1. When geometric is true, first square radius. For each pair, compute dx = x_i \u2212 x_j and dy = y_i \u2212 y_j from vertex_positions. Append [i, j] exactly when dx\u00b2 + dy\u00b2 \u2264 radius\u00b2, with no further draw. When geometric is false, take one fresh uniform pseudorandom draw U from [0, 1) per pair and include [i, j] exactly when U < edge_probability. Return the retained pairs in visitation order. Each undirected edge occurs once, self-loops are excluded, and an empty list is retained.",
+          "basis": "assumed",
+          "evidence": "The problem statement asks for G(n,p) and radius-based geometric graphs. The source excerpts give no graph sampling rule. generate_data lines 34\u201349 implement the synthetic pair trials using edge_probability or the deterministic cutoff using vertex_positions and radius."
+        },
+        {
+          "field": "vertex_weights",
+          "rule": "Convert weight_max to an integer before graph generation. After storing edges, continue with the same random generator. In vertex identifier order, draw one discrete uniform integer from 1 through the converted weight_max, inclusive, and store it at that vertex's index. The draw is called even when the interval contains only 1.",
+          "basis": "assumed",
+          "evidence": "The problem statement asks for unit weights or uniformly drawn integer weights. The source excerpts give no vertex-weight sampling law. generate_data lines 23 and 49\u201350 implement the conversion, draw order and inclusive bounds."
+        },
+        {
+          "field": "penalty",
+          "rule": "Take the maximum of the realized vertex_weights and add exactly 1. Return this integer as the cost per uncovered edge, including when edges is empty.",
+          "basis": "assumed",
+          "evidence": "The problem statement requires the penalty to exceed every vertex weight. generate_data line 51 chooses the smallest integer satisfying that requirement for the sampled vertex_weights. Neither a parameter nor a source excerpt specifies the unit increment."
+        }
+      ],
+      "data_fidelity": null,
+      "level": {
+        "level": 2,
+        "reason": "The graph either joins each pair of vertices independently with the same probability or places vertices uniformly in the unit square and joins pairs within the chosen radius. Vertex weights are all one or uniform integers from one to the chosen maximum, and the penalty for an uncovered edge is one more than the largest weight."
+      }
+    },
+    {
+      "id": "modularity-community-detection-qubo/84523601f425",
+      "family_id": "modularity-community-detection-qubo",
+      "version": "84523601f425",
+      "collection": "qubo",
+      "title": "Network community detection by modularity maximization as a QUBO (Negre-Ushijima-Mwesigwa-Mniszewski)",
+      "miplib_instance": null,
+      "description": "Partition the nodes of a weighted graph into communities whose internal connections are denser than expected at random, maximizing Newman's modularity. With adjacency matrix A, degrees g_i and 2m = sum_i g_i, the modularity matrix is B = A - g g^T / (2m) (3)-(4). Negre, Ushijima-Mwesigwa and Mniszewski (Detecting multiple communities using quantum annealing on the D-Wave system, PLOS ONE, 2020, Section 2) write the modularity of a split into two communities as (1/(4m)) s^T B s = (1/m) x^T B x with x = (s + 1)/2 (Eqs 5 and 6), and for at most k communities use binary x_ij (node i in community j) grouped in one-hot super-nodes: the modularity sum_j x_j^T B x_j (10) with the constraint sum_j x_ij = 1 for every node (9) moved into the objective as a quadratic penalty, giving the QUBO (12) with a block-diagonal modularity matrix and a penalty constant gamma tuned per graph. The model uses the binary variables alone, with no other variables and no constraints, every penalty in the objective. As the QP contract requires, the quadratic objective is set with set_nonlinear_objective; the objective variable and the epigraph row that this recipe adds only carry the objective, which the harness reads back as the quadratic form in the binaries, and are not variables or constraints of the QUBO. Data: Their benchmark networks (Section 3): the Zachary karate club (34 nodes, 78 edges, best modularity 0.4198 with 4 communities), Dolphins (62 nodes), LesMiserables, PoliticalBooks, Jazz and Elegans; k from 2 up to the number of nodes per super-node. Instances: these networks or synthetic graphs with planted communities (stochastic block models with 2 to 8 blocks of 10 to 60 nodes and within and between block edge probabilities), k = 2 to 8, gamma above the largest modularity gain of moving one node.",
+      "formulation_summary": "Assign each node one of k available community labels. The QUBO rewards within-community edge weight above the degree-based expectation and subtracts a squared penalty for each node whose membership count differs from one. Community sizes are unrestricted and labels may be unused. The same n\u00d7k encoding applies for every k, including k=2.",
+      "problem_class": "graphs",
+      "tags": [],
+      "created_utc": "2026-12-04T13:01:07.623311+00:00",
+      "workflow_version": "0.1.0",
+      "generator_sha256": "84523601f4258d3b16909ad489187ce10ba53a6c5918b652759ec64912c3ffe6",
+      "model": "gpt-6.2-astra",
+      "review_model": null,
+      "parameter_schema": [
+        {
+          "name": "max_communities",
+          "type": "integer",
+          "role": "difficulty",
+          "description": "Upper bound on occupied labels. Increasing it permits finer partitions and adds one membership bit per node for each additional label.",
+          "default": 4,
+          "minimum": 2,
+          "maximum": 8,
+          "adjustable": true
+        },
+        {
+          "name": "mixing_ratio",
+          "type": "number",
+          "role": "difficulty",
+          "description": "Ratio of between-group to within-group friendship probability. Increasing it weakens the planted group signal at a fixed expected edge count.",
+          "default": 0.8,
+          "minimum": 0.1,
+          "maximum": 0.8,
+          "adjustable": true
+        },
+        {
+          "name": "num_nodes",
+          "type": "integer",
+          "role": "size",
+          "description": "Number of members in the synthetic social network.",
+          "default": 20,
+          "minimum": 20,
+          "maximum": 480,
+          "adjustable": true
+        }
+      ],
+      "validated": {
+        "seeds": [
+          20261201,
+          20261202
+        ],
+        "profile": {
+          "max_communities": 4,
+          "mixing_ratio": 0.3,
+          "num_nodes": 34
+        },
+        "usefulness": "passed",
+        "tiers": {
+          "hard": 2
+        },
+        "diversity": "near_duplicates",
+        "fidelity": null,
+        "crosscheck": "agree",
+        "dimensions": [
+          {
+            "variables": 136,
+            "constraints": 0,
+            "nonzeros": 0,
+            "integer_variables": 136,
+            "quadratic_nonzeros": 2584
+          }
+        ]
+      },
+      "difficulty_curve": null,
+      "definition": {
+        "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0227538&type=printable",
+        "relation": "other",
+        "title": "Detecting multiple communities using quantum annealing on the D-Wave system",
+        "authors": [
+          "Christian F. A. Negre",
+          "Hayato Ushijima-Mwesigwa",
+          "Susan M. Mniszewski"
+        ],
+        "year": 2020
+      },
+      "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+      "data_rules": [
+        {
+          "field": "num_nodes",
+          "rule": "Convert the profile parameter num_nodes to an integer n and return n. Nodes are numbered 1 through n.",
+          "basis": "parameter",
+          "evidence": "The input is num_nodes. The generator applies integer conversion before constructing any node-indexed field."
+        },
+        {
+          "field": "max_communities",
+          "rule": "Convert the profile parameter max_communities to an integer k and return k. The available membership labels are numbered 1 through k.",
+          "basis": "parameter",
+          "evidence": "The input is max_communities. It sets the number of labels in feasibility_witness independently of the number of planted graph blocks."
+        },
+        {
+          "field": "feasibility_witness",
+          "rule": "Before generating the graph, visit nodes i = 1,\u2026,n in order and, for each node, labels j = 1,\u2026,k in order. Create the key x_i_j using the decimal values of i and j. Set its integer value to 1 if j = 1 and to 0 otherwise. Every node thus has exactly one active label.",
+          "basis": "parameter",
+          "evidence": "num_nodes and max_communities determine every key. The fixed first-label assignment determines every value and requires no draw."
+        },
+        {
+          "field": "adjacency_matrix",
+          "rule": "Initialize a local pseudorandom generator with seed and convert mixing_ratio to a floating-point value r. After constructing the witness, set the planted block count to c = min(8, floor(n/10)). Let q = floor(n/c) and e = n mod c. In node order, assign consecutive nodes to blocks b = 0,\u2026,c\u22121, giving block b size s_b = q+1 if b < e and q otherwise. Count the unordered within-block pairs as W = \u03a3_b s_b(s_b\u22121)/2 and the across-block pairs as C = n(n\u22121)/2 \u2212 W. Set p_in = (78n/34)/(W + rC), then p_out = r p_in. Initialize an n by n matrix A to zero. Visit each unordered pair (i,h) with i < h in increasing i, then increasing h. Draw one U uniformly on [0,1) per pair from the seeded generator. Use threshold p_in for nodes in the same planted block and p_out otherwise. If U is strictly below the threshold, set A_ih = A_hi = 1. All other entries retain zero. After all pair draws, if the entire matrix is zero, enumerate all within-block pairs with i < h in the same order, choose one pair uniformly from that list using the same generator, and set both symmetric entries to 1. Return the resulting matrix.",
+          "basis": "assumed",
+          "evidence": "The problem statement permits synthetic planted graphs. Table 2 reports 78 edges on 34 nodes for Zachary, which supplies the fixed edge-count target per node, 78/34. The balanced consecutive blocks, scaling of that target to n nodes, independent Bernoulli ties with unit weights, and empty-graph repair are generator assumptions. The target describes the expectation before repair."
+        },
+        {
+          "field": "penalty_strength",
+          "rule": "Using the final adjacency_matrix A after any repair, compute each degree g_i = \u03a3_h A_ih, then T = \u03a3_i g_i and B_ih = A_ih \u2212 g_i g_h/T for every ordered pair, including the diagonal. For each node compute L_i = |B_ii| + 2\u03a3_{h\u2260i}|B_ih|. Return \u03b3 = 1 + max_i L_i as the common positive penalty magnitude.",
+          "basis": "assumed",
+          "evidence": "The generator chooses an absolute row bound with a factor of 2 on the off-diagonal terms, takes the maximum over nodes, and adds a margin of 1. These choices determine the numerical penalty. The paper supports graph-dependent tuning with the statement \"Tuning is required for each new network problem.\" https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0227538&type=printable"
+        }
+      ],
+      "data_fidelity": null,
+      "level": {
+        "level": 2,
+        "reason": "Nodes fall into nearly equal planted groups, and edges are drawn at random with separate probabilities within and across groups, calibrated to the average degree of the karate club network. The resulting graph gives the modularity matrix and the assignment penalty."
+      }
+    },
+    {
+      "id": "optimal-trading-trajectory-qubo/4bacb9fc7e6f",
+      "family_id": "optimal-trading-trajectory-qubo",
+      "version": "4bacb9fc7e6f",
+      "collection": "qubo",
+      "title": "Multi-period optimal trading trajectory as a QUBO (Rosenberg et al.)",
+      "miplib_instance": null,
+      "description": "An asset manager has K units to invest in N assets over T time steps and chooses integer holdings w_nt of each asset at each step. Rosenberg, Haghnegahdar, Goddard, Carr, Wu and L\u00f3pez de Prado (Solving the optimal trading trajectory problem using a quantum annealer, IEEE J. Sel. Topics Signal Process. 2016, Section I-C) maximize sum_t (mu_t^T w_t - (gamma/2) w_t^T Sigma_t w_t - Delta w_t^T Lambda_t Delta w_t + Delta w_t^T Lambda'_t w_t), the forecast returns minus the risk (risk aversion gamma, forecast covariance Sigma_t) minus the transaction costs and temporary market impact (Lambda_t diagonal with the cost coefficients c_nt) plus the permanent market impact (Lambda'_t diagonal with c'_nt), where Delta w_t = w_t - w_{t-1} and w_0 are the initial holdings, subject to sum_n w_nt = K at every step and w_nt <= K'. For the annealer (Section II-B) each integer holding is encoded in binary variables, w_nt = sum_d f(d) x_dnt (binary encoding f(d) = 2^(d-1), modified by adding bits with the values needed so that exactly the holdings 0 to K' are representable, e.g. bit values {1, 1, 2, 2, 4} for 0 to 10; unary and sequential encodings are the alternatives), and the equality constraints enter the objective as the penalty M sum_t (K - sum_n w_nt)^2 (Eq. 8); the QUBO minimizes the negated objective plus the penalty, with M large enough that all feasible solutions are better than all infeasible ones. The model uses the binary variables alone, with no other variables and no constraints, every penalty in the objective. As the QP contract requires, the quadratic objective is set with set_nonlinear_objective; the objective variable and the epigraph row that this recipe adds only carry the objective, which the harness reads back as the quadratic form in the binaries, and are not variables or constraints of the QUBO. Data: The paper solves 200 random instances per problem size, with N = 2 or 3 assets, T = 2 to 6 steps and K = 3 or 7 units on the quantum annealer (Table IV), and counts binary variables for sizes up to N = 50, T = 15, K = 15, K' = 5 (2250 variables with the binary encoding, Table III); the distribution of the random returns, covariances and cost coefficients is not stated. Synthetic data: forecast returns mu_nt of a few percent, covariance matrices Sigma_t from a factor model or from sampled return histories, positive cost coefficients c_nt and c'_nt, initial holdings w_0 summing to K; sizes such as N = 10 to 50, T = 5 to 15, K = 15, K' = 5.",
+      "formulation_summary": "Choose holding bits for each asset and period. Their weights enforce the individual holding cap. A squared budget penalty at each period enforces full investment at the optimum. Covariance and budget terms couple assets within a period. Trading costs and permanent impact couple each asset to its own preceding holding. Set the complete expression once with set_nonlinear_objective in the minimize sense. Its objective carrier is internal to the solver representation.",
+      "problem_class": "data",
+      "tags": [],
+      "created_utc": "2026-12-03T21:29:26.050465+00:00",
+      "workflow_version": "0.1.0",
+      "generator_sha256": "4bacb9fc7e6fe5245486923c6a2028ab90c24b68b676aae9a021640c8243fcaf",
+      "model": "gpt-6.2-astra",
+      "review_model": null,
+      "parameter_schema": [
+        {
+          "name": "budget_units",
+          "type": "integer",
+          "role": "size",
+          "description": "Number of indivisible investment units available each period.",
+          "default": 7,
+          "minimum": 1,
+          "maximum": 56,
+          "adjustable": true
+        },
+        {
+          "name": "num_assets",
+          "type": "integer",
+          "role": "size",
+          "description": "Number of assets in the investment universe.",
+          "default": 8,
+          "minimum": 1,
+          "maximum": 50,
+          "adjustable": true
+        },
+        {
+          "name": "num_steps",
+          "type": "integer",
+          "role": "size",
+          "description": "Number of portfolio decisions along the trading horizon.",
+          "default": 8,
+          "minimum": 1,
+          "maximum": 40,
+          "adjustable": true
+        }
+      ],
+      "validated": {
+        "seeds": [
+          20261201,
+          20261202
+        ],
+        "profile": {
+          "budget_units": 7,
+          "num_assets": 6,
+          "num_steps": 5
+        },
+        "usefulness": "flagged",
+        "tiers": {
+          "trivial": 2
+        },
+        "diversity": "ok",
+        "fidelity": null,
+        "crosscheck": "agree",
+        "dimensions": [
+          {
+            "variables": 90,
+            "constraints": 0,
+            "nonzeros": 0,
+            "integer_variables": 90,
+            "quadratic_nonzeros": 1071
+          }
+        ]
+      },
+      "difficulty_curve": null,
+      "definition": {
+        "url": "https://arxiv.org/pdf/1508.06182",
+        "relation": "other",
+        "title": "Solving the Optimal Trading Trajectory Problem Using a Quantum Annealer",
+        "authors": [
+          "Gili Rosenberg",
+          "Poya Haghnegahdar",
+          "Phil Goddard",
+          "Peter Carr",
+          "Kesheng Wu",
+          "Marcos L\u00f3pez de Prado"
+        ],
+        "year": 2016
+      },
+      "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+      "data_rules": [
+        {
+          "field": "num_assets, num_steps, budget_units",
+          "rule": "Read the profile entries num_assets, num_steps and budget_units in that order. Convert each to an integer and return it under the same name. Denote the results by N, T and K, respectively.",
+          "basis": "parameter",
+          "evidence": "Each field comes directly from its identically named profile parameter by integer conversion."
+        },
+        {
+          "field": "holding_cap",
+          "rule": "Set holding_cap = budget_units. Denote this cap by H.",
+          "basis": "source",
+          "evidence": "\"K is the number of units to be allocated at each time step and the maximum allowed holding (with K\u2032 = K)\" https://arxiv.org/pdf/1508.06182"
+        },
+        {
+          "field": "bit_weights",
+          "rule": "Compute q = floor(log\u2082(H + 1)). Start the list with 2^d for d from 0 through q \u2212 1. Subtract the sum of that list from H to get r. Scan the binary digits of r from least to most significant and append 2^d for each set digit d. If r = 0, append nothing. Sort the entire list in ascending order, keeping duplicates. Its sum is H.",
+          "basis": "parameter",
+          "evidence": "holding_cap determines every weight. The decomposition of the remainder into powers of two is the generator's deterministic choice for completing the encoding."
+        },
+        {
+          "field": "initial_holdings",
+          "rule": "Create a length-N vector of integer zeros. Draw one asset index uniformly from 0 through N \u2212 1 using the seeded generator and set only that entry to K. This is the first random draw.",
+          "basis": "assumed",
+          "evidence": "The problem statement requires initial holdings summing to budget_units. Concentrating the whole budget in one uniformly selected asset is a synthetic allocation rule."
+        },
+        {
+          "field": "feasibility_witness",
+          "rule": "Iterate over bit positions d in bit_weights, assets n and periods t, in that nesting order, using zero-based positions. Form each key by joining x, d + 1, n + 1 and t + 1 with underscores. Store integer 1 if initial_holdings[n] = H and integer 0 otherwise. All bits of the initially selected asset are therefore on in every period. Their weights sum to H = K, so the planted trajectory repeats initial_holdings, satisfies the budget and cap each period, and has zero trades.",
+          "basis": "parameter",
+          "evidence": "The keys use bit_weights, num_assets and num_steps. The values depend only on initial_holdings and holding_cap. The identity holding_cap = budget_units gives budget feasibility."
+        },
+        {
+          "field": "assets",
+          "rule": "Set S = min(4, N). Visit assets in order of zero-based index n. For each record, set its one-based sector to 1 + (n mod S). Then draw beta uniformly from [0.7, 1.3], residual_vol uniformly from [0.008, 0.025] and depth uniformly from [0.5, 2.0], in that order, using a fresh draw for each value. Keep the same asset record across all periods.",
+          "basis": "assumed",
+          "evidence": "The sector limit, cyclic assignment and three uniform asset-characteristic distributions are synthetic factor-model choices. The source gives no such calibration."
+        },
+        {
+          "field": "market",
+          "rule": "Initialize the previous premium to 0.0. For each of the T periods in order, draw an innovation uniformly from [\u22120.010, 0.010]. Set the current premium to 0.5 times the previous premium plus the innovation. Next draw vol uniformly from [0.010, 0.025], store the period's premium and vol, and carry the premium into the next period.",
+          "basis": "assumed",
+          "evidence": "The initial premium, persistence coefficient, innovation distribution and volatility distribution are synthetic choices for the market history."
+        },
+        {
+          "field": "sectors",
+          "rule": "After completing market, generate one full T-period history per sector in ascending sector order, with S = min(4, N). Reset the previous premium to 0.0 at the start of each sector. Within each period, draw an innovation uniformly from [\u22120.010, 0.010], update premium to 0.5 times the previous premium plus the innovation, then draw vol uniformly from [0.008, 0.020]. Store premium and vol and carry the updated premium forward within that sector. The outer list uses sector ID minus one as its index.",
+          "basis": "assumed",
+          "evidence": "The generator assumes separate sector histories with fresh innovations and volatilities. Their initialization, persistence and uniform distributions are synthetic."
+        },
+        {
+          "field": "forecast_returns",
+          "rule": "For each asset n and then each period t, let s = assets[n].sector \u2212 1. Set forecast_returns[n][t] = assets[n].beta \u00d7 market[t].premium + sectors[s][t].premium. Store the result directly as a decimal return.",
+          "basis": "parameter",
+          "evidence": "num_assets and num_steps give the dimensions. The synthetic factor formula computes each entry from assets, market and sectors without a further draw."
+        },
+        {
+          "field": "forecast_covariances",
+          "rule": "For each period t, square market[t].vol to obtain the market variance. For each row asset n, square sectors[assets[n].sector \u2212 1][t].vol to obtain its sector variance. For every column asset m, start the entry at assets[n].beta \u00d7 assets[m].beta \u00d7 market variance and add the row's sector variance if the two sector IDs match, or 0.0 otherwise. After forming the row, add assets[n].residual_vol squared to its diagonal entry. Store the matrices in period, row asset, column asset order.",
+          "basis": "parameter",
+          "evidence": "num_steps and num_assets give the dimensions. The assumed factor covariance structure uses only the sector IDs, betas and residual volatilities in assets and the volatilities in market and sectors."
+        },
+        {
+          "field": "transaction_cost_coefficients",
+          "rule": "For each asset n and then each period t, set transaction_cost_coefficients[n][t] = 0.05 \u00d7 sqrt(forecast_covariances[t][n][n]) / assets[n].depth.",
+          "basis": "parameter",
+          "evidence": "Each coefficient is computed from forecast_covariances and assets. The multiplier 0.05 and inverse-depth scaling are assumed calibration choices."
+        },
+        {
+          "field": "permanent_impact_coefficients",
+          "rule": "Visit each row of transaction_cost_coefficients in asset order and each entry in period order. Multiply each entry by 0.35 and store the product at the same position in permanent_impact_coefficients.",
+          "basis": "parameter",
+          "evidence": "transaction_cost_coefficients supplies every input entry. The fixed proportion 0.35 is an assumed calibration choice."
+        },
+        {
+          "field": "risk_aversion",
+          "rule": "Set risk_aversion to the constant 4.0 for every instance.",
+          "basis": "assumed",
+          "evidence": "The source defines the role of risk aversion. The generator fixes its numerical value independently of the profile and the generated market data."
+        },
+        {
+          "field": "penalty_strength",
+          "rule": "Let \u03bc, \u03a3, c, p and \u03b3 denote forecast_returns, forecast_covariances, transaction_cost_coefficients, permanent_impact_coefficients and risk_aversion. For each period t, compute B_t = H \u00d7 \u03a3_n |\u03bc[n][t]| + H\u00b2 \u00d7 (0.5 \u00d7 \u03b3 \u00d7 \u03a3_n \u03a3_m |\u03a3[t][n][m]| + \u03a3_n (c[n][t] + p[n][t])). The covariance sum includes every ordered pair, including the diagonal and both copies of each off-diagonal entry. Sum B_t over all T periods to obtain B, then set penalty_strength = 2.0 \u00d7 B + 1.0.",
+          "basis": "parameter",
+          "evidence": "The computation uses holding_cap, num_steps, num_assets and the five named economic fields. The analytic bound and additive margin are generator choices. Each holding and absolute trade is at most holding_cap, so B bounds the absolute unpenalized objective. An integer budget violation incurs at least one unit of squared deviation."
+        }
+      ],
+      "data_fidelity": null,
+      "level": {
+        "level": 2,
+        "reason": "The numbers of assets and periods and the holding cap fix which holding bits exist and how they interact. Assets are assigned to sectors in turn, one random asset holds the initial budget, and sampled asset characteristics and simulated market and sector histories give forecast returns, covariances, trading costs and permanent price impact."
+      }
+    },
+    {
+      "id": "pmu-placement-dominating-set-qubo/169d8c7f752c",
+      "family_id": "pmu-placement-dominating-set-qubo",
+      "version": "169d8c7f752c",
+      "collection": "qubo",
+      "title": "Phasor measurement unit placement as a minimum dominating set QUBO (Jones et al.)",
+      "miplib_instance": null,
+      "description": "A phasor measurement unit (PMU) observes the bus it is placed on and every adjacent bus. With the buses of a power grid as the nodes and its branches as the edges of a graph G = (V, E), the simplest variant of optimal PMU placement for full observability is the minimum dominating set: minimize sum_i x_i subject to A x >= b, where A is the adjacency matrix plus the identity and b the all-ones vector (Jones, Kapit, Chang, Biagioni, Vaidhynathan, Graf and Jones, On the computational viability of quantum optimization for PMU placement, 2020, Section III, (6)-(7)). For the QUBO they write each constraint with a nonnegative integer surplus y_i, which never needs to exceed d_i + 1 - b_i (d_i the degree of bus i), expand y_i in binary ancilla bits y_i = sum_mu 2^mu y_i,mu (9), and minimize H = sum_i x_i + sum_i alpha_i (sum_j A_ij x_j - b_i - sum_mu 2^mu y_i,mu)^2 ((8), (10), (11)) with penalty strength alpha_i = 2 for all i. The model uses the binary variables alone, with no other variables and no constraints, every penalty in the objective. As the QP contract requires, the quadratic objective is set with set_nonlinear_objective; the objective variable and the epigraph row that this recipe adds only carry the objective, which the harness reads back as the quadratic form in the binaries, and are not variables or constraints of the QUBO. Data: Their instances: the IEEE 9, 14, 24, 30, 39, 57, 118 and 300-bus test systems (Table I: 9 buses and 9 branches up to 300 buses and 409 branches), with domination numbers 3, 4, 7, 10, 13, 17 and 32 found up to 118 buses (Table II); larger instances from synthetic transmission grid topologies of the same sparsity (average degree about 2.5 to 3), with hundreds to a few thousand buses; all coefficients are small integers.",
+      "formulation_summary": "A PMU observes its own bus and every bus joined to it by a branch. Let N[i] contain bus i and its distinct neighbors, d_i = |N[i]| \u2212 1, and c_i = \u2211_{j\u2208N[i]} x_j. The objective charges one unit per PMU and uses a squared residual at each bus to encode c_i \u2265 1. For fixed placements, minimizing over the surplus bits gives exactly the PMU count plus twice the number of unobserved buses. Installing a PMU at an unobserved bus costs one and removes at least two units of penalty after the bits are updated. Thus every optimum observes every bus, and its objective equals the domination number.",
+      "problem_class": "location",
+      "tags": [],
+      "created_utc": "2026-12-04T06:06:52.408251+00:00",
+      "workflow_version": "0.1.0",
+      "generator_sha256": "169d8c7f752c29677e165141cf5ce9a2ae45a4bd5099c131e5cc3a855122f32f",
+      "model": "gpt-6.2-astra",
+      "review_model": null,
+      "parameter_schema": [
+        {
+          "name": "num_buses",
+          "type": "integer",
+          "role": "size",
+          "description": "Number of substations represented as buses in the generated transmission region.",
+          "default": 36,
+          "minimum": 3,
+          "maximum": 2400,
+          "adjustable": true
+        }
+      ],
+      "validated": {
+        "seeds": [
+          20261201,
+          20261202
+        ],
+        "profile": {
+          "num_buses": 300
+        },
+        "usefulness": "passed",
+        "tiers": {
+          "hard": 2
+        },
+        "diversity": "ok",
+        "fidelity": null,
+        "crosscheck": "agree",
+        "dimensions": [
+          {
+            "variables": 937,
+            "constraints": 0,
+            "nonzeros": 0,
+            "integer_variables": 937,
+            "quadratic_nonzeros": 4762
+          }
+        ]
+      },
+      "difficulty_curve": null,
+      "definition": {
+        "url": "https://arxiv.org/pdf/2001.04489",
+        "relation": "other",
+        "title": "On the Computational Viability of Quantum Optimization for PMU Placement",
+        "authors": [
+          "Eric B. Jones",
+          "Eliot Kapit",
+          "Chin-Yao Chang",
+          "David Biagioni",
+          "Deepthi Vaidhynathan",
+          "Peter Graf",
+          "Wesley Jones"
+        ],
+        "year": 2020
+      },
+      "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+      "data_rules": [
+        {
+          "field": "num_buses",
+          "rule": "Convert profile['num_buses'] to an integer and return it as n. Bus identifiers run from 0 through n \u2212 1.",
+          "basis": "parameter",
+          "evidence": "The sole input to this field is the num_buses parameter."
+        },
+        {
+          "field": "bus_locations",
+          "rule": "Initialize one pseudorandom generator with seed and set the grid width w = \u230a\u221a(n \u2212 1)\u230b + 1. Visit buses i in increasing identifier order. Set row r = \u230ai/w\u230b and column c = i mod w. Draw the east offset u first and the north offset v second, each with a separate uniform draw on [\u22128, 8] from the same generator. Append [25c + 30\u230ac/4\u230b + u, 25r + 30\u230ar/4\u230b + v] in kilometres. Keep each coordinate pair as drawn.",
+          "basis": "assumed",
+          "evidence": "The grid layout, spacing, extra gap every four columns or rows, and uniform offsets are synthetic choices. The paper gives no coordinate-generation rule."
+        },
+        {
+          "field": "branches",
+          "rule": "For each bus i in increasing order, use its grid row r, column c, and width w from the location rule. Try offsets (\u0394r, \u0394c) in the order (0, 1), (1, \u22121), (1, 0), (1, 1). Compute c\u2032 = c + \u0394c and j = (r + \u0394r)w + c\u2032. Keep the candidate only if 0 \u2264 c\u2032 < w and j < n. For each retained pair, record (Euclidean distance between bus_locations[i] and bus_locations[j], i, j). Sort these triples in ascending lexicographic order, so i and then j break distance ties. Start with each bus in its own component and two empty edge lists. Scan the sorted candidates once. If i and j belong to different components, merge the components and append [i, j] to branches. Otherwise append [i, j] to the extra list. After the scan, let C be the candidate count, B the current branch count, and T = min(C, \u230a(409n + 150)/300\u230b). Append the first T \u2212 B pairs from the extra list, in scan order. Finally sort branches lexicographically by endpoint identifiers. Every pair has i < j. Branch selection uses the coordinate draws and makes no further draws.",
+          "basis": "assumed",
+          "evidence": "Table I supplies the branch-to-bus ratio 409/300 for its largest IEEE case. Applying that ratio across sizes, rounding half up, capping at the candidate count, restricting candidate directions, building a minimum spanning tree, and adding the shortest skipped edges are synthetic construction choices."
+        },
+        {
+          "field": "feasibility_witness",
+          "rule": "After branches are final, initialize each bus's neighborhood with the bus itself. For every [i, j] in branches, add j to i's set and i to j's set, then sort each set. Visit buses in identifier order. For bus i, let d_i be its neighborhood size minus one. Set the key x_i to 1, placing a PMU at every bus. Let k_i be the bit length of d_i, equal to \u230alog\u2082(d_i)\u230b + 1 for positive d_i and zero for d_i = 0. For \u03bc from 0 through k_i \u2212 1, set the key z_i_\u03bc to \u230ad_i/2^\u03bc\u230b mod 2, using the decimal bus and bit indices in each key. The closed neighborhood contains d_i + 1 placed PMUs, and the encoded surplus is exactly d_i, so every squared residual is zero.",
+          "basis": "assumed",
+          "evidence": "The all-ones placement is a fixed generator choice. num_buses determines the bus identifiers. branches determines each degree, bit count, and surplus bit. Because branch selection uses the randomly drawn bus_locations, surplus bits can vary with seed at fixed num_buses."
+        }
+      ],
+      "data_fidelity": null,
+      "level": {
+        "level": 1,
+        "reason": "Buses sit on a grid with random offsets and are connected by a minimum-length spanning tree over neighboring grid positions. The shortest remaining candidate branches are added up to a target set by the branch-to-bus ratio of the IEEE 300-bus system, and the branches decide which buses each PMU observes."
+      }
+    },
+    {
+      "id": "qubo-billionnet-elloumi/3eb0a3108c9f",
+      "family_id": "qubo-billionnet-elloumi",
+      "version": "3eb0a3108c9f",
+      "collection": "qubo",
+      "title": "Unconstrained binary quadratic program (Billionnet-Elloumi random QUBO)",
+      "miplib_instance": null,
+      "description": "Maximize x'Qx over x in {0,1}^n with no constraints (linear terms on the diagonal). QPLIB_5881 is a Biq Mac 'be120.3' instance: n=120, about 30% density. The benchmark instance QPLIB_5881 of Hans Mittelmann's Binary Non-Convex QPLIB benchmark is an instance of this problem; its data: Biq Mac library 'be' class (Billionnet and Elloumi): be100 (density 1), be120.3/.8, be150.3/.8, be200.3/.8 (densities 0.3 and 0.8), be250 (density 0.1), ten instances each; all coefficients integers, diagonal uniform in [-100,100], off-diagonal uniform in [-50,50].",
+      "formulation_summary": "Choose n binary decisions to maximize x\u1d40Qx. The diagonal gives the value of choosing each index individually. Choosing both ends of an active pair contributes twice its matrix entry because Q is symmetric. All 2\u207f assignments are feasible. QPLIB_5881 has 120 binary variables, zero constraints, 2,123 distinct pair terms and zero square terms.",
+      "problem_class": "mathematical",
+      "tags": [],
+      "created_utc": "2026-11-26T17:35:01.420569+00:00",
+      "workflow_version": "0.1.0",
+      "generator_sha256": "3eb0a3108c9f7fb4b95b0a131ab12df052b926b82a151a24dadfd76627bedb41",
+      "model": "gpt-6.2-astra",
+      "review_model": null,
+      "parameter_schema": [
+        {
+          "name": "density",
+          "type": "number",
+          "role": "difficulty",
+          "description": "Probability that an unordered pair has a nonzero interaction. The expected number of pair terms is density \u00d7 n(n\u22121)/2.",
+          "default": 1.0,
+          "minimum": 0.1,
+          "maximum": 1.0,
+          "adjustable": true
+        },
+        {
+          "name": "n",
+          "type": "integer",
+          "role": "size",
+          "description": "Number of binary decisions and order of the coefficient matrix.",
+          "default": 48,
+          "minimum": 32,
+          "maximum": 960,
+          "adjustable": true
+        }
+      ],
+      "validated": {
+        "seeds": [
+          20261201,
+          20261202
+        ],
+        "profile": {
+          "density": 0.3,
+          "n": 120
+        },
+        "usefulness": "passed",
+        "tiers": {
+          "hard": 2
+        },
+        "diversity": "ok",
+        "fidelity": null,
+        "crosscheck": "agree",
+        "dimensions": [
+          {
+            "variables": 120,
+            "constraints": 0,
+            "nonzeros": 0,
+            "integer_variables": 120,
+            "quadratic_nonzeros": 2221
+          }
+        ]
+      },
+      "difficulty_curve": null,
+      "definition": {
+        "url": "https://biqmac.aau.at/biqmaclib.pdf",
+        "relation": "other",
+        "title": "Biq Mac Library - A collection of Max-Cut and quadratic 0-1 programming instances of medium size",
+        "authors": [
+          "Angelika Wiegele"
+        ],
+        "year": 2007
+      },
+      "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+      "data_rules": [
+        {
+          "field": "n",
+          "rule": "Convert profile['n'] to an integer. Return that integer as n and use labels 1 through n for the binary decisions.",
+          "basis": "parameter",
+          "evidence": "The input parameter n determines the returned field n directly."
+        },
+        {
+          "field": "seed",
+          "rule": "After converting n to an integer and density to a float, initialize one Python random.Random generator with the supplied seed. Use that generator for all subsequent draws and return seed unchanged.",
+          "basis": "parameter",
+          "evidence": "The seed argument is supplied by the caller. Each call generates one realization, with no draw or range filter for seed."
+        },
+        {
+          "field": "feasibility_witness",
+          "rule": "Before drawing any coefficients, create a dictionary with key x_i for each label i from 1 through n, in ascending order, and assign every key the integer 0. This planted assignment is feasible because each decision is binary and the QUBO has no constraints. Its objective value is 0 for every Q. It constrains none of the generated fields.",
+          "basis": "parameter",
+          "evidence": "The field n determines the keys. The generator assigns the constant 0 to every key and never consults the witness when generating Q."
+        },
+        {
+          "field": "diagonal_coefficients",
+          "rule": "In ascending label order, draw one integer uniformly from \u2212100 through 100 inclusive for each of the n decisions. Store the draw for label i at position i\u22121, retaining zero whenever drawn.",
+          "basis": "source",
+          "evidence": "\"diagonal coe\ufb03cients in the range [ \u2212100, 100],\" https://biqmac.aau.at/biqmaclib.pdf\n\"qii \u223c discrete uniform ( c\u2212, c+), i= 1 , . . . , n\" https://biqmac.aau.at/biqmaclib.pdf"
+        },
+        {
+          "field": "off_diagonal_nonzeros",
+          "rule": "After the diagonal draws, select active pairs in the strict upper triangle. If density equals 1, row i\u22121 contains every label from i+1 through n in order, with no support draws. Otherwise compute L = log1p(\u2212density). Draw U uniformly on [0,1) using the seeded generator and initialize offset = floor(log1p(\u2212U)/L), the geometric count of inactive pairs before the first active pair. Start with n empty rows. For each one-based row label i in ascending order, set width = n\u2212i. While offset < width, append label i+1+offset to row i\u22121, draw a fresh U by the same rule, and increase offset by 1 + floor(log1p(\u2212U)/L). On leaving each row, subtract width from offset and carry the remainder into the next row. Discard the final overshoot. Each listed pair is active and every omitted pair is inactive.",
+          "basis": "source",
+          "evidence": "\"d density, i.e. the probability that a nonzero will occur for any o\ufb00-diag coe\ufb03cient\" https://biqmac.aau.at/biqmaclib.pdf"
+        },
+        {
+          "field": "off_diagonal_coefficients",
+          "rule": "Once all active columns are known, initialize n empty coefficient rows. Visit rows in ascending order and each listed column j in its stored order. For each active pair draw an integer r uniformly from \u221250 through 49 inclusive. Set v = r if r < 0 and v = r+1 otherwise. Append v to the coefficient row at the position corresponding to j. This maps the draw uniformly onto {\u221250,\u2026,\u22121,1,\u2026,50} without rejection. Inactive pairs consume no coefficient draws.",
+          "basis": "source",
+          "evidence": "\"o\ufb00-diagonal coe\ufb03cients in the range [ \u221250, 50],\" https://biqmac.aau.at/biqmaclib.pdf\n\"qij = qji \u223c discrete uniform ( q\u2212, q+), 1 \u2264 i < j\u2264 n.\" https://biqmac.aau.at/biqmaclib.pdf"
+        },
+        {
+          "field": "q",
+          "rule": "Immediately after creating the empty coefficient rows, initialize an n by n integer matrix to zero. At the start of each row i, copy diagonal_coefficients[i\u22121] to q[i\u22121][i\u22121]. Immediately after appending each active coefficient v for column label j, assign v to both q[i\u22121][j\u22121] and q[j\u22121][i\u22121]. All inactive entries retain their initial zero. Each matrix cell stores the coefficient at its drawn scale. The factor of 2 enters when the model counts an unordered interaction once in the maximization objective.",
+          "basis": "parameter",
+          "evidence": "The field n determines the shape, diagonal_coefficients supplies the diagonal, off_diagonal_nonzeros supplies the column labels, and off_diagonal_coefficients supplies the corresponding values."
+        }
+      ],
+      "data_fidelity": null,
+      "level": {
+        "level": 2,
+        "reason": "Each variable has a uniform random integer weight from \u2212100 to 100. Each pair interacts with probability equal to the chosen density, with a weight drawn uniformly from the nonzero integers from \u221250 to 50 and placed in both halves of the matrix."
+      }
+    },
+    {
+      "id": "set-packing-qubo/4353011126d1",
+      "family_id": "set-packing-qubo",
+      "version": "4353011126d1",
+      "collection": "qubo",
+      "title": "Set packing as a QUBO (Glover-Kochenberger-Du)",
+      "miplib_instance": null,
+      "description": "Given a ground set of m elements and n subsets with weights w_j, choose pairwise disjoint subsets of maximum total weight: maximize sum_j w_j x_j subject to sum_{j containing i} x_j <= 1 for each element i. Glover, Kochenberger and Du move each constraint into the objective as the penalty P x_j x_k for every pair of subsets j, k that share an element, which gives a QUBO; a penalty P larger than every weight makes every optimum a packing. Data: Random set packing instances: each subset contains each element with a fixed probability (a few elements per subset), weights drawn uniformly from a range of integers.",
+      "formulation_summary": "Let S_j be candidate subset j and let E contain each pair (j,k) with j < k and S_j \u2229 S_k nonempty. The packing requirement is that each element belongs to at most one selected subset. The QUBO encodes this requirement with one penalty per pair in E. If selected subset j conflicts with d \u2265 1 other selected subsets, dropping j improves the objective by dP \u2212 w_j > 0. Thus every optimum is a packing, and its objective equals the maximum packing weight.",
+      "problem_class": "covering",
+      "tags": [],
+      "created_utc": "2026-12-03T00:37:50.588060+00:00",
+      "workflow_version": "0.1.0",
+      "generator_sha256": "4353011126d1ad2e8e97f8145b9dec62a6771e59eb1b6a5248a323de7f1498fb",
+      "model": "gpt-6.2-astra",
+      "review_model": null,
+      "parameter_schema": [
+        {
+          "name": "membership_intensity",
+          "type": "number",
+          "role": "difficulty",
+          "description": "Controls competition for elements. At intensity a, each membership has probability p = a/(m+a). Increasing a raises the probability that two candidates conflict.",
+          "default": 7,
+          "minimum": 1.0,
+          "maximum": 8.0,
+          "adjustable": true
+        },
+        {
+          "name": "num_elements",
+          "type": "integer",
+          "role": "size",
+          "description": "Number of distinct ground-set elements available to the candidate subsets.",
+          "default": 112,
+          "minimum": 1,
+          "maximum": 768,
+          "adjustable": true
+        },
+        {
+          "name": "num_subsets",
+          "type": "integer",
+          "role": "size",
+          "description": "Number of independently generated, labeled candidate subsets and hence the number of binary decisions.",
+          "default": 112,
+          "minimum": 2,
+          "maximum": 1536,
+          "adjustable": true
+        }
+      ],
+      "validated": {
+        "seeds": [
+          20261201,
+          20261202
+        ],
+        "profile": {
+          "membership_intensity": 4.0,
+          "num_elements": 96,
+          "num_subsets": 192
+        },
+        "usefulness": "passed",
+        "tiers": {
+          "medium": 2
+        },
+        "diversity": "near_duplicates",
+        "fidelity": null,
+        "crosscheck": "agree",
+        "dimensions": [
+          {
+            "variables": 192,
+            "constraints": 0,
+            "nonzeros": 0,
+            "integer_variables": 192,
+            "quadratic_nonzeros": 2694
+          }
+        ]
+      },
+      "difficulty_curve": null,
+      "definition": {
+        "url": "https://arxiv.org/pdf/1811.11538",
+        "relation": "problem_class",
+        "title": "Quantum Bridge Analytics I: A Tutorial on Formulating and Using QUBO Models",
+        "authors": [
+          "Fred Glover",
+          "Gary Kochenberger",
+          "Yu Du"
+        ],
+        "year": 2019
+      },
+      "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+      "data_rules": [
+        {
+          "field": "num_elements",
+          "rule": "Convert the profile parameter num_elements to an integer m and return m. Ground-set elements have labels 1 through m.",
+          "basis": "parameter",
+          "evidence": "The num_elements parameter supplies m directly."
+        },
+        {
+          "field": "num_subsets",
+          "rule": "Convert the profile parameter num_subsets to an integer n and return n. Candidate subsets have labels 1 through n.",
+          "basis": "parameter",
+          "evidence": "The num_subsets parameter supplies n directly."
+        },
+        {
+          "field": "feasibility_witness",
+          "rule": "Before drawing memberships or weights, create one key named x_j for each subset label j in increasing order, substituting the decimal label for j. Assign every key the integer 0. This selects the empty packing, which is feasible for every incidence matrix and every weight vector. The witness constrains neither draw.",
+          "basis": "parameter",
+          "evidence": "num_subsets determines the keys. Each value is the fixed constant 0."
+        },
+        {
+          "field": "incidence",
+          "rule": "The generator initializes one pseudorandom stream with seed at function entry. After reading the two sizes, it converts membership_intensity to a float a and computes p = a/(m+a). After constructing the witness, it visits elements i from 1 through m and, within each element, subset labels j from 1 through n. For each pair (i,j), it draws a fresh uniform pseudorandom value U in [0,1) and includes j in row i\u22121 exactly when U < p. This implements independent Bernoulli membership trials with the same p. Each row lists its included labels in increasing order, and each omitted label represents a zero. Empty rows, empty subsets, and identically composed labeled subsets are retained.",
+          "basis": "assumed",
+          "evidence": "The problem statement asks for synthetic fixed-probability membership, and the membership_intensity parameter specifies p. The paper describes binary incidence coefficients but gives no sampling distribution for them."
+        },
+        {
+          "field": "subset_weights",
+          "rule": "After all membership trials, continue the same pseudorandom stream. In increasing subset-label order, draw one integer uniformly from 1 through 10 inclusive and store it at position j\u22121. Every labeled subset receives a draw regardless of its contents. Repeated weights are retained.",
+          "basis": "assumed",
+          "evidence": "The problem statement asks for uniformly drawn integer weights. The generator chooses the endpoints 1 and 10 as synthetic assumptions. No original instance supplies these bounds."
+        }
+      ],
+      "data_fidelity": null,
+      "level": {
+        "level": 2,
+        "reason": "Each subset contains each ground-set element independently with the same fixed probability and has a uniform integer weight from 1 to 10. Two subsets conflict exactly when they share an element."
+      }
+    },
+    {
+      "id": "sports-break-minimization/0212702e9871",
+      "family_id": "sports-break-minimization",
+      "version": "0212702e9871",
+      "collection": "qubo",
+      "title": "Break minimization in round-robin sports schedules (as max-cut)",
+      "miplib_instance": null,
+      "description": "Given a single round-robin timetable for n teams (who plays whom in each of n-1 weeks), decide home/away for every game to minimize breaks (a team playing two consecutive home or two consecutive away games). Elf, Juenger and Rinaldi model it as max-cut on a graph whose nodes are the games, so it is an unconstrained binary QP with one binary per game. QPLIB_3832 (POLIP sched-34-4711): n=34 teams, 561 = 34*33/2 binaries. The benchmark instance QPLIB_3832 of Hans Mittelmann's Non-Convex QUBO-QPLIB benchmark is an instance of this problem; its data: Elf, Juenger, Rinaldi: random instances made by computing an optimal (n-2)-break schedule with Schreuder's procedure and permuting the columns (weeks) randomly; five random schedules per size. POLIP names sched-n-4711 (seed 4711), n = 16..50 even.",
+      "formulation_summary": "Choose the home team in each scheduled game. The timetable fixes which games are consecutive for each team. Each such transition contributes one signed edge between game variables. At the 34-team default, 33 weeks give 561 binary variables, 1,088 distinct quadratic products and zero constraint rows.",
+      "problem_class": "scheduling",
+      "tags": [],
+      "created_utc": "2026-11-26T17:46:58.657040+00:00",
+      "workflow_version": "0.1.0",
+      "generator_sha256": "0212702e987161077c0a76c02a6741da7f65bf417ec08202e71c0518cb01ab43",
+      "model": "gpt-6.2-astra",
+      "review_model": null,
+      "parameter_schema": [
+        {
+          "name": "team_pairs",
+          "type": "integer",
+          "role": "size",
+          "description": "Half the number of league teams. Every integer setting yields an even league size, from 4 to 272 teams, with 34 at the benchmark setting.",
+          "default": 11,
+          "minimum": 2,
+          "maximum": 136,
+          "adjustable": true
+        }
+      ],
+      "validated": {
+        "seeds": [
+          20261201,
+          20261202
+        ],
+        "profile": {
+          "team_pairs": 17
+        },
+        "usefulness": "passed",
+        "tiers": {
+          "hard": 2
+        },
+        "diversity": "ok",
+        "fidelity": null,
+        "crosscheck": "agree",
+        "dimensions": [
+          {
+            "variables": 561,
+            "constraints": 0,
+            "nonzeros": 0,
+            "integer_variables": 561,
+            "quadratic_nonzeros": 1088
+          }
+        ]
+      },
+      "difficulty_curve": null,
+      "definition": {
+        "url": "https://kups.ub.uni-koeln.de/54854/1/zaik2001-409.pdf",
+        "relation": "cited",
+        "title": "Minimizing Breaks by Maximizing Cuts",
+        "authors": [
+          "Matthias Elf",
+          "Michael J\u00fcnger",
+          "Giovanni Rinaldi"
+        ],
+        "year": 2003
+      },
+      "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+      "data_rules": [
+        {
+          "field": "num_teams",
+          "rule": "Convert profile['team_pairs'] to an integer m and return n = 2m. Team IDs run from 1 through n.",
+          "basis": "parameter",
+          "evidence": "The size parameter team_pairs determines num_teams by integer conversion and multiplication by 2."
+        },
+        {
+          "field": "games",
+          "rule": "Start with an empty list and an auxiliary first_game array of n + 1 zeros. For each a from 1 through n \u2212 1 in increasing order, set first_game[a] to the current list length. Then append [a, b] for each b from a + 1 through n in increasing order. The resulting list contains each unordered pair exactly once. Its zero-based index is the game ID g = first_game[a] + b \u2212 a \u2212 1.",
+          "basis": "parameter",
+          "evidence": "num_teams determines both loop bounds. The append order determines games and first_game without a draw."
+        },
+        {
+          "field": "schedule",
+          "rule": "The source specifies an optimal base schedule with n \u2212 2 breaks followed by a random permutation of its weeks. The generator uses the following inferred implementation of that rule. Set q = n \u2212 1, label teams 1 through n, and use team n as the fixed team. Start with an empty schedule. For each base round r from 0 through q \u2212 1, place the (home, away) pair (r + 1, n) first when r is even and (n, r + 1) first when r is odd. For each d from 1 through m \u2212 1 in increasing order, set p = ((r + d) mod q) + 1 and s = ((r \u2212 d) mod q) + 1. Append (p, s) when d is odd and (s, p) when d is even. Start an empty week and visit the pairs in that order. For each pair, sort its team IDs as a < b, append game ID g = first_game[a] + b \u2212 a \u2212 1 to the week, and record 1 in feasibility_witness for that game if a is home and 0 otherwise. Append the completed week to schedule. After all q weeks are built, initialize Python's random.Random with seed and shuffle the outer list once. For each position i from q \u2212 1 down to 1, the shuffle draws an integer j uniformly from 0 through i and swaps the weeks at i and j. This preserves the games and their order within each week. The generator accepts the first permutation, including the identity, without filtering, repair, or fallback.",
+          "basis": "source",
+          "evidence": "\"The instances were created by computing optimal (( n\u22122)-breaks schedules)\nby Schreuder\u2019s procedure and permuting the columns randomly.\" https://kups.ub.uni-koeln.de/54854/1/zaik2001-409.pdf"
+        },
+        {
+          "field": "feasibility_witness",
+          "rule": "Initialize an empty dictionary before constructing the base rounds. Immediately after appending each game ID g to its week, assign the string key 'x_' followed by the decimal game ID a value of 1 if the designated home team is the lower-ID team a, and 0 otherwise. This plants one host choice per game and hence fixes both opponents' venues. In base-round order these choices give n \u2212 2 total breaks. The dictionary is returned as built because its keys identify games independently of week position. The same choices remain feasible after shuffling, although their break count can change.",
+          "basis": "parameter",
+          "evidence": "team_pairs determines the base rounds and their parity-based host choices. games determines the lower-ID endpoint and game ID used to encode each choice. The witness uses no random draw."
+        }
+      ],
+      "data_fidelity": null,
+      "level": {
+        "level": 1,
+        "reason": "A round-robin schedule is built by fixing one team and rotating the others, with an initial home and away assignment that has exactly two fewer breaks than there are teams, and its weeks are then shuffled at random. Each game is a graph vertex, and each team's games in consecutive weeks form an edge whose sign depends on whether that team is the lower-numbered opponent in both games, in neither, or in just one."
+      }
+    },
+    {
+      "id": "sudoku-qubo/1325f6ec4073",
+      "family_id": "sudoku-qubo",
+      "version": "1325f6ec4073",
+      "collection": "qubo",
+      "title": "Sudoku as a QUBO (M\u00fccke)",
+      "miplib_instance": null,
+      "description": "Fill an N x N grid with N = n^2 (N = 9 for the usual Sudoku) with the numbers 1 to N so that each number appears exactly once in every row, every column and every n x n block, keeping the given clues. M\u00fccke (A simple QUBO formulation of Sudoku, 2024, Section 2) uses binary z_ijk = 1 when cell (i, j) holds number k and the QUBO weight matrix S with S_uu = -1 (a reward for every placed number) and S_uv = lambda for u != v when the two cell-number pairs put the same number twice in a row, twice in a column or twice in a block, or two numbers in one cell, and 0 otherwise; lambda > 2 cancels the reward of two placed numbers (they use lambda = 3), so a completely and correctly filled grid has the least energy, minus the number of cells. Clues are imposed by clamping (Section 2.1): for a clue (i, j, k) fix z_ijk = 1 and the other numbers of cell (i, j) to 0, optionally also k to 0 in the rest of its row, column and block, and remove the fixed variables, which leaves a smaller QUBO plus a constant. The model uses the binary variables alone, with no other variables and no constraints, every penalty in the objective. As the QP contract requires, the quadratic objective is set with set_nonlinear_objective; the objective variable and the epigraph row that this recipe adds only carry the objective, which the harness reads back as the quadratic form in the binaries, and are not variables or constraints of the QUBO. Data: The paper's example is the hard New York Times Sudoku of January 8, 2024 with 24 clues (listed in Section 3). Instances: puzzles of order n = 3, 4 and 5 (9 x 9, 16 x 16 and 25 x 25 grids), each made from a complete valid grid (a pattern solution with random permutations of rows within bands, columns within stacks, bands, stacks and symbols) by removing cells at random and keeping a fraction of them as clues; fewer clues give larger QUBOs.",
+      "formulation_summary": "Let n be the block order, N = n\u00b2, C the set of clues, and u = (i,j,k) a placement with coordinates in 1 through N. The block of cell (i,j) is (floor((i\u22121)/n), floor((j\u22121)/n)). Two distinct placements conflict if they put different symbols in one cell, or put the same symbol in two cells sharing a row, column or block. Fix every clue to 1 and every placement conflicting with a clue to 0. Let F contain all remaining placements, and let E contain each unordered conflicting pair in F exactly once. Derive F and E from the puzzle when building the model. The reduced QUBO retains the full puzzle's energy, including the clue offset.",
+      "problem_class": "logic",
+      "tags": [],
+      "created_utc": "2026-12-03T23:52:36.910945+00:00",
+      "workflow_version": "0.1.0",
+      "generator_sha256": "1325f6ec4073f43c445cacf26c354ac8aba8e3d07dd4e31068bb5afddd2d6680",
+      "model": "gpt-6.2-astra",
+      "review_model": null,
+      "parameter_schema": [
+        {
+          "name": "cell_budget",
+          "type": "integer",
+          "role": "size",
+          "description": "Maximum number of cells in the puzzle. Use the largest integer n with n\u2074 \u2264 cell_budget. Board sizes change at 16, 81, 256 and 625 cells, giving block orders 2, 3, 4 and 5.",
+          "default": 81,
+          "minimum": 16,
+          "maximum": 648,
+          "adjustable": true
+        },
+        {
+          "name": "clue_fraction",
+          "type": "number",
+          "role": "difficulty",
+          "description": "Fraction of cells retained as clues, with the count rounded down. Fewer clues leave more placement decisions free. A fraction of 0.30 gives the paper's example count of 24.",
+          "default": 0.31,
+          "minimum": 0.125,
+          "maximum": 0.31,
+          "adjustable": true
+        }
+      ],
+      "validated": {
+        "seeds": [
+          20261201,
+          20261202
+        ],
+        "profile": {
+          "cell_budget": 81,
+          "clue_fraction": 0.25
+        },
+        "usefulness": "passed",
+        "tiers": {
+          "medium": 2
+        },
+        "diversity": "ok",
+        "fidelity": null,
+        "crosscheck": "agree",
+        "dimensions": [
+          {
+            "variables": 289,
+            "constraints": 0,
+            "nonzeros": 0,
+            "integer_variables": 289,
+            "quadratic_nonzeros": 2067
+          }
+        ]
+      },
+      "difficulty_curve": null,
+      "definition": {
+        "url": "https://arxiv.org/pdf/2403.04816",
+        "relation": "problem_class",
+        "title": "A Simple QUBO Formulation of Sudoku",
+        "authors": [
+          "Sascha M\u00fccke"
+        ],
+        "year": 2024
+      },
+      "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+      "data_rules": [
+        {
+          "field": "block_order",
+          "rule": "Convert cell_budget to an integer b. Apply the integer square root twice to obtain block_order = n = \u230a\u221a\u230a\u221ab\u230b\u230b, the largest integer n satisfying n\u2074 \u2264 b. Set the board side to N = n\u00b2 and the number of cells to M = N\u00b2.",
+          "basis": "parameter",
+          "evidence": "cell_budget determines block_order, N and M without a random draw."
+        },
+        {
+          "field": "clues",
+          "rule": "Initialize one Python random.Random generator with seed before any draws. After computing n, N and M, convert clue_fraction to a float, multiply by M and truncate the product toward zero to obtain the clue count q. This rounds down over the parameter range. First draw a uniform permutation of the band indices 0 through n\u22121. For each band g in that order, draw a fresh uniform permutation of offsets 0 through n\u22121 and append g\u00b7n + offset for each offset to form the row order R. Next repeat those draws for stacks and offsets within each stack to form the column order C. Then draw a uniform permutation P of the symbols 1 through N. Using zero-based indices, plant the complete grid G with G[a,b] = P[(n\u00b7(R[a] mod n) + \u230aR[a]/n\u230b + C[b]) mod N]. Set the sampling origin to int(cell_budget) \u2212 M. Draw q distinct indices uniformly without replacement from 0 through M\u22121. Map each sampled index x to t = (origin + x) mod M and sort the mapped indices in increasing order. For each t, compute a = \u230at/N\u230b and b = t mod N, then append [a+1, b+1, G[a,b]] to clues. This gives one-based triples in row-major order.",
+          "basis": "assumed",
+          "evidence": "The problem statement specifies a permuted pattern solution and supplies clue_fraction to control the rounded-down clue count. The cyclic formula, seeded sequence of uniform permutations, uniform sampling without replacement, budget-dependent shift and output ordering are implementation choices. The paper supports taking clues from a solved grid: \"take a solved Sudoku, choose\na subset of cells as clues and erase all other numbers, the resulting\npuzzle might have more than one solution\" https://arxiv.org/pdf/2403.04816"
+        },
+        {
+          "field": "penalty_weight",
+          "rule": "Set penalty_weight to the integer constant 3 for every generated puzzle.",
+          "basis": "source",
+          "evidence": "\"We simply set\n\ud835\udf06 = 3 for the remainder of this article.\" https://arxiv.org/pdf/2403.04816"
+        },
+        {
+          "field": "feasibility_witness",
+          "rule": "Reuse the planted grid G. Begin with an empty set of fixed placements. For each clue [i,j,k], add the clue placement, then all other symbols in cell (i,j), then symbol k in every other column of row i, then symbol k in every other row of column j. Finally add symbol k in every cell of the same n \u00d7 n block whose row differs from i and whose column differs from j. The set merges overlaps across clues. Enumerate all one-based triples (i,j,k) from 1 through N on each axis in row, column, symbol order and skip every fixed triple. For each remaining triple, emit the key z_i_j_k with the indices written as decimal integers. Its value is 1 if G[i\u22121,j\u22121] = k and 0 otherwise.",
+          "basis": "assumed",
+          "evidence": "The generator uses block_order and clues to determine the free keys. Their values depend on the particular synthetic completion planted during clue generation. Reusing that completion as a witness is an implementation choice and consumes no further random draws."
+        }
+      ],
+      "data_fidelity": null,
+      "level": {
+        "level": 2,
+        "reason": "A completed Sudoku pattern has its bands, stacks, rows within bands, columns within stacks and symbols reordered at random, and a uniformly sampled set of cells is kept as clues. The clues and the Sudoku rules decide which placements remain and which pairs conflict, and every conflicting pair has a penalty of 3."
+      }
+    },
+    {
+      "id": "traffic-route-congestion-qubo/30e0d2eee938",
+      "family_id": "traffic-route-congestion-qubo",
+      "version": "30e0d2eee938",
+      "collection": "qubo",
+      "title": "Traffic flow optimization by route assignment as a QUBO (Neukart et al.)",
+      "miplib_instance": null,
+      "description": "Given a set of cars, each with up to three proposed routes from its source to its destination (its current route and alternatives), each route a list of road segments, assign every car exactly one route so that the total congestion over all road segments is least. Neukart, Von Dollen, Compostella, Seidel, Yarkoni and Parney (Traffic flow optimization using a quantum annealer, 2017, Section 2.2) use a binary variable q_ij for car i taking route j and minimize Obj = sum_{s in S} cost(s) + lambda sum_i (sum_j q_ij - 1)^2, where cost(s) = (sum of q_ij over the car-route pairs whose route contains segment s)^2 is the congestion of road segment s, quadratic in the number of cars on it, and the penalty lambda is the largest number of times any car appears in the segment cost terms, which makes violating the one-route condition cost more than raising the occupancy of every route by one. The model uses the binary variables alone, with no other variables and no constraints, every penalty in the objective. A car with a single proposed route keeps it: its variable is fixed to 1 and its quadratic terms with other cars become linear terms of their variables, so it still counts in the congestion. As the QP contract requires, the quadratic objective is set with set_nonlinear_objective; the objective variable and the epigraph row that this recipe adds only carry the objective, which the harness reads back as the quadratic form in the binaries, and are not variables or constraints of the QUBO. Data: The paper uses the T-Drive trajectory data of Beijing taxis (Microsoft Research): 418 cars traveling to or from the city center and Beijing airport, mapped onto the OSMnx road graph of Beijing; each car gets its current route and the two simple paths from its source to its destination most dissimilar (Jaccard index) to the current route and to each other, which gives 1254 binary variables. Synthetic stand-in: a street graph (a grid or a random planar road network), cars with source and destination nodes drawn so that many cars share corridors, the shortest path as the current route and two dissimilar simple paths as alternatives; hundreds to thousands of cars.",
+      "formulation_summary": "Model one assignment interval. Each car has an ordered list of one to three proposed routes. Its first route is its current route. Two selected routes interact once for every road segment they share. Section 4 evaluates the Section 2.2 QUBO on 418 cars with 1,254 logical variables. The threshold of ten cars on a segment is an experimental reporting metric and does not enter the objective.",
+      "problem_class": "transportation",
+      "tags": [],
+      "created_utc": "2026-12-04T05:02:12.892261+00:00",
+      "workflow_version": "0.1.0",
+      "generator_sha256": "30e0d2eee93852b8f4a91f175c03be02ccb2144c896992a4e9784b73301ba880",
+      "model": "gpt-6.2-astra",
+      "review_model": null,
+      "parameter_schema": [
+        {
+          "name": "cars_per_district",
+          "type": "integer",
+          "role": "difficulty",
+          "description": "Maximum cars sharing a district's direct crossing. Increasing it concentrates demand on the crossings and their neighboring arterials.",
+          "default": 12,
+          "minimum": 3,
+          "maximum": 12,
+          "adjustable": true
+        },
+        {
+          "name": "num_cars",
+          "type": "integer",
+          "role": "size",
+          "description": "Cars in the assignment interval. The synthetic street network expands with the number of pickup and arrival districts.",
+          "default": 12,
+          "minimum": 4,
+          "maximum": 3344,
+          "adjustable": true
+        }
+      ],
+      "validated": {
+        "seeds": [
+          20261201,
+          20261202
+        ],
+        "profile": {
+          "cars_per_district": 12,
+          "num_cars": 418
+        },
+        "usefulness": "passed",
+        "tiers": {
+          "hard": 2
+        },
+        "diversity": "near_duplicates",
+        "fidelity": null,
+        "crosscheck": "inconclusive",
+        "dimensions": [
+          {
+            "variables": 1254,
+            "constraints": 0,
+            "nonzeros": 0,
+            "integer_variables": 1254,
+            "quadratic_nonzeros": 14233
+          }
+        ]
+      },
+      "difficulty_curve": null,
+      "definition": {
+        "url": "https://arxiv.org/pdf/1708.01625",
+        "relation": "cited",
+        "title": "Traffic flow optimization using a quantum annealer",
+        "authors": [
+          "Florian Neukart",
+          "David Von Dollen",
+          "Gabriele Compostella",
+          "Christian Seidel",
+          "Sheir Yarkoni",
+          "Bob Parney"
+        ],
+        "year": 2017
+      },
+      "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+      "data_rules": [
+        {
+          "field": "num_cars",
+          "rule": "Set n to the integer conversion of profile['num_cars'] and return n. Car IDs run from 0 through n \u2212 1.",
+          "basis": "parameter",
+          "evidence": "The num_cars parameter supplies n directly."
+        },
+        {
+          "field": "road_segments",
+          "rule": "Initialize one Python random.Random stream with seed. Set c to the integer conversion of profile['cars_per_district'] and D = floor((n + c \u2212 1)/c). Start with an empty road list and node counter 0. Each node allocation takes the next consecutive IDs. Each street appends [tail, head] to the road list and takes its zero-based list index as its segment ID. A chain adds one directed street per consecutive node pair, in order. First allocate D city nodes, then D airport nodes. In increasing district order d, add the direct street from city[d] to airport[d] and record it as that district's first crossing. Next process boundaries b = 0 through D. At each boundary draw L_b uniformly from the integers 1 through 3, allocate L_b + 1 arterial nodes, and chain them in order. Visit districts b \u2212 1 and b, in that order, skipping indices outside 0 through D \u2212 1. For each retained district d, add one exit street from the last arterial node to airport[d]. Then twice add a new entry street from city[d] to the first arterial node, recording each entry followed by the arterial chain and the shared exit as a crossing for d. The parallel entries have distinct segment IDs. After all boundaries, uniformly shuffle the car IDs. At zero-based position p in this permutation, process car i in district d = p mod D. Draw P_i uniformly from the integers 5 through 9 and allocate P_i private pickup nodes. Then draw A_i uniformly from the integers 5 through 9 and allocate A_i private arrival nodes. Append city[d] to the pickup node sequence and prepend airport[d] to the arrival node sequence. Record the endpoints, then add the pickup chain followed by the arrival chain. Make this car's route-pair choice before drawing the next car's chain lengths. Return the full road list, including streets absent from the selected proposals.",
+          "basis": "assumed",
+          "evidence": "The problem statement permits a synthetic street graph with shared corridors. The directed district strip, boundary construction, parallel entries, district assignment, chain-length distributions and ID allocation order are generator choices. The paper describes extracting the Beijing street graph with OSMnx."
+        },
+        {
+          "field": "num_nodes",
+          "rule": "Return the final node counter. It equals 2D + \u03a3_b(L_b + 1) + \u03a3_i(P_i + A_i), counting the city and airport junctions, boundary arterial nodes and private car nodes in allocation order.",
+          "basis": "assumed",
+          "evidence": "num_cars and cars_per_district determine D. The synthetic arterial, pickup and arrival length draws L_b, P_i and A_i described under road_segments determine how many additional nodes the generator allocates."
+        },
+        {
+          "field": "num_segments",
+          "rule": "Return the length of road_segments. Each appended street counts once, including each parallel entry. Equivalently, the count is D direct streets + \u03a3_b L_b arterial streets + 6D entry and exit streets + \u03a3_i(P_i + A_i) private streets. Each district touches two boundaries and gets two entries and one exit at each.",
+          "basis": "assumed",
+          "evidence": "num_cars and cars_per_district determine D. The synthetic length draws L_b, P_i and A_i described under road_segments determine how many arterial, pickup and arrival streets the generator appends, so they also determine the returned list length."
+        },
+        {
+          "field": "car_sources, car_destinations",
+          "rule": "Initialize both arrays with n zeros. For the car ID i at each shuffled position p, use district p mod D and the private nodes allocated for that car. Set car_sources[i] to the first pickup node and car_destinations[i] to the last arrival node. Every index is overwritten once. The returned arrays are indexed by car ID, even though the node IDs were allocated in shuffled order.",
+          "basis": "assumed",
+          "evidence": "The endpoints come from the synthetic district assignment and private-chain draws described under road_segments. The problem statement permits synthetic endpoints with shared corridors. The paper's nearest-node mapping uses observed trip endpoints."
+        },
+        {
+          "field": "candidate_routes",
+          "rule": "Initialize an empty proposal list for each car ID. After building car i's chains, form one segment-ID sequence per recorded crossing in its district by concatenating the pickup chain, crossing and arrival chain in traversal order. This gives five paths: one direct crossing and two entries onto each of the district's two boundary arterials. Sort the complete paths lexicographically by segment ID. Take the first minimum-length path as the current route, measuring length in segments. Here the direct crossing is uniquely shortest. Filter out every path equal to the current route. If at most two alternatives remain, return the current route followed by all remaining alternatives in sorted order, without a draw. Otherwise put the current route at index 0 followed by the sorted alternatives. For scoring only, convert each route a to its segment set S_a. For every unordered pair a < b compute U_ab = |S_a \u222a S_b|, then take K as the least common multiple of all U_ab. Set d_ab = |S_a \u25b3 S_b| \u00d7 (K / U_ab), the exact integer-scaled Jaccard distance. Enumerate all alternative pairs 1 \u2264 a < b in increasing index order. Score each by d_0a + d_0b + d_ab, retain all pairs attaining the maximum, and use the shared seeded stream to choose uniformly from that list. Store the ordered segment sequences for routes 0, a and b at car index i. This choice occurs inside the car loop. The generated graph always supplies four alternatives before scoring, so every returned row contains three routes.",
+          "basis": "assumed",
+          "evidence": "The problem statement specifies a shortest current route for the synthetic stand-in. The paper supports Jaccard-based selection of alternatives. The constructed path pool, sum of three distances and uniform choice among maximizing pairs specify the generator's implementation. \"To do this we used the Jaccard similarity index.\" https://arxiv.org/pdf/1708.01625"
+        },
+        {
+          "field": "feasibility_witness",
+          "rule": "After generating all proposals, visit cars in increasing ID order. For each car i with more than one proposal, emit a key q_i_j for every zero-based proposal index j, substituting the decimal indices into the key. Set its integer value to 1 when j = 0 and to 0 otherwise. Omit all keys for a car with only one proposal. This plants the assignment in which every car keeps its current route and satisfies the one-route condition.",
+          "basis": "parameter",
+          "evidence": "candidate_routes determines every key and value. Proposal index 0 denotes the current route, and the model treats a sole proposal as fixed to 1."
+        }
+      ],
+      "data_fidelity": null,
+      "level": {
+        "level": 1,
+        "reason": "The street network gives each car private pickup and arrival streets joined through shared district roads, and street-chain lengths are random. Each car has its shortest route and two alternatives chosen to maximize the sum of the three pairwise Jaccard distances, with ties broken at random, and shared road segments decide which route choices add to congestion together."
+      }
+    }
+  ],
+  "count": 14
+}

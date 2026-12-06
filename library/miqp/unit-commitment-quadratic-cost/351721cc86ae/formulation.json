@@ -1,0 +1,478 @@
+{
+  "generator_sha256": "351721cc86aed8914100a0e4294b12862e111b264ff5a528111890de2192d496",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-26T16:49:40+00:00",
+  "title": "Hydrothermal unit commitment with quadratic fuel costs",
+  "summary": "Choose thermal commitments $u_{i,t}$, output above the online minimum $x_{i,t}$, turbine discharge $q_{h,t}$ and spill $s_{h,t}$ to meet hourly demand $d_t$ exactly. The schedule minimizes the sum of convex quadratic fuel costs and outage-dependent startup costs. Thermal units face output and ramp limits and minimum up and down times $U_i$ and $D_i$, while water balances and storage bounds link reservoir operations along each cascade.",
+  "formulation_summary": "The model schedules one day in 24 hourly periods, with binary thermal commitments and continuous dispatch, startup, outage and hydro variables. Thermal dispatch is measured above each unit's minimum online output, preserving a convex quadratic fuel cost with one squared term per unit and hour. Starts after sufficiently long outages incur a higher charge, and the initial operating history determines which early commitments and starts are possible. Hourly power balance couples thermal and hydro generation, while reservoir balances track turbine flow, spill and storage through each river chain. Final storage can take any value within its bounds.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i in I,t in T} (delta * (a_i * x[i,t]^2 + (b_i + 2 * a_i * L_i) * x[i,t] + (c_i + b_i * L_i + a_i * L_i^2) * u[i,t]) + C_i[0] * v[i,t] + sum_{k in K_i} (C_i[k] - C_i[k-1]) * z[i,t,k])"
+  },
+  "variables": [
+    {
+      "name": "u",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "binary",
+      "description": "One when thermal unit i is online in hour t. Its total output is L_i * u[i,t] + x[i,t] MW."
+    },
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Thermal output above the committed minimum, in MW, with bounds [0, S_i]."
+    },
+    {
+      "name": "v",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Startup indicator. Its lower bound is zero. Its upper bound is zero before the earliest possible start A_i and one from A_i onward."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "i",
+        "t",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Indicator for a start after at least k completed offline periods, created for each price-change threshold k in K_i. Its lower bound is zero. Its upper bound is zero before E_ik and one from E_ik onward."
+    },
+    {
+      "name": "q",
+      "indices": [
+        "h",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Turbine discharge in cubic metres per second, with bounds [0, 1.6 * B_h]. It produces eta_h * q[h,t] MW."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "h",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Spill in cubic metres per second, with bounds [0, B_h]. Spilled water bypasses the turbine."
+    },
+    {
+      "name": "V",
+      "indices": [
+        "h",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "End-of-hour reservoir storage in cubic metres, with bounds [3600 * B_h, 36000 * B_h] in every hour."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "capacity",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "x[i,t] <= S_i * u[i,t].",
+      "optional": false
+    },
+    {
+      "name": "start",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "v[i,t] >= u[i,t] - u[i,t-1].",
+      "optional": false
+    },
+    {
+      "name": "uptime",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "sum_{j=max(0,t-U_i+1)}^t v[i,j] <= u[i,t].",
+      "optional": false
+    },
+    {
+      "name": "downtime",
+      "indices": [
+        "i",
+        "f",
+        "k"
+      ],
+      "expression": "For each starting hour f in T and each k in K_i with nonempty G_ifk, impose sum_{j in O_if} v[i,j] + sum_{j in G_ifk} z[i,j,k] <= 1 - u[i,f-1]. If every G_ifk is empty, impose the single row sum_{j in O_if} v[i,j] <= 1 - u[i,f-1], indexed only by i and f.",
+      "optional": false
+    },
+    {
+      "name": "carry",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "u[i,t] = u[i,-1] for t < R_i. The family is empty when all units have completed their initial minimum spell before the day begins.",
+      "optional": true
+    },
+    {
+      "name": "rampup",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "x[i,t] - x[i,t-1] <= rise_i * u[i,t] + (S_i - rise_i) * v[i,t].",
+      "optional": false
+    },
+    {
+      "name": "rampdown",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "x[i,t-1] - x[i,t] <= S_i * u[i,t-1] - (S_i - fall_i) * (u[i,t] - v[i,t]).",
+      "optional": false
+    },
+    {
+      "name": "outage_start",
+      "indices": [
+        "i",
+        "t",
+        "k"
+      ],
+      "expression": "z[i,t,k] <= v[i,t] for k in K_i, t >= E_ik and nonempty J_itk.",
+      "optional": false
+    },
+    {
+      "name": "outage_lb",
+      "indices": [
+        "i",
+        "t",
+        "k"
+      ],
+      "expression": "z[i,t,k] >= v[i,t] - sum_{j in J_itk} u[i,j] for k in K_i, t >= E_ik and nonempty J_itk.",
+      "optional": false
+    },
+    {
+      "name": "outage_link",
+      "indices": [
+        "i",
+        "t",
+        "k"
+      ],
+      "expression": "z[i,t,k] = v[i,t] for k in K_i, t >= E_ik and empty J_itk. The family is empty if every eligible threshold and hour has a nonempty sampled history.",
+      "optional": true
+    },
+    {
+      "name": "water",
+      "indices": [
+        "h",
+        "t"
+      ],
+      "expression": "V[h,t] = V[h,t-1] + 3600 * delta * (inflow[h,t] + sum_{g in upstream_h} (q[g,t] + s[g,t]) - q[h,t] - s[h,t]).",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "t"
+      ],
+      "expression": "sum_{i in I} (L_i * u[i,t] + x[i,t]) + sum_{h in H} eta_h * q[h,t] = demand_mw[t].",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the supplied seed for all random draws and the fleet shuffle. Set I = {0,...,num_thermal_units-1}, H = {0,...,num_hydro_plants-1} and T = {0,...,N-1}, with N = num_periods = 24 and delta = 24/N = 1 hour. num_thermal_units defaults to 50 and ranges from 3 to 400. num_hydro_plants defaults to 20 and ranges from 1 to 160. The supplied source description identifies small, medium and large thermal classes. The numerical distributions, river data and demand construction below are synthetic. 2. 2. Give each thermal class one unit. Apportion the remaining units in shares 2/5, 2/5 and 1/5, taking whole counts first and allocating the remainder by descending fractional part. Break ties in small, medium, large order. Shuffle the resulting labels to obtain thermal_unit_class. All class-specific values below follow that same class order. 3. 3. Draw nameplate output M_i = max_output_mw uniformly from the inclusive integer ranges 40\u2013120, 121\u2013300 or 301\u2013600 MW. Set L_i = min_output_mw to 0.25, 0.35 or 0.45 times M_i and S_i = M_i - L_i. Draw min_up_hours and min_down_hours separately and uniformly from the inclusive integer ranges 1\u20133, 3\u20136 or 6\u201310 hours. Set U_i and D_i to their respective durations divided by delta, rounded up to at least one period. 4. 4. Set ramp_up_mw_per_hour to ramp_factor * M_i times 0.75, 0.35 or 0.16 and ramp_down_mw_per_hour to ramp_factor * M_i times 0.80, 0.40 or 0.18. ramp_factor ranges from 0.5 to 1.5 and defaults to 1. For the model rows, rise_i = min(S_i, delta * ramp_up_mw_per_hour[i]) and fall_i = min(S_i, delta * ramp_down_mw_per_hour[i]). The hourly rates also enter the thermal dispatch used to calculate demand. 5. 5. Draw full-load heat rate uniformly on [9,12], [8,11] or [7,10] GJ/MWh, fuel price uniformly on [3,6] currency units per GJ, and hot-start fuel per nameplate MW uniformly on [1,3] GJ/MW. Total hot-start fuel is this last draw times M_i. Let F_i = heat rate * fuel price * M_i. Set c_i = fuel_constant[i] = 0.12 * F_i, b_i = fuel_linear[i] = 0.83 * F_i / M_i and a_i = fuel_quadratic[i] = 0.05 * F_i / M_i^2. For the class threshold k of 4, 6 or 8 periods, set the startup_cost table C_i[d] to fuel price times total hot-start fuel for d = 0,...,k-1 and twice that cost for d = k. K_i is the set of positive indices where the table changes, so it contains exactly that one k. 6. 6. Draw initial_status with online probability 0.35, 0.65 or 0.90 and initial_status_hours uniformly from the integers 1\u201312. Write u[i,-1] for initial_status[i] and e_i for initial_status_hours[i]. Set initial_output_mw[i] to (L_i + M_i)/2 if online and zero otherwise, and x[i,-1] = initial_output_mw[i] - L_i * u[i,-1]. Let m_i be min_up_hours[i] if initially online and min_down_hours[i] otherwise. The remaining obligation is R_i = max(0,ceil((m_i - e_i)/delta)). For an initially online unit, A_i = R_i + D_i and E_ik = R_i + max(D_i,k). For an initially offline unit, A_i = R_i and E_ik = max(R_i,ceil((k * delta - e_i)/delta)). 7. 7. For the downtime rows, O_if contains the hours j in T with f <= j < f + D_i. G_ifk contains the hours j in T with max(min(N,f+D_i),E_ik) <= j < f+k. For the outage rows, J_itk starts at max(0,t-k), advances by U_i periods, and includes only indices strictly below max(0,t-D_i). It is empty when its starting index reaches or exceeds that upper limit. 8. 8. Form river chains from consecutive groups of up to three plants. In cascade_links, link h-1 to h whenever h is not divisible by three. Let upstream_h be the set of immediate predecessors. Draw catchment_flow_m3s[h] uniformly on [8,35] cubic metres per second and head_m[h] uniformly on [30,100] metres. Set eta_h = hydro_mw_per_m3s[h] = 0.00981 * 0.88 * head_m[h] and inflow[h,t] = natural_inflow_m3s[h][t] = catchment_flow_m3s[h] * (1 + 0.08 * cos(2*pi*t/N)). Let B_h be the sum of mean catchment flows from the head of the chain through h. Set min_discharge_m3s to zero, max_discharge_m3s to 1.6 * B_h, max_spill_m3s to B_h, min_storage_m3 to 3600 * B_h and max_storage_m3 to 36000 * B_h. Set V[h,-1] = initial_storage_m3[h] to the midpoint of the storage bounds. 9. 9. Construct the thermal contribution to demand hour by hour, starting from each unit's initial status, elapsed hours and output. Target large units online all day, medium units online in hours 6\u201321, and small units online in hours 8\u201310 and 17\u201320, with endpoints included. Adopt the target only after the current minimum spell has been served. Increment elapsed hours when the state continues and reset them to one on a transition. Offline output is zero. Online output targets L_i + S_i * (0.45 + 0.35 * exp(-((t-9)/3)^2) + 0.45 * exp(-((t-18)/3)^2)), clipped to [L_i,M_i]. For a unit continuing online, also clip to the interval from previous output minus its hourly down rate to previous output plus its hourly up rate. 10. 10. For the hydro contribution to demand, pass each hour's local inflow and the immediate predecessor's discharge through each turbine, with zero spill. Multiply that discharge by eta_h. Set demand_mw[t] to the sum of these hydro outputs and the thermal outputs from step 9. The optimization takes this total as fixed and chooses its own dispatch.",
+  "changes": [
+    "Each start row contains only the lower bound on a commitment increase. Earliest-start bounds, uptime rows and downtime rows supply the other restrictions on starts.",
+    "Downtime rows look forward from each hour and count starts. Where the outage threshold extends the window, they also count qualified long-outage starts.",
+    "Ramp rows use above-minimum output and cap each hourly ramp coefficient at the unit's output span.",
+    "Impossible long-outage indicators are fixed to zero by bounds. Eligible indicators use sampled commitment history and the downtime rows, with a direct equality to the start indicator when the sampled history is empty.",
+    "The supplied default build has 6,240 variables, including 1,200 binary commitments and 1,200 squared dispatch terms, and 9,498 linear rows. The reference benchmark has 6,014 variables, 1,118 binaries, 1,152 squared terms and 15,690 linear rows."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in I}\\sum_{t \\in T}\\left[\\delta\\left(a_{i}x_{i,t}^{2}+(b_{i}+2a_{i}L_{i})x_{i,t}+(c_{i}+b_{i}L_{i}+a_{i}L_{i}^{2})u_{i,t}\\right)+C_{i,0}v_{i,t}+\\sum_{k \\in K_{i}}(C_{i,k}-C_{i,k-1})z_{i,t,k}\\right]",
+    "variables": {
+      "u": {
+        "symbol": "u_{i,t}",
+        "domain": "u_{i,t}\\in\\{0,1\\}",
+        "forall": "i\\in I,\\ t\\in T"
+      },
+      "x": {
+        "symbol": "x_{i,t}",
+        "domain": "0\\le x_{i,t}\\le S_{i}",
+        "forall": "i\\in I,\\ t\\in T"
+      },
+      "v": {
+        "symbol": "v_{i,t}",
+        "domain": "0\\le v_{i,t}\\le\\begin{cases}0 & t<A_{i}\\\\1 & t\\ge A_{i}\\end{cases}",
+        "forall": "i\\in I,\\ t\\in T"
+      },
+      "z": {
+        "symbol": "z_{i,t,k}",
+        "domain": "0\\le z_{i,t,k}\\le\\begin{cases}0 & t<E_{i,k}\\\\1 & t\\ge E_{i,k}\\end{cases}",
+        "forall": "i\\in I,\\ t\\in T,\\ k\\in K_{i}"
+      },
+      "q": {
+        "symbol": "q_{h,t}",
+        "domain": "0\\le q_{h,t}\\le 1.6B_{h}",
+        "forall": "h\\in H,\\ t\\in T"
+      },
+      "s": {
+        "symbol": "s_{h,t}",
+        "domain": "0\\le s_{h,t}\\le B_{h}",
+        "forall": "h\\in H,\\ t\\in T"
+      },
+      "V": {
+        "symbol": "V_{h,t}",
+        "domain": "3600B_{h}\\le V_{h,t}\\le 36000B_{h}",
+        "forall": "h\\in H,\\ t\\in T"
+      }
+    },
+    "constraints": {
+      "capacity": {
+        "rows": [
+          "x_{i,t}\\le S_{i}u_{i,t}"
+        ],
+        "forall": "i\\in I,\\ t\\in T",
+        "condition": ""
+      },
+      "start": {
+        "rows": [
+          "v_{i,0}\\ge u_{i,0}-\\sigma_{i}",
+          "v_{i,t}\\ge u_{i,t}-u_{i,t-1}"
+        ],
+        "forall": "i\\in I\\text{ for the first row},\\qquad i\\in I,\\ t\\in T\\setminus\\{0\\}\\text{ for the second row}",
+        "condition": ""
+      },
+      "uptime": {
+        "rows": [
+          "\\sum_{j=\\max(0,t-U_{i}+1)}^{t}v_{i,j}\\le u_{i,t}"
+        ],
+        "forall": "i\\in I,\\ t\\in T",
+        "condition": ""
+      },
+      "downtime": {
+        "rows": [
+          "\\sum_{j \\in O_{i,f}}v_{i,j}+\\sum_{j \\in G_{i,f,k}}z_{i,j,k}\\le\\begin{cases}1-\\sigma_{i} & f=0\\\\1-u_{i,f-1} & f>0\\end{cases}",
+          "\\sum_{j \\in O_{i,f}}v_{i,j}\\le\\begin{cases}1-\\sigma_{i} & f=0\\\\1-u_{i,f-1} & f>0\\end{cases}"
+        ],
+        "forall": "i\\in I,\\ f\\in T,\\ k\\in K_{i}\\text{ with }G_{i,f,k}\\ne\\varnothing\\text{ for the first row},\\qquad i\\in I,\\ f\\in T\\text{ with }\\bigcup_{k\\in K_{i}}G_{i,f,k}=\\varnothing\\text{ for the second row}",
+        "condition": "Where $O_{i,f}=\\{j\\in T\\mid f\\le j<f+D_{i}\\}$ and $G_{i,f,k}=\\{j\\in T\\mid \\max(\\min(\\lvert T\\rvert,f+D_{i}),E_{i,k})\\le j<f+k\\}$."
+      },
+      "carry": {
+        "rows": [
+          "u_{i,t}=\\sigma_{i}"
+        ],
+        "forall": "i\\in I,\\ t\\in T\\text{ with }t<R_{i}",
+        "condition": "When at least one unit has a remaining initial obligation of $R_{i}>0$ periods."
+      },
+      "rampup": {
+        "rows": [
+          "x_{i,0}-(p_{i}-L_{i}\\sigma_{i})\\le r^{\\mathrm{up}}_{i}u_{i,0}+(S_{i}-r^{\\mathrm{up}}_{i})v_{i,0}",
+          "x_{i,t}-x_{i,t-1}\\le r^{\\mathrm{up}}_{i}u_{i,t}+(S_{i}-r^{\\mathrm{up}}_{i})v_{i,t}"
+        ],
+        "forall": "i\\in I\\text{ for the first row},\\qquad i\\in I,\\ t\\in T\\setminus\\{0\\}\\text{ for the second row}",
+        "condition": ""
+      },
+      "rampdown": {
+        "rows": [
+          "(p_{i}-L_{i}\\sigma_{i})-x_{i,0}\\le S_{i}\\sigma_{i}-(S_{i}-r^{\\mathrm{down}}_{i})(u_{i,0}-v_{i,0})",
+          "x_{i,t-1}-x_{i,t}\\le S_{i}u_{i,t-1}-(S_{i}-r^{\\mathrm{down}}_{i})(u_{i,t}-v_{i,t})"
+        ],
+        "forall": "i\\in I\\text{ for the first row},\\qquad i\\in I,\\ t\\in T\\setminus\\{0\\}\\text{ for the second row}",
+        "condition": ""
+      },
+      "outage_start": {
+        "rows": [
+          "z_{i,t,k}\\le v_{i,t}"
+        ],
+        "forall": "i\\in I,\\ t\\in T,\\ k\\in K_{i}\\text{ with }t\\ge E_{i,k},\\ J_{i,t,k}\\ne\\varnothing",
+        "condition": "Where $J_{i,t,k}=\\{j\\in T\\mid \\max(0,t-k)\\le j<\\max(0,t-D_{i}),\\ j\\equiv\\max(0,t-k)\\pmod{U_{i}}\\}$."
+      },
+      "outage_lb": {
+        "rows": [
+          "z_{i,t,k}\\ge v_{i,t}-\\sum_{j \\in J_{i,t,k}}u_{i,j}"
+        ],
+        "forall": "i\\in I,\\ t\\in T,\\ k\\in K_{i}\\text{ with }t\\ge E_{i,k},\\ J_{i,t,k}\\ne\\varnothing",
+        "condition": ""
+      },
+      "outage_link": {
+        "rows": [
+          "z_{i,t,k}=v_{i,t}"
+        ],
+        "forall": "i\\in I,\\ t\\in T,\\ k\\in K_{i}\\text{ with }t\\ge E_{i,k},\\ J_{i,t,k}=\\varnothing",
+        "condition": "When at least one unit, period and threshold satisfy $t\\ge E_{i,k}$ and $J_{i,t,k}=\\varnothing$."
+      },
+      "water": {
+        "rows": [
+          "V_{h,0}=W_{h}+3600\\delta\\left(n_{h,0}+\\sum_{g \\in P_{h}}(q_{g,0}+s_{g,0})-q_{h,0}-s_{h,0}\\right)",
+          "V_{h,t}=V_{h,t-1}+3600\\delta\\left(n_{h,t}+\\sum_{g \\in P_{h}}(q_{g,t}+s_{g,t})-q_{h,t}-s_{h,t}\\right)"
+        ],
+        "forall": "h\\in H\\text{ for the first row},\\qquad h\\in H,\\ t\\in T\\setminus\\{0\\}\\text{ for the second row}",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "\\sum_{i \\in I}(L_{i}u_{i,t}+x_{i,t})+\\sum_{h \\in H}\\eta_{h}q_{h,t}=d_{t}"
+        ],
+        "forall": "t\\in T",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Thermal units indexed from zero",
+        "field": "num_thermal_units"
+      },
+      {
+        "symbol": "T",
+        "meaning": "Scheduling periods indexed from zero",
+        "field": "num_periods"
+      },
+      {
+        "symbol": "\\delta",
+        "meaning": "Period duration in hours, from 24 divided by num_periods",
+        "field": ""
+      },
+      {
+        "symbol": "a_{i}",
+        "meaning": "Quadratic fuel cost coefficient",
+        "field": "fuel_quadratic"
+      },
+      {
+        "symbol": "b_{i}",
+        "meaning": "Linear fuel cost coefficient",
+        "field": "fuel_linear"
+      },
+      {
+        "symbol": "L_{i}",
+        "meaning": "Minimum online output in MW",
+        "field": "min_output_mw"
+      },
+      {
+        "symbol": "c_{i}",
+        "meaning": "Constant hourly fuel cost while online",
+        "field": "fuel_constant"
+      },
+      {
+        "symbol": "C_{i,k}",
+        "meaning": "Startup cost at outage duration index k, including the base cost at zero",
+        "field": "startup_cost"
+      },
+      {
+        "symbol": "K_{i}",
+        "meaning": "Positive indices where consecutive startup_cost entries differ",
+        "field": ""
+      },
+      {
+        "symbol": "S_{i}",
+        "meaning": "Dispatch range in MW, from max_output_mw minus min_output_mw",
+        "field": ""
+      },
+      {
+        "symbol": "A_{i}",
+        "meaning": "Earliest startup period from initial status, elapsed hours and minimum spell durations",
+        "field": ""
+      },
+      {
+        "symbol": "E_{i,k}",
+        "meaning": "Earliest threshold-eligible startup period from initial status, elapsed hours, minimum spell durations and outage threshold",
+        "field": ""
+      },
+      {
+        "symbol": "B_{h}",
+        "meaning": "Sum of catchment_flow_m3s from the chain head through plant h along cascade_links",
+        "field": ""
+      },
+      {
+        "symbol": "H",
+        "meaning": "Hydro plants indexed from zero",
+        "field": "num_hydro_plants"
+      },
+      {
+        "symbol": "\\sigma_{i}",
+        "meaning": "Online status immediately before period zero",
+        "field": "initial_status"
+      },
+      {
+        "symbol": "U_{i}",
+        "meaning": "Minimum online duration from min_up_hours divided by period duration, rounded up to at least one period",
+        "field": ""
+      },
+      {
+        "symbol": "O_{i,f}",
+        "meaning": "Periods in the minimum downtime window starting at f, clipped to the horizon",
+        "field": ""
+      },
+      {
+        "symbol": "G_{i,f,k}",
+        "meaning": "Additional periods from the downtime window end, earliest eligible startup and outage threshold",
+        "field": ""
+      },
+      {
+        "symbol": "D_{i}",
+        "meaning": "Minimum offline duration from min_down_hours divided by period duration, rounded up to at least one period",
+        "field": ""
+      },
+      {
+        "symbol": "R_{i}",
+        "meaning": "Remaining initial spell in periods from initial_status, initial_status_hours and the applicable minimum duration",
+        "field": ""
+      },
+      {
+        "symbol": "p_{i}",
+        "meaning": "Total thermal output in MW immediately before period zero",
+        "field": "initial_output_mw"
+      },
+      {
+        "symbol": "r^{\\mathrm{up}}_{i}",
+        "meaning": "Period duration times ramp_up_mw_per_hour, capped at the dispatch range",
+        "field": ""
+      },
+      {
+        "symbol": "r^{\\mathrm{down}}_{i}",
+        "meaning": "Period duration times ramp_down_mw_per_hour, capped at the dispatch range",
+        "field": ""
+      },
+      {
+        "symbol": "J_{i,t,k}",
+        "meaning": "History periods sampled from the outage threshold and minimum online and offline durations",
+        "field": ""
+      },
+      {
+        "symbol": "W_{h}",
+        "meaning": "Reservoir storage in cubic metres immediately before period zero",
+        "field": "initial_storage_m3"
+      },
+      {
+        "symbol": "n_{h,t}",
+        "meaning": "Local natural inflow in cubic metres per second",
+        "field": "natural_inflow_m3s"
+      },
+      {
+        "symbol": "P_{h}",
+        "meaning": "Immediate upstream plants from incoming cascade links",
+        "field": "cascade_links"
+      },
+      {
+        "symbol": "\\eta_{h}",
+        "meaning": "Hydro output in MW per cubic metre per second of turbine discharge",
+        "field": "hydro_mw_per_m3s"
+      },
+      {
+        "symbol": "d_{t}",
+        "meaning": "Electricity demand in MW",
+        "field": "demand_mw"
+      }
+    ]
+  }
+}

@@ -1,0 +1,469 @@
+{
+  "generator_sha256": "5c18eab251e133fd9fc29acd342fdbbb5185cda961dd6ff566d1ec9a3b3bbbeb",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T07:51:17+00:00",
+  "title": "Multi-period supply network planning with production and shipping lots",
+  "summary": "A planner chooses weekly purchases $b_{l,p,t}$, production starts $x_{o,t}$, shipments $y_{a,p,t}$, inventories $s_{l,p,t}$ and customer deliveries $v_{d,p,t}$ to minimize operating costs and penalties for unfilled demand $u_{d,p,t}$. Material balances track when finished goods and shipments become available. Shared weekly capacities $C_{r,t}$ limit activity, and lot rules constrain selected production runs and shipments.",
+  "formulation_summary": "The mixed-integer model plans weekly flows from suppliers through plants and depots to customer towns. Each production start consumes its inputs immediately and adds its output a week later. Each shipment draws down stock at departure and reaches its destination after one or two weeks. Site balances, shared weekly capacities and selected lot rules constrain the plan, which minimizes purchasing, production, freight, inventory and shortage costs.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{(l,p,t) in B} procurement_costs[l,p,t] * buy[l,p,t] + sum_{(o,t) in M} production_costs[o,t] * make[o,t] + sum_{(a,p,t) in S} transport_costs[a,p,t] * ship[a,p,t] + sum_{(l,p,t) in H} holding_costs[l,p,t] * stock[l,p,t] + sum_{(d,p,t) in D} non_delivery_penalties[d,p,t] * miss[d,p,t]"
+  },
+  "variables": [
+    {
+      "name": "buy",
+      "indices": [
+        "l",
+        "p",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Raw units purchased and received at supplier l in week t, for (l,p,t) in B. Bounds are zero and U_buy[l,p,t]."
+    },
+    {
+      "name": "make",
+      "indices": [
+        "o",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Applications of plant recipe o started in week t, for (o,t) in M. Bounds are zero and U_make[o,t]."
+    },
+    {
+      "name": "ship",
+      "indices": [
+        "a",
+        "p",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Units of product p dispatched on lane a in week t, for (a,p,t) in S. Bounds are zero and U_ship[a,p,t]."
+    },
+    {
+      "name": "stock",
+      "indices": [
+        "l",
+        "p",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Nonnegative end-of-week inventory for (l,p,t) in H. Its upper bound is initial stock plus all purchases, recipe outputs and inbound shipments that could reach this site-product pair through week t, each evaluated at its individual activity upper bound."
+    },
+    {
+      "name": "deliver",
+      "indices": [
+        "d",
+        "p",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Units delivered against request d for product p in its due week t, for (d,p,t) in D. Bounds are zero and Q[d,p,t]."
+    },
+    {
+      "name": "miss",
+      "indices": [
+        "d",
+        "p",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Units of the same dated request left unfilled, for (d,p,t) in D. Bounds are zero and Q[d,p,t]."
+    },
+    {
+      "name": "active",
+      "indices": [
+        "o",
+        "t"
+      ],
+      "type": "binary",
+      "description": "One when the designated minimum-run recipe operates in week t and zero when it is idle. Created for starts in minimum_production_lots."
+    },
+    {
+      "name": "batches",
+      "indices": [
+        "o",
+        "t"
+      ],
+      "type": "integer",
+      "description": "Number of production batches for starts in fixed_production_lots. Bounds are zero and floor(U_make[o,t] / fixed_production_lots[o,t])."
+    },
+    {
+      "name": "loads",
+      "indices": [
+        "a",
+        "p",
+        "t"
+      ],
+      "type": "integer",
+      "description": "Number of shipping cases for departures in fixed_transport_lots. Bounds are zero and floor(U_ship[a,p,t] / fixed_transport_lots[a,p,t])."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "l",
+        "p",
+        "t"
+      ],
+      "expression": "For (l,p,t) in H, stock[l,p,t] = opening[l,p,t] + buy[l,p,t] + sum_{(a,p,s) in S: destination[a] = l and ship_receipt[a,p,s] = t} ship[a,p,s] + sum_{(o,s) in M: plant[o] = l and make_receipt[o,s] = t} recipe_outputs[o,p] * make[o,s] - sum_{(a,p,t) in S: origin[a] = l} ship[a,p,t] - sum_{(o,t) in M: plant[o] = l} recipe_inputs[o,p] * make[o,t] - sum_{(d,p,t) in D: town[d] = l} deliver[d,p,t]. The purchase term is zero outside B.",
+      "optional": false
+    },
+    {
+      "name": "fulfillment",
+      "indices": [
+        "d",
+        "p",
+        "t"
+      ],
+      "expression": "For (d,p,t) in D, deliver[d,p,t] + miss[d,p,t] = Q[d,p,t].",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "r",
+        "t"
+      ],
+      "expression": "For each pool-week with at least one resource_use record, sum_{(f,k) using (r,t)} resource_use[r,t,f,k] * activity[f,k] <= resource_capacities[r,t].",
+      "optional": false
+    },
+    {
+      "name": "activation",
+      "indices": [
+        "o",
+        "t"
+      ],
+      "expression": "For (o,t) in minimum_production_lots, make[o,t] <= U_make[o,t] * active[o,t].",
+      "optional": false
+    },
+    {
+      "name": "minimum",
+      "indices": [
+        "o",
+        "t"
+      ],
+      "expression": "For (o,t) in minimum_production_lots, make[o,t] >= minimum_production_lots[o,t] * active[o,t].",
+      "optional": false
+    },
+    {
+      "name": "batching",
+      "indices": [
+        "o",
+        "t"
+      ],
+      "expression": "For (o,t) in fixed_production_lots, make[o,t] = fixed_production_lots[o,t] * batches[o,t].",
+      "optional": false
+    },
+    {
+      "name": "loading",
+      "indices": [
+        "a",
+        "p",
+        "t"
+      ],
+      "expression": "For (a,p,t) in fixed_transport_lots, ship[a,p,t] = fixed_transport_lots[a,p,t] * loads[a,p,t].",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the seed for all random draws. The synthetic calendar has 104 weeks indexed from 0 to 103. Week t covers days from 7*t inclusive to 7*(t+1) exclusive. Set L = product_lines, an integer from 1 to 96 with default 12. 2. 2. Create 2 + 3*L products. Common raw grades 0 and 1 cost 1 and 1.1 per material unit, respectively. Each line has one intermediate and two finished products. Independently for each line, draw its raw grade uniformly from the two grades and its raw requirement from 1, 1.072, 1.608 and 2.01 with respective probabilities 6/9, 1/9, 1/9 and 1/9. These draws apply at every plant. The first finish of the first line has 12 pieces per case. All other finishes have one piece per case. 3. 3. Place four district centers at the corners of a square with coordinates 0 or 200 km on each axis. Each district has one supplier, one plant, one depot and two towns, giving 20 sites l. Add independent uniform offsets from -20 to 20 km to each site's two center coordinates. Suppliers handle both raw grades, plants handle all products, and depots and towns handle all finished products. H contains every handled site-product pair in every week, giving 104*(16 + 36*L) inventory keys. Set initial_stock to zero at every pair and holding_costs to 0.1 per unit of ending stock each week. In a balance, opening[l,p,0] is initial_stock[l,p], and opening[l,p,t] for t > 0 is stock[l,p,t-1]. 4. 4. Give every plant a supplier, every depot a plant and every town a depot in its home district. For each of these 16 receiving sites, add A = alternative_sources upstream districts, an integer from 0 to 2 with default 1. Draw them successively without replacement from the other three districts, weighting each remaining upstream site by the reciprocal of its Euclidean distance to the receiver. This gives 16*(1+A) directed lanes a with endpoints origin[a] and destination[a]. Each carries the intersection of its endpoints' handled products. Local lanes take 7 days and cost 1 per unit. Cross-district lanes take 14 days and cost 1.1 per unit. Distance determines sampling weights, while district membership determines transit time and tariff. 5. 5. Draw one contract per town, shared by both of its standing requests. Standard, preferred and critical contracts have probabilities 0.45, 0.35 and 0.20 and non_delivery_penalties of 100, 200 and 10000 per missed unit, respectively. Create 16 requests d, two per town[d]. Each covers one finish across all L lines. For each request independently draw a uniform phase from 0 and 1, a uniform integer peak week from 0 through 51, and an independent log-uniform baseline from 8 to 260 units for each assortment product. Schedule 52 orders per product at weeks t of the chosen phase, giving 16*52*L dated product keys in D. For each key, Q[d,p,t] is the baseline times (1 + 0.3*cos(2*pi*(t-peak)/52)), rounded to the nearest hundredth. 6. 6. Form 20 shared pools r, five per district. For each line, sum both towns' rounded demand across finishes and weeks in integer hundredths, then divide by 100*104 to obtain mean finished units per week. Let F be the sum of those line means and R their sum weighted by each line's raw requirement. For the raw calculation, the generator uses the raw requirements in integer thousandths. Supplier receiving and supplier dispatch each have workload R, plant processing has workload 2*F, and plant and depot dispatch each have workload F. In every week set resource_capacities[r,t] to ceil(capacity_factor * workload), where capacity_factor ranges from 0.65 to 1.4 with default 0.95. Processing is measured in machine-hours and the other pools in handling units. 7. 7. B contains both raw grades at each of four suppliers in all 104 weeks, giving 832 purchase options. Purchases arrive in their purchase week, incur procurement_costs equal to the raw-grade tariff and use one unit of supplier receiving capacity per unit bought. 8. 8. Create 12*L recipes o, three per line at each of four plants. At plant[o], one conversion application consumes the line's raw requirement of its assigned grade and produces one intermediate. Each of the two finishing recipes consumes one intermediate and produces one piece of its designated finish. These coefficients define recipe_inputs and recipe_outputs, with absent coefficients equal to zero. M contains each recipe's starts in weeks 0 through 102. Inputs are consumed in start week t and make_receipt[o,t] is t+1. Each application uses one plant processing hour in t. Its production_costs tariff is 1 for conversion and 1.1 for finishing. At each plant and eligible start week, set minimum_production_lots to 2 for the first line's conversion and fixed_production_lots to 12 for its first finish. 9. 9. S contains each accepted lane-product departure whose receipt falls within the horizon. For local departures in weeks 0 through 102, ship_receipt[a,p,t] is t+1. For cross-district departures in weeks 0 through 101, it is t+2. Each unit uses one unit of origin dispatch capacity in t and incurs transport_costs equal to the lane tariff. Set fixed_transport_lots to 12 on every departure of the first line's first finish from each depot to its first local town. All other departures carry continuous quantities. 10. 10. Each resource_use record pairs a pool and week with an activity family f and key k. The notation activity[f,k] denotes the corresponding buy, make or ship variable. Its individual upper bound U_buy, U_make or U_ship is the minimum of resource_capacities[r,t] / resource_use[r,t,f,k] over its positive use records. Each generated activity uses exactly one pool with coefficient 1, so its bound equals that pool's weekly capacity. The bounds also determine the cumulative inventory bounds, the activation coefficient and the maximum batch and load counts.",
+  "changes": [
+    "The generator draws each line's raw grade and input requirement before drawing site coordinates and sourcing contracts. The specification places those material draws after network construction.",
+    "The generator computes pool workloads directly from rounded district demand totals and raw requirements, giving the home-route average loads described in the specification.",
+    "The built model gives purchases, recipe starts and departures explicit individual upper bounds derived from their shared capacity pools."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{(l,p,t) \\in B} c^{\\mathrm{buy}}_{l,p,t} b_{l,p,t} + \\sum_{(o,t) \\in M} c^{\\mathrm{make}}_{o,t} x_{o,t} + \\sum_{(a,p,t) \\in S} c^{\\mathrm{ship}}_{a,p,t} y_{a,p,t} + \\sum_{(l,p,t) \\in H} h_{l,p,t} s_{l,p,t} + \\sum_{(d,p,t) \\in D} \\pi_{d,p,t} u_{d,p,t}",
+    "variables": {
+      "buy": {
+        "symbol": "b_{l,p,t}",
+        "domain": "0 \\le b_{l,p,t} \\le \\bar{b}_{l,p,t}",
+        "forall": "(l,p,t) \\in B"
+      },
+      "make": {
+        "symbol": "x_{o,t}",
+        "domain": "0 \\le x_{o,t} \\le \\bar{x}_{o,t}",
+        "forall": "(o,t) \\in M"
+      },
+      "ship": {
+        "symbol": "y_{a,p,t}",
+        "domain": "0 \\le y_{a,p,t} \\le \\bar{y}_{a,p,t}",
+        "forall": "(a,p,t) \\in S"
+      },
+      "stock": {
+        "symbol": "s_{l,p,t}",
+        "domain": "0 \\le s_{l,p,t} \\le \\bar{s}_{l,p,t}",
+        "forall": "(l,p,t) \\in H"
+      },
+      "deliver": {
+        "symbol": "v_{d,p,t}",
+        "domain": "0 \\le v_{d,p,t} \\le Q_{d,p,t}",
+        "forall": "(d,p,t) \\in D"
+      },
+      "miss": {
+        "symbol": "u_{d,p,t}",
+        "domain": "0 \\le u_{d,p,t} \\le Q_{d,p,t}",
+        "forall": "(d,p,t) \\in D"
+      },
+      "active": {
+        "symbol": "z_{o,t}",
+        "domain": "z_{o,t} \\in \\{0,1\\}",
+        "forall": "(o,t) \\in M^{\\mathrm{min}}"
+      },
+      "batches": {
+        "symbol": "n_{o,t}",
+        "domain": "n_{o,t} \\in \\mathbb{Z}_{\\ge 0},\\quad n_{o,t} \\le \\left\\lfloor \\frac{\\bar{x}_{o,t}}{q^{\\mathrm{make}}_{o,t}} \\right\\rfloor",
+        "forall": "(o,t) \\in M^{\\mathrm{fix}}"
+      },
+      "loads": {
+        "symbol": "k_{a,p,t}",
+        "domain": "k_{a,p,t} \\in \\mathbb{Z}_{\\ge 0},\\quad k_{a,p,t} \\le \\left\\lfloor \\frac{\\bar{y}_{a,p,t}}{q^{\\mathrm{ship}}_{a,p,t}} \\right\\rfloor",
+        "forall": "(a,p,t) \\in S^{\\mathrm{fix}}"
+      }
+    },
+    "constraints": {
+      "balance": {
+        "rows": [
+          "s_{l,p,t} = \\begin{cases} I_{l,p} & t=0 \\\\ s_{l,p,t-1} & t>0 \\end{cases} + \\sum_{\\substack{i=l \\\\ (i,p,t) \\in B}} b_{i,p,t} + \\sum_{\\substack{a,\\tau:\\,(a,p,\\tau) \\in S \\\\ \\lambda^{\\mathrm{dest}}_{a}=l,\\ \\theta^{\\mathrm{ship}}_{a,p,\\tau}=t}} y_{a,p,\\tau} + \\sum_{\\substack{(o,\\tau) \\in M \\\\ \\lambda^{\\mathrm{plant}}_{o}=l,\\ \\theta^{\\mathrm{make}}_{o,\\tau}=t}} \\alpha^{\\mathrm{out}}_{o,p} x_{o,\\tau} - \\sum_{\\substack{a:\\,(a,p,t) \\in S \\\\ \\lambda^{\\mathrm{orig}}_{a}=l}} y_{a,p,t} - \\sum_{\\substack{o:\\,(o,t) \\in M \\\\ \\lambda^{\\mathrm{plant}}_{o}=l}} \\alpha^{\\mathrm{in}}_{o,p} x_{o,t} - \\sum_{\\substack{d:\\,(d,p,t) \\in D \\\\ \\lambda^{\\mathrm{town}}_{d}=l}} v_{d,p,t}"
+        ],
+        "forall": "(l,p,t) \\in H",
+        "condition": ""
+      },
+      "fulfillment": {
+        "rows": [
+          "v_{d,p,t} + u_{d,p,t} = Q_{d,p,t}"
+        ],
+        "forall": "(d,p,t) \\in D",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "\\sum_{(l,p,\\tau) \\in A^{\\mathrm{buy}}_{r,t}} \\rho^{\\mathrm{buy}}_{r,t,l,p,\\tau} b_{l,p,\\tau} + \\sum_{(o,\\tau) \\in A^{\\mathrm{make}}_{r,t}} \\rho^{\\mathrm{make}}_{r,t,o,\\tau} x_{o,\\tau} + \\sum_{(a,p,\\tau) \\in A^{\\mathrm{ship}}_{r,t}} \\rho^{\\mathrm{ship}}_{r,t,a,p,\\tau} y_{a,p,\\tau} \\le C_{r,t}"
+        ],
+        "forall": "(r,t) \\in R",
+        "condition": ""
+      },
+      "activation": {
+        "rows": [
+          "x_{o,t} \\le \\bar{x}_{o,t} z_{o,t}"
+        ],
+        "forall": "(o,t) \\in M^{\\mathrm{min}}",
+        "condition": ""
+      },
+      "minimum": {
+        "rows": [
+          "x_{o,t} \\ge q^{\\mathrm{min}}_{o,t} z_{o,t}"
+        ],
+        "forall": "(o,t) \\in M^{\\mathrm{min}}",
+        "condition": ""
+      },
+      "batching": {
+        "rows": [
+          "x_{o,t} = q^{\\mathrm{make}}_{o,t} n_{o,t}"
+        ],
+        "forall": "(o,t) \\in M^{\\mathrm{fix}}",
+        "condition": ""
+      },
+      "loading": {
+        "rows": [
+          "y_{a,p,t} = q^{\\mathrm{ship}}_{a,p,t} k_{a,p,t}"
+        ],
+        "forall": "(a,p,t) \\in S^{\\mathrm{fix}}",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "B",
+        "meaning": "Eligible supplier, product, and purchase week triples",
+        "field": "procurement_options"
+      },
+      {
+        "symbol": "c^{\\mathrm{buy}}_{l,p,t}",
+        "meaning": "Purchase cost per unit",
+        "field": "procurement_costs"
+      },
+      {
+        "symbol": "M",
+        "meaning": "Recipe and start week pairs with a recorded receipt week",
+        "field": "production_receipt_buckets"
+      },
+      {
+        "symbol": "c^{\\mathrm{make}}_{o,t}",
+        "meaning": "Cost per recipe application",
+        "field": "production_costs"
+      },
+      {
+        "symbol": "S",
+        "meaning": "Lane, product, and departure week triples with a recorded receipt week",
+        "field": "transport_receipt_buckets"
+      },
+      {
+        "symbol": "c^{\\mathrm{ship}}_{a,p,t}",
+        "meaning": "Freight cost per unit shipped",
+        "field": "transport_costs"
+      },
+      {
+        "symbol": "H",
+        "meaning": "Handled location and product pairs crossed with all time buckets",
+        "field": ""
+      },
+      {
+        "symbol": "h_{l,p,t}",
+        "meaning": "Holding cost per unit of ending inventory",
+        "field": "holding_costs"
+      },
+      {
+        "symbol": "D",
+        "meaning": "Request, product, and due week triples with a requested quantity",
+        "field": "requested_quantities"
+      },
+      {
+        "symbol": "\\pi_{d,p,t}",
+        "meaning": "Penalty per unfilled unit",
+        "field": "non_delivery_penalties"
+      },
+      {
+        "symbol": "\\bar{b}_{l,p,t}",
+        "meaning": "Minimum pool capacity divided by the purchase's use coefficient over its positive resource use records",
+        "field": ""
+      },
+      {
+        "symbol": "\\bar{x}_{o,t}",
+        "meaning": "Minimum pool capacity divided by the recipe start's use coefficient over its positive resource use records",
+        "field": ""
+      },
+      {
+        "symbol": "\\bar{y}_{a,p,t}",
+        "meaning": "Minimum pool capacity divided by the departure's use coefficient over its positive resource use records",
+        "field": ""
+      },
+      {
+        "symbol": "\\bar{s}_{l,p,t}",
+        "meaning": "Initial stock plus all purchase, recipe output, and inbound shipment quantities receivable at the location for the product through the week, each evaluated at its activity upper bound",
+        "field": ""
+      },
+      {
+        "symbol": "Q_{d,p,t}",
+        "meaning": "Quantity requested in the due week",
+        "field": "requested_quantities"
+      },
+      {
+        "symbol": "M^{\\mathrm{min}}",
+        "meaning": "Recipe starts subject to a minimum run size",
+        "field": "minimum_production_lots"
+      },
+      {
+        "symbol": "q^{\\mathrm{make}}_{o,t}",
+        "meaning": "Recipe applications per production batch",
+        "field": "fixed_production_lots"
+      },
+      {
+        "symbol": "M^{\\mathrm{fix}}",
+        "meaning": "Recipe starts subject to a fixed batch size",
+        "field": "fixed_production_lots"
+      },
+      {
+        "symbol": "q^{\\mathrm{ship}}_{a,p,t}",
+        "meaning": "Product units per shipping case",
+        "field": "fixed_transport_lots"
+      },
+      {
+        "symbol": "S^{\\mathrm{fix}}",
+        "meaning": "Departures subject to a fixed case size",
+        "field": "fixed_transport_lots"
+      },
+      {
+        "symbol": "I_{l,p}",
+        "meaning": "Initial stock at the location for the product",
+        "field": "initial_stock"
+      },
+      {
+        "symbol": "\\lambda^{\\mathrm{dest}}_{a}",
+        "meaning": "Destination of the lane",
+        "field": "arcs"
+      },
+      {
+        "symbol": "\\theta^{\\mathrm{ship}}_{a,p,\\tau}",
+        "meaning": "Receipt week of the shipment departing in the indexed week",
+        "field": "transport_receipt_buckets"
+      },
+      {
+        "symbol": "\\lambda^{\\mathrm{plant}}_{o}",
+        "meaning": "Plant operating the recipe",
+        "field": "production_models"
+      },
+      {
+        "symbol": "\\theta^{\\mathrm{make}}_{o,\\tau}",
+        "meaning": "Output receipt week of the indexed recipe start",
+        "field": "production_receipt_buckets"
+      },
+      {
+        "symbol": "\\alpha^{\\mathrm{out}}_{o,p}",
+        "meaning": "Product units produced per recipe application, zero if absent",
+        "field": "recipe_outputs"
+      },
+      {
+        "symbol": "\\lambda^{\\mathrm{orig}}_{a}",
+        "meaning": "Origin of the lane",
+        "field": "arcs"
+      },
+      {
+        "symbol": "\\alpha^{\\mathrm{in}}_{o,p}",
+        "meaning": "Product units consumed per recipe application, zero if absent",
+        "field": "recipe_inputs"
+      },
+      {
+        "symbol": "\\lambda^{\\mathrm{town}}_{d}",
+        "meaning": "Town served by the request",
+        "field": "demands"
+      },
+      {
+        "symbol": "A^{\\mathrm{buy}}_{r,t}",
+        "meaning": "Purchase keys recorded for the pool and week",
+        "field": "resource_use"
+      },
+      {
+        "symbol": "\\rho^{\\mathrm{buy}}_{r,t,l,p,\\tau}",
+        "meaning": "Pool capacity used in the week per unit purchased",
+        "field": "resource_use"
+      },
+      {
+        "symbol": "A^{\\mathrm{make}}_{r,t}",
+        "meaning": "Recipe start keys recorded for the pool and week",
+        "field": "resource_use"
+      },
+      {
+        "symbol": "\\rho^{\\mathrm{make}}_{r,t,o,\\tau}",
+        "meaning": "Pool capacity used in the week per recipe application",
+        "field": "resource_use"
+      },
+      {
+        "symbol": "A^{\\mathrm{ship}}_{r,t}",
+        "meaning": "Departure keys recorded for the pool and week",
+        "field": "resource_use"
+      },
+      {
+        "symbol": "\\rho^{\\mathrm{ship}}_{r,t,a,p,\\tau}",
+        "meaning": "Pool capacity used in the week per unit shipped",
+        "field": "resource_use"
+      },
+      {
+        "symbol": "C_{r,t}",
+        "meaning": "Available pool capacity in the week",
+        "field": "resource_capacities"
+      },
+      {
+        "symbol": "R",
+        "meaning": "Pool and week pairs having at least one resource use record",
+        "field": "resource_use"
+      },
+      {
+        "symbol": "q^{\\mathrm{min}}_{o,t}",
+        "meaning": "Minimum recipe applications when the start is active",
+        "field": "minimum_production_lots"
+      }
+    ]
+  }
+}

@@ -1,0 +1,247 @@
+{
+  "problem": {
+    "title": "Lot sizing",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance b1c1s1 (Lot sizing). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://research.dial.uclouvain.be/server/api/core/bitstreams/a9bc060c-8e04-458f-b8fb-e8d68f38c096/content",
+      "https://strathprints.strath.ac.uk/18806/6/strathprints018806.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "b1c1s1"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Capacitated multilevel lot sizing with shared setups",
+    "title": "Lot sizing with component inventories and shared tooling (b1c1s1 structure)",
+    "formulation_summary": "Plan production, inventories and tooling setups over 16 periods. Each finished product has a two-level assembly bill. Products compete for processing capacity and share tooling. The supplied structural definition determines the four variable families and seven row families. The bill of materials, tooling assignments and resource interpretation below are an inferred plant design. At the default size the formulation gives 3,872 variables, including 288 binaries, 3,904 rows and 11,408 nonzeros.",
+    "variables": [
+      {
+        "name": "s",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "type": "continuous",
+        "description": "Nonnegative end-of-period physical inventory of item i, in units."
+      },
+      {
+        "name": "x",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "type": "continuous",
+        "description": "Nonnegative units of item i completed or received during period t. Every item consumes finite resource capacity per unit."
+      },
+      {
+        "name": "y",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "type": "continuous",
+        "description": "Nonnegative authorization fraction for each tooling-dependent item. Its upper bound of one follows from its tooling links. Positive production requires at least x[i,t]/480 authorization."
+      },
+      {
+        "name": "u",
+        "indices": [
+          "g",
+          "t"
+        ],
+        "type": "binary",
+        "description": "One if tooling group g is set up for use in period t. A setup incurs its full cost and applicable resource time even if unused."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum(i,t) h[i]*s[i,t] + sum(g,t) f[g]*u[g,t]"
+    },
+    "constraints": [
+      {
+        "name": "tooling",
+        "indices": [
+          "i",
+          "g",
+          "t"
+        ],
+        "expression": "y[i,t] - u[g,t] <= 0 for each tool g required by item i.",
+        "optional": false
+      },
+      {
+        "name": "component",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "expression": "x[i,t] + s[i,t-1] - s[i,t] - x[parent(i),t] = 0 for each component i. Omit opening stock at t=1.",
+        "optional": false
+      },
+      {
+        "name": "lotlimit",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "expression": "x[i,t] - 480*y[i,t] <= 0 for each tooling-dependent item i.",
+        "optional": false
+      },
+      {
+        "name": "demand",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "expression": "x[i,t] + s[i,t-1] - s[i,t] = d[i,t] for finished products and t=2,...,16.",
+        "optional": false
+      },
+      {
+        "name": "processing",
+        "indices": [
+          "r",
+          "t"
+        ],
+        "expression": "sum(i assigned to r) a[i]*x[i,t] <= C[r] for each receiving or fabrication resource r.",
+        "optional": false
+      },
+      {
+        "name": "assembly",
+        "indices": [
+          "r",
+          "t"
+        ],
+        "expression": "sum(i assigned to assembly resource r) a[i]*x[i,t] + sum(g charged to r) b[g]*u[g,t] <= C[r]. Include only positive setup times.",
+        "optional": false
+      },
+      {
+        "name": "opening",
+        "indices": [
+          "i"
+        ],
+        "expression": "x[i,1] - s[i,1] = 0 for each finished product.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "periods": "Number of production periods. Use one-based period labels in model names and chronological order in JSON lists.",
+      "items": "Records in item-ID order containing product, pair, bay, item role, immediate parent ID or null, resource ID, processing time a in resource-time units per unit, holding rate h in currency per unit-period, and required tool IDs. Each parent link consumes one unit.",
+      "resources": "Records in resource-ID order containing bay, workstation type and capacity C in resource-time units per period.",
+      "tools": "Records in tool-ID order containing bay, tool type, setup cost f in currency per activation, assembly resource ID and setup time b in resource-time units per activation.",
+      "demand": "Integer units ordered by finished-product ID and period.",
+      "lot_limit": "Maximum units per authorized item-period, 480.",
+      "feasibility_witness": "Flat mapping of every u_g_t to one. The production and stock completion is specified in the recipe.",
+      "solution_mapping": "Solution fields are production[item][period] and setups[tool][period]. Export x and u. On import assign x and u, recover s recursively from the balances and set y=x/480 on authorized item types. These decisions determine feasibility and cost even when a tool is set up but idle."
+    },
+    "parameter_schema": [
+      {
+        "name": "product_pairs",
+        "type": "integer",
+        "default": 8,
+        "minimum": 1,
+        "maximum": 64,
+        "role": "size",
+        "description": "Number of pairs of finished-product variants manufactured by the plant. Each pair adds two finished goods, eight component items and two dedicated tools."
+      },
+      {
+        "name": "demand_load",
+        "type": "number",
+        "default": 0.9,
+        "minimum": 0.6,
+        "maximum": 1.0,
+        "role": "difficulty",
+        "description": "Maximum share of each workstation's production time available to the planted order schedule after setup time. Higher values permit heavier order books."
+      }
+    ],
+    "data_recipe": [
+      "1. Create product_pairs consecutive pairs of finished-product variants. Pack up to eight pairs per bay. Each bay has two receiving stations, one fabrication workstation and one assembly workstation.",
+      "2. Create F, I, A, B and C for each product. F consumes one I and one A. I consumes one B and one C. Route F to assembly and I and A to fabrication. Route C to receiving station one for first variants and station two for second variants. Route B to fabrication in bays of two or more pairs. In a one-pair bay route B to the same receiving station as its variant's C. This inferred small-bay routing gives each processing station a shared capacity constraint over distinct items.",
+      "3. Give each product a dedicated die and each bay two shared fixtures. F requires its die and both fixtures. A and B require their product die on every route. I requires the first shared fixture for first variants and its product die for second variants. C uses no tool. The authorized lot limit is 480 units.",
+      "4. C takes 0.2 resource-time units per unit on receiving station one and 1 on station two. B takes 1 on every route. First-variant I takes 50 and second-variant I takes 2. First-variant A takes 0.5 for the first six pair positions in each bay. Every other A takes 1. F takes 1. Per-period capacities are 120 at each receiving station, 7500 at fabrication and 400 at assembly.",
+      "5. First-variant dies take 2 assembly time units per setup and cost 50. Second-variant die times cycle through 10, 20, 40 and 0 by pair within each bay, with respective costs of 10, 30, 500 and 600. Shared fixtures take zero assembly time and cost 800 and 1200.",
+      "6. Assign synthetic holding grades by role in independently shuffled blocks of eight products, truncating the last block. C grades are [0.02, 0.02, 0.02, 0.02, 0.05, 0.05, 0.05, 0.10]. B grades are [0.10, 0.20, 0.20, 0.25, 0.25, 0.25, 0.50, 0.50]. A grades are [0.75, 0.95, 1.08, 1.20, 1.32, 1.50, 2.50, 3]. I grades are [3, 3, 3, 3.25, 3.75, 4.25, 4.50, 4.75]. F grades are [5, 5, 5, 5, 6.27, 6.27, 6.50, 6.50].",
+      "7. Plant every tooling setup in every period. Set period-one orders to zero. Give each pair a uniformly drawn peak phase in a four-period cycle beginning in period two. For each later product-period, round a triangular draw on [0,25] with mode zero, add four in a peak period and cap at 25. Store the unrounded draws and phases.",
+      "8. In each bay-period compute provisional station loads L by producing the provisional finished lot at every item role on its assigned route. Reserve the time B charged by all active tools at each station. Start the bay multiplier at demand_load / 0.9 and reduce it to at most demand_load × (C − B) / L for every positive station load. Multiply each provisional lot by this multiplier, round down and cap at 25 to obtain firm demand. Same-period production of firm demand and its components gives zero inventories and respects every lot limit. Emit the flat all-tools witness."
+    ],
+    "boundary_conditions": [
+      "All initial inventories and first-period external demands are zero. Components can be produced and consumed in the same period. Nonnegative stock requires on-time demand satisfaction.",
+      "Final inventory remains a decision and incurs the final period's holding cost. Setup authorization expires at the end of each period."
+    ],
+    "assumptions": {
+      "source_supported": "MIPLIB identifies b1c1s1 as lot sizing. Van Vyve and Pochet discuss industrial A/B cases with alternative stock formulations. Akartunali and Miller give component and end-item balances and describe a modified MULTI-LSB computational set with family setups, removed setup costs and added backlogging.",
+      "user_specified": "The supplied b1c1s1 variable and row groups define this reconstruction, including positive setup costs, continuous authorizations and the separate opening balance.",
+      "synthetic_data": "Product portfolios, holding-grade assignments, order timing and quantities are synthetic. The rate catalogs approximate the reported group statistics.",
+      "inferred_model": "The five-item bills, bay layout, one-for-one yields, tool identities, resource assignments and zero lead times are interpretations of the supplied incidence and coefficient data."
+    },
+    "evidence_links": [
+      "https://miplib.zib.de/instance_details_b1c1s1.html",
+      "https://research.dial.uclouvain.be/server/api/core/bitstreams/a9bc060c-8e04-458f-b8fb-e8d68f38c096/content",
+      "https://strathprints.strath.ac.uk/18806/6/strathprints018806.pdf"
+    ],
+    "limitations": [
+      "The retrieved excerpts do not establish the original item identities, exact bills, tooling incidence or demand-generation law for b1c1s1. Other plant layouts can realize the same structural statistics.",
+      "Default dimensions and witness feasibility follow algebraically. SCIP time to first incumbent has not been measured for this specification."
+    ],
+    "amendments": [
+      {
+        "attempt": 2,
+        "reason": "source_conflict",
+        "data_recipe": [
+          "1. Create product_pairs consecutive pairs of finished-product variants. Pack up to eight pairs per bay. Each bay has two receiving stations, one fabrication workstation and one assembly workstation.",
+          "2. Create F, I, A, B and C for each product. F consumes one I and one A. I consumes one B and one C. Route F to assembly and I and A to fabrication. Route C to receiving station one for first variants and station two for second variants. Route B to fabrication in bays of two or more pairs. In a one-pair bay route B to the same receiving station as its variant's C. This inferred small-bay routing gives each processing station a shared capacity constraint over distinct items.",
+          "3. Give each product a dedicated die and each bay two shared fixtures. F requires its die and both fixtures. A and B require their product die on every route. I requires the first shared fixture for first variants and its product die for second variants. C uses no tool. The authorized lot limit is 480 units.",
+          "4. C takes 0.2 resource-time units per unit on receiving station one and 1 on station two. B takes 1 on every route. First-variant I takes 50 and second-variant I takes 2. First-variant A takes 0.5 for the first six pair positions in each bay. Every other A takes 1. F takes 1. Per-period capacities are 120 at each receiving station, 7500 at fabrication and 400 at assembly.",
+          "5. First-variant dies take 2 assembly time units per setup and cost 50. Second-variant die times cycle through 10, 20, 40 and 0 by pair within each bay, with respective costs of 10, 30, 500 and 600. Shared fixtures take zero assembly time and cost 800 and 1200.",
+          "6. Assign synthetic holding grades by role in independently shuffled blocks of eight products, truncating the last block. C grades are [0.02, 0.02, 0.02, 0.02, 0.05, 0.05, 0.05, 0.10]. B grades are [0.10, 0.20, 0.20, 0.25, 0.25, 0.25, 0.50, 0.50]. A grades are [0.75, 0.95, 1.08, 1.20, 1.32, 1.50, 2.50, 3]. I grades are [3, 3, 3, 3.25, 3.75, 4.25, 4.50, 4.75]. F grades are [5, 5, 5, 5, 6.27, 6.27, 6.50, 6.50].",
+          "7. Plant every tooling setup in every period. Set period-one orders to zero. Give each pair a uniformly drawn peak phase in a four-period cycle beginning in period two. For each later product-period, round a triangular draw on [0,25] with mode zero, add four in a peak period and cap at 25. Store the unrounded draws and phases.",
+          "8. In each bay-period compute provisional station loads L by producing the provisional finished lot at every item role on its assigned route. Reserve the time B charged by all active tools at each station. Start the bay multiplier at demand_load / 0.9 and reduce it to at most demand_load × (C − B) / L for every positive station load. Multiply each provisional lot by this multiplier, round down and cap at 25 to obtain firm demand. Same-period production of firm demand and its components gives zero inventories and respects every lot limit. Emit the flat all-tools witness."
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "demand_load",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Maximum share of each workstation's production time available to the planted order schedule after setup time. Higher values permit heavier order books.",
+      "default": 0.9,
+      "minimum": 0.6,
+      "maximum": 1.0,
+      "adjustable": true
+    },
+    {
+      "name": "product_pairs",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of pairs of finished-product variants manufactured by the plant. Each pair adds two finished goods, eight component items and two dedicated tools.",
+      "default": 8,
+      "minimum": 1,
+      "maximum": 64,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "686fc0672d717f7dc6f8c4fd23bde2354bfb10875edaa4da8b9a1ab430f0cc3e",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/b1c1s1/686fc0672d71/config.json --generator library/milp/b1c1s1/686fc0672d71/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

@@ -1,0 +1,81 @@
+{
+  "semantic_checks": [
+    "Every feasible model assignment yields a valid schedule. Each selected project has one continuous start, its full processing time, an inclusive release and deadline, and a separation constraint against every other selected project.",
+    "Every valid schedule can be encoded. L0095–L0102 place omitted projects first, then selected projects by start time. Positive processing times ensure that two selected projects in a feasible schedule have distinct starts. This order satisfies the active row for every pair.",
+    "L0083–L0086 export exactly selected and start_times in project order, with null for omitted projects. The exported selection earns exactly the model objective."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use binary selection and allow real starts from time zero, including an idle interval before the first project.",
+      "executable_code": "L0068: x = [model.addVar(name=f'x_{j}', vtype='B', lb=0, ub=1) for j in projects]\nL0069: s = [model.addVar(name=f's_{j}', vtype='C', lb=0, ub=horizon) for j in projects]\nL0072: model.addCons(s[j] >= releases[j] * x[j], name=f'release_{j}')",
+      "reason": "When selected, project j may start at its release or later within its window. A release of zero permits a start of zero. The first selected start can also be positive."
+    },
+    {
+      "requirement": "Each selected project runs uninterrupted for its processing time and may finish exactly at its deadline. An omitted project occupies no time.",
+      "executable_code": "L0070: end = [s[j] + durations[j] * x[j] for j in projects]\nL0071: for j in projects:\nL0073: model.addCons(s[j] <= (deadlines[j] - durations[j]) * x[j], name=f'deadline_{j}')",
+      "reason": "For x[j] = 1, the occupied interval ends at s[j] + durations[j], at or before deadlines[j]. For x[j] = 0, L0073 and the lower bound in L0069 force s[j] = 0, so end[j] = 0. The deadline row applies to the last selected project as well. Its completion may precede the horizon, leaving the resource idle afterward."
+    },
+    {
+      "requirement": "At most one selected project occupies the resource at any time. A handoff at the same instant and idle time between projects are both allowed.",
+      "executable_code": "L0042: projects = list(range(n))\nL0071: for j in projects:\nL0074:     for i in range(j):\nL0075:         y = model.addVar(name=f'y_{i}_{j}', vtype='B', lb=0, ub=1)\nL0076:         model.addCons(end[i] <= s[j] + horizon * (1 - y), name=f'forward_{i}_{j}')\nL0077:         model.addCons(end[j] <= s[i] + horizon * y, name=f'reverse_{i}_{j}')",
+      "reason": "The loops cover every unordered pair exactly once. With y = 1, i finishes by j's start. With y = 0, j finishes by i's start. The active inequality permits both equality and a gap."
+    },
+    {
+      "requirement": "The inactive order row must admit every feasible schedule.",
+      "executable_code": "L0067: horizon = max(deadlines)",
+      "reason": "L0070 and L0073 imply end[j] <= deadlines[j] * x[j] <= horizon. L0069 gives s[j] >= 0. The inactive row therefore always has a right-hand side at least as large as every possible end, including a completion exactly at the horizon."
+    },
+    {
+      "requirement": "Maximize the total value of selected projects.",
+      "executable_code": "L0078: model.setObjective(pyscipopt.quicksum(data['project_values'][j] * x[j] for j in projects), 'maximize')",
+      "reason": "Each project contributes its own value exactly once when selected and zero when omitted."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task specifies continuous starts and requires execution only for selected projects.",
+    "The specification supplies the pairwise order formulation, the zero placeholder for omitted starts, and the maximum deadline as the horizon.",
+    "Project values are synthetic. L0026–L0035 implement the specified quantile interpolation and integer scaling. The supplied source excerpts do not establish the numerical quantiles."
+  ],
+  "notes": "An omitted project ordered before a selected project starting at zero satisfies the active row with equality. Multiple omitted projects may share time zero. Both cases preserve the selected schedule and its value.",
+  "source_alignment": "Kaul, Mnich and Molter, Section 2, support uninterrupted single-machine processing, inclusive due dates and maximizing the weight of early jobs. Detienne, Section 6.1, gives the three inclusive timing distributions implemented at L0045–L0047. The retrieved MIPLIB page supports continuous-time project selection and value maximization. It names Pair A without providing its equations.",
+  "harness_checked_notes": [
+    "L0043 and L0056–L0057 construct a witness selecting project 0 at release. L0047 guarantees that its completion meets its deadline, and L0095–L0102 assign every selection, start and pair order.",
+    "This was a static semantic review. Solver runtime, incumbent discovery and MPS roundtrip were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Select projects of maximum total value and assign each selected project one uninterrupted interval on a shared resource, with a continuous start at or after release, completion by its deadline, and no overlap between selected projects.",
+    "checks": [
+      {
+        "requirement": "Generate an ordered project list with aligned, nonnegative integer attributes and follow the specified time distributions.",
+        "executable_code": "L0039–L0047 create identifiers 0 through n−1 and draw one duration p[j] uniformly from 1 through 100 and one release r[j] uniformly from 0 through nR for each identifier. Conditional on those draws, d[j] is r[j]+p[j] plus a uniform integer from 0 through nD. All endpoints are inclusive. L0048–L0055 return the arrays in the same order. L0026–L0035 generate each value by interpolation and rounding to a positive integer. This value distribution is a synthetic choice. The definition prescribes the integer domain and leaves the value distribution open.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Give each selected project one continuous start and its full processing time within its release and deadline window.",
+        "executable_code": "L0068–L0073 create a binary selection x[j] and a nonnegative real start s[j] for every project. At x[j]=1 the rows give r[j] ≤ s[j] ≤ d[j]−p[j], and the end expression is s[j]+p[j]. This represents one uninterrupted interval and permits completion exactly at d[j]. At x[j]=0 the rows force s[j]=0 and the end is zero. L0084–L0086 return null for that unused start.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "The horizon must preserve every legal start and fully relax each inactive ordering inequality.",
+        "executable_code": "L0067 sets H to the largest generated deadline. By L0069–L0073, every selected end is at most its own deadline and every omitted end is zero. Thus every end is at most H and every start is at least zero. An inactive row in L0076–L0077 has right-hand side s+H, which covers every possible end. The upper bound H on starts also covers every legal start.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce single-resource non-overlap for every selected pair, allow touching endpoints, and preserve schedules when either project is omitted.",
+        "executable_code": "L0042 and L0071–L0077 visit every pair i<j exactly once. With both selected, y=1 requires s[i]+p[i] ≤ s[j], and y=0 requires s[j]+p[j] ≤ s[i]. The other row is relaxed in each case. Equality permits back-to-back processing, and positive durations force the order bit for any feasible selected pair. With only i selected, y=0 satisfies the active row 0 ≤ s[i]. With only j selected, y=1 satisfies 0 ≤ s[j]. With neither selected, both starts and ends are zero and either bit works. These choices extend every legal schedule to the pair variables.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize exactly the value of selected projects and leave the selection to the optimizer.",
+        "executable_code": "L0078 maximizes one term per project, equal to its generated value when x[j]=1 and zero when x[j]=0. L0043 and L0056–L0057 use a fixed singleton only for the feasibility witness. L0063–L0078 build the model with all selections free. The empty selection earns zero, while every singleton can start at release and earn positive value because d[j] ≥ r[j]+p[j].",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

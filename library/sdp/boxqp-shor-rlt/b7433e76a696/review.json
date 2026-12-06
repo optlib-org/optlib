@@ -1,0 +1,86 @@
+{
+  "semantic_checks": [
+    "Eliminating the explicit slacks gives exactly the full McCormick envelope, including diagonal pairs and pairs with zero quadratic coefficient. Conversely, every feasible point of the specified SDP determines a unique feasible value for each slack.",
+    "Every unit-box point x admits the rank-one lift Y = [1;x][1;x]ᵀ with the original objective value. Maximizing over the implemented PSD relaxation therefore gives the requested upper bound.",
+    "The model has continuous variables throughout. There are no initial or terminal states, flow balances, capacities, indicators, or big-M bounds in this static problem."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Y is symmetric PSD of order n+1 with Y[0,0] = 1.",
+      "executable_code": "L0091: 'matrices': [{'name': 'Y', 'size': n + 1}],\nL0058: rows = [{'name': 'norm_0', 'terms': [[['Y', 0, 0], 1.0]], 'lower': 1.0, 'upper': 1.0}]",
+      "reason": "The matrix declaration imposes the PSD domain under the specified interface. The equality fixes the leading entry to one, so the Schur complement gives X − xxᵀ ⪰ 0."
+    },
+    {
+      "requirement": "Each McCormick slack is nonnegative, has no explicit upper bound, and equals its specified expression.",
+      "executable_code": "L0061–L0065 form the name from prefix and ordered indices, append {'name': slack, 'lower': 0.0, 'upper': None}, append [slack, -1.0] to the row, and set both row bounds to rhs.",
+      "reason": "Each call enforces expression − slack = rhs, so slack = expression − rhs. The family prefix and both indices distinguish all slacks."
+    },
+    {
+      "requirement": "X_ij ≥ 0 and X_ij ≥ x_i + x_j − 1 for every 1 ≤ i ≤ j ≤ n.",
+      "executable_code": "L0067: for i in range(1, n + 1):\nL0071: for j in range(i, n + 1):\nL0080: add_slack_row('nonneg', 'a', i, j, [[product, 1.0]], 0.0)\nL0083: lower_terms = [[product, 1.0], [xi, -2.0]]\nL0086: lower_terms = [[product, 1.0], [xi, -1.0], [xj, -1.0]]\nL0087: add_slack_row('lower', 'd', i, j, lower_terms, -1.0)",
+      "reason": "The rows give a_ij = X_ij and d_ij = 1 − x_i − x_j + X_ij. The diagonal branch at L0082 counts x_i twice. Both rows are outside the objective-coefficient guard at L0077–L0078."
+    },
+    {
+      "requirement": "X_ij ≤ x_i for every ordered pair, with the diagonal rows implying 0 ≤ x_i ≤ 1.",
+      "executable_code": "L0081: add_slack_row('upper', 'b', i, j, [[xi, 1.0], [product, -1.0]], 0.0)\nL0085: add_slack_row('upper', 'b', j, i, [[xj, 1.0], [product, -1.0]], 0.0)",
+      "reason": "L0081 supplies the first orientation for every pair. The off-diagonal branch supplies the reverse orientation using the same X_ij and the other coordinate. On the diagonal, 0 ≤ X_ii ≤ x_i gives x_i ≥ 0, and 2x_i − 1 ≤ X_ii ≤ x_i gives x_i ≤ 1."
+    },
+    {
+      "requirement": "Maximize ½⟨Q,X⟩ + cᵀx with symmetric Q and zero constant.",
+      "executable_code": "L0047: q[i][j] = q[j][i] = value\nL0068–L0070 use ['Y', 0, i] with float(c[i - 1]). L0071–L0078 visit the upper triangle once, read float(q[i - 1][j - 1]), and apply coefficient *= 0.5 only when i == j. L0090 sets 'sense': 'maximize' and L0093 sets 'constant': 0.0.",
+      "reason": "Each off-diagonal coefficient accounts for both symmetric entries of the half inner product. Each diagonal coefficient contributes half its value. Zero coefficients can be omitted, and no slack enters the objective."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task specifies maximization, explicit slacks, and the reference benchmark dimensions. The retrieved papers support the relaxation equations.",
+    "The coefficients are synthetic. The documented recipe samples a fixed-size upper-triangular support including diagonals, uses uniform signed nonzero quadratic coefficients, and permits zero in the uniform linear draw.",
+    "Interpreting LS as Lovász–Schrijver is a documented naming inference with no effect on the model."
+  ],
+  "notes": "The supplied excerpts contain no coefficient dump for spar060-020-1. Seed 1 therefore identifies a reproducible synthetic instance; exact benchmark coefficients remain unverified.",
+  "source_alignment": "Qiu and Yıldırım, equations (2)–(3), give the pairwise envelope and X − xxᵀ ⪰ 0. Locatelli, Piccialli, and Sudoso, page 7, give the normalized PSD block representation. The code uses the task’s maximization convention, equivalent to negating the paper-style minimum evaluated with −Q and −c.",
+  "harness_checked_notes": [
+    "L0017 sets the default n to 28, while the specification lists 60. L0037 uses the supplied profile dimension directly. At n = 60 the loops yield one order-61 PSD block, 1,830 nonnegativity slacks, 3,600 upper slacks, 1,830 lower slacks, and 7,261 equality rows including normalization.",
+    "L0049 returns the three primitive inputs without a feasibility_witness field. The origin lift is feasible with Y[0,0] = 1, all other matrix entries zero, a = b = 0, and d = 1. This review did not run the harness or measure solver time."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Shor plus RLT relaxation of BoxQP maximizes ½⟨Q,X⟩ + cᵀx over a normalized positive semidefinite moment matrix Y with McCormick bounds on every pair, including each diagonal pair.",
+    "checks": [
+      {
+        "requirement": "Generate a symmetric n-by-n matrix Q and a length-n vector c.",
+        "executable_code": "L0037–L0049 enumerate the n(n+1)/2 upper-triangular positions, sample a fixed number without replacement, and mirror each selected value into both triangles. The mapping at L0044–L0046 gives each integer from −50 through −1 and 1 through 50 equal probability. Each c_i is uniform on the integers from −50 through 50. With n=60 and density_percent=20, the generator selects 366 of 1,830 positions. This is a synthetic support rule, and seed 1 identifies a draw under that rule.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce the normalized Shor PSD lift.",
+        "executable_code": "L0091 declares one SDP matrix block Y of order n+1. L0058 fixes Y[0,0] to 1. L0068 and L0072–L0073 use Y[0,i] for x_i and Y[i,j] for X_ij. By symmetry the first column also gives x. With the leading entry fixed to 1, the block PSD condition is equivalent to X − xxᵀ being positive semidefinite.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce both lower bounds and both upper bounds for every off-diagonal pair, with the specified nonnegative slacks.",
+        "executable_code": "L0063–L0065 subtract a fresh nonnegative slack from each row expression and fix the result to its right-hand side. For i<j, L0080–L0087 therefore give a_ij=X_ij, b_ij=x_i−X_ij, b_ji=x_j−X_ij, and d_ij=1−x_i−x_j+X_ij. Eliminating these uniquely determined slacks gives max(0,x_i+x_j−1) ≤ X_ij ≤ min(x_i,x_j). At the endpoint pairs (0,0), (0,1), (1,0), and (1,1), the bounds force X_ij to 0, 0, 0, and 1 respectively. Fractional inputs retain the required relaxation.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Include every diagonal pair and recover the continuous unit box without additional rows.",
+        "executable_code": "For j=i, L0080–L0083 and L0087 give X_ii ≥ 0, X_ii ≤ x_i, and X_ii ≥ 2x_i−1. The first two imply x_i ≥ 0. The last two imply 2x_i−1 ≤ x_i, hence x_i ≤ 1. At x_i=0 and x_i=1 these rows force X_ii=0 and X_ii=1 respectively. Every continuous box point has a feasible rank-one lift X=xxᵀ.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Build the complete constraint families independently of objective sparsity and obtain 7,261 rows at n=60.",
+        "executable_code": "L0067 and L0071 visit every pair 1 ≤ i ≤ j ≤ n. The coefficient test at L0077 guards only the objective append. L0080–L0087 emit one nonnegativity row and one lower-bound row per visited pair, plus one upper-bound row per diagonal and two per off-diagonal pair. Including L0058, the total at n=60 is 1 + 1,830 + 3,600 + 1,830 = 7,261.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Maximize the lifted BoxQP objective with the correct weight on every coefficient.",
+        "executable_code": "L0067–L0078 add c_i x_i once per coordinate, ½Q_ii X_ii once per diagonal, and Q_ij X_ij once per i<j, omitting zero terms. Each off-diagonal term accounts for the two equal entries in the full symmetric inner product. L0090 and L0093 maximize that sum with zero constant. The feasible rank-one lifts attain the original QP values, so the relaxation optimum is an upper bound. The coefficients can favor different solutions. For example, at n=4 and density_percent=1 the support count is zero, and positive or negative linear coefficients favor opposite box endpoints.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

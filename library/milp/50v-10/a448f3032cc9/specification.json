@@ -1,0 +1,176 @@
+{
+  "ready": true,
+  "family": "Single-sink capacitated network loading",
+  "title": "Minimum-cost fiber cable installation for a local access network",
+  "formulation_summary": "Choose cable counts on physical links and route simultaneous, splittable traffic to one switching center. Use the direct cable-count MILP studied as IP1. For edge e=[u,v] with u<v, direction 0 is u to v and direction 1 is v to u. Let D be total source demand and b[v] be local source demand, −D at the sink, and zero elsewhere. With m edges, n nodes and q available types, the model has mq integer variables, 2m continuous variables, n+m rows and m(q+6) nonzeros.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "e",
+        "t"
+      ],
+      "type": "integer",
+      "description": "Copies of catalog type t installed on edge e, from zero through B[t]=max(1,ceil(D/capacity[t])). This finite bound preserves an optimum for every generated instance."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "e",
+        "r"
+      ],
+      "type": "continuous",
+      "description": "Aggregate bandwidth traversing edge e in direction r, from zero through sum_t capacity[t]*B[t]. Both directions draw on the same installed cables."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{e,t} edge_lengths[e] * unit_cost[t] * x[e,t]"
+  },
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "v"
+      ],
+      "expression": "sum_{e,r leaving v} f[e,r] − sum_{e,r entering v} f[e,r] = b[v]",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "e"
+      ],
+      "expression": "f[e,0] + f[e,1] <= sum_t capacity[t] * x[e,t]",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_nodes": "Number n of network sites, including the switching center. Node IDs are 0 through n−1.",
+    "node_coordinates": "Position [x,y] of each node, in network length units, indexed by node ID.",
+    "target_degrees": "Desired number of incident physical links at each node, indexed by node ID. Realized degree can differ.",
+    "edges": "Physical links in edge-ID order, each an endpoint pair [u,v] with u<v. Store each link once in lexicographic order.",
+    "edge_lengths": "Euclidean length of each physical link in network length units, indexed by edge ID.",
+    "sink_node": "Node ID of the switching center receiving all traffic.",
+    "source_nodes": "Originating node IDs in ascending order, excluding the sink.",
+    "source_demands": "Integer originating bandwidth at each corresponding position in source_nodes.",
+    "cable_types": "Available catalog IDs in ascending order. Model index t uses the actual catalog ID.",
+    "cable_capacities": "Bandwidth per cable, in cable_types order. An ID's position indexes its value in this list.",
+    "cable_unit_costs": "Installation cost in generic cost units per cable per network length unit, in cable_types order.",
+    "feasibility_witness": "Flat map giving every x_e_t and f_e_r by its exact model name.",
+    "solution_fields": {
+      "cables_installed": "Integer counts indexed by edge ID and then position in cable_types. Translate each position to its catalog ID when mapping to x.",
+      "traffic_flow": "Continuous bandwidth indexed by edge ID and then direction 0 or 1. Both solution mappings preserve the supplied directional values."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "num_nodes",
+      "type": "integer",
+      "default": 40,
+      "minimum": 8,
+      "maximum": 320,
+      "role": "size",
+      "description": "Number of physical network sites. The default is a published experimental size."
+    },
+    {
+      "name": "center_sink",
+      "type": "boolean",
+      "default": true,
+      "minimum": false,
+      "maximum": true,
+      "role": "data",
+      "description": "Choose a graph center when true and a uniformly random site otherwise."
+    },
+    {
+      "name": "high_demand",
+      "type": "boolean",
+      "default": false,
+      "minimum": false,
+      "maximum": true,
+      "role": "difficulty",
+      "description": "Raises the upper endpoint of the source demand distribution from 30 to 60 bandwidth units."
+    },
+    {
+      "name": "full_catalog",
+      "type": "boolean",
+      "default": true,
+      "minimum": false,
+      "maximum": true,
+      "role": "data",
+      "description": "Offer all nine cable types when true and types 1, 3, 5 and 7 otherwise."
+    }
+  ],
+  "data_recipe": [
+    "1. Use a square of side 30, 40 or 50 network length units for 20, 30 or 40 sites respectively, as stated in the supplied publication excerpt.",
+    "2. For other supported sizes through 40, use side n+10. Above 40, use side 50 sqrt(n/40). These are synthetic size extensions.",
+    "3. For each candidate, draw both coordinates of every site independently and uniformly in the square.",
+    "4. Independently draw each site's target degree. Degrees 1 and 2 each have probability 0.1. Degrees 3 through 6 each have probability 0.2.",
+    "5. Visit sites in node-ID order, counting existing incident edges toward each site's target. Add the nearest unlinked neighbor within 15 network length units until the target is met or candidates run out. Break distance ties by neighbor ID.",
+    "6. Accept a candidate only if its sites are distinct, its graph is connected, and its number of edges lies between 2(n-1) and floor(n(n-1)/4) inclusive. Store the accepted links in lexicographic order and their Euclidean lengths in the same order.",
+    "7. After each rejection, discard the entire candidate and repeat steps 3 through 6 using the next draws from the same seeded stream. Continue that stream for subsequent instance attributes.",
+    "8. For center_sink, choose a node minimizing its maximum length-weighted shortest-path distance, breaking ties by smallest ID. Otherwise choose the sink uniformly among all sites.",
+    "9. Include each nonsink site independently as a source with probability 0.5. Retain an empty source draw.",
+    "10. Draw each source demand independently and uniformly from the integers 1 through 30, or 1 through 60 for high_demand.",
+    "11. Use catalog capacities [6, 12, 24, 36, 48, 72, 96, 144, 216] and corresponding unit costs [0.55, 0.73, 1.03, 1.39, 1.67, 2.31, 3.03, 4.37, 6.33]. Select all nine catalog IDs for full_catalog and IDs 1, 3, 5 and 7 otherwise.",
+    "12. Construct the feasibility witness on a breadth-first spanning tree rooted at the sink, visiting neighbors by ID. Send each child's subtree demand F toward its parent and install ceil(F/6) type-1 cables on that link. Set every other count and directional flow to zero. Each subtree then exports its local demand plus its children's inflow, and its installed bandwidth covers that export."
+  ],
+  "boundary_conditions": [
+    "The network starts with zero installed capacity. All source traffic reaches the sink in one static operating condition. There are no periods, terminal inventories or indicator variables.",
+    "Source and transit sites may forward incoming traffic. The balances sum to zero. When the source set is empty, zero installations and zero flows attain cost zero."
+  ],
+  "assumptions": {
+    "source_supported": "The Salman, Ravi and Hooker computational study uses sparse geometric networks, a common sink, modular cables and both catalog selections. Berger et al. give the catalog values in Table 1.",
+    "user_specified": "Use the supplied aggregate two-direction flow definition and the stated solution fields. Use 50v-10 as a size and structure reference.",
+    "synthetic_data": "Site positions, target degrees, network links, sink, source membership and demands are newly generated. Coordinate repair can change the spatial distribution on repaired draws.",
+    "inferred_model": "For the finite count bounds, remove flow cycles to obtain edge loads at most D. On any edge, ceil(D/capacity[t]) copies of type t alone cover that load, so a larger count can be reduced without increasing cost. Positive cable costs thus make the bounds optimum-preserving."
+  },
+  "evidence_links": [
+    "https://www.contrib.andrew.cmu.edu/~ravi/ijoc08.pdf",
+    "https://drum.lib.umd.edu/bitstreams/6a050d61-1ca2-4232-969a-5e53d63396d8/download",
+    "https://miplib.zib.de/instance_details_50v-10.html"
+  ],
+  "limitations": [
+    "The unrestricted problem permits arbitrarily many surplus cables. A bounded MILP can preserve its optimum but cannot also represent every arbitrarily overbuilt feasible installation. The stated bounds identify the exact restriction on solution round-tripping.",
+    "The retrieved MIPLIB entry establishes the reference dimensions. It does not establish the generator or demand variant used for 50v-10. The direct formulation retains integer multiplicities for all available cable types.",
+    "At the default, the published 40-node networks average about 80 links, giving about 880 variables and 120 rows. The witness establishes feasibility. SCIP time to first incumbent has not been measured for this specification."
+  ],
+  "amendments": [
+    {
+      "attempt": 2,
+      "reason": "source_conflict",
+      "data_recipe": [
+        "1. Use a square of side 30, 40 or 50 network length units for 20, 30 or 40 sites respectively, as stated in the supplied publication excerpt.",
+        "2. For other supported sizes through 40, use side n+10. Above 40, use side 50 sqrt(n/40). These are synthetic size extensions.",
+        "3. For each candidate, draw both coordinates of every site independently and uniformly in the square.",
+        "4. Independently draw each site's target degree. Degrees 1 and 2 each have probability 0.1. Degrees 3 through 6 each have probability 0.2.",
+        "5. Visit sites in node-ID order, counting existing incident edges toward each site's target. Add the nearest unlinked neighbor within 15 network length units until the target is met or candidates run out. Break distance ties by neighbor ID.",
+        "6. Accept a candidate only if it is connected and has between 2(n-1) and floor(n(n-1)/4) edges inclusive. As required by the supplied source excerpts, discard a failed candidate and construct a new one with fresh coordinates and target degrees. Also discard coincident-site draws to ensure positive lengths. Store the accepted links in lexicographic order and their Euclidean lengths in the same order.",
+        "7. As a finite implementation of redraw, try eight candidates using the primary seeded stream. If all eight fail, use a separate stream initialized with seed modulo four. Each of the four backup streams yields an accepted candidate within 25 draws at every supported size. Apply the same construction and acceptance tests to every candidate. Use the primary stream for subsequent instance attributes.",
+        "8. For center_sink, choose a node minimizing its maximum length-weighted shortest-path distance, breaking ties by smallest ID. Otherwise choose the sink uniformly among all sites.",
+        "9. Include each nonsink site independently as a source with probability 0.5. Retain an empty source draw.",
+        "10. Draw each source demand independently and uniformly from the integers 1 through 30, or 1 through 60 for high_demand.",
+        "11. Use catalog capacities [6, 12, 24, 36, 48, 72, 96, 144, 216] and corresponding unit costs [0.55, 0.73, 1.03, 1.39, 1.67, 2.31, 3.03, 4.37, 6.33]. Select all nine catalog IDs for full_catalog and IDs 1, 3, 5 and 7 otherwise.",
+        "12. Construct the feasibility witness on a breadth-first spanning tree rooted at the sink, visiting neighbors by ID. Send each child's subtree demand F toward its parent and install ceil(F/6) type-1 cables on that link. Set every other count and directional flow to zero. Each subtree then exports its local demand plus its children's inflow, and its installed bandwidth covers that export."
+      ]
+    },
+    {
+      "attempt": 3,
+      "reason": "source_conflict",
+      "data_recipe": [
+        "1. Use a square of side 30, 40 or 50 network length units for 20, 30 or 40 sites respectively, as stated in the supplied publication excerpt.",
+        "2. For other supported sizes through 40, use side n+10. Above 40, use side 50 sqrt(n/40). These are synthetic size extensions.",
+        "3. For each candidate, draw both coordinates of every site independently and uniformly in the square.",
+        "4. Independently draw each site's target degree. Degrees 1 and 2 each have probability 0.1. Degrees 3 through 6 each have probability 0.2.",
+        "5. Visit sites in node-ID order, counting existing incident edges toward each site's target. Add the nearest unlinked neighbor within 15 network length units until the target is met or candidates run out. Break distance ties by neighbor ID.",
+        "6. Accept a candidate only if its sites are distinct, its graph is connected, and its number of edges lies between 2(n-1) and floor(n(n-1)/4) inclusive. Store the accepted links in lexicographic order and their Euclidean lengths in the same order.",
+        "7. After each rejection, discard the entire candidate and repeat steps 3 through 6 using the next draws from the same seeded stream. Continue that stream for subsequent instance attributes.",
+        "8. For center_sink, choose a node minimizing its maximum length-weighted shortest-path distance, breaking ties by smallest ID. Otherwise choose the sink uniformly among all sites.",
+        "9. Include each nonsink site independently as a source with probability 0.5. Retain an empty source draw.",
+        "10. Draw each source demand independently and uniformly from the integers 1 through 30, or 1 through 60 for high_demand.",
+        "11. Use catalog capacities [6, 12, 24, 36, 48, 72, 96, 144, 216] and corresponding unit costs [0.55, 0.73, 1.03, 1.39, 1.67, 2.31, 3.03, 4.37, 6.33]. Select all nine catalog IDs for full_catalog and IDs 1, 3, 5 and 7 otherwise.",
+        "12. Construct the feasibility witness on a breadth-first spanning tree rooted at the sink, visiting neighbors by ID. Send each child's subtree demand F toward its parent and install ceil(F/6) type-1 cables on that link. Set every other count and directional flow to zero. Each subtree then exports its local demand plus its children's inflow, and its installed bandwidth covers that export."
+      ]
+    }
+  ]
+}

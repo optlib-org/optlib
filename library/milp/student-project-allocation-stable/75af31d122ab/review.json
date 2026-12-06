@@ -1,0 +1,101 @@
+{
+  "semantic_checks": [
+    "The objective counts each assigned student exactly once. Binary assignment variables exist only for acceptable pairs, and each student can select at most one.",
+    "Each selected pair contributes one unit to its project and one unit to that project's unique lecturer. Both capacity bounds use these same assignments.",
+    "The blocking-pair constraints cover internal transfers, external admissions to a lecturer with spare capacity, and external replacements on a lower-ranked occupied project.",
+    "Every actual envy arc forces a strict label increase. Every coalition-free matching admits labels within the specified integer bounds.",
+    "The sole solution field is student_project_assignment. L0173–L0176 decode it in preference-list order. L0187–L0204 and L0209–L0235 reconstruct the assignments, canonical indicators, actual envy arcs and topological labels for every stable matching."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign each student at most one acceptable project.",
+      "executable_code": "L0107: return model.addVar(name=name, vtype='B', lb=0, ub=1)\nL0117: x = [{j: _binary(model, f'x_{i}_{j}') for j in row} for i, row in enumerate(preferences)]\nL0125: model.addCons(quicksum(terms) <= 1, name=f'assignment_{i}')",
+      "reason": "Each row contains exactly the student's acceptable projects. The upper bound permits an all-zero row, which represents an unassigned student."
+    },
+    {
+      "requirement": "Respect project and lecturer capacities, including empty loads.",
+      "executable_code": "L0128: terms = [x[i][j] for i in students]\nL0129: total = quicksum(terms) if terms else 0\nL0132: model.addCons(total <= capacity[j], name=f'project_capacity_{j}')\nL0138: prefix_load = 0\nL0141: prefix_load = prefix_load + load[j]\nL0145: model.addCons(prefix_load <= limit, name=f'lecturer_capacity_{k}')",
+      "reason": "L0091–L0095 index applicants by project. L0136–L0145 start a fresh sum for each lecturer and apply the capacity bound after the last offered project. An empty load equals zero and satisfies its positive capacity. This is a single allocation with no initial or terminal state."
+    },
+    {
+      "requirement": "Exclude a blocking transfer within the student's current lecturer.",
+      "executable_code": "L0133: model.addCons(capacity[j] * alpha[j] >= capacity[j] - total, name=f'project_vacancy_{j}')\nL0151: same = [q for q in row if owner[q] == k]\nL0152: worse = [x[i][q] for q in same if rank[q] > rank[j]]\nL0155: theta = 1 - quicksum(x[i][q] for q in row[:r + 1])\nL0156: model.addCons(theta + alpha[j] + gamma <= 2, name=f'internal_transfer_{i}_{j}')",
+      "reason": "A vacancy forces binary alpha to one. The inclusive student prefix makes theta zero when the student already holds j or a better project. L0153 sums worse using the lecturer's ranking. A mutually preferred internal transfer to a vacant project therefore gives a forbidden left side of three."
+    },
+    {
+      "requirement": "Exclude both forms of blocking pair involving a student outside the lecturer's supervision.",
+      "executable_code": "L0143: model.addCons(limit * eta[j] >= limit - prefix_load, name=f'ranked_capacity_{j}_{k}')\nL0146: model.addCons(limit * delta[k] >= limit - prefix_load, name=f'lecturer_vacancy_{k}')\nL0154: beta = quicksum(x[i][q] for q in same)\nL0157: outside = theta + alpha[j] + 1 - beta\nL0158: model.addCons(outside + delta[k] <= 3, name=f'external_admission_{i}_{j}')\nL0159: model.addCons(outside + eta[j] <= 3, name=f'external_replacement_{i}_{j}')",
+      "reason": "For an outside student wanting a vacant project, outside equals three. A spare supervision place forces delta to one. For a full lecturer, the inclusive prefix falls below capacity exactly when someone occupies a strictly worse project, forcing eta to one. For an undersubscribed lecturer, eta is also forced, duplicating the admission exclusion."
+    },
+    {
+      "requirement": "Exclude every cyclic exchange in which all participants strictly improve.",
+      "executable_code": "L0100: for r, b in enumerate(row[:-1]):\nL0101: for h in applicants[b]:\nL0102: if h != i:\nL0120: v = [model.addVar(name=f'v_{i}', vtype='I', lb=1, ub=n) for i in range(n)]\nL0165: model.addCons(v[i] + 1 <= v[h] + n * (1 - arcs[h]), name=f'precedence_{i}_{h}')\nL0166: for a in row[r + 1:]:\nL0167: model.addCons(arcs[h] + 1 >= x[i][a] + x[h][b], name=f'envy_{i}_{h}_{a}_{b}')",
+      "reason": "If i holds a and h holds the strictly preferred b, their two assignment bits force the arc to one. Summing strict label increases around a cycle is impossible. Conversely, a topological ordering supplies labels from 1 through n. For a zero arc, even the extreme labels v[i]=n and v[h]=1 satisfy the row at equality."
+    },
+    {
+      "requirement": "Maximize matching cardinality.",
+      "executable_code": "L0169: model.setObjective(quicksum(var for row in x for var in row.values()), 'maximize')",
+      "reason": "Each selected acceptable pair has coefficient one. The student assignment bound makes the sum equal to the number of assigned students."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic cohorts. Uniform portfolio and capacity draws, correlated student choices and randomized tie-breaking are documented generator assumptions. The lecturer-ranking variants from the real-data experiment are applied to synthetic cohorts.",
+    "The sparse envy formulation omits only impossible arcs. A student's last choice has no strictly worse assignment below it, so omitting it as a possible target of envy in L0100 preserves every actual arc."
+  ],
+  "notes": "The one-way indicator bounds preserve the matching set. L0196–L0204 choose the canonical vacancy and prefix indicators, and L0215–L0234 construct actual envy indicators and a topological ordering with student-ID tie-breaking. These choices give every stable matching a feasible extension with its original cardinality.",
+  "source_alignment": "The implementation matches the blocking-pair and coalition definitions on pages 4–5 of the supplied Manlove–Milne–Olaosebikan excerpt and the Section 3 constraints and objective (1)–(12). It retains coalition enforcement as required. L0042–L0081 implement the specified benchmark ratios, capacity interval, preference lengths and lecturer-ranking variants.",
+  "harness_checked_notes": [
+    "This was a semantic review of the supplied code. No solver run, MPS roundtrip or default-profile incumbent timing was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "MAX-SPA-P maximizes the number of students assigned to acceptable projects, with at most one project per student, within project and lecturer capacities, and with no blocking pair or strictly improving cycle of assigned students.",
+    "checks": [
+      {
+        "requirement": "Generate the specified numbers of projects, lecturers, and places, with positive capacities.",
+        "executable_code": "L0039–L0042 set the counts to 10t students, 5t projects, and 2t lecturers. L0054–L0056 give each project one place and distribute another 11t − 5t places by random project draws, yielding exactly 1.1 places per student. L0057–L0060 draw each lecturer's capacity inclusively between the largest and the sum of their project capacities.",
+        "verdict": "Pass. The counts, total capacity, and individual capacity ranges follow Section 4.2."
+      },
+      {
+        "requirement": "Generate strict student preference lists of the specified lengths and strict lecturer rankings over a nonempty partition of the projects.",
+        "executable_code": "L0044–L0052 give each lecturer a distinct initial project and assign each remaining project to one lecturer. L0064–L0075 draw a length from 2 through 5 in setting 1 and use the exact common length otherwise. Both selection branches exclude previously listed projects. L0029–L0034 skip used IDs when mapping a draw to a remaining project. The schema guarantees at least 10 projects for a maximum list length of 10. L0076–L0081 count each student listing once, shuffle each portfolio, and optionally sort it by ascending or descending count.",
+        "verdict": "Pass. All three lecturer-order variants preserve ownership and strict order. The preference for drawing another project from the first project's portfolio is a synthetic sampling choice. The specified student-list rule fixes length and distinctness."
+      },
+      {
+        "requirement": "Assign each student at most one acceptable project and enforce every project and lecturer capacity.",
+        "executable_code": "L0090–L0095 index every student who lists each project. L0106–L0107 and L0117 create a binary assignment only for listed pairs. L0122–L0125 bound each student's sum by one. L0126–L0132 bound each project's applicant assignment sum by its capacity. L0136–L0145 accumulate those loads over each lecturer's entire portfolio and bound the final sum by the lecturer's capacity. A skipped capacity row has an identically zero load.",
+        "verdict": "Pass. The three sums count exactly the assignments covered by their respective limits."
+      },
+      {
+        "requirement": "Detect student interest, lecturer membership, project vacancies, and the lecturer conditions used in blocking pairs.",
+        "executable_code": "For every acceptable pair, L0148–L0155 compute theta as one minus the assignment sum through the candidate's position. It is zero for an assignment to that project or a better one and one for a worse assignment or no assignment. Beta is one exactly for assignment within the candidate's portfolio. Gamma is one exactly for assignment to a project the same lecturer ranks lower. L0133 and L0146 force alpha and delta to one for a positive vacancy and permit zero at capacity. L0138–L0143 force eta to one when the load through the candidate's lecturer rank is below the lecturer limit. For a full lecturer this occurs exactly when a lower-ranked project is occupied. For an undersubscribed lecturer it always occurs. Each deficit lies between zero and the positive capacity multiplying its flag.",
+        "verdict": "Pass. The one-sided flags can take zero whenever their deficit is zero. Eta also activates for an undersubscribed lecturer, a case already covered by the external admission condition."
+      },
+      {
+        "requirement": "Exclude all three types of blocking pair for every acceptable student–project pair.",
+        "executable_code": "L0148–L0159 visit every position in every student's list. L0156 forbids the all-one triple (theta, alpha, gamma). Setting any one of those inputs to zero satisfies the row. L0157–L0159 forbid the all-one quadruples (theta, alpha, 1 − beta, delta) and (theta, alpha, 1 − beta, eta). In each row, setting any one of its four inputs to zero satisfies that row. With the flags at their minimum feasible values, the first row detects a mutually preferred internal transfer to a vacant project. The next two detect an interested outsider and a vacant project when the lecturer has room or has an occupied lower-ranked project.",
+        "verdict": "Pass. Every blocking pair forces a violated row. Every matching without a blocking pair satisfies all three families with the minimum flags."
+      },
+      {
+        "requirement": "Represent every possible strict envy arc between assigned students.",
+        "executable_code": "L0098–L0103 and L0161–L0167 visit each project b above the last position in student i's list, each other student h who lists b, and every project a below b in i's list. The row e + 1 ≥ x[i,a] + x[h,b] forces e = 1 for inputs (1,1). Inputs (1,0), (0,1), and (0,0) each permit e = 0. All witnesses for the same ordered student pair share one e, so it can be zero exactly when no witness is active. An unassigned student cannot supply either assignment in an active witness.",
+        "verdict": "Pass. Every realizable envy arc has a witness in these loops. Omitting the last position as a candidate for b is exact because it has no strictly worse acceptable project."
+      },
+      {
+        "requirement": "Exclude every coalition while retaining every coalition-free matching.",
+        "executable_code": "L0120 bounds each integer label from 1 through n. At e = 1, L0165 requires v[i] + 1 ≤ v[h], which cannot hold around a directed cycle. At e = 0, even the extreme labels v[i] = n and v[h] = 1 satisfy the row at equality. For an acyclic envy graph, selecting exactly its witnessed arcs and assigning labels in topological order satisfies every row.",
+        "verdict": "Pass. The label range and multiplier n admit every acyclic envy graph and exclude every strictly improving cycle."
+      },
+      {
+        "requirement": "Maximize matching cardinality and return the assignment that attains it.",
+        "executable_code": "L0169 maximizes the sum of every acceptable-pair assignment bit with coefficient one. L0122–L0125 ensure each matched student contributes exactly one. L0173–L0176 return those same bits in student preference order. The objective can vary even on the generator's support. With 20 students and common list length two, let one student list u then v, one list u then w, and the other 18 list w then u. Give u, v, and w one place each under distinct lecturers. The remaining seven unlisted projects can hold the other 19 places. Assigning the first student to u and one of the 18 to w is stable with size two. Moving the first student to v and assigning the second to u is stable with size three. In the latter matching the only assigned student who envies another is the first.",
+        "verdict": "Pass. The objective distinguishes stable matchings of different sizes and equals the number of assigned students in each."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

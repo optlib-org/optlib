@@ -1,0 +1,108 @@
+{
+  "ready": true,
+  "family": "Multidimensional precedence-constrained binary knapsack",
+  "title": "One-period open-pit mine block extraction",
+  "formulation_summary": "Choose a predecessor-closed set of whole blocks that maximizes net extraction value within every resource budget. In Chicoisne et al., equations (3a)–(3f), setting the horizon to one period and initial extraction to zero makes cumulative extraction equal to extraction during the period. Section 4.2 retains both resource constraints in its two-resource experiments. The named MIPLIB instance has eight knapsack rows, so all eight resources constrain the same extraction decisions here.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "b"
+      ],
+      "type": "binary",
+      "description": "x_b equals 1 if the whole of block b is extracted during the period and 0 if it stays in place. Its destination is predetermined."
+    }
+  ],
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_b block_values[b] * x_b"
+  },
+  "constraints": [
+    {
+      "name": "precedence",
+      "indices": [
+        "p",
+        "b"
+      ],
+      "expression": "x_b <= x_p for every [p,b] in precedence_arcs. Each supplied pair contributes one row.",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "r"
+      ],
+      "expression": "sum_b resource_use[r,b] * x_b <= resource_capacities[r] for each resource r, omitting zero terms.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_blocks": "Number of equal-sized mine blocks, indexed from 0.",
+    "num_resources": "Number of separately budgeted operational resources, indexed from 0.",
+    "block_coordinates": "Integer [b,axis] coordinates in block widths, ordered x, y, depth. Depth increases downward.",
+    "block_values": "Signed integer [b] net value in period monetary units from extracting the whole block at its predetermined destination.",
+    "precedence_arcs": "List of distinct [predecessor,dependent] block ID pairs describing required physical access.",
+    "resource_use": "Nonnegative integer [r,b] workload in units of resource r for extracting and handling block b.",
+    "resource_capacities": "Nonnegative integer [r] available workload in the same units as the corresponding resource_use row.",
+    "survey": "Synthetic survey records in depth, y, x order. Each record holds its grid coordinates and dimensionless readings in the order mineralization, drilling resistance, then specific workload for resources 0 through 7.",
+    "block_economics": "Record per block containing ore tonnes, waste tonnes, contained payable-mineral kilograms before recovery, extraction cost in monetary units and fixed destination (plant or dump).",
+    "feasibility_witness": "Flat map with one entry x_b for every block, using its integer ID in the name.",
+    "solution_fields": {
+      "extract_block": "The sole solution field is a binary list in block ID order. Read x_b into entry b and map that entry back to x_b in the inverse conversion."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "surface_columns",
+      "type": "integer",
+      "default": 625,
+      "minimum": 9,
+      "maximum": 5000,
+      "role": "size",
+      "description": "Number of vertical block columns in the mine footprint. Each contains ten benches, giving 90 to 50000 blocks."
+    },
+    {
+      "name": "capacity_scale",
+      "type": "number",
+      "default": 1.0,
+      "minimum": 0.35,
+      "maximum": 2.5,
+      "role": "difficulty",
+      "description": "Multiplier on available period workload. Smaller values tighten all eight budgets."
+    }
+  ],
+  "data_recipe": [
+    "1. Set the footprint size K to surface_columns. [parameter: surface_columns]",
+    "2. Construct a three-dimensional array of equal cubes. Give each footprint cell a block at every modeled depth. [source: \"For the purpose of production scheduling, open-pit mines are discretized into three-dimensional arrays known as block models.\" https://mgoycool.github.io/papers/12chicoisne_or.pdf]",
+    "3. Use ten benches, a footprint width of ceil(sqrt(K)), and the first K cells in row-major order. Number blocks by b=z*K+y*width+x. This gives a 25 by 25 by 10 mine at the default and leaves only the last footprint row potentially incomplete. [assumed: a compact footprint and ten benches give a scalable geometry consistent with 6250 blocks and the z10 designation]",
+    "4. For each block below the surface, supply every existing block in the centered 3 by 3 window one bench above as a predecessor. At footprint edges use the actual overlying cells. Chains of these arcs impose access through higher benches. [source: \"Sequencing rules can be based, for example, on the removal of five blocks above a given block, block 6 (left) or on the removal of nine blocks above a given block, block 10 (right).\" https://mgoycool.github.io/papers/13espinoza_aor.pdf]",
+    "5. Generate a survey on a lattice spaced four block widths horizontally and three vertically, extending to the first lattice plane at or beyond each grid boundary. At each node store ten independent uniform [0,1] readings. Trilinearly interpolate each field at block centers using integer block coordinates as center locations. This gives contiguous mineralized zones and spatially varying rock and equipment conditions. Use block ID to break rank ties throughout. [assumed: synthetic spatial surveys approximate interpolation of drill observations in the absence of site assays]",
+    "6. Define Q(u) by linear interpolation at probabilities 0, .05, .25, .50, .75, .95, 1 with respective magnitudes 1, 8, 37, 90, 175, 319, 477. In order of increasing mineralization, designate round((N-round(38*N/6250))*0.4261) blocks barren, the next round(38*N/6250) marginal, and the remaining blocks economic, where N=num_blocks. [fitted: 38 zero coefficients, 57.39% negative among nonzero reference objective coefficients, and the reported absolute-value quantiles; the sign conversion to maximization is inferred]",
+    "7. Use a 100-tonne block. Barren blocks contain 100 tonnes of waste and zero payable mineral. Their extraction cost is round(Q(u)), where u is their within-barren drilling-resistance percentile. Marginal and economic blocks contain 100 tonnes of ore, cost 32 monetary units to extract and cost 25 to process. Use a sale price of 10 units/kg and 90% recovery. Marginal ore contains 57/9 kg of payable mineral. For economic ore, assign (57+Q(u))/9 kg, with u its within-economic mineralization percentile. For every within-group percentile use zero-based rank divided by group size minus one, or 0.5 for a singleton. [assumed: homogeneous ore extraction costs and variable waste drilling costs translate the fitted magnitudes into grade and cost inputs in identifiable physical units]",
+    "8. Predetermine the plant destination when recovered sales exceed the processing charge, otherwise the dump. Compute block_values by rounding recovered sales less processing and extraction costs at the plant, or minus extraction cost at the dump. Apply rounding only after calculating the net value. [source: \"this value is based on a selling price, an estimated quantity of ore and waste contained in each block, the corresponding costs associated with block extraction, and, if applicable, processing.\" https://mgoycool.github.io/papers/13espinoza_aor.pdf]",
+    "9. Treat the eight resources as separately budgeted equipment or service workloads. For resource r, rank blocks by its interpolated specific-work reading and convert rank to specific work per tonne as 40.94*rank/(N-1). Multiply by the whole block's 100 tonnes and round to obtain resource_use[r,b]. Each row spans low- and high-work regions and has positive total use. [fitted: eight nearly dense integer workload rows with magnitudes 1–4094, median 2067, and approximately uniform quartiles 1019 and 3085]",
+    "10. Set each resource capacity to round(2144000*(N/6250)*capacity_scale). This preserves available work per block as the footprint scales and reproduces the common default budget. [fitted: all eight reference capacities equal 2144000 at 6250 blocks]",
+    "11. Return the all-zero extraction witness. Each precedence row evaluates to 0 <= 0, all eight resource totals are zero, and the witness value is zero. [assumed: use the feasible idle-mine decision as the incumbent witness for every profile]"
+  ],
+  "boundary_conditions": [
+    "Initially all blocks are in place. Surface blocks have no overlying predecessors. Bench order gives an executable within-period order for every closed selection.",
+    "Final extraction is free for each block subject to precedence and capacities. Unselected blocks remain in place at period end.",
+    "Whole-block accounting conserves material. Ore tonnes plus waste tonnes equal block tonnage. Each selected block goes once to its fixed destination, contributes its net value once and consumes each resource once, including when several dependents share it."
+  ],
+  "assumptions": {
+    "source_supported": "C-PIT fixes destinations in advance. MineLib gives geometric access rules and economic block valuation. MIPLIB identifies a one-period integer-data problem with 6250 binaries and eight knapsacks.",
+    "user_specified": "Maximize signed block value, enforce every supplied precedence and every resource budget, and expose extract_block as the solution. Synthetic mine data are permitted.",
+    "synthetic_data": "The footprint, survey readings, geology, ore and waste quantities, equipment workloads and destination economics describe a generated mine. The nine-block stencil is a documented example selected for this generator.",
+    "inferred_model": "The eight knapsacks represent simultaneous operational budgets. The negative reported MIPLIB optimum and feasible empty pit support interpreting its objective statistics on a minimization scale and reversing signs for economic value."
+  },
+  "evidence_links": [
+    "https://mgoycool.github.io/papers/12chicoisne_or.pdf",
+    "https://mgoycool.github.io/papers/13espinoza_aor.pdf",
+    "https://mgoycool.github.io/papers/15espinoza_dam.pdf",
+    "https://miplib.zib.de/instance_details_opm2-z10-s4.html"
+  ],
+  "limitations": [
+    "The retrieved excerpts do not establish the original mine survey, specific resource identities or exact opm2-z10-s4 slope stencil. At default size the chosen geometry yields 6250 binaries and 47961 immediate precedences, plus eight capacities. The reference has 160625 precedences.",
+    "The specification provides an algebraically feasible incumbent. SCIP time to first incumbent has not been measured."
+  ]
+}

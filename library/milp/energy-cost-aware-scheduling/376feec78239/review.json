@@ -1,0 +1,90 @@
+{
+  "semantic_checks": [
+    "Each task selects exactly one legal start on one server. Resource use and energy charges cover the same uninterrupted interval, including the start period and excluding the completion boundary.",
+    "All four decision families are binary with explicit bounds of 0 and 1 (L0156, L0161–L0164). Every constraint and objective coefficient is linear in those decisions. Signed electricity prices therefore preserve boundedness.",
+    "The transition constraints determine every start-up and shut-down from the operating calendar, including both midnight boundaries. A server may run idle.",
+    "The model minimizes the forecast bill. The realized bill uses the same decisions and switching charges."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Schedule each task exactly once, within its release and completion boundaries.",
+      "executable_code": "L0044: return range(data['earliest_starts'][j], data['latest_ends'][j] - data['durations'][j] + 1)\nL0158: assignment[j].append(start)\nL0181: model.addCons(quicksum(terms) == 1, name=f'assignment_{j}')",
+      "reason": "L0151–L0158 collect every server and legal start for task j into the same assignment row. The range includes the latest legal start. L0102–L0103 keep the window inside the day, so completion exactly at H is legal."
+    },
+    {
+      "requirement": "Hold all requested resources on one running server for exactly the task duration.",
+      "executable_code": "L0159: for t in range(s, s + data['durations'][j]):\nL0160: active[t].append((j, start))\nL0177: for r, cap in enumerate(data['resource_capacities'][m]):\nL0178: usage = quicksum(data['resource_needs'][j][r] * x for j, x in active[t])\nL0179: model.addCons(usage <= cap * on, name=f'capacity_{m}_{r}_{t}')",
+      "reason": "L0152 creates a separate occupancy list for each server. The same start binary contributes to every occupied period on that server. Positive needs (L0105–L0106) force the server on throughout execution. With the server on, each resource is limited to its own capacity. An empty occupancy list makes the omitted capacity row tautological."
+    },
+    {
+      "requirement": "Start from off before period 0 and record every switch-on exactly.",
+      "executable_code": "L0165: calendar = [0] + [variables[f'v_{m}_{t}'] for t in range(horizon)] + [0]\nL0167: prev, on, following = calendar[t:t + 3]\nL0170: model.addCons(up <= on, name=f'starton_{m}_{t}')\nL0171: model.addCons(up <= 1 - prev, name=f'startoff_{m}_{t}')\nL0172: model.addCons(up >= on - prev, name=f'startchange_{m}_{t}')",
+      "reason": "The leading zero sets the exterior state explicitly. At t=0 the upper and lower bounds force up=on. In every later period they force up=1 exactly for an off-to-on transition."
+    },
+    {
+      "requirement": "Finish off after period H−1 and record every switch-off exactly.",
+      "executable_code": "L0165: calendar = [0] + [variables[f'v_{m}_{t}'] for t in range(horizon)] + [0]\nL0166: for t in range(horizon):\nL0167: prev, on, following = calendar[t:t + 3]\nL0173: model.addCons(down <= on, name=f'stopon_{m}_{t}')\nL0174: model.addCons(down <= 1 - following, name=f'stopoff_{m}_{t}')\nL0175: model.addCons(down >= on - following, name=f'stopchange_{m}_{t}')",
+      "reason": "The loop reaches H−1, where the trailing zero sets following=0 and the bounds force down=on. Final-period work is legal and incurs the final shut-down charge. At earlier periods down=1 exactly for an on-to-off transition."
+    },
+    {
+      "requirement": "Minimize forecast energy and switching costs in euros, then evaluate the fixed schedule at actual prices.",
+      "executable_code": "L0132: hours = data['period_minutes'] / 60\nL0136: charge = hours * data['task_power_kw'][j] * sum(prices[s:s + duration])\nL0141: yield f'v_{m}_{t}', hours * data['idle_power_kw'][m] * price\nL0142: yield f'y_{m}_{t}', data['startup_costs'][m]\nL0143: yield f'z_{m}_{t}', data['shutdown_costs'][m]\nL0182: costs = _bill_coefficients(data, data['forecast_prices'])\nL0183: model.setObjective(quicksum(cost * variables[name] for name, cost in costs), 'minimize')\nL0216: values = model_from_solution(data, solution)\nL0217: return sum(cost * values[name] for name, cost in _bill_coefficients(data, data['actual_prices']))",
+      "reason": "The task coefficient sums signed prices over the execution interval. Each running period incurs base energy cost, including idle periods. Both switching charges are fixed euros per event. Only the energy prices change during evaluation."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic days. The reference placements, workload distributions, capacity provisioning, switching charges and market curves are documented synthetic choices.",
+    "The specification uses H operating periods and H+1 boundaries. Restricting start indices to legal windows and multiplying each capacity by the running indicator are exact reformulations under the stated positive resource needs."
+  ],
+  "notes": "The solution mappings preserve all four required decision arrays. L0193–L0195 fill starts outside legal windows with zero. L0199–L0201 and L0208–L0211 preserve idle-running periods and their transitions in both directions.",
+  "source_alignment": "The implementation matches the supplied ICON Challenge excerpts for task placement and server operation in §2.4, equations (1)–(11), and for all four cost components in equations (12)–(16). The day length follows the 1440/q price periods in §2.6.2. Forecast scheduling and realized-price scoring agree with the problem definition and §4.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Witness validation, solver runtime, incumbent discovery and MPS roundtrip were not independently tested."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The ICON 2014 cloud scheduling problem assigns each task exactly once to one running server for an uninterrupted interval within its daily window, respects each server’s resource capacities and off states outside the day, and minimizes forecast energy and switching costs before evaluating the fixed schedule at actual prices.",
+    "checks": [
+      {
+        "requirement": "Generate a full day of periods and a window that accommodates each task.",
+        "executable_code": "Every q in L0011 divides 1440, so L0081–L0086 gives exactly H = 1440/q periods. L0096–L0103 rounds a positive duration up to whole periods and chooses a start s no later than H−d. Since 0 ≤ left ≤ slack, the generated boundaries satisfy 0 ≤ earliest ≤ s ≤ s+d ≤ latest ≤ H. Completion at midnight is allowed.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Generate the task, server, resource and electricity-price inputs.",
+        "executable_code": "L0084–L0091 indexes tasks and servers and orders resources as CPU, memory and I/O. L0104–L0107 generates three positive integer needs and one constant task power in kW. L0114–L0119 generates three positive integer capacities per server, converts idle watts to kW and assigns fixed euro switching costs. L0059–L0074 constructs a synthetic half-hour forecast with morning and evening peaks and adds a correlated error for actual prices. L0047–L0056 averages each curve by minutes of overlap with each operating period, preserving its energy charge even when q does not divide 30.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Choose exactly one legal server and start for each task, with no interruption or migration.",
+        "executable_code": "L0043–L0044 includes every integer start from earliest through latest−duration, inclusive. L0150–L0160 creates a binary for every server and every such start, adds it to the task’s assignment sum and records it on that same server in exactly the periods s through s+d−1. L0180–L0181 sets each task’s sum to one. These loops enumerate choices independently of the generated witness.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce all three capacities in every occupied period and allow a running server to be idle.",
+        "executable_code": "For each server and period with candidate starts covering it, L0176–L0179 sums need[j,r] times each covering start binary, separately for every resource, and bounds the sum by capacity[m,r] times the running binary. With the server off, any selected covering start violates the zero bound because all generated needs are positive. With the server on, the bound is exactly the resource capacity. With no selected covering start, either running state satisfies the row. When active[t] is empty, usage is identically zero and the omitted rows hold for both states.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Charge exactly one start-up or shut-down at each corresponding transition, including the day boundaries.",
+        "executable_code": "L0161–L0169 creates binary states for every server-period and pads each running sequence with zero on both sides. L0170–L0172 bounds start-up above by on and 1−prev and below by on−prev. For (prev,on) = 00, 01, 10, 11, this forces start-up to 0, 1, 0, 0. L0173–L0175 bounds shut-down above by on and 1−following and below by on−following. For (on,following) = 00, 01, 10, 11, this forces shut-down to 0, 0, 1, 0. Thus running in the first period incurs start-up and running in the last incurs shut-down.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the complete forecast bill and preserve data-dependent scheduling choices.",
+        "executable_code": "L0131–L0143 charges each selected start (q/60) times task kW times the sum of prices over its occupied periods. It charges each running period (q/60) times server idle kW times that period’s price, and each transition its server’s fixed euro cost. L0182–L0183 minimizes the sum using forecast prices, retaining signed coefficients. The objective can vary even with task assignments held fixed. For example, with five tasks and six servers, the generated witness leaves at least one server unused. Running it for one positive-price morning period adds idle energy and both switching charges. Task windows also vary with the generated start, so a single fixed assignment cannot serve every instance.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Apply actual prices only after scheduling, to the same decisions and switching costs.",
+        "executable_code": "L0146–L0184 builds the optimization model without reading actual prices. L0187–L0202 exports each selected start and all running and transition states, filling out-of-window starts with zero. L0205–L0217 reads those fixed decisions and sums the same four bill terms with actual_prices. Only the task and idle energy coefficients depend on the substituted curve.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

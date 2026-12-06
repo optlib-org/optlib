@@ -1,0 +1,92 @@
+{
+  "semantic_checks": [
+    "The model selects at most k of the p features. A selected feature may have a zero, positive, or negative coefficient. Both solution mappings preserve its selection indicator independently of its coefficient.",
+    "The objective uses all n observations, includes the response-dependent constant, and minimizes exactly one half of the squared residual norm. There is no intercept.",
+    "The coefficient and projection bounds preserve an optimal fit on every admissible support of the full-rank design. The lifted objective has Hessian eigenvalues +0.5 and −0.5 in the ambient coefficient and projection variables. Substitution of the projection equations gives the required coefficient Hessian XᵀX.",
+    "At k = 0, the unique decision is beta = z = 0, every projection is zero, and the loss is 0.5‖y‖₂². Initial conditions, terminal conditions, and flow conservation do not apply to this static regression."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use binary indicators for all p features and charge each selected feature one unit of budget.",
+      "executable_code": "L0073: features = range(data['p'])\nL0082: z = [model.addVar(name=f'z_{j}', vtype='B', lb=0, ub=1) for j in features]\nL0083: model.addCons(quicksum(z) <= k, name='budget')",
+      "reason": "The sum covers indices 0 through p−1, including the last feature. The inequality permits unused budget."
+    },
+    {
+      "requirement": "Enforce both coefficient links with the common data-derived bound.",
+      "executable_code": "L0075: bound = data['big_m']\nL0081: beta = [model.addVar(name=f'beta_{j}', vtype='C', lb=-bound, ub=bound) for j in features]\nL0085: for j in features:\nL0089: model.addCons(beta[j] >= -bound * z[j], name=f'lowerlink_{j}')\nL0090: model.addCons(beta[j] <= bound * z[j], name=f'upperlink_{j}')",
+      "reason": "When z[j] is zero the two inequalities force beta[j] to zero. When z[j] is one they admit the entire closed interval from −big_m to big_m."
+    },
+    {
+      "requirement": "Choose big_m large enough to retain an optimal sparse fit.",
+      "executable_code": "L0061: smallest = float(np.linalg.svd(x, compute_uv=False)[-1])\nL0062: big_m = math.nextafter(float(np.linalg.norm(y)) / smallest, math.inf)",
+      "reason": "For any nonempty support S, extending its coefficient vector by zeros shows that σmin(X_S) ≥ σmin(X). Thus the least-squares vector on S has Euclidean norm at most ‖y‖₂/σmin(X), which also bounds each absolute coefficient. The empty support satisfies the bound directly."
+    },
+    {
+      "requirement": "Define and bound every projection, including projections for unselected features.",
+      "executable_code": "L0078: gram = x.T @ x\nL0086: largest = sorted(abs(value) for value in gram[j])[::-1][:k]\nL0087: limit = bound * math.fsum(largest)\nL0088: h.append(model.addVar(name=f'h_{j}', vtype='C', lb=-limit, ub=limit))\nL0091: projection = quicksum(float(gram[j, ell]) * beta[ell] for ell in features)\nL0092: model.addCons(h[j] == projection, name=f'projection_{j}')",
+      "reason": "Each row fixes h[j] to the inner product of column j with the fitted response. At most k coefficients contribute, so the k largest absolute Gram-row entries give a valid bound for either sign. At k = 0 the slice is empty and both bounds equal zero."
+    },
+    {
+      "requirement": "Minimize the squared-error objective with its factor of one half and its constant.",
+      "executable_code": "L0079: cross = x.T @ y\nL0094: loss = quicksum(0.5 * beta[j] * h[j] - float(cross[j]) * beta[j] for j in features) + 0.5 * float(y @ y)\nL0095: set_nonlinear_objective(model, loss, 'minimize')",
+      "reason": "Substituting h = XᵀX beta gives 0.5‖X beta‖₂² − yᵀX beta + 0.5‖y‖₂². This equals the specified loss for every feasible assignment."
+    },
+    {
+      "requirement": "Expose exactly beta and z in feature order and reconstruct the corresponding projections.",
+      "executable_code": "L0102: 'beta': [float(values[f'beta_{j}']) for j in features],\nL0103: 'z': [int(round(values[f'z_{j}'])) for j in features]\nL0110: h = x.T @ (x @ beta)\nL0113: values[f'beta_{j}'] = float(beta[j])\nL0114: values[f'z_{j}'] = solution['z'][j]\nL0115: values[f'h_{j}'] = float(h[j])",
+      "reason": "A selected feature with coefficient zero survives the round trip. The reconstructed h satisfies the same projection equations used in the model."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic Example 1 data. L0045–L0051 use a seeded Gaussian recurrence with covariance rho^|a−b| within each row, then center each column and divide by its Euclidean norm.",
+    "The specification fixes endpoint-inclusive spacing for the five or ten active generating coefficients and uses the empirical signal variance with divisor n to set the Gaussian error variance. L0053–L0060 implement those choices. The fitted budget k remains independent of the generating count k0.",
+    "The singular-value bound uses the specified overdetermined design. With n = p + extra_observations, positive excess, and nonsingular Gaussian population covariance, the centered design has full column rank almost surely."
+  ],
+  "notes": "The optimization inputs are x, y, k, and big_m. The stored raw observations and generating coefficients describe how the instance arose. In particular, true_beta imposes no restriction on the fitted support.",
+  "source_alignment": "In the supplied excerpts, page 2 states the column standardization and equation (1) gives the cardinality-constrained loss. Page 9 gives both indicator links and the budget in equation (5). Pages 50–51 support the coefficient-bound argument through equation (43). Table 6 on page 62 includes the default experimental setting. The bilinear lift and the use of the full-design singular value are documented specification choices.",
+  "harness_checked_notes": [
+    "L0043 assigns zero to every indexed beta, z, and h in the witness. These values satisfy the budget, links, and projection equations algebraically.",
+    "This review inspected the supplied code. Solver execution, QPS round-trip behavior, and default solve time were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Best subset selection in linear regression minimizes one half of the squared residual norm for standardized X, with one binary indicator per feature, at most k indicators active, and each coefficient bounded by its indicator times a data-derived M in absolute value.",
+    "checks": [
+      {
+        "requirement": "Generate independent Gaussian observations with feature covariance rho^|a-b|, then standardize each feature column.",
+        "executable_code": "L0045–L0049 start each row with independent standard normal draws. Each successive feature equals rho times the preceding feature plus a fresh normal innovation of variance 1−rho². Every feature therefore has variance one, covariance at lag d is rho^d, and rows remain independent. L0050–L0051 subtract each column's sample mean and divide by its centered Euclidean norm. L0065 returns both the raw and standardized matrices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate five or ten equally spaced unit coefficients and a response with the specified conditional Gaussian noise variance.",
+        "executable_code": "L0042 and L0053–L0057 set k0 to five or ten and place ones at the nearest integers to t(p−1)/(k0−1) for t from 0 through k0−1. These indices include both endpoints and are distinct because p ≥ k0. L0058–L0060 add independent zero-mean Gaussian errors to X true_beta, using the variance of the signal across the generated rows divided by snr as the error variance.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use a data-derived M that retains an optimal sparse fit.",
+        "executable_code": "L0061–L0062 round ‖y‖₂/σ_min(X) upward. The size ranges at L0008–L0009 and L0037–L0038 give n−1 ≥ p, and the Gaussian design has full column rank after centering with probability one. For any nonempty support S, padding a vector with zeros gives σ_min(X_S) ≥ σ_min(X). The least-squares fit on S consequently satisfies ‖β_S‖∞ ≤ ‖β_S‖₂ ≤ ‖y‖₂/σ_min(X). This covers an optimal support, and the empty support has all coefficients zero.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply the selection logic to every feature and count every active indicator against k.",
+        "executable_code": "L0073 and L0081–L0090 create one real coefficient and one binary indicator for each of the p columns. When z[j]=0, the two link inequalities force β[j]=0. When z[j]=1, they allow every value in [−M,M], including zero. L0083 sums all p indicators and imposes an upper bound of k, so every nonzero coefficient uses a budget unit and every support of size at most k can be selected.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Auxiliary variables and their bounds must preserve every feasible coefficient and indicator assignment.",
+        "executable_code": "With G=XᵀX from L0078, L0085–L0092 force h[j]=Σℓ G[j,ℓ]β[ℓ] over all p features for every j. At most k summands can be nonzero, and each has magnitude at most M|G[j,ℓ]|. Thus the sum of the k largest absolute entries of row j times M bounds |h[j]| for every feasible assignment, exactly as computed at L0086–L0088. For k=0 the slice is empty, its sum is zero, and β=h=0 satisfies every row.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize exactly one half of the sum of squared residuals, with the fit determined by the data.",
+        "executable_code": "L0078–L0079 and L0091–L0095 minimize ½Σj β[j]h[j] − Σj (Xᵀy)[j]β[j] + ½yᵀy. Substituting the enforced h=XᵀXβ gives ½βᵀXᵀXβ − yᵀXβ + ½yᵀy = ½‖y−Xβ‖₂², a convex quadratic in β. For k≥1, a unit-norm column with x[j]ᵀy ≠ 0 gives a one-feature least-squares fit that improves on zero by ½(x[j]ᵀy)². For k=0, the budget itself fixes the fit.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "semantic_checks": [
+    "L0024–L0028 construct each bus’s closed neighborhood from its own index and both endpoints of every incident branch. Sets count each adjacent bus once. L0091 counts installed PMUs in that neighborhood, so observation extends exactly one branch.",
+    "L0087 and L0092–L0094 create one binary placement variable per bus and degree.bit_length() binary surplus bits per bus, each bounded from 0 to 1. The bit count equals ceil(log2(degree + 1)), including zero bits at degree zero.",
+    "L0097–L0105 give the specified energy for every binary assignment. For fixed placements, a bus with coverage c >= 1 can encode surplus c - 1 and incur zero penalty. An uncovered bus minimizes its penalty at surplus zero and incurs two. Installing a PMU at an uncovered bus costs one and removes at least two units of penalty after updating the affected bits. Every optimum therefore observes every bus, and its value equals the domination number.",
+    "L0109–L0124 map both solution fields by bus and bit position in both directions. They preserve the selected surplus bits even for positive-penalty assignments."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Count each PMU on a bus or a distinct immediate neighbor toward that bus’s coverage.",
+      "executable_code": "L0024 `neighbors = [{i} for i in range(data['num_buses'])]`; L0025–L0027 `for i, j in data['branches']:`, `neighbors[i].add(j)`, `neighbors[j].add(i)`; L0091 `weighted_bits = [(1, x[j]) for j in neighborhood]`",
+      "reason": "Self-membership supplies the identity term. Symmetric insertion supplies undirected adjacency. Only placement bits contribute to coverage."
+    },
+    {
+      "requirement": "Represent every required surplus from zero through the degree, with bit mu weighted by 2^mu.",
+      "executable_code": "L0090 `degree = len(neighborhood) - 1`; L0092 `for mu in range(degree.bit_length()):`; L0093 `bit = model.addVar(name=f'z_{i}_{mu}', vtype='B', lb=0, ub=1)`; L0094 `weighted_bits.append((-(1 << mu), bit))`",
+      "reason": "The negative weights subtract the encoded surplus. At degree two, for example, the two weights 1 and 2 permit surplus two when all three buses in the closed neighborhood have PMUs. Larger representable surpluses remain admissible and incur a penalty."
+    },
+    {
+      "requirement": "Minimize the PMU count plus twice the sum of squared residuals, using only binary decisions and no explicit constraint rows.",
+      "executable_code": "L0087 `x = [model.addVar(name=f'x_{i}', vtype='B', lb=0, ub=1) for i in range(data['num_buses'])]`; L0097 `diagonal = quicksum(a * (a - 2) * v * v for a, v in weighted_bits)`; L0098–L0100 `pairs = quicksum(2 * a * b * v * w for p, (a, v) in enumerate(weighted_bits) for b, w in weighted_bits[:p])`; L0101 `penalties.append(1 + diagonal + pairs)`; L0103–L0105 `installation_cost = quicksum(v * v for v in x)`, `objective = installation_cost + 2 * quicksum(penalties)`, `set_nonlinear_objective(model, objective, 'minimize')`",
+      "reason": "On bits, v² = v. Each diagonal term therefore contributes a²v² − 2av. The prefix slice counts each unordered pair once, and the constant one completes (sum(av) − 1)². The installation term counts each PMU once. L0085–L0106 contain no explicit addCons call."
+    },
+    {
+      "requirement": "Handle isolated buses and both index endpoints. Placement is static and has no initial or terminal condition.",
+      "executable_code": "L0024 `neighbors = [{i} for i in range(data['num_buses'])]`; L0089 `for i, neighborhood in enumerate(_closed_neighborhoods(data)):`; L0092 `for mu in range(degree.bit_length()):`",
+      "reason": "Bus 0 and bus num_buses − 1 each receive a penalty. An isolated bus has a singleton neighborhood and zero surplus bits, giving the required penalty 2(x_i − 1)². There are no time indices, inventory balances, flows, or big-M bounds to enforce."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic grids. The coordinate layout, local candidate branches, and distance-ordered spanning tree are documented synthetic choices. Table I supplies the 409-branch reference for 300 buses.",
+    "The specification explicitly chooses the minimum bit count covering the inclusive surplus range from zero through the degree. This resolves the paper’s printed bit-count discrepancy at power-of-two degrees."
+  ],
+  "notes": "Bus coordinates affect branch generation. The branch list then fully determines electrical adjacency. The objective recipe’s carrier variable and epigraph row serve the harness representation. The logical QUBO has only the placement and surplus bits.",
+  "source_alignment": "The supplied Jones et al. excerpt supports closed-neighborhood observation and unit PMU cost in Section III, equations (6)–(7), the squared surplus penalty and binary expansion in equations (8)–(11), and penalty strength two in Section V. The implementation follows those requirements and the specification’s documented inclusive bit width.",
+  "harness_checked_notes": [
+    "L0076–L0081 set every placement bit to one and encode each degree in the corresponding surplus bits. Substitution gives zero residual at every bus and witness energy num_buses.",
+    "This was a static semantic audit. Solver runtime, QPS roundtrip, and harness execution were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Place the fewest PMUs on an undirected power grid so that every bus has a PMU on itself or a neighbor, encoding observability through strength-2 squared penalties in an unconstrained binary objective.",
+    "checks": [
+      {
+        "requirement": "Generate buses and undirected branches for a sparse synthetic grid.",
+        "executable_code": "L0039–L0057 generate n bus locations and enumerate each candidate branch once using forward grid offsets and endpoint checks. L0059–L0074 select a spanning tree, add branches up to the target count, and return the endpoint pairs. At the default n = 300, this gives 409 branches and mean degree 818/300. The coordinates and corridor selection are synthetic generation choices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Count every PMU observing each bus exactly once.",
+        "executable_code": "L0023–L0028 initialize one set per bus with the bus itself and insert both directions of every returned branch. L0089–L0091 visit all n sets and assign coefficient +1 to each placement bit in the set. Their sum c_i therefore counts exactly the PMUs in the closed neighborhood of bus i.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent every surplus required by an observed bus using binary bits.",
+        "executable_code": "L0090–L0094 use k = d.bit_length() for degree d and assign coefficient −2^mu to bit mu for every mu from 0 through k−1. The unsigned sum s_i represents every integer from 0 through 2^k−1, including d even when d is a power of two. Since c_i ranges from 0 through d+1, every observed bus can encode c_i−1 exactly. L0109–L0124 preserve the same bit order and width in both solution conversions.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Compute the exact squared residual for every binary assignment.",
+        "executable_code": "For the signed bit sum S = c_i−s_i, L0097–L0101 compute 1 + sum a(a−2)v² + sum 2abvw over every unordered pair once, because each position p is paired with all earlier positions. For v = 0 or 1, v² = v. For (v,w) = (0,0), (0,1), or (1,0), the pair contributes zero. For (1,1), it contributes 2ab. The resulting polynomial equals 1−2S+S² = (c_i−1−s_i)² on every assignment. All products are evaluated directly.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize installation count plus twice every bus penalty, using only the prescribed QUBO decisions.",
+        "executable_code": "L0087 and L0092–L0094 create binary placement and surplus variables. L0103–L0105 sum x_i² over all buses, giving one unit per installed PMU, add twice the sum of all squared residuals, and pass the result to set_nonlinear_objective with minimization sense. L0085–L0106 add no application constraints. The recipe's objective carrier is permitted by the task.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "The minimizing placements must be exactly the minimum dominating sets.",
+        "executable_code": "For fixed placements, L0089–L0104 give minimum penalty zero at each observed bus by choosing s_i = c_i−1. At an unobserved bus, c_i = 0 and the minimum penalty is 2 at s_i = 0. With the surplus bits chosen optimally, adding a PMU at any unobserved bus costs 1 and removes at least 2 in penalties, since every previously observed bus stays observed. Thus every minimizer dominates the graph, and every dominating placement attains energy equal to its PMU count. The objective varies on every generated graph: all-zero bits give 2n, while the all-installed placement with each surplus equal to its degree gives n.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

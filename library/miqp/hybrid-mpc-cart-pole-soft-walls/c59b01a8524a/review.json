@@ -1,0 +1,100 @@
+{
+  "semantic_checks": [
+    "The time indices cover T input stages and T+1 states. The final input acts on x[T], which is constrained by both the last Euler balance and the terminal invariant set.",
+    "The model has 7T+4 continuous decisions and 4T binary decisions. At T=20 these counts are 144 and 80. Every state, cart force and wall force has finite bounds.",
+    "The left wall uses side −1 and the right wall uses side +1. Their reactions enter angular acceleration with opposite signs in the required order.",
+    "The objective minimizes the specified quadratic cost. It charges all four state components and the cart force at each input stage, then charges the Riccati terminal quadratic once."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Fix the measured initial state and bound all four state components.",
+      "executable_code": "L0209 uses `lb=-b[j], ub=b[j]` for `j in range(4)` and `t in range(T + 1)`. L0210–L0211 apply `model.addCons(x[0][j] == data['current_state'][j], name=f'initial_{j}')` for `j in range(4)`.",
+      "reason": "Position, angle, velocity and angular velocity each equal their measured value at time zero. Their componentwise bounds apply through time T."
+    },
+    {
+      "requirement": "Apply all four nominal explicit-Euler balances at every input stage.",
+      "executable_code": "L0046–L0051 construct A, B and `h / (mp * length)`. Inside `for t in range(T)` and `for j in range(4)`, L0231–L0234 use `successor = _linear(A[j], x[t]) + float(B[j]) * u`, add `gain * (reactions[1] - reactions[0])` for `j == 3`, and impose `x[t + 1][j] == successor`.",
+      "reason": "At the generated constants the four increments are h times v, ω, 10θ+u and 20θ+u+w₃−w₂, respectively. The final iteration determines x[T] from x[T−1]. L0186 adds the sampled error to the first predicted successor only when constructing the next measurement."
+    },
+    {
+      "requirement": "Bound cart actuation and wall forces, and enforce the two sign selectors per wall.",
+      "executable_code": "L0214 bounds u by `lb=-force_limit, ub=force_limit`. L0216–L0220 use `((2, -1), (3, 1))`, bound w by `lb=0.0, ub=spring_hi`, and declare z and y with `vtype='B'`. L0084–L0086 compute δ, its rate and the spring-damper force. L0221–L0224 impose `delta >= delta_lo * (1 - z)`, `delta <= delta_hi * z`, `spring >= spring_lo * (1 - y)` and `spring <= spring_hi * y`.",
+      "reason": "L0200–L0204 derive both penetration limits, the absolute rate limit and both spring-force limits from the state box. At the nominal settings these give δ from approximately −1.31416 to 0.31416 m, absolute rate at most 2 m/s, and spring-damper force from approximately −151.416 to 51.416 N. Each selector has the specified sign direction."
+    },
+    {
+      "requirement": "Enforce the closed contact inequalities, including their boundary choices.",
+      "executable_code": "L0225–L0228 impose `w <= spring_hi * z`, `w <= spring_hi * y`, `w - spring >= damping * rate_hi * (z - 1)` and `w - spring <= spring_lo * (y - 1)`.",
+      "reason": "Either zero selector forces w=0. When both equal one, the last two rows force w=spring. At δ=0 and spring>0, spring is at most damping·rate_hi, so both specified pairs (z,w)=(0,0) and (1,spring) satisfy the contact rows. At spring=0 either force selector permits w=0."
+    },
+    {
+      "requirement": "Keep the terminal state admissible under contact-free Riccati feedback at every future step.",
+      "executable_code": "L0066–L0073 form `F = A - np.outer(B, K)` and stack both signs of the four identity rows, K and `tip = [1.0, -data['pole_length'], 0.0, 0.0]`. L0074–L0077 advance `rows = rows @ F` while `np.any(np.abs(rows) @ bounds > limits)`. L0236–L0238 impose `_linear(row, x[T]) <= float(limits[a])` for every stored row.",
+      "reason": "The initial block enforces all four terminal state bounds, both feedback-force limits and both wall clearances. Subsequent blocks enforce the same conditions at powers 1 through m−1. At the first omitted power m, Fᵐ maps the entire state box into the admissible set. For any stored iterate Fʳx[T], repeated application of Fᵐ therefore preserves admissibility, covering every future index qm+r. This admits nonzero invariant terminal states."
+    },
+    {
+      "requirement": "Minimize the stage costs and a single stabilizing Riccati terminal penalty.",
+      "executable_code": "L0058–L0065 iterate `K = (B @ P @ A) / (1.0 + B @ P @ B)` and `updated = identity + np.outer(K, K) + F.T @ P @ F`. L0235 adds `quicksum(v * v for v in x[t]) + u * u`. L0239 sums `float(P[i, j]) * x[T][i] * x[T][j]` over both indices. L0240 passes their sum to `set_nonlinear_objective` with `'minimize'`.",
+      "reason": "Substitution of the feedback gain gives the specified discrete Riccati update with identity state weight and unit cart-force weight. The double sum evaluates x[T]ᵀP x[T], including the symmetric cross terms. Stage costs stop at T−1. Wall forces and selectors carry zero weight."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification permits synthetic starting measurements and varied wall parameters. The radial endpoint sampling and backward construction are documented synthetic choices.",
+    "The finite matrix-power certificate and numerical Riccati iteration are documented implementations of the terminal requirement."
+  ],
+  "notes": "L0244–L0265 map all five required solution fields in both directions. Both mappings use left-then-right wall order and preserve the selected binary branches at ties. Riccati convergence uses a numerical tolerance. No model violation was demonstrated.",
+  "source_alignment": "The supplied Section II excerpt supports the initial equality, nominal dynamics, stage constraints, binary inputs and application of the first optimized action. Section VI discusses terminal invariance. The cart-pole coefficients, closed contact inequalities and specific Riccati terminal conditions were checked against the supplied problem definition and specification. The retrieved excerpts do not display the Section IX equations.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Witness feasibility, solver execution, QPS round-trip and runtime were not tested here."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Marcucci–Tedrake hybrid MPC problem chooses bounded cart forces and the resulting cart-pole trajectory under Euler dynamics, state limits, and two soft-wall contact laws to minimize quadratic regulation cost while reaching the maximal contact-free Riccati invariant set.",
+    "checks": [
+      {
+        "requirement": "Generate the physical data, initial measurements, and trial disturbances.",
+        "executable_code": "L0162–L0178 set both masses and the pole length to 1, gravity to 10, the time step to 0.05, and the cart-force limit to 1. The profile supplies T, d, stiffness, and damping. The state bounds are (d, π/10, 1, 1). The published-push branch starts at (0, 0, 1, 0). The synthetic branch scales a random direction into the terminal set and accepts backward steps only after checking state limits and contact consistency (L0108–L0159). L0165 and L0174 generate 50 four-component disturbances, with each entry drawn from N(0, (c·b[j])²) for a noisy trial and set to zero for a nominal trial.",
+        "verdict": "Pass. The published constants, push, and noise rule are preserved. Backward construction is the generator's choice for the permitted synthetic starts."
+      },
+      {
+        "requirement": "Advance successive instances using the first optimized action and the disturbance for the applied step.",
+        "executable_code": "L0181–L0187 set the next current_state to solution['state'][1] plus model_error[step], component by component. L0230–L0234 constrain that particular state to the Euler successor under the first cart force and both first-stage reactions. Thus each call advances one applied step and retains the trial's disturbance sequence.",
+        "verdict": "Pass. Using the optimized first successor gives the specified measured-state update."
+      },
+      {
+        "requirement": "Represent every state, input stage, and wall, and enforce the initial condition and bounds.",
+        "executable_code": "L0209–L0211 create four bounded real components at each of T+1 times and fix all four at time zero. L0213–L0219 create one cart force in [−1, 1] at each of T stages and one real reaction plus two binary indicators for each of the two walls. This gives 4(T+1)+3T physical continuous variables and 4T binary variables, or 144 and 80 at T=20. The bounds at time T also appear in the terminal set. L0244–L0265 map these variables to and from the requested arrays in left-wall, right-wall order.",
+        "verdict": "Pass. The loops cover all named decisions and stages."
+      },
+      {
+        "requirement": "Use the four explicit Euler equations with zero prediction error.",
+        "executable_code": "With the generated constants, L0043–L0051 and L0230–L0234 impose p′=p+0.05v, θ′=θ+0.05ω, v′=v+0.05(10θ+u₁), and ω′=ω+0.05(20θ+u₁−w₂+w₃). Each right-hand side uses stage t and defines stage t+1 for every t from 0 through T−1.",
+        "verdict": "Pass. The wall reactions enter angular acceleration with the required signs, and disturbances enter only the trial update."
+      },
+      {
+        "requirement": "Compute valid penetration, rate, and spring-damper bounds for both walls over the generated state box.",
+        "executable_code": "L0081–L0086 and L0216–L0220 compute δ=side·(p−lθ)−d, r=side·(v−lω), and s=κδ+νr, with side −1 on the left and +1 on the right. Since b_p=d and l=1, L0200–L0204 give Lδ=−2d−π/10, Uδ=π/10, and Ur=2. Position and angle can attain their box extrema independently of the rates. For the generated positive κ and ν, Ls=κLδ−2ν and Us=κUδ+2ν therefore bound s on both walls.",
+        "verdict": "Pass. The bounds follow the generated wall parameters and state limits."
+      },
+      {
+        "requirement": "Enforce the closed contact inequalities in all four binary cases at every stage and wall.",
+        "executable_code": "L0217–L0228 enforce w≥0, select the sign intervals for δ and s with z and y, cap w by both Us·z and Us·y, and bound w−s between νUr(z−1) and Ls(y−1). For (z,y)=(1,1), δ≥0 and s≥0, and the difference bounds force w=s. For (1,0), δ≥0 and s≤0, the y cap forces w=0, and 0≤−s≤−Ls. For (0,1), δ≤0 and s≥0, the z cap forces w=0, and s≤νUr follows from κδ≤0 and r≤Ur. For (0,0), δ≤0 and s≤0, both caps force w=0, and −νUr≤−s≤−Ls holds. At δ=0 and s>0, the closed rows allow either w=0 or w=s according to z. At s=0 every allowed branch gives w=0.",
+        "verdict": "Pass. All four cases and the boundary choices agree with the requested inequalities (24)–(25)."
+      },
+      {
+        "requirement": "Enforce the maximal positive-invariant terminal set under contact-free Riccati feedback.",
+        "executable_code": "L0054–L0067 iterate the discrete Riccati update with state weight I and force weight 1, then form K and F=A−BK. L0068–L0077 form signed rows H for the four state bounds, |Kx|≤1, and |p−lθ|≤d. L0236–L0238 enforce H F^j x[T]≤limits for every retained block starting at j=0. At the first omitted power k, the stopping test establishes |H F^k|b≤limits, so that block holds everywhere in the state box. For any x satisfying the retained blocks, Fx satisfies them too: the first k−1 blocks at Fx follow from the next retained blocks at x, and the last follows from the omitted block at x. Conversely, every indefinitely admissible state satisfies every retained block.",
+        "verdict": "Pass. The stopping test establishes invariance, and the retained rows contain every indefinitely admissible state. The finite construction therefore gives the maximal set."
+      },
+      {
+        "requirement": "Minimize the specified nonconstant stage and terminal costs.",
+        "executable_code": "L0213, L0235, and L0239–L0240 minimize the sum of the four squared state components and squared cart force for t=0,…,T−1, plus the full double sum of P[i,j]·x[T,i]·x[T,j] once. Wall reactions and indicators contribute no cost. The synthetic construction places its endpoint strictly inside the terminal inequalities (L0113–L0116) and any feedback tail preserves that margin. A sufficiently small admissible change in the final cart force leaves the final-stage contacts fixed and changes x[T] by B times the force change. The cost along that interval has strictly positive quadratic coefficient 1+BᵀPB.",
+        "verdict": "Pass. The objective has the required weights and terminal accounting, and it varies over feasible controls."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

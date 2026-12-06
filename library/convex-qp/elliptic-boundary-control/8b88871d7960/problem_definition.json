@@ -1,0 +1,130 @@
+{
+  "ready": true,
+  "source": "http://plato.asu.edu/ftp/barrier/bdry2_0.mod",
+  "citation": {
+    "title": "bdry2_0.mod",
+    "authors": [
+      "Hans Mittelmann"
+    ],
+    "year": null
+  },
+  "relation": "submitter",
+  "problem": "Choose the control on the top edge of the unit square to minimize the squared deviation of the state from 1 on the central quarter, subject to the five-point Laplace equation, Robin conditions on the left and right edges, a homogeneous Neumann condition on the bottom edge, fixed corner values, and pointwise bounds on the state and control.",
+  "data": {
+    "n": "Number of interior grid nodes per coordinate direction, an integer count. QPLIB_8500 uses 499 and the AMPL model defaults to 1999.",
+    "h": "Grid spacing in unit-square coordinates, equal to 1/(n+1) in both directions.",
+    "grid_nodes": "Implicit grid of (n+2)^2 nodes indexed by (i,j), horizontal index first and vertical index second. Node (i,j) has coordinates (i*h,j*h).",
+    "central_nodes": "Inclusive set of grid indices (i,j) in [1/4,3/4] × [1/4,3/4] in physical coordinates. At n = 499 it contains 251 × 251 nodes, with both indices running from 125 through 375.",
+    "z": "Target state in model state units, indexed by (i,j) over the n × n interior nodes. Every entry equals 1.",
+    "g": "Uniform interior source term, a scalar equal to 0. The right-hand side of each unscaled five-point equation is g*h².",
+    "t": "Reference state in both Robin conditions, a scalar equal to 5 in model state units.",
+    "a": "Scalar weight on the squared boundary control, equal to 0.",
+    "lower_bounds": "Lower bound in model state units at each grid node (i,j), including control nodes and fixed corners.",
+    "upper_bounds": "Upper bound in model state units at each grid node (i,j), including control nodes and fixed corners."
+  },
+  "parameter_schema": {
+    "type": "object",
+    "properties": {
+      "n": {
+        "type": "integer",
+        "minimum": 3,
+        "default": 499,
+        "description": "Number of interior nodes per axis. Use n = 4k−1 for a positive integer k so both edges of the central interval fall on grid nodes."
+      }
+    },
+    "additionalProperties": false
+  },
+  "solution": {
+    "state": "Continuous state x[i,j] at every grid node, with the four prescribed corner entries included when reporting the full grid.",
+    "control": "Continuous boundary control u[i] for i = 1 through n, represented directly by the top-edge state entry x[i,n+1]. Each control contributes one variable shared with the state."
+  },
+  "requirements": [
+    {
+      "statement": "At every interior node (i,j), four times x[i,j] minus the sum of its left, right, bottom and top neighbors equals g*h², which is 0.",
+      "quote": "s.t. pde{i in 1..n, j in 1..n}:\n\t4*x[i,j] - sum{k in {-1,1}} (x[i+k,j] + x[i,j+k]) = g*h2;",
+      "source": ""
+    },
+    {
+      "statement": "For each k from 1 through n, the bottom edge satisfies x[k,0] = x[k,1], the left edge satisfies x[0,k] − x[1,k] = h*(x[0,k] − t), and the right edge satisfies x[n+1,k] − x[n,k] = h*(x[n+1,k] − t).",
+      "quote": "s.t. bc1 {i in 1..n}: x[i,0] = x[i,1];\ns.t. bc2 {i in 1..n}: x[0,i] - x[1,i] = h * (x[0,i] - t);\ns.t. bc3 {i in 1..n}: x[n1,i] - x[n,i] = h * (x[n1,i] - t) ;",
+      "source": ""
+    },
+    {
+      "statement": "At every central node the state is at least 0 and at most 3.15. At every other node below the top edge the state is at least 0 and at most 10.",
+      "quote": "s.t. sc{i in 0..n1, j in 0..n}: 0<= x[i,j] <= \n                      if n1/4<=i<=3*n1/4 && n1/4<=j<=3*n1/4 then 3.15 else 10;",
+      "source": ""
+    },
+    {
+      "statement": "At each of the n noncorner top-edge nodes the state equals the chosen control u[i] = x[i,n+1], which is at least 0 and at most 10.",
+      "quote": "s.t. cc{i in 1..n}: 0 <= x[i,n1] <= 10;    # control constraints",
+      "source": ""
+    },
+    {
+      "statement": "Each bottom corner is fixed at 0 and each top corner is fixed at 10.",
+      "quote": "s.t. fix_corners1{j in {0}, i in {0,n1}}: x[i,j] = 0;\ns.t. fix_corners2{j in {n1}, i in {0,n1}}: x[i,j] = 10;",
+      "source": ""
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "statement": "Minimize (h²/2) times the sum of (x[i,j] − z[i,j])² over all central_nodes, including their perimeter, plus (h*a/2) times the sum of u[i]² over the n noncorner top-edge nodes. The control term is zero because a = 0.",
+    "quote": "minimize f:\t.5*h2*sum{i in n1/4..3*n1/4, j in n1/4..3*n1/4} \n(x[i,j]-z[i,j])^2 + .5*h*a*sum{i in 1..n} x[i,n1]^2;",
+    "source": ""
+  },
+  "objects": [
+    {
+      "kind": "grid node",
+      "field": "grid_nodes",
+      "made_of": "",
+      "conditions": [
+        {
+          "statement": "A node has two integer indices, each at least 0 and at most n+1. The grid contains every such pair.",
+          "quote": "param n1 := n+1;\nparam a default .0;\nparam g default 0;\nparam t default 5;\n\nvar x{0..n1, 0..n1};",
+          "source": ""
+        }
+      ]
+    },
+    {
+      "kind": "central grid node",
+      "field": "central_nodes",
+      "made_of": "",
+      "conditions": [
+        {
+          "statement": "Its horizontal index is at least (n+1)/4 and at most 3(n+1)/4, and its vertical index is at least (n+1)/4 and at most 3(n+1)/4.",
+          "quote": "if n1/4<=i<=3*n1/4 && n1/4<=j<=3*n1/4 then 3.15 else 10;",
+          "source": ""
+        }
+      ]
+    }
+  ],
+  "missing": "The model specifies all numerical data for the requested instance. The generator convention n = 4k−1 keeps the quarter-grid indices integral, as they are in every listed source size. The default of 499 matches the requested benchmark. It gives 251,001 grid entries and 250,997 variables after eliminating the four fixed corners. The n² interior equations and 3n side equations give 250,498 linear constraints. Solve time at this default has not been measured. No synthetic data are needed.",
+  "generation": [
+    {
+      "fields": [
+        "h"
+      ],
+      "rule": "Set n1 = n+1 and h = 1/n1.",
+      "quote": "param n1 := n+1;\nparam a default .0;\nparam g default 0;\nparam t default 5;\n\nvar x{0..n1, 0..n1};\n\nparam h := 1/n1;",
+      "source": ""
+    },
+    {
+      "fields": [
+        "a",
+        "g",
+        "t"
+      ],
+      "rule": "Use the model defaults a = 0, g = 0 and t = 5.",
+      "quote": "param a default .0;\nparam g default 0;\nparam t default 5;",
+      "source": ""
+    },
+    {
+      "fields": [
+        "z"
+      ],
+      "rule": "Assign target 1 to every node whose two indices run from 1 through n.",
+      "quote": "param z{i in 1..n, j in 1..n} := 1;",
+      "source": ""
+    }
+  ],
+  "deterministic": true
+}

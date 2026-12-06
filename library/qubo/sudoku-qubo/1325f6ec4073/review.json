@@ -1,0 +1,80 @@
+{
+  "semantic_checks": [
+    "The reduced QUBO has one binary variable per free placement, with bounds 0 and 1. It has no Sudoku constraint rows. L0106 sets the complete energy once in the minimization direction.",
+    "A selected conflict has two free endpoints because clamping removes every placement that conflicts with a clue. Deleting an endpoint incident to d selected conflicts changes the energy by 1 − 3d, which is strictly negative for d ≥ 1. Every minimizer is therefore conflict-free.",
+    "A conflict-free selection occupies at most N² cells, including the clues. The complete grid at L0074–L0077 extends every clue and attains −N². Every minimizer must fill all N² cells. Each row, column and block then has N distinct symbols drawn from 1 through N, so each symbol occurs exactly once.",
+    "The fixed boundary values are 1 at each clue and 0 at every conflicting placement. This is a static puzzle with no initial state, terminal state, flow balance or big-M bound."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Eliminate fixed placements and retain exactly the free binary indicators.",
+      "executable_code": "L0050–L0058 include `fixed.add((i, j, k))`, `fixed.update(_neighbors(n, i, j, k))` and `if (i, j, k) not in fixed:`. L0103 reads `z = {u: model.addVar(name=_name(*u), vtype='B', lb=0, ub=1) for u in _free(data)}`.",
+      "reason": "The three loops cover every one-based row, column and symbol through n². Each clue and all its conflicting placements are excluded. Every remaining triple receives one bounded binary variable."
+    },
+    {
+      "requirement": "Penalize multiple symbols in one cell and repeated symbols in a row or column.",
+      "executable_code": "L0030–L0038 use `if symbol != k:` with `yield i, j, symbol`, `if column != j:` with `yield i, column, k`, and `if row != i:` with `yield row, j, k`.",
+      "reason": "Each loop changes exactly one coordinate. Together they cover the three conflict types across the full axis and exclude self-pairs."
+    },
+    {
+      "requirement": "Penalize each unordered conflict once, including conflicts within an aligned block.",
+      "executable_code": "L0039–L0040 compute `first_row = i - (i - 1) % n` and `first_column = j - (j - 1) % n`. L0041–L0044 scan `range(first_row, first_row + n)` and `range(first_column, first_column + n)` and use `if row != i and column != j:` before `yield row, column, k`. L0097–L0098 use `if u < v and v in z:` before `yield u, v`.",
+      "reason": "The ranges cover exactly the placement’s block. The block loop adds only peers missed by the row and column loops. The strict tuple comparison retains one orientation of each free pair."
+    },
+    {
+      "requirement": "Minimize the reward and conflict energy with the clue offset included.",
+      "executable_code": "L0086 sets `'penalty_weight': 3`. L0104–L0106 read `conflicts = quicksum(z[u] * z[v] for u, v in _conflict_pairs(data['block_order'], z))`, `energy = data['penalty_weight'] * conflicts - quicksum(z.values()) - len(data['clues'])` and `set_nonlinear_objective(model, energy, 'minimize')`.",
+      "reason": "Each selected free placement earns one unit and each selected conflicting pair costs three. Each compatible clue contributes −1. Every pair term incident to a clue vanishes after substitution because its other endpoint is fixed to zero."
+    },
+    {
+      "requirement": "Recover the full placement array and encode every free decision at the same index.",
+      "executable_code": "L0112 initializes `selected = [[[0] * side for j in range(side)] for i in range(side)]`. L0114 sets `selected[i - 1][j - 1][k - 1] = 1` for clues. L0116 assigns `int(round(values[_name(i, j, k)]))` at that position for free placements. L0122 returns `{_name(i, j, k): selected[i - 1][j - 1][k - 1] for i, j, k in _free(data)}`.",
+      "reason": "Clue-conflicting entries retain their initialized zero. The two mappings use identical variable names and row, column, symbol indices, so every valid completion round-trips."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies synthetic puzzles from permuted pattern grids. Sampling clues from a complete grid guarantees a completion and permits multiple completions.",
+    "The specification selects all four clue-clamping operations and includes block order 2 for small validation instances, alongside the requested orders 3, 4 and 5."
+  ],
+  "notes": "L0080–L0085 rotate the sampled cell indices before reading their symbols. For a fixed budget this rotation is a bijection, so it preserves uniform sampling of distinct clue cells.",
+  "source_alignment": "The implementation matches the retrieved Mücke excerpts. Section 2 gives the unit reward, the four conflict types and penalty 3. Section 2.1 describes clue substitution and retention of the energy offset. Section 4 describes erasing entries from a solved grid and allows for multiple completions. The 24-clue puzzle in Section 3 is a reference example.",
+  "harness_checked_notes": [
+    "L0087–L0089 construct a witness for every free variable using its exact model name and the corresponding symbol of the sampled grid. This was checked by code inspection. No solver run, runtime measurement or QPS round-trip was performed for this review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Mücke’s Sudoku QUBO minimizes a binary placement energy whose ground states preserve every clue and fill every cell with one symbol, with each symbol appearing exactly once in every row, column and aligned block.",
+    "checks": [
+      {
+        "requirement": "Generate clues by retaining random cells from a complete valid Sudoku.",
+        "executable_code": "L0069–L0077 compute N = n² and use the pattern index (n·(r mod n) + floor(r/n) + c) mod N. Across a row, c visits every residue. Across a column, the row shifts visit every residue. Within a block, the n row offsets supply the multiples of n and the n column offsets supply the remaining digit, so the block also contains every symbol. L0061–L0063 and L0074–L0076 permute bands, rows within bands, stacks, columns within stacks and symbols, preserving these properties. L0073 and L0080–L0086 sample floor(clue_fraction·N²) distinct cells. The modular shift is a bijection, so it preserves uniform subset sampling. Each returned triple uses one-based coordinates and the symbol from the sampled cell.",
+        "verdict": "Pass. The synthetic clues follow the requested construction and always have a completion. Budgets 81, 256 and 625 produce the requested orders 3, 4 and 5."
+      },
+      {
+        "requirement": "Represent exactly the free cell-symbol indicators after clue clamping.",
+        "executable_code": "L0049–L0058 exclude each clue and every placement conflicting with it, then visit all N³ placement triples and yield the remainder. L0103 creates one binary variable bounded from 0 to 1 for each yielded triple. L0111–L0117 reconstruct the full array by starting with zeros, setting the clues to one and copying the free bits. L0120–L0122 read those same free positions back.",
+        "verdict": "Pass. The excluded bits have the prescribed values, and every placement compatible with the clues remains a decision unless it is itself a clue."
+      },
+      {
+        "requirement": "Charge each unordered conflict once across all four Sudoku conflict families.",
+        "executable_code": "L0029–L0038 enumerate every other symbol in the same cell and every other position of the same symbol in the row or column. L0039–L0044 visit the entire aligned n × n block and emit same-symbol neighbors whose row and column both differ. The row and column loops already cover the remaining block neighbors. L0095–L0098 retain a pair only when both endpoints are free and u < v.",
+        "verdict": "Pass. Every conflicting free pair occurs once, including pairs sharing both a row and a block or both a column and a block. Every other pair has coefficient zero."
+      },
+      {
+        "requirement": "Minimize the specified quadratic energy, including the clamping offset, using binary placements alone.",
+        "executable_code": "L0086 sets the penalty to 3. L0104–L0106 minimize three times the sum of direct products over the enumerated pairs, minus the number of selected free bits, minus the clue count. For endpoint bits (0,0), (0,1), (1,0) and (1,1), the pair contributes 0, 0, 0 and 3 respectively. Each selected clue contributes −1. The clues are mutually compatible, and every neighbor of a clue is fixed to zero, so substitution leaves no further linear or constant terms. L0102–L0107 add no Sudoku constraint rows and pass the energy to set_nonlinear_objective.",
+        "verdict": "Pass. The energy matches the required QUBO on every free binary assignment. The only objective machinery is the recipe specified by the task."
+      },
+      {
+        "requirement": "The ground states must be exactly the clue-preserving Sudoku completions, with energy −N².",
+        "executable_code": "Under L0104–L0105, removing a selected free bit incident to d ≥ 1 selected conflicts changes energy by 1 − 3d < 0. Thus every minimizer is conflict-free. Its energy is then minus its total number of placements, including clues. The same-cell pairs limit that count to N², and the grid at L0077 attains N² while preserving the clues at L0083–L0085. At that count every cell is filled. Each row, column and block then has N placements with distinct symbols, so each contains every symbol exactly once.",
+        "verdict": "Pass. Every completion attains −N², and every incomplete or conflicting assignment has higher energy."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

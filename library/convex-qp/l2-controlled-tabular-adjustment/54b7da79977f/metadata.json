@@ -1,0 +1,149 @@
+{
+  "id": "l2-controlled-tabular-adjustment/54b7da79977f",
+  "family_id": "l2-controlled-tabular-adjustment",
+  "version": "54b7da79977f",
+  "collection": "convex-qp",
+  "title": "L2 minimum-distance controlled tabular adjustment (statistical disclosure control of tables)",
+  "miplib_instance": null,
+  "description": "Given a statistical table with cell values a and additivity relations (marginal totals), find cell perturbations z that keep the table additive (A z = 0), shift every sensitive cell by at least its protection level in a prescribed direction and stay within per-cell bounds, while minimizing the weighted squared distance sum_i w_i z_i^2. Continuous variables, separable convex objective, equality constraints with the sparse structure of a multi-way table. TOYSARAH is a 3-D table: 2890 cells, 1649 additivity relations. The benchmark instance QPLIB_9002 of Hans Mittelmann's Convex Continuous QPLIB benchmark is an instance of this problem; its data: Castro's L2 instances were built from raw tables of CSPLIB (J.J. Salazar's cell-suppression library); Castro also distributes a random generator of 3-D tables for controlled tabular adjustment (Castro, Comput. Manag. Sci. 2(2) 2005). In QPLIB_9002 the linear objective and all right-hand sides are zero, most cells have weight 2 (objective coefficient) and a few have tiny weights, and 727 of the 2890 cells carry two-sided bounds.",
+  "formulation_summary": "Let a be the original table and z its signed perturbation. The released table is a+z. Preserving each supplied marginal relation requires A(a+z)=Aa, or equivalently Az=0. In the generated tables, each level has fixed row and column totals, and each row-column pair has a fixed total across levels. The default has 2,890 cells and 1,649 marginal equations.",
+  "problem_class": "data",
+  "tags": [],
+  "created_utc": "2026-11-26T14:49:39.032095+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "54b7da79977fd0a5cb2ab7125ac8e53364420c4c5ed8b7912fd7c3fdd1222d85",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "protected_fraction",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Count multiplier. Select ceil(protected_fraction * floor(R/2) * floor(C/2)) distinct cells uniformly from all internal cells.",
+      "default": 0.12,
+      "minimum": 0.02,
+      "maximum": 0.5,
+      "adjustable": true
+    },
+    {
+      "name": "regions",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of regional categories in the table.",
+      "default": 10880,
+      "minimum": 2,
+      "maximum": 10880,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "protected_fraction": 0.12,
+      "regions": 10880
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "easy": 2
+    },
+    "diversity": "ok",
+    "fidelity": null,
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 369920,
+        "constraints": 206754,
+        "nonzeros": 1109760,
+        "integer_variables": 0,
+        "quadratic_nonzeros": 369920
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://www-eio.upc.edu/~jcastro/publications/papers/cms2005.pdf",
+    "relation": "same_authors",
+    "title": "Quadratic interior-point methods in statistical disclosure control",
+    "authors": [
+      "Jordi Castro"
+    ],
+    "year": 2005
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "table_shape",
+      "rule": "Return [R, C, K] in region, industry, period order. Convert regions to an integer to obtain R. Fix C = 17 industries and K = 2 periods. For zero-based coordinates (r, c, k), the one-based cell ID is (r \u00d7 C + c) \u00d7 K + k + 1.",
+      "basis": "assumed",
+      "evidence": "The problem statement supplies regions. The generator fixes the other two dimensions and chooses the axis order and ID convention."
+    },
+    {
+      "field": "num_cells",
+      "rule": "Set n = R \u00d7 C \u00d7 K. Each internal cell receives one ID. Marginal totals are stored separately.",
+      "basis": "source",
+      "evidence": "\"n = rcl and m = (r + c)l + rc\" https://www-eio.upc.edu/~jcastro/publications/papers/cms2005.pdf"
+    },
+    {
+      "field": "sensitive_cells",
+      "rule": "Initialize one pseudorandom generator with seed. Convert protected_fraction to a floating-point number. Its parameter description specifies both the count p = ceil(protected_fraction \u00d7 (floor(R/2) \u00d7 floor(C/2))) and uniform sampling without replacement. Before drawing cell values, sample exactly p distinct IDs from 1 through n. Castro supplies the rule that the eligible population consists of all internal cells and that selection is random. Both periods of every region-industry pair are eligible. Keep the returned sample order for planting and for all protection fields.",
+      "basis": "source",
+      "evidence": "The protected_fraction parameter description specifies the exact count, uniformity and selection of distinct IDs. For random selection from internal cells, Castro states \"Cells to be protected are randomly chosen from the internal\n(i.e., nonmarginal) cells in both generators.\" https://www-eio.upc.edu/~jcastro/publications/papers/cms2005.pdf"
+    },
+    {
+      "field": "cell_values",
+      "rule": "Using the same random generator, visit all n cells in increasing ID order. For each cell draw U uniformly on [0, 1). If U < 0.2, assign a provisional value of 0. Otherwise make a second draw, uniformly from the integers 1 through 1000 inclusive, and assign that integer. Compute the entire planted change vector from these provisional values and sensitive_cells by the rule for feasibility_witness. Then visit the sensitive IDs in sample order and overwrite each provisional value with its signed integer change in tenths, before division by 10. Keep every other provisional value. Thus a sensitive cell with integer change d has final magnitude d and planted upward displacement d/10, including when d = 0.",
+      "basis": "assumed",
+      "evidence": "Castro documents the provisional zero/uniform mixture. The generator adds the sensitive-cell overwrite to make the planted displacement exactly one tenth of the final magnitude. That overwrite is a synthetic assumption and changes the distribution of the returned values."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Work in integer tenths of a table unit. Number region-industry pairs q = r \u00d7 C + c from zero. For each pair, take the smaller of its two provisional cell values and initialize both capacities B[0,q] and B[1,q] to that minimum. For every sensitive ID i, compute q = floor((i\u22121)/2) and k = (i\u22121) mod 2, then set B[1\u2212k,q] = 0. After all such edits, save b[q] = B[0,q] \u2212 B[1,q]. Next visit sensitive IDs in sample order. For the current pair q and period k, let F and G refer to the live capacity arrays B[k] and B[1\u2212k], and let c be the industry of q. Scan pairs h in industry c in increasing region order. Stop this scan if F[q] = 0. Skip h if h = q or G[h] = 0. For each remaining h, scan industries t in increasing order. Stop that inner scan if F[q] = 0 or G[h] = 0, and skip t = c. Let u be the pair in q's region and industry t, and v the pair in h's region and industry t. Take m = min(F[q], F[v], G[h], G[u]) and subtract m from each of those four entries. A zero minimum consumes nothing. Retain all updates for subsequent scans and sensitive IDs. After all scans, compute s[q] = b[q] \u2212 (B[0,q] \u2212 B[1,q]). In pair order, emit integer changes +s[q] for the first period and \u2212s[q] for the second. These integers drive the cell_values overwrite. Return a mapping from each name 'z_i', with i the one-based cell ID, to its integer change divided by 10. If either provisional value is zero or both periods of a pair are sensitive, that pair has zero shift. If the scans cannot consume all available capacity, keep the shift achieved without retrying or replacing a sensitive ID.",
+      "basis": "assumed",
+      "evidence": "The capacity initialization, four-corner updates, scan order and handling of unused capacity are synthetic planting choices. Each update cancels within both affected regions and industries, and opposite period changes cancel within each pair. The initial minimum limits the displacement of each unmodified cell. Blocking the opposite capacity makes each sensitive change nonnegative."
+    },
+    {
+      "field": "additivity_matrix",
+      "rule": "Construct three consecutive blocks of sparse rows. First, for each (r, k) in lexicographic order, list all industries c in increasing order. Second, for each (c, k) in lexicographic order, list all regions r in increasing order. Third, for each (r, c) in lexicographic order, list both periods k in increasing order. For every listed cell, store [one-based cell ID, +1]. Keep every row, including dependent rows. For each row of A, the released table a + z must have the same marginal total as a. Subtracting Aa from A(a + z) gives the enforced equation Az = 0, row by row.",
+      "basis": "source",
+      "evidence": "Castro identifies all three marginal families as \"the row and column marginals (injections) of level\nk, al+1 \u2208 IRrc the level marginal values (mutual arc capacities)\" https://www-eio.upc.edu/~jcastro/publications/papers/cms2005.pdf . The method explicitly requires \"preserving marginal values, as well as any set of additional linear constraints.\" https://www-eio.upc.edu/~jcastro/publications/papers/cms2005.pdf"
+    },
+    {
+      "field": "num_relations",
+      "rule": "Return the length of the completed additivity_matrix. Its three blocks contribute R \u00d7 K, C \u00d7 K and R \u00d7 C rows, respectively.",
+      "basis": "parameter",
+      "evidence": "Computed from additivity_matrix, whose block dimensions use table_shape and hence regions."
+    },
+    {
+      "field": "marginal_totals",
+      "rule": "After the sensitive-cell overwrite and construction of additivity_matrix, visit its rows in order. For each row, sum coefficient \u00d7 cell_values[i\u22121] over its entries [i, coefficient], using the final synthetic magnitudes. Return one total per row with no further random draw.",
+      "basis": "assumed",
+      "evidence": "The numeric totals are derived from synthetic cell_values, including the planted overwrites, using additivity_matrix. The table dimensions determine the number of totals. Different seeds can give different totals for the same profile."
+    },
+    {
+      "field": "release_lower_bounds, release_upper_bounds",
+      "rule": "For every final magnitude a in cell ID order, compute the lower release bound as (9 \u00d7 a)/10 and the upper release bound as (11 \u00d7 a)/10. Apply both formulas to every cell, including sensitive cells after their overwrite. A zero magnitude gives two zero bounds.",
+      "basis": "source",
+      "evidence": "\"we considered that the lower and upper bounds known for each cell are 0.9ai and 1.1ai , respectively\" https://www-eio.upc.edu/~jcastro/publications/papers/cms2005.pdf"
+    },
+    {
+      "field": "protection_directions, protection_levels",
+      "rule": "In sensitive_cells order, assign direction +1 to every selected ID i and compute its level as final cell_values[i\u22121]/10. The prescribed increase equals the upper release bound minus the original magnitude, so the planted release attains that bound. A selected cell whose final magnitude is zero retains direction +1 and level 0.",
+      "basis": "source",
+      "evidence": "\"set to xi = 1.1ai in the perturbed table.\" https://www-eio.upc.edu/~jcastro/publications/papers/cms2005.pdf"
+    },
+    {
+      "field": "distance_weights",
+      "rule": "Assign weight 1 to each of the n cells in ID order. This is the coefficient multiplying the squared perturbation in the objective.",
+      "basis": "source",
+      "evidence": "\"In the computational results of Sects. 3 and 5 we used\nwi = 1.\" https://www-eio.upc.edu/~jcastro/publications/papers/cms2005.pdf"
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 2,
+    "reason": "A fixed grid of regions, 17 industries and two periods is filled with random values, and each randomly chosen sensitive cell is then set to ten times its planted upward adjustment. The grid decides which cells add up to each total, and the final cell values give the totals, release bounds and protection levels."
+  }
+}

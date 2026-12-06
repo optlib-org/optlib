@@ -1,0 +1,570 @@
+{
+  "generator_sha256": "31d605ec89013dcd70a2df3b53aee9d56686932c753bb4ea24c990c7a935c99b",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T18:41:28+00:00",
+  "title": "Decentralized drinking water supply design for skyscrapers",
+  "summary": "Choose riser pipe installations $x_{a}$ and pump purchases $y_{a,i}$ to minimize installation, purchase and lifetime electricity costs. The installed pipes must form a tree from the municipal supply to every pressure zone $v \\in V$. In each scenario $s \\in S$, pipe flows $f_{s,a}$ must meet withdrawals $d_{s,v}$, and pumps must operate within their limits while maintaining pressure heads $\\ell_{v} \\le h_{s,v} \\le B$.",
+  "formulation_summary": "Pipe installations and pump purchases are shared across scenarios. Each zone has one incoming pipe, and all candidate pipes ascend, so the installed pipes form a tree rooted at the supply. In each scenario, identical running pumps on a pipe split its flow equally, while different running pump types on that pipe add their delivered heads to offset elevation and friction losses. A common triangular interpolation of individual flow and speed determines available head and electrical power, and the objective adds duration-weighted electricity costs to pipe and pump costs.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{a in A} C_a * x[a] + sum_{a in A, i in I} K_i * y[a,i] + (price / 1000) * sum_{s in S, a in A, i in I} hours_s * p[s,a,i]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "a"
+      ],
+      "type": "binary",
+      "description": "One if candidate pipe a is installed."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "a",
+        "i"
+      ],
+      "type": "integer",
+      "description": "Number of pumps of type i purchased for pipe a, from zero to three."
+    },
+    {
+      "name": "r",
+      "indices": [
+        "s",
+        "a",
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "One if exactly j identical pumps of type i run on pipe a in scenario s. All three selectors are zero when the group is off."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "s",
+        "a",
+        "i",
+        "t"
+      ],
+      "type": "binary",
+      "description": "One if triangle t contains the selected operating point for the running group."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "s",
+        "a",
+        "i",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Interpolation weight in [0,1] on mesh vertex k. The weighted speed coordinates give the common pump speed as a fraction of rated speed."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "s",
+        "a"
+      ],
+      "type": "continuous",
+      "description": "Upward pipe flow in cubic metres per hour, in [0,D_s]."
+    },
+    {
+      "name": "g",
+      "indices": [
+        "s",
+        "a",
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Head delivered by the pump group in metres, in [0,H_i]. It may be below the interpolated available head."
+    },
+    {
+      "name": "p",
+      "indices": [
+        "s",
+        "a",
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Total electrical power drawn by the pump group in watts, in [0,3 * P_i]."
+    },
+    {
+      "name": "h",
+      "indices": [
+        "s",
+        "v"
+      ],
+      "type": "continuous",
+      "description": "Pressure head in metres at each node. The supply head is fixed at zero. Each demand zone has bounds [0,B]."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "parent",
+      "indices": [
+        "v"
+      ],
+      "expression": "sum_{a in In(v)} x[a] = 1 for v in V.",
+      "optional": false
+    },
+    {
+      "name": "purchase",
+      "indices": [
+        "a",
+        "i"
+      ],
+      "expression": "y[a,i] <= 3 * x[a].",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "s",
+        "v"
+      ],
+      "expression": "sum_{a in In(v)} f[s,a] - sum_{a in Out(v)} f[s,a] = d[s,v] for v in V.",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "s",
+        "a"
+      ],
+      "expression": "f[s,a] <= D_s * x[a].",
+      "optional": false
+    },
+    {
+      "name": "switch",
+      "indices": [
+        "s",
+        "a",
+        "i"
+      ],
+      "expression": "R[s,a,i] <= 1, where R[s,a,i] = sum_{j in J} r[s,a,i,j].",
+      "optional": false
+    },
+    {
+      "name": "availability",
+      "indices": [
+        "s",
+        "a",
+        "i"
+      ],
+      "expression": "sum_{j in J} j * r[s,a,i,j] <= y[a,i].",
+      "optional": false
+    },
+    {
+      "name": "triangle",
+      "indices": [
+        "s",
+        "a",
+        "i"
+      ],
+      "expression": "sum_{t in T_i} z[s,a,i,t] = R[s,a,i].",
+      "optional": false
+    },
+    {
+      "name": "normalize",
+      "indices": [
+        "s",
+        "a",
+        "i"
+      ],
+      "expression": "sum_{k in Vtx_i} w[s,a,i,k] = R[s,a,i].",
+      "optional": false
+    },
+    {
+      "name": "support",
+      "indices": [
+        "s",
+        "a",
+        "i",
+        "k"
+      ],
+      "expression": "w[s,a,i,k] <= sum_{t in T_i containing k} z[s,a,i,t].",
+      "optional": false
+    },
+    {
+      "name": "sharing",
+      "indices": [
+        "s",
+        "a",
+        "i",
+        "j",
+        "side"
+      ],
+      "expression": "With U = sum_{k in Vtx_i} q[i,k] * w[s,a,i,k], side 0 imposes f[s,a] - j * U >= -j * Q_i * (1 - r[s,a,i,j]) and side 1 imposes f[s,a] - j * U <= D_s * (1 - r[s,a,i,j]).",
+      "optional": false
+    },
+    {
+      "name": "boost",
+      "indices": [
+        "s",
+        "a",
+        "i"
+      ],
+      "expression": "g[s,a,i] <= sum_{k in Vtx_i} G[i,k] * w[s,a,i,k].",
+      "optional": false
+    },
+    {
+      "name": "envelope",
+      "indices": [
+        "s",
+        "a",
+        "i",
+        "e"
+      ],
+      "expression": "alpha[i,e] * sum_{k in Vtx_i} q[i,k] * w[s,a,i,k] + beta[i,e] * g[s,a,i] <= gamma[i,e] * R[s,a,i].",
+      "optional": false
+    },
+    {
+      "name": "shutdown",
+      "indices": [
+        "s",
+        "a",
+        "i"
+      ],
+      "expression": "p[s,a,i] <= 3 * P_i * R[s,a,i].",
+      "optional": false
+    },
+    {
+      "name": "consumption",
+      "indices": [
+        "s",
+        "a",
+        "i",
+        "j",
+        "side"
+      ],
+      "expression": "With E = sum_{k in Vtx_i} F[i,k] * w[s,a,i,k], side 0 imposes p[s,a,i] - j * E >= -6 * P_i * (1 - r[s,a,i,j]) and side 1 imposes p[s,a,i] - j * E <= 6 * P_i * (1 - r[s,a,i,j]).",
+      "optional": false
+    },
+    {
+      "name": "pressure",
+      "indices": [
+        "s",
+        "a",
+        "side"
+      ],
+      "expression": "For a = (u,v), let delta = h[s,v] - h[s,u] + L_a - sum_{i in I} g[s,a,i]. Side 0 imposes delta >= -(B + L_a) * (1 - x[a]) and side 1 imposes delta <= (B + L_a) * (1 - x[a]).",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set N from the size parameter num_zones, an integer from 1 to 40 with default 5. Node 0 is the municipal supply and V = {1,...,N} is the set of demand zones. The only random data are the seeded draws of building height, demand states and total operating hours. The specification attributes their candidate values, the pressure settings, the parallel pump limit and the engineering and cost inputs below to the cited studies. The sampling rules, network construction, pump scaling and mesh are reconstruction choices. 2. 2. Draw building height uniformly from {100,150,200} metres and set the elevation of node v to v * height / N. Form A from every pair (u,v) with 0 <= u < v <= N, ordered by u then v, giving N * (N + 1) / 2 candidate pipes. In(v) and Out(v) contain pipes ending and starting at v. For each pipe a, its length l_a is the elevation difference in metres. Friction loss is 0.05 * l_a metres, total head loss L_a is 1.05 * l_a metres, and installation cost C_a is 5 * l_a euros. Set supply head and every minimum zone head to zero metres. 3. 3. Draw the scenario count m uniformly from {1,2,3}. Sample m distinct total withdrawals uniformly without replacement from {25,30,35} cubic metres per hour and sort them in increasing order. Index the resulting scenarios by S = {0,...,m-1}. In scenario s, each zone has withdrawal d[s,v] equal to the sampled total divided by N. The model uses D_s = sum_{v in V} d[s,v] as its total flow bound. 4. 4. Draw total operating time uniformly from {10000,15000,20000,25000} hours. Assign hours_s = total operating time * (m - s) / (m * (m + 1) / 2), giving lower-demand scenarios more hours when there is more than one scenario. Set price to 0.30 euros per kilowatt-hour. Dividing group power in watts by 1000 converts it to kilowatts for costing. 5. 5. Use five pump types I = {0,1,2,3,4}. In order, their pairs of diameter ratio d and stage multiplier M are (1,1), (1.575,1), (2.15,1), (1,2) and (1.575,2). Allow at most three identical pumps per pipe and type, with positive running counts J = {1,2,3}. For each type set b = d^3, c = M * d^2 and eta = M * d^5. At individual flow q and normalized speed o, write u = q / b. The available head polynomial is G_i(q,o) = c * (-0.35 * u^2 + 0.37 * u * o + 47.97 * o^2) metres. Individual power is F_i(q,o) = eta * (-0.66 * u^3 + 1.15 * u^2 * o + 125.73 * u * o^2 + 276.78 * o^3) watts. The two envelope coefficient triples (alpha[i,e], beta[i,e], gamma[i,e]) are (14/b, -3/c, 43) for e = 0 and (-96/b, 1/c, -22) for e = 1. 6. 6. Let q_max be the positive root of 1.05 * q_max^2 + 12.89 * q_max = 186.91, and q_peak the positive root of 0.35 * q_peak^2 + 95.63 * q_peak = 69.97. For each type set Q_i = b * q_max and Hprice_i = c * (-0.35 * q_peak^2 + 0.37 * q_peak + 47.97). With Q = Q_i and H = Hprice_i, the individual pump purchase price K_i in euros is -0.952 * Q^2 - 0.00853 * H^2 + 1.135 * Q * H + 84.699 * Q + 5.542 * H + 225.387. 7. 7. For each type, use five flow knots b * (0,2,4,6,q_max) and seven speed knots (9 + k) / 15 for k from 0 through 6, spanning 0.6 to 1 of rated speed. Their Cartesian product gives 35 vertices Vtx_i indexed by increasing flow, then increasing speed. At vertex k store flow q[i,k] and evaluate G[i,k] and F[i,k] from the two polynomials at that same flow and speed. Split each of the 24 rectangles along its diagonal from low flow and low speed to high flow and high speed, giving 48 triangles T_i. The head bound H_i is the maximum of zero and all vertex heads for type i. The power scale P_i is the largest absolute vertex power for that type. With zero supply head, the zone pressure upper bound is B = N * sum_{i in I} H_i.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{a \\in A} c_{a} x_{a} + \\sum_{a \\in A} \\sum_{i \\in I} c^{\\mathrm{pump}}_{i} y_{a,i} + \\frac{\\pi}{1000} \\sum_{s \\in S} \\sum_{a \\in A} \\sum_{i \\in I} \\tau_{s} p_{s,a,i}",
+    "variables": {
+      "x": {
+        "symbol": "x_{a}",
+        "domain": "x_{a} \\in \\{0,1\\}",
+        "forall": "a \\in A"
+      },
+      "y": {
+        "symbol": "y_{a,i}",
+        "domain": "y_{a,i} \\in \\{0,\\ldots,m\\}",
+        "forall": "a \\in A,\\ i \\in I"
+      },
+      "r": {
+        "symbol": "r_{s,a,i,j}",
+        "domain": "r_{s,a,i,j} \\in \\{0,1\\}",
+        "forall": "s \\in S,\\ a \\in A,\\ i \\in I,\\ j \\in J"
+      },
+      "z": {
+        "symbol": "z_{s,a,i,t}",
+        "domain": "z_{s,a,i,t} \\in \\{0,1\\}",
+        "forall": "s \\in S,\\ a \\in A,\\ i \\in I,\\ t \\in T_{i}"
+      },
+      "w": {
+        "symbol": "w_{s,a,i,k}",
+        "domain": "0 \\le w_{s,a,i,k} \\le 1",
+        "forall": "s \\in S,\\ a \\in A,\\ i \\in I,\\ k \\in K_{i}"
+      },
+      "f": {
+        "symbol": "f_{s,a}",
+        "domain": "0 \\le f_{s,a} \\le D_{s}",
+        "forall": "s \\in S,\\ a \\in A"
+      },
+      "g": {
+        "symbol": "g_{s,a,i}",
+        "domain": "0 \\le g_{s,a,i} \\le H_{i}",
+        "forall": "s \\in S,\\ a \\in A,\\ i \\in I"
+      },
+      "p": {
+        "symbol": "p_{s,a,i}",
+        "domain": "0 \\le p_{s,a,i} \\le m P_{i}",
+        "forall": "s \\in S,\\ a \\in A,\\ i \\in I"
+      },
+      "h": {
+        "symbol": "h_{s,v}",
+        "domain": "h_{s,v} \\in \\begin{cases} \\{b\\} & v = 0 \\\\ [\\ell_{v}, B] & v \\in V \\end{cases}",
+        "forall": "s \\in S,\\ v \\in \\{0\\} \\cup V"
+      }
+    },
+    "constraints": {
+      "parent": {
+        "rows": [
+          "\\sum_{a \\in A^{-}_{v}} x_{a} = 1"
+        ],
+        "forall": "v \\in V",
+        "condition": ""
+      },
+      "purchase": {
+        "rows": [
+          "y_{a,i} \\le m x_{a}"
+        ],
+        "forall": "a \\in A,\\ i \\in I",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "\\sum_{a \\in A^{-}_{v}} f_{s,a} - \\sum_{a \\in A^{+}_{v}} f_{s,a} = d_{s,v}"
+        ],
+        "forall": "s \\in S,\\ v \\in V",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "f_{s,a} \\le D_{s} x_{a}"
+        ],
+        "forall": "s \\in S,\\ a \\in A",
+        "condition": ""
+      },
+      "switch": {
+        "rows": [
+          "\\sum_{j \\in J} r_{s,a,i,j} \\le 1"
+        ],
+        "forall": "s \\in S,\\ a \\in A,\\ i \\in I",
+        "condition": ""
+      },
+      "availability": {
+        "rows": [
+          "\\sum_{j \\in J} j r_{s,a,i,j} \\le y_{a,i}"
+        ],
+        "forall": "s \\in S,\\ a \\in A,\\ i \\in I",
+        "condition": ""
+      },
+      "triangle": {
+        "rows": [
+          "\\sum_{t \\in T_{i}} z_{s,a,i,t} = \\sum_{j \\in J} r_{s,a,i,j}"
+        ],
+        "forall": "s \\in S,\\ a \\in A,\\ i \\in I",
+        "condition": ""
+      },
+      "normalize": {
+        "rows": [
+          "\\sum_{k \\in K_{i}} w_{s,a,i,k} = \\sum_{j \\in J} r_{s,a,i,j}"
+        ],
+        "forall": "s \\in S,\\ a \\in A,\\ i \\in I",
+        "condition": ""
+      },
+      "support": {
+        "rows": [
+          "w_{s,a,i,k} \\le \\sum_{t \\in T_{i}\\,\\text{ with }\\, k \\in t} z_{s,a,i,t}"
+        ],
+        "forall": "s \\in S,\\ a \\in A,\\ i \\in I,\\ k \\in K_{i}",
+        "condition": ""
+      },
+      "sharing": {
+        "rows": [
+          "f_{s,a} - j \\sum_{k \\in K_{i}} q_{i,k} w_{s,a,i,k} \\ge -j Q_{i} (1-r_{s,a,i,j})",
+          "f_{s,a} - j \\sum_{k \\in K_{i}} q_{i,k} w_{s,a,i,k} \\le D_{s} (1-r_{s,a,i,j})"
+        ],
+        "forall": "s \\in S,\\ a \\in A,\\ i \\in I,\\ j \\in J",
+        "condition": ""
+      },
+      "boost": {
+        "rows": [
+          "g_{s,a,i} \\le \\sum_{k \\in K_{i}} G_{i,k} w_{s,a,i,k}"
+        ],
+        "forall": "s \\in S,\\ a \\in A,\\ i \\in I",
+        "condition": ""
+      },
+      "envelope": {
+        "rows": [
+          "\\alpha_{i,e} \\sum_{k \\in K_{i}} q_{i,k} w_{s,a,i,k} + \\beta_{i,e} g_{s,a,i} \\le \\gamma_{i,e} \\sum_{j \\in J} r_{s,a,i,j}"
+        ],
+        "forall": "s \\in S,\\ a \\in A,\\ i \\in I,\\ e \\in E_{i}",
+        "condition": ""
+      },
+      "shutdown": {
+        "rows": [
+          "p_{s,a,i} \\le m P_{i} \\sum_{j \\in J} r_{s,a,i,j}"
+        ],
+        "forall": "s \\in S,\\ a \\in A,\\ i \\in I",
+        "condition": ""
+      },
+      "consumption": {
+        "rows": [
+          "p_{s,a,i} - j \\sum_{k \\in K_{i}} F_{i,k} w_{s,a,i,k} \\ge -6 P_{i} (1-r_{s,a,i,j})",
+          "p_{s,a,i} - j \\sum_{k \\in K_{i}} F_{i,k} w_{s,a,i,k} \\le 6 P_{i} (1-r_{s,a,i,j})"
+        ],
+        "forall": "s \\in S,\\ a \\in A,\\ i \\in I,\\ j \\in J",
+        "condition": ""
+      },
+      "pressure": {
+        "rows": [
+          "h_{s,v} - h_{s,u} + L_{a} - \\sum_{i \\in I} g_{s,a,i} \\ge -(B+L_{a})(1-x_{a})",
+          "h_{s,v} - h_{s,u} + L_{a} - \\sum_{i \\in I} g_{s,a,i} \\le (B+L_{a})(1-x_{a})"
+        ],
+        "forall": "s \\in S,\\ a=(u,v) \\in A",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "A",
+        "meaning": "Candidate pipes directed from lower to higher nodes",
+        "field": "candidate_pipes"
+      },
+      {
+        "symbol": "c_{a}",
+        "meaning": "Pipe installation cost in euros",
+        "field": "pipe_costs"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Pump types indexed from zero",
+        "field": "num_pump_types"
+      },
+      {
+        "symbol": "c^{\\mathrm{pump}}_{i}",
+        "meaning": "Purchase cost of one pump in euros",
+        "field": "pump_costs"
+      },
+      {
+        "symbol": "\\pi",
+        "meaning": "Electricity price in euros per kilowatt-hour",
+        "field": "electricity_price"
+      },
+      {
+        "symbol": "S",
+        "meaning": "Operating scenarios indexed from zero",
+        "field": "num_scenarios"
+      },
+      {
+        "symbol": "\\tau_{s}",
+        "meaning": "Scenario duration in hours",
+        "field": "scenario_hours"
+      },
+      {
+        "symbol": "m",
+        "meaning": "Maximum number of identical pumps per pipe and type, fixed at three",
+        "field": "max_parallel_pumps"
+      },
+      {
+        "symbol": "J",
+        "meaning": "Positive running counts from one through the parallel pump limit",
+        "field": ""
+      },
+      {
+        "symbol": "T_{i}",
+        "meaning": "Mesh triangles, each a set of three vertices from splitting a flow and speed knot rectangle along its low-low to high-high diagonal",
+        "field": ""
+      },
+      {
+        "symbol": "K_{i}",
+        "meaning": "Mesh vertices formed by pairing every flow knot with every speed knot",
+        "field": ""
+      },
+      {
+        "symbol": "D_{s}",
+        "meaning": "Total scenario flow bound from summing zone demands",
+        "field": ""
+      },
+      {
+        "symbol": "H_{i}",
+        "meaning": "Head bound from the maximum of zero and all vertex heads for the pump type",
+        "field": ""
+      },
+      {
+        "symbol": "P_{i}",
+        "meaning": "Power scale from the largest absolute vertex power for the pump type",
+        "field": ""
+      },
+      {
+        "symbol": "b",
+        "meaning": "Fixed supply pressure head of zero metres",
+        "field": "supply_head"
+      },
+      {
+        "symbol": "\\ell_{v}",
+        "meaning": "Minimum zone pressure head of zero metres",
+        "field": "minimum_zone_heads"
+      },
+      {
+        "symbol": "B",
+        "meaning": "Zone pressure head upper bound from multiplying the zone count by the sum of pump type head bounds",
+        "field": ""
+      },
+      {
+        "symbol": "V",
+        "meaning": "Demand zones indexed from one",
+        "field": "num_zones"
+      },
+      {
+        "symbol": "A^{-}_{v}",
+        "meaning": "Candidate pipes whose destination is the zone",
+        "field": ""
+      },
+      {
+        "symbol": "A^{+}_{v}",
+        "meaning": "Candidate pipes whose origin is the zone",
+        "field": ""
+      },
+      {
+        "symbol": "d_{s,v}",
+        "meaning": "Scenario withdrawal at the zone in cubic metres per hour",
+        "field": "zone_demands"
+      },
+      {
+        "symbol": "q_{i,k}",
+        "meaning": "Individual pump flow at the vertex in cubic metres per hour",
+        "field": "flow_knots"
+      },
+      {
+        "symbol": "Q_{i}",
+        "meaning": "Maximum individual pump flow from the largest flow knot for the type",
+        "field": ""
+      },
+      {
+        "symbol": "G_{i,k}",
+        "meaning": "Available head in metres from evaluating the head polynomial at the vertex flow and speed",
+        "field": ""
+      },
+      {
+        "symbol": "\\alpha_{i,e}",
+        "meaning": "Individual flow coefficient in the operating envelope row",
+        "field": "operating_envelope_rows"
+      },
+      {
+        "symbol": "\\beta_{i,e}",
+        "meaning": "Delivered head coefficient in the operating envelope row",
+        "field": "operating_envelope_rows"
+      },
+      {
+        "symbol": "\\gamma_{i,e}",
+        "meaning": "Right-hand side of the operating envelope row when running",
+        "field": "operating_envelope_rows"
+      },
+      {
+        "symbol": "E_{i}",
+        "meaning": "Operating envelope row indices for the pump type",
+        "field": "operating_envelope_rows"
+      },
+      {
+        "symbol": "F_{i,k}",
+        "meaning": "Individual pump power in watts from evaluating the power polynomial at the vertex flow and speed",
+        "field": ""
+      },
+      {
+        "symbol": "L_{a}",
+        "meaning": "Total pipe head loss in metres from adding the elevation rise and friction head loss",
+        "field": ""
+      }
+    ]
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "semantic_checks": [
+    "L0039–L0045 and L0212–L0216 create one continuous variable in [0,1] for every one-based interval 1 <= s <= e <= T. The accumulated holding quantity g is positive exactly when the interval covers positive demand after its start. Since h[i] is positive, this gives the specified x/w split.",
+    "L0203 and L0224 make family and item setups binary in every period. L0205, L0215–L0216, L0225 and L0239 minimize family setup costs, item setup costs and holding costs. Each active setup incurs its full price, including an unused setup.",
+    "All workload and cost coefficients multiply a single decision variable. Interval fractions have explicit unit bounds, and setup linking uses a unit coefficient. The four variable groups and six row groups require no big-M or auxiliary inventory variable.",
+    "L0243–L0274 preserve lot fractions and both setup decisions independently. In the inverse mapping, demand[s:e] contains exactly the one-based dates s+1 through e, so it selects the same interval name as g > 0, including for diagonal and empty lots."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "R1. Each item setup requires its assigned family setup in the same period. Setups expire after that period.",
+      "executable_code": "L0222 `f = data['family'][i - 1]`; L0227 `model.addCons(y - family_vars[f - 1][s - 1] <= 0, name=f'familysetup_{i}_{s}')`",
+      "reason": "The family ID and period both index the required binary. A family setup in an earlier period cannot authorize the current item setup."
+    },
+    {
+      "requirement": "R2 and R4. All fractions starting at s share one item setup bound, including the final-period fraction.",
+      "executable_code": "L0214 `starts[s - 1].append(lot)`; L0228–L0229 `if s == periods:` and `model.addCons(lots[0] - y <= 0, name=f'lastsetup_{i}')`; L0231 `model.addCons(pyscipopt.quicksum(lots) - y <= 0, name=f'lotsetup_{i}_{s}')`",
+      "reason": "Every interval enters the sum for its own start, including zero-cost intervals. At s=T, L0042 admits only e=T and L0044 gives g=0, so lots[0] is exactly w[i,T,T]."
+    },
+    {
+      "requirement": "R3. Cover each positive item-period demand exactly once in total fraction. Idle dates impose no coverage requirement.",
+      "executable_code": "L0219–L0221 `for r in range(s - 1, e):`, `if demand[r] > 0:`, `coverage[r].append(lot)`; L0233–L0234 `if terms:` and `model.addCons(pyscipopt.quicksum(terms) == 1, name=f'balance_{i}_{r}')`",
+      "reason": "The zero-based loop includes both one-based endpoints. Every positive date has at least its diagonal lot, so the nonempty guard preserves every required equality."
+    },
+    {
+      "requirement": "R5 and R6. Production and both setup levels consume shared capacity in their own period, including T.",
+      "executable_code": "L0043 `quantity += demand[e - 1]`; L0206 `capacity[s - 1].append(data['A'][f - 1] * z)`; L0217–L0218 `if quantity > 0:` and `capacity[s - 1].append(quantity * lot)`; L0226 `capacity[s - 1].append(data['a'][i - 1] * y)`; L0238 `model.addCons(pyscipopt.quicksum(terms) <= data['C'], name=name)`",
+      "reason": "The full interval quantity is charged at production start. At T the sole interval starting there has quantity d[i,T]. Both setup terms still apply, and L0170 and L0185 supply the same 1722.2-minute bound to every row."
+    },
+    {
+      "requirement": "Initial stock is zero, no demand is backlogged, intermediate stock is nonnegative, and terminal stock is zero.",
+      "executable_code": "L0039 `for s in range(1, len(demand) + 1):`; L0042 `for e in range(s, len(demand) + 1):`; L0043 `quantity += demand[e - 1]`; L0213 `lot = model.addVar(name=_lot_name(i, s, e, g > 0), vtype='C', lb=0, ub=1)`; L0219–L0221 and L0234 enforce interval coverage.",
+      "reason": "After period t, stock equals the sum of W[i,s,e] times demand on dates t+1 through e over intervals with s <= t < e. This follows by subtracting exactly covered demand through t from production through t. Each term is nonnegative. At t=0 no interval has started, and at t=T every produced unit has reached its assigned demand date. Both endpoint stocks are therefore forced to zero."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user requires the supplied benchmark structure to define the variable and row groups.",
+    "The specification interprets these groups using positive-demand coverage, family-specific setups, setup time at both levels and a time-invariant carrying rate per item.",
+    "Family memberships, demand calendars and quantities, setup durations, prices and the planted schedule are synthetic."
+  ],
+  "notes": "A lot can have zero holding cost and positive production quantity when all its demand occurs at its start. L0215–L0218 correctly test holding quantity and production quantity separately. An entirely empty lot still uses its share of the item setup bound.",
+  "source_alignment": "The retrieved MIPLIB excerpt identifies the application and reports its dimensions, with no bibliographic reference. Robinson et al., equations (38)–(44), support interval fractions, coverage, setup linking and cumulative-demand workload. Federgruen et al. support deterministic demand without backlogging and joint and item-dependent setup charges. The positive-demand filter and the two setup-time terms follow the supplied specification.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Witness feasibility, generated-instance counts, MPS roundtrip and time to first incumbent were not independently measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The capacitated multi-family lot-sizing problem minimizes inventory holding and item and family setup costs while covering each positive item-period demand exactly once in total, linking production to both setup levels, and respecting shared capacity in every production period.",
+    "checks": [
+      {
+        "requirement": "Generate item, family, and period data and build the four specified variable groups.",
+        "executable_code": "L0085–L0108 assign every item to one family and determine its positive-demand periods. L0164–L0189 generate demand, setup times, setup costs, and holding rates with 24 periods and capacity 1722.2. L0038–L0045 and L0209–L0216 create one continuous variable in [0,1] for every item and every interval s through e with s <= e. Its holding coefficient is positive exactly when the interval contains positive demand after s. These are V1 and V2. L0200–L0207 and L0222–L0227 create one binary per family-period and one per item-period, giving V4 and V3. The planted calendar affects synthetic workload magnitudes but does not select which intervals enter the model.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "R1 must link each item setup to its own family's setup in the same period.",
+        "executable_code": "L0222–L0227 look up the item's assigned family and impose y - z <= 0 in every period. For (y,z), the row admits (0,0), (0,1), and (1,1), and excludes (1,0). A family setup can therefore support multiple item setups, and every active item setup requires its family setup.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "R2 and R4 must link all interval fractions starting in a period to the item setup.",
+        "executable_code": "L0038–L0045 and L0212–L0214 collect every end date e from s through T. L0223–L0231 impose sum_e X[i,s,e] <= y[i,s]. When y=0, nonnegativity forces every fraction in the sum to zero. When y=1, the fractions may sum to at most one. At s=T the sole interval is [T,T], which has zero holding cost, so the row reduces to X[i,T,T] <= y[i,T] as R4 requires.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "R3 must cover every positive item-period demand using all intervals that contain it.",
+        "executable_code": "L0219–L0221 visit every period r from s through e inclusive and append the interval variable whenever demand at r is positive. L0232–L0234 set the sum of those fractions equal to one. Every positive-demand period has at least its singleton interval. Zero-demand periods receive no equality. Thus interval membership follows from the generated demand and the endpoints, independently of the witness.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "R5 and R6 must charge interval production and both setup levels against capacity in the start period, using the specified coefficient ranges.",
+        "executable_code": "L0042–L0045 and L0217–L0218 charge each interval fraction the sum of demand from s through e, entirely in period s. L0205–L0206 and L0224–L0226 add family and item setup times once per active binary. L0236–L0238 bound the total by 1722.2 in every period. L0101–L0108 and L0126–L0145 make final demand positive for every item. The final row therefore contains one zero-holding singleton per item and both setup groups. Earlier positive interval coefficients are at least 0.86 and at most 24 times 46.11, or 1106.64. Final demand and setup coefficients lie within [1.47,239.19].",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the specified nonconstant objective over lot fractions and setup decisions.",
+        "executable_code": "L0042–L0045 compute the demand-weighted periods of inventory for an interval as sum_q (q-s)d[i,q]. L0215–L0216 multiply this by the item's holding rate and the interval fraction. L0149–L0161 bound the positive holding coefficients using the V1 endpoints. V2 contributes zero. L0186–L0187, L0205, L0225, and L0239 charge the generated V3 and V4 prices once per active setup and minimize the sum. For example, at the permitted four-item size, keeping all setups active and replacing one item's [23,23] and [24,24] singleton lots with [23,24] is feasible and increases the objective by h[i] times d[i,24], which is positive. Releasing the unused setup instead saves its data-dependent charge. The products in the model are all data coefficients times individual decisions.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

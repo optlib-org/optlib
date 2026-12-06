@@ -1,0 +1,162 @@
+{
+  "problem": {
+    "title": "SDP relaxation of binary image restoration",
+    "description": "Restore a binary image x in {-1,1}^n from noisy grey values g (scaled to [-1,1]) by minimizing sum_i (x_i - g_i)^2 + (lambda/2) sum_{ij 4-neighbours} (x_i - x_j)^2. Adding a homogenizing variable x_0 and lifting X = [x_0; x][x_0; x]^T gives min <L,X> subject to diag(X) = e, with X PSD of order n+1. This is a max-cut-type SDP on the pixel grid plus one node joined to every pixel. L carries lambda/2 on grid edges and the data term g in the extra row and column. The benchmark instance p_auss2 of Hans Mittelmann's Several SDP codes on sparse and other SDP problems benchmark is an instance of this problem; its data: Keuchel's thesis (Mannheim 2004), Table 4.1, the 'arrow/bar' image: 93x98 = 9114 pixels, matrix order 9115, clean grey levels 0 and 220/255. Estimated from the file: about 70% of pixels are replaced by uniform random values in roughly 35-255. The suffix 3.0 is lambda; the off-diagonal entries are lambda/2 = 1.5. The other instances of the same model: ice_2.0 (Iceland map, 78x104, binary salt-and-pepper noise, about 20% of pixels flipped, lambda = 2.0) and checker_1.5 (63x63 checkerboard with 8-pixel squares, lambda = 1.5).",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://madoc.bib.uni-mannheim.de/759/1/keuchel_diss.pdf",
+      "https://plato.asu.edu/ftp/sdp/00README",
+      "https://plato.asu.edu/ftp/sdp/p_auss2_3.0.dat-s.gz"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Semidefinite relaxation of binary image restoration on a four-neighbour grid",
+    "title": "SDP relaxation of binary image restoration",
+    "formulation_summary": "For an H by W image, let n=HW and index pixel (r,c) by i=1+rW+c for zero-based array coordinates. Node 0 homogenizes the signed labels. Lift a binary labeling x to X=vvᵀ with v=(1,x), then allow X to have arbitrary rank. Each observed intensity couples its pixel to node 0. Smoothness couples pixels sharing a side. All pixels belong to one PSD matrix, including pairs with zero objective coefficient.",
+    "variables": {
+      "lifted_matrix": "X is a real symmetric PSD matrix of order n+1. X[0,i] is the relaxed signed label of pixel i, and X[i,j] is the relaxed product of labels i and j. There are no scalar decision variables."
+    },
+    "objective": {
+      "sense": "minimize",
+      "expression": "Σ_i (1+g_i²−2g_i X[0,i]) + λ Σ_{(i,j)∈E} (1−X[i,j]).",
+      "sparse_encoding": "Use constant n+Σ_i g_i²+λ|E|. Emit coefficient −2g_i on X[0,i] and coefficient −λ on X[i,j] for each unordered grid edge once. Zero coefficients may be omitted.",
+      "matrix_equivalent": "On the unit diagonal this equals ⟨L,X⟩ with L[0,0]=Σ_i g_i², L[i,i]=1+(λ/2)deg(i), L[0,i]=−g_i and L[i,j]=−λ/2 on grid edges, completed symmetrically with zeros elsewhere. For p_auss2 the grid entry is −1.5 and its single upper-triangle term is −3. A binary disagreement therefore costs 6, exactly (3/2)(1−(−1))²."
+    },
+    "constraints": [
+      "Declare one PSD block X of order n+1.",
+      "For each k=0,…,n emit diag_k with coefficient 1.0 on X[k,k] and both bounds equal to 1.0."
+    ],
+    "data_schema": {
+      "height": "H, the positive integer number of pixel rows.",
+      "width": "W, the positive integer number of pixel columns.",
+      "noisy_grey_values": "Observed dimensionless intensity g at each pixel, stored as an H by W list in row and column order, with values in [−1,1].",
+      "grid_edges": "List of undirected side-adjacent pixel pairs [i,j], in lexicographic order with 1≤i<j≤HW. Its length is H(W−1)+(H−1)W.",
+      "smoothness_weight": "λ, the nonnegative weight in normalized intensity units. One disagreeing binary pair incurs a penalty of 2λ.",
+      "image_kind": "Name of the synthetic clean image and its corruption protocol.",
+      "clean_grey_values": "Clean integer intensity in 8-bit grey levels at each pixel, stored in row and column order before corruption.",
+      "corrupted_pixels": "Sorted list of one-based pixel indices selected for replacement or flipping. A replacement can coincide with its original intensity."
+    },
+    "parameter_schema": [
+      {
+        "name": "pixel_budget",
+        "type": "integer",
+        "default": 1024,
+        "minimum": 64,
+        "maximum": 10000,
+        "role": "size",
+        "description": "Target pixel count. The grid follows the selected image's reference aspect ratio. Budgets 9114, 8112 and 3969 recover the stated arrow/bar, Iceland and checkerboard dimensions respectively."
+      },
+      {
+        "name": "image_kind",
+        "type": "string",
+        "default": "arrow_bar",
+        "minimum": null,
+        "maximum": null,
+        "role": "data",
+        "description": "One of arrow_bar, iceland or checkerboard. Selects the scene, aspect ratio, corruption law and benchmark smoothness weight."
+      },
+      {
+        "name": "noise_multiplier",
+        "type": "number",
+        "default": 1.0,
+        "minimum": 0.5,
+        "maximum": 1.4,
+        "role": "difficulty",
+        "description": "Multiplies the baseline fraction of corrupted pixels. Higher settings remove more clean observations while preserving the SDP feasible set."
+      }
+    ],
+    "data_recipe": [
+      "1. Select reference (height, width, λ) by image_kind. Use (93,98,3.0) for arrow_bar, (78,104,2.0) for iceland and (63,63,1.5) for checkerboard. Store the selected λ as smoothness_weight. [fitted: dimensions and weights stated by the user for p_auss2_3.0, ice_2.0 and checker_1.5]",
+      "2. For budget B and reference dimensions h,w, set H=floor(sqrt(Bh/w)+0.5) and W=floor(B/H). Rasterize at normalized pixel centers u=(c+0.5)/W and v=(r+0.5)/H, with v increasing downward. [assumed: near-square pixels preserve each scene's proportions and the pixel count stays within budget]",
+      "3. For arrow_bar, draw a horizontal shaft over 0.10≤u≤0.55 and |v−0.38|≤0.07. Join it to a triangular head over 0.55≤u≤0.90 with |v−0.38|≤0.21(0.90−u)/0.35. Place a separate bar over 0.18≤u≤0.82 and 0.72≤v≤0.84. [assumed: a connected arrow and a separate bar approximate the named scene across resolutions]",
+      "4. Assign the arrow and bar grey level 220 and the background 0. At baseline, replace 70% of pixels with independent uniformly sampled integer levels from 35 through 255 inclusive. [fitted: user-reported clean levels 0 and 220/255 and estimated 70% uniform replacement in roughly the 35–255 range]",
+      "5. For iceland, form a synthetic land mask from the union of three ellipses. In (u,v), use center (0.54,0.55) and horizontal/vertical radii (0.36,0.26) for the mainland, (0.28,0.34) and (0.14,0.14) for the Westfjords, and (0.21,0.52) and (0.15,0.035) for the western peninsula. Assign land 255 and sea 0. [assumed: connected mainland and western projections give an island silhouette without requiring a coastline file]",
+      "6. Corrupt Iceland with binary salt-and-pepper noise by flipping the selected pixels to the opposite clean level. [source: \"map of Iceland ... degraded by adding binary salt and pepper noise\" https://madoc.bib.uni-mannheim.de/759/1/keuchel_diss.pdf, quotation supplied in the problem definition]",
+      "7. Use a baseline flipped fraction of 0.20 for Iceland. [fitted: user-reported estimate of about 20% flipped pixels]",
+      "8. For checkerboard, alternate dark and bright square tiles by the parity of floor(r/8)+floor(c/8), starting dark at the upper left and cropping at the image boundary. [fitted: user-specified checkerboard with 8-pixel squares at the 63 by 63 reference size]",
+      "9. Use levels 0 and 255 for the checkerboard, with binary flips at a baseline fraction of 0.20. [assumed: the supplied checkerboard description gives tile size and λ, so the binary corruption protocol is borrowed from the Iceland example]",
+      "10. For the selected corruption law, multiply its baseline fraction by noise_multiplier. Uniformly select floor(n times this fraction + 0.5) distinct pixels without replacement using the harness seed. Apply flips or replacements in increasing pixel-index order. [assumed: fixed-count uniform placement realizes the stated noise fraction to the nearest pixel for every seed]",
+      "11. Convert each resulting 8-bit level a to g=2a/255−1 and store the observed image in row and column order. [source: \"The pixel values for these examples are scaled to the interval [−1, 1]\" https://madoc.bib.uni-mannheim.de/759/1/keuchel_diss.pdf, quotation supplied in the problem definition]",
+      "12. Visit pixels in row-major order and emit the edge to the right neighbour and then the edge to the lower neighbour whenever each exists. [source: \"all pairwise adjacent pixels on the regular image grid\" https://cvg.cit.tum.de/_media/spezial/bib/keuchel_et_al_pami03.pdf]"
+    ],
+    "boundary_conditions": {
+      "spatial": "Image boundaries are open. Only neighbours inside the rectangle contribute. Boundary pixel labels remain free.",
+      "initial_and_final_states": "The problem is static. Initial and terminal state conditions do not apply.",
+      "conservation": "There is no conservation law or prescribed foreground count.",
+      "indicator_meanings": "At binary rank one, +1 denotes bright and −1 dark. The edge disagreement indicator is (1−X[i,j])/2. In the relaxation it lies in [0,1]. The corruption mask records the observation process and imposes no label constraints.",
+      "feasibility": "The identity matrix is strictly positive definite and satisfies every diagonal equality for every generated image."
+    },
+    "assumptions": {
+      "source_supported": "Keuchel et al. apply SDP lifting to binary restoration. Shah et al. describe the all-ones diagonal relaxation. The benchmark README lists p_auss2, ice_2.0 and checker. The problem definition supplies the quoted grid and intensity-generation rules.",
+      "user_specified": "The restoration energy, indexing, reference dimensions, benchmark λ values, arrow/bar intensity statistics, Iceland flip estimate and checker tile size come from the task.",
+      "synthetic_data": "The arrow/bar layout, approximate island silhouette, checkerboard intensity and noise choices, and sampled corruption locations generate new observations. The affine intensity conversion uses fixed 8-bit endpoints.",
+      "inferred_model": "The supplied energy and requirements determine the SDP completely. Rank is unrestricted. The size scaling and noise multiplier govern synthetic data generation only."
+    },
+    "evidence_links": [
+      "https://madoc.bib.uni-mannheim.de/759/1/keuchel_diss.pdf",
+      "https://plato.asu.edu/ftp/sdp/00README",
+      "https://cvg.cit.tum.de/_media/spezial/bib/keuchel_et_al_pami03.pdf",
+      "https://arxiv.org/pdf/1605.09527"
+    ],
+    "limitations": [
+      "The retrieved thesis excerpts do not show Table 4.1 or its image rasters. The archived p_auss2 coefficient file was not retrieved. Reference-size settings reproduce the stated dimensions and weights with synthetic observations.",
+      "The default arrow/bar grid is 31 by 33, giving a PSD block of order 1024 and 1024 diagonal equalities. Its COPT runtime has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "image_kind",
+      "type": "string",
+      "default": "arrow_bar",
+      "role": "other",
+      "adjustable": false,
+      "description": "Task parameter fixed at its supplied value (no validated range was declared)"
+    },
+    {
+      "name": "noise_multiplier",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Multiplies the baseline fraction of corrupted pixels. Higher settings remove more clean observations while preserving the SDP feasible set.",
+      "default": 1.0,
+      "minimum": 0.5,
+      "maximum": 1.4,
+      "adjustable": true
+    },
+    {
+      "name": "pixel_budget",
+      "type": "integer",
+      "role": "size",
+      "description": "Target pixel count. The grid follows the selected image's reference aspect ratio. Budgets 9114, 8112 and 3969 recover the stated arrow/bar, Iceland and checkerboard dimensions respectively.",
+      "default": 1024,
+      "minimum": 64,
+      "maximum": 10000,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "99ad568b133a6cf73db68610e662184be7c3ace77905f2e536661fe49821e6d3",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "not_provided",
+    "feasibility_witnesses_checked": 0,
+    "feasibility_witnesses_not_provided": 2,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/sdp/binary-image-restoration/99ad568b133a/config.json --generator library/sdp/binary-image-restoration/99ad568b133a/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

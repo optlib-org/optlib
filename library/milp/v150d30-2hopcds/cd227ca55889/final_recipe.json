@@ -1,0 +1,168 @@
+{
+  "problem": {
+    "title": "Minimum relay node selection for two-hop communication in wireless networks",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance v150d30-2hopcds (Minimum relay node selection for two-hop communication in wireless networks). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "v150d30-2hopcds"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Minimum latency-2 relay selection on an undirected graph",
+    "title": "Minimum relay node selection for two-hop communication in wireless networks",
+    "formulation_summary": "Let V = {0, ..., num_nodes−1} and let N(i) be the open neighborhood of node i derived from edges. For a nonadjacent pair i,j, the possible intermediates on a two-hop path are exactly N(i) ∩ N(j). Selecting one of them is necessary and sufficient. Build one covering row per unordered nonadjacent pair, including pairs with only one or two possible intermediates. This is the two-hop specialization used for v150d30-2hopcds. The paper's computational supplement confirms that all length-2 inequalities are added up front.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "k"
+        ],
+        "type": "binary",
+        "description": "For each node k in V, x_k equals 1 exactly when k is selected as a relay. Every node remains available as a communication endpoint at either variable value."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_{k in V} x_k"
+    },
+    "constraints": [
+      {
+        "name": "cover",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "expression": "sum_{k in N(i) ∩ N(j)} x_k >= 1 for every i < j with [i,j] absent from edges. The family is empty exactly when the graph is complete. An empty intersection makes its row infeasible. For such input, the equivalent row x_i >= x_i + 1 expresses the contradiction using a model variable.",
+        "optional": true
+      }
+    ],
+    "data_schema": {
+      "DATA_FIELDS": {
+        "num_nodes": "Number of wireless nodes. Node indices run from 0 through num_nodes−1.",
+        "edges": "Direct bidirectional communication links. Each entry is [i,j] with i < j, stored once in lexicographic order. Each traversal costs one hop.",
+        "hop_limit": "Maximum permitted end-to-end path length in hops, fixed at 2.",
+        "positions": "positions[i] is the [east,north] position of radio i in meters on the synthetic site plan.",
+        "shadow_loss": "shadow_loss[i][j−i−1] is the measured excess propagation loss in dB for unordered pair i < j. Each inner list follows increasing j and the last list is empty."
+      },
+      "SOLUTION_FIELDS": {
+        "relay_selected": "Binary list in node order. Entry k equals 1 exactly when node k is selected as a relay."
+      },
+      "solution_mapping": "Decode relay_selected[k] from x_k using a threshold of 0.5. Encode each x_k as relay_selected[k]. The objective equals the sum of this list.",
+      "feasibility_witness": "Flat dictionary containing x_k = 1 for every node k, using the exact indexed model names. The final link construction guarantees this assignment covers every nonadjacent pair."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_nodes",
+        "type": "integer",
+        "default": 96,
+        "minimum": 12,
+        "maximum": 768,
+        "role": "size",
+        "description": "Number of deployed radios. The range includes the 150-node reference. At the default, approximately 3,192 unordered pairs lack a direct link before coverage repairs."
+      },
+      {
+        "name": "link_density",
+        "type": "number",
+        "default": 0.3,
+        "minimum": 0.24,
+        "maximum": 0.38,
+        "role": "difficulty",
+        "description": "Nominal fraction of usable direct links at up to 150 nodes, before coverage repairs. Higher values admit weaker radio links and give more pairs direct service."
+      }
+    ],
+    "data_recipe": [
+      "1. Deploy num_nodes radios with indices from 0 through num_nodes minus one. Choose all radios as the feasibility witness before generating links. [parameter: num_nodes; specification: all-selected witness]",
+      "2. For each radio independently, choose uniformly among the four building centers [20,20], [20,60], [60,20] and [60,60] in meters. For each coordinate independently, draw an integer uniformly within 9 meters of the center coordinate. Store the coordinates in node order. [synthetic assumption: four occupied buildings on a small campus]",
+      "3. Survey each unordered pair independently. Give each of the 30 integer excess-loss readings in the ranges 0 through 8 and 30 through 50 dB equal probability. The lower band represents lightly screened paths and the upper band represents heavy obstruction. Store the reciprocal reading in shadow_loss. Rank links by increasing 20 log10(max(1,d)) plus the reading, where d is the Euclidean separation in meters. Break ties by increasing endpoint indices. [synthetic assumption: obstruction varies by radio pair, including within buildings; propagation uses a one-meter reference distance]",
+      "4. Through 150 nodes, use p = link_density. Above 150 nodes, use p = link_density times sqrt(148/(num_nodes minus 2)). [fitted: the supplied reference has 3,353 direct links among 11,175 pairs, approximately the default density of 0.30; synthetic assumption: larger deployments use a smaller nominal fraction]",
+      "5. Commission the first floor(p times num_nodes times (num_nodes minus 1) divided by 2) links in survey order. [synthetic assumption: the initial commissioning budget favors the strongest measured links]",
+      "6. Set the direct-peer target for each radio to floor(p times (num_nodes minus 1)). Continue through the remaining links in survey order. Commission a link if either endpoint is below its target, counting the link for both endpoints immediately. [synthetic assumption: the operator supplements the campus-wide budget to give each radio local service, including radios in obstructed locations]",
+      "7. Inspect all pairs once more in survey order. For a pair without a direct link or a common neighbor, commission a dedicated direct link. Retain every commissioned link and record x_k = 1 for every radio in the witness. [synthetic assumption: targeted link-budget upgrades close remaining two-hop coverage gaps; task requirement: every pair must be able to communicate]",
+      "8. Store each commissioned link once as [i,j] with i < j in lexicographic order. Permit traversal in either direction, count one hop per traversal and set hop_limit to 2. [source basis: the supplied problem definition specifies undirected unit-hop links; user requirement: two-hop limit]"
+    ],
+    "boundary_conditions": [
+      "A node reaches itself in zero hops. A direct link serves its endpoints in one hop regardless of their selection.",
+      "A two-hop path between nonadjacent endpoints uses one selected intermediate distinct from both endpoints. The same relay may serve any number of pairs.",
+      "A complete graph admits the empty relay set with objective zero. A graph with a nonadjacent pair having no common neighbor admits no feasible relay set.",
+      "The network and relay decisions are static. Initial states, terminal states and flow conservation do not apply."
+    ],
+    "assumptions": {
+      "source_supported": "The benchmark uses unweighted, bidirectional links, a cardinality objective and the two-hop common-neighbor covering formulation. The same node decision is shared across all pair constraints.",
+      "user_specified": "The hop limit is fixed at 2. The requested solution field is relay_selected. Synthetic deployments are permitted, and the MIPLIB instance supplies the size and structure reference.",
+      "synthetic_data": "Positions, reciprocal shadow losses and resulting links describe new campus deployments. The building layout, propagation parameters, commissioning threshold and link upgrades are generation assumptions.",
+      "inferred_model": "No additional optimization assumptions are needed. Radio measurements determine the generated topology. Once edges are given, they fully determine relay feasibility and cost."
+    },
+    "evidence_links": [
+      "https://optimization-online.org/wp-content/uploads/2018/05/6639.pdf",
+      "https://miplib.zib.de/instance_details_v150d30-2hopcds.html"
+    ],
+    "limitations": [
+      "The retrieved excerpts establish the bidirected testbed and the benchmark formulation. They do not establish radio coordinates, propagation measurements or an original topology-generation procedure for this graph.",
+      "At the default size, the initial graph has 96 variables, 1,368 links and 3,192 nonadjacent pairs. Each upgrade removes one such pair. Final row counts and common-neighbor counts depend on the deployment.",
+      "The witness establishes feasibility for every generated profile. SCIP time to first incumbent at the proposed default has not been measured."
+    ],
+    "amendments": [
+      {
+        "attempt": 1,
+        "reason": "trivial",
+        "data_recipe": [
+          "1. Deploy num_nodes radios with indices from 0 through num_nodes minus one. Choose all radios as the feasibility witness before generating links. [parameter: num_nodes; specification: all-selected witness]",
+          "2. For each radio independently, choose uniformly among the four building centers [20,20], [20,60], [60,20] and [60,60] in meters. For each coordinate independently, draw an integer uniformly within 9 meters of the center coordinate. Store the coordinates in node order. [synthetic assumption: four occupied buildings on a small campus]",
+          "3. Survey each unordered pair independently. Give each of the 30 integer excess-loss readings in the ranges 0 through 8 and 30 through 50 dB equal probability. The lower band represents lightly screened paths and the upper band represents heavy obstruction. Store the reciprocal reading in shadow_loss. Rank links by increasing 20 log10(max(1,d)) plus the reading, where d is the Euclidean separation in meters. Break ties by increasing endpoint indices. [synthetic assumption: obstruction varies by radio pair, including within buildings; propagation uses a one-meter reference distance]",
+          "4. Through 150 nodes, use p = link_density. Above 150 nodes, use p = link_density times sqrt(148/(num_nodes minus 2)). [fitted: the supplied reference has 3,353 direct links among 11,175 pairs, approximately the default density of 0.30; synthetic assumption: larger deployments use a smaller nominal fraction]",
+          "5. Commission the first floor(p times num_nodes times (num_nodes minus 1) divided by 2) links in survey order. [synthetic assumption: the initial commissioning budget favors the strongest measured links]",
+          "6. Set the direct-peer target for each radio to floor(p times (num_nodes minus 1)). Continue through the remaining links in survey order. Commission a link if either endpoint is below its target, counting the link for both endpoints immediately. [synthetic assumption: the operator supplements the campus-wide budget to give each radio local service, including radios in obstructed locations]",
+          "7. Inspect all pairs once more in survey order. For a pair without a direct link or a common neighbor, commission a dedicated direct link. Retain every commissioned link and record x_k = 1 for every radio in the witness. [synthetic assumption: targeted link-budget upgrades close remaining two-hop coverage gaps; task requirement: every pair must be able to communicate]",
+          "8. Store each commissioned link once as [i,j] with i < j in lexicographic order. Permit traversal in either direction, count one hop per traversal and set hop_limit to 2. [source basis: the supplied problem definition specifies undirected unit-hop links; user requirement: two-hop limit]"
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "link_density",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Nominal fraction of usable direct links at up to 150 nodes, before coverage repairs. Higher values admit weaker radio links and give more pairs direct service.",
+      "default": 0.3,
+      "minimum": 0.24,
+      "maximum": 0.38,
+      "adjustable": true
+    },
+    {
+      "name": "num_nodes",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of deployed radios. The range includes the 150-node reference. At the default, approximately 3,192 unordered pairs lack a direct link before coverage repairs.",
+      "default": 96,
+      "minimum": 12,
+      "maximum": 768,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "cd227ca558895affbad3be27e998de69cabcb394806f2f358291db41144ec87c",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/v150d30-2hopcds/cd227ca55889/config.json --generator library/milp/v150d30-2hopcds/cd227ca55889/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

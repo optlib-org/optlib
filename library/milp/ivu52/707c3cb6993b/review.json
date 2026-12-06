@@ -1,0 +1,91 @@
+{
+  "semantic_checks": [
+    "Each binary variable selects one complete candidate duty. Both solution mappings preserve duty-ID order and expose exactly the requested selected_duties list (L0217–L0218, L0234–L0239).",
+    "Task incidence has coefficient one per visit. Every task has positive duration, and every task-to-task link has a nonnegative gap, so a chronological duty cannot revisit a task. Reverse generation restores both task order and part order (L0066–L0073, L0098–L0103, L0115–L0119).",
+    "Both profile parameters are read as integers. vehicle_blocks controls the timetable, and duties_per_task limits each anchor's ordinary candidates before global deduplication. The local seeded generator, ordered traversal and membership-only use of seen make the construction reproducible (L0054–L0068, L0140–L0149, L0161–L0169, L0182–L0185, L0199–L0205).",
+    "The model is a bounded linear minimization. All variables have explicit binary bounds, all incidence coefficients are one, and the right-hand sides are zero or one. The tripper schedule gives a feasible objective of 144 monetary units per block: 16 passenger legs and two used garage movements at 8 each."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each fixed block leaves its assigned garage, performs eight chronological out-and-back cycles and returns to that garage. The alternative pull-out is unused.",
+      "executable_code": "L0062–L0068 generate each hub-to-outer and outer-to-hub pair. L0071–L0074 create garage-to-hub ending at first, hub-to-garage starting at last, and other-to-hub ending at first, then execute used.extend([1, 1, 0]).",
+      "reason": "The initial and final garage movements meet the first departure and last arrival exactly. Consecutive passenger legs meet at the same station with 3–18 minutes of layover. L0080–L0084 copy each movement's endpoints and times to its task."
+    },
+    {
+      "requirement": "Every part can sign on at its first task and sign off at its last. A split duty resumes at the same station after a permitted break.",
+      "executable_code": "L0093 initializes links = [[0, sink]]. L0097 executes links.extend([[0, r + 1], [r + 1, sink]]). L0091 and L0098–L0103 match destination to origin and test the gap. L0133–L0138 permit one break cut.",
+      "reason": "Every nonempty part has both endpoint arcs. Continuations use gaps of 0–20 minutes and a break uses 30–120 minutes. L0153–L0154 start each search with an actual task, so the direct source-to-sink arc yields no duty. Driver sign-off may occur at a different station from sign-on."
+    },
+    {
+      "requirement": "Ordinary duties obey part, task, driving and elapsed-time limits. Each task also has one singleton tripper.",
+      "executable_code": "L0123–L0138 and L0150–L0154 apply the limits from L0037–L0040. L0196–L0198 call retain([[r]], 0, required) for every task. L0204–L0205 retain ordinary candidates with type ID len(pieces).",
+      "reason": "Ordinary duties have 2–12 tasks, at most 480 driving minutes and at most 600 elapsed minutes. Each continued part stays within 10 tasks and 300 minutes. A new part begins with one task of at most 23 minutes. One part maps to straight service and two parts to split service."
+    },
+    {
+      "requirement": "Cover each passenger task exactly once and each deadhead task exactly as often as its fixed parent movement is used.",
+      "executable_code": "L0219–L0223 derive rows[r] from duty part IDs and task IDs. L0226 imposes pyscipopt.quicksum(terms) == 1. L0228–L0229 read data['scheduled_deadheads'][task['parent_id']] and impose pyscipopt.quicksum(terms) == used.",
+      "reason": "The singleton tripper makes every generated row nonempty, so L0224 skips none. Selecting any duty containing an unused pull-out violates its zero row. Omitting a used final pull-in violates its unit row. These equalities apply through the last task in enumerate(tasks). There is no interperiod state."
+    },
+    {
+      "requirement": "Minimize the sum of complete selected-duty costs.",
+      "executable_code": "L0187–L0194 compute and append one cost per retained duty. L0230 executes model.setObjective(pyscipopt.quicksum(c * v for c, v in zip(data['duty_costs'], x)), 'minimize').",
+      "reason": "Paid minutes sum the part spans. Elapsed time minus paid time is zero for a straight duty and equals the single break for a split duty. L0041–L0042 supply the specified rates and premium. Integer minutes make four decimal places sufficient for the tariff."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic operating data and specifies a restricted pool of legal duties for a fixed vehicle schedule.",
+    "The district layout, hourly banks, garage assignment, endpoint relief opportunities, labor limits, sampling preference and tariff are synthetic choices documented in the specification.",
+    "All tasks are driving tasks. Sign-on and sign-off take zero time. Duty legality is established during generation, so the master needs only duty selections and task equalities."
+  ],
+  "notes": "The specified master has no independent depot or duty-type capacity. The retrieved sources do not establish operational meanings for ivu52's six additional rows. The benchmark serves as a structural reference.",
+  "source_alignment": "The executable master matches Dsp(y) in the supplied ZR-04-14 excerpt, PDF page 5, including the zero coverage required for unused deadheads. PDF pages 14–15 describe fixing vehicle movements before the final duty-scheduling phase. Sections 2.2–2.3 of the supplied Grötschel, Borndörfer and Löbel excerpt support the source and sink arcs, binary duty selections, exact partitioning and high-cost singleton trippers.",
+  "harness_checked_notes": [
+    "The witness construction assigns each tripper its task's required coverage and assigns zero to ordinary duties (L0191, L0196–L0205). This review used static inspection. Harness execution, realized model size and SCIP time to first incumbent were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Given a fixed vehicle schedule and candidate legal driver duties, select duties of minimum total cost that cover every task on a timetabled trip or scheduled deadhead exactly once and cover no task on an unscheduled deadhead.",
+    "checks": [
+      {
+        "requirement": "Form indivisible driving tasks at relief points and retain their parent trips, locations and times.",
+        "executable_code": "L0055–L0074 create 16 passenger trips per block, a pull-out ending at the first departure, a pull-in starting at the last arrival, and an alternative pull-out. The three deadhead indicators are [1, 1, 0] in that order. L0078–L0085 create one task per passenger or deadhead trip and copy its kind, parent ID, endpoints and times. This implements the permitted synthetic assumption that drivers can exchange at trip boundaries and there are no interior relief points.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Construct the duty network from feasible transitions.",
+        "executable_code": "L0088–L0104 and L0167–L0169 examine every task starting at the preceding task's destination. They add the ordered pair exactly when the next start minus the previous finish is 0–20 or 30–120 minutes, the synthetic continuation and break windows. Each task also receives a source arc and a sink arc. Positive trip durations and nonnegative gaps make all task-to-task arcs advance in time.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Build each candidate duty from compatible legal parts under an applicable duty type.",
+        "executable_code": "L0107–L0154 extend paths along stored neighbors. A gap of at most 20 minutes continues the current part subject to a 10-task and 300-minute part limit. A longer network gap starts a second part only if no break has occurred. A new part starts with one trip of at most 23 minutes. Extensions also respect 12 tasks, 480 driving minutes and 600 elapsed minutes. Reverse traversal restores chronological order within and between parts. L0150–L0151 and L0123–L0125 yield ordinary duties only at lengths of at least two tasks. L0174–L0194 and L0203–L0205 store the ordered part IDs and assign the straight type to one part or the split type to two, consistent with L0032–L0042.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Include a high-cost singleton tripper for every task.",
+        "executable_code": "L0196–L0198 call retain([[r]], 0, required) for every task before ordinary duties are sampled. Each call creates a distinct singleton column. Its fixed cost is 8 and its time rates are zero. From L0038–L0042 and L0187–L0194, even a split duty costs at most 1.581 + 0.0028 × 600 + 0.001 × 120 + 1.25 = 4.631.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use one binary selection decision per input duty and its actual task incidence.",
+        "executable_code": "L0217–L0221 create one variable bounded to {0, 1} for each returned duty and append its index to each visited task's row. Time advances strictly along each generated duty, so a task contributes at most once per column. L0203–L0205 limit the ordinary candidate pool, which is an input field. L0222 iterates over the entire task list. L0234–L0239 map the decisions to and from selected_duties in the same duty order.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce exact coverage for passenger and scheduled-deadhead tasks and zero coverage for unscheduled-deadhead tasks.",
+        "executable_code": "L0222–L0229 sum the binary variables of all duties visiting each task. The singleton guarantees that the L0224 guard succeeds for every generated row. For a passenger task the sum equals 1. For a deadhead task the sum equals its parent's fixed indicator. When that indicator is 1 exactly one visiting duty must be selected. When it is 0 every visiting duty must be unselected. These are the only constraint families in build_model. The indicator is input data, so no product, logical auxiliary or big-M bound is involved.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the nonnegative costs of the selected duties with a genuine choice between feasible schedules.",
+        "executable_code": "L0186–L0194 append one cost per retained duty from its type's fixed charge, paid part spans, between-part break time and premium. L0230 minimizes the sum of each cost times its corresponding binary variable. For a concrete comparison, the first passenger task can continue to its block's return trip after a gap of 3–18 minutes. A forward ordinary duty retained from that anchor contains only required tasks because all unused pull-outs have already departed. Replacing the singleton trippers for its tasks with this one duty preserves every row and reduces their cost from at least 16 to at most 4.631. The all-zero vector violates every passenger row.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

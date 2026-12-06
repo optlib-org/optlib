@@ -1,0 +1,197 @@
+{
+  "problem": {
+    "title": "Toll booth placement",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance stockholm (Toll booth placement). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://miplib2010.zib.de/contrib/submission2010/paul_rubin/description.pdf",
+      "https://miplib2010.zib.de/contrib/submission2010/paul_rubin/mintb.zpl",
+      "https://arxiv.org/pdf/1509.07260"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "stockholm"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Minimum tollbooth placement on a directed multicommodity road network",
+    "title": "Toll booth placement for a system-optimal traffic assignment",
+    "formulation_summary": "Given fixed commodity flows and the resulting arc delays, minimize the number of directed arcs selected for tolling. Every commodity faces the same arc charges. Commodity-specific node potentials certify that each arc carrying more than the flow threshold satisfies the submitted equilibrium tolerance. Traffic assignment takes place before the MILP is built.",
+    "variables": [
+      {
+        "name": "y",
+        "indices": [
+          "a"
+        ],
+        "type": "binary",
+        "description": "One if directed arc a is selected for tolling. Selection permits a zero charge and still counts in the objective."
+      },
+      {
+        "name": "t",
+        "indices": [
+          "a"
+        ],
+        "type": "continuous",
+        "description": "Charge on directed arc a in travel-time units, between zero and max_toll."
+      },
+      {
+        "name": "p",
+        "indices": [
+          "k",
+          "v"
+        ],
+        "type": "continuous",
+        "description": "Potential at node v for commodity k, in travel-time units. The submitted potential is unrestricted. A bounded internal representative uses the translation described in boundary_conditions."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_a y[a]"
+    },
+    "constraints": [
+      {
+        "name": "equilibrium",
+        "indices": [
+          "k",
+          "a"
+        ],
+        "expression": "p[k,i] - p[k,j] - t[a] <= arc_delays[a] for every commodity k and directed arc a=(i,j).",
+        "optional": false
+      },
+      {
+        "name": "usage",
+        "indices": [
+          "k",
+          "a"
+        ],
+        "expression": "p[k,i] - p[k,j] - t[a] >= arc_delays[a] - epsilon[k,a] for every pair with system_optimal_flows[k,a] > min_flow. Empty if every pair is at or below the threshold.",
+        "optional": true
+      },
+      {
+        "name": "link",
+        "indices": [
+          "a"
+        ],
+        "expression": "t[a] - max_toll*y[a] <= 0 for every directed arc a.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "num_nodes": "Number of distinct arc endpoints.",
+      "num_arcs": "Number of distinct directed arcs.",
+      "num_od_pairs": "Number of commodities.",
+      "nodes": "Node identifiers in position order, obtained from the union of arc endpoints.",
+      "arcs": "List of ordered [tail,head] node identifiers. Arc position a indexes all arc attributes.",
+      "od_pairs": "List of [origin,destination] node identifiers. Position k is the commodity identifier.",
+      "system_optimal_flows": "List by k of sparse dictionaries keyed by decimal arc position, giving that commodity's vehicles per hour on the corresponding directed link. An omitted value means zero.",
+      "arc_delays": "Minutes per vehicle on each directed arc at aggregate system-optimal flow, in arc order.",
+      "epsilon": "List by k of sparse dictionaries keyed by decimal arc position, giving the equilibrium allowance in minutes. An omitted value means zero.",
+      "min_flow": "Scalar flow threshold in vehicles per hour.",
+      "max_toll": "Scalar maximum charge per selected arc in equivalent minutes.",
+      "coordinates": "List by node position of [east,north] coordinates in kilometers.",
+      "lanes": "Lane count by directed arc.",
+      "demand": "Vehicles per hour entering at each commodity's origin and leaving at its destination, in commodity order.",
+      "free_time": "Free-flow minutes by directed arc, the intercept of its affine delay function.",
+      "slope": "Minutes per vehicle/hour by directed arc, the slope of its affine delay function.",
+      "feasibility_witness": "Flat dictionary of numeric values keyed by exact variable names y_a, t_a and p_k_v, with indices replaced by their integer positions."
+    },
+    "parameter_schema": [
+      {
+        "name": "junctions",
+        "type": "integer",
+        "default": 128,
+        "minimum": 16,
+        "maximum": 1024,
+        "role": "size",
+        "description": "Number of road junctions. The street network and the number of distinct commuter markets grow with the city."
+      },
+      {
+        "name": "relative_tolerance",
+        "type": "number",
+        "default": 0.0001,
+        "minimum": 0,
+        "maximum": 0.001,
+        "role": "difficulty",
+        "description": "Used-arc allowance as a fraction of its experienced delay. Smaller values tighten the equilibrium certificate."
+      }
+    ],
+    "data_recipe": [
+      "1. Place N=junctions nodes in row-major order on a grid of width floor(sqrt(N)), with a possibly partial final row. Identify a river between columns floor(width/2)-1 and floor(width/2). Join horizontal and vertical neighbors in both directions. Across the river retain bridges on rows divisible by three, including row zero. The resulting city is strongly connected, including any partial row attached from above. [assumed: a river and shared crossings concentrate traffic on urban corridors]",
+      "2. Generate each adjacent column spacing and row spacing from a nominal traversal time Q. Assign the six reported frequent times 3.71, 5.43, 2.86, 1.06, 1.19 and 0.58 their respective masses 1454, 827, 540, 516, 470 and 458 divided by 56384. For the remaining mass interpolate linearly between quantiles (0,0.01316), (.05,.36), (.25,1.08), (.5,2.4), (.75,4.98), (.95,18.18), (1,95.07). Retain five decimal places. This fits a nominal street-time scale to the positive RHS magnitudes, which mix delays and tolerance-adjusted delays. [fitted: Stockholm general-row RHS range, quantiles and six repeated values]",
+      "3. Convert each spacing to kilometers at 30 km/h. Let m[a] be the nominal traversal minutes recovered from the endpoints. Use integer units of 0.00001 minute for shortest-distance comparisons. Give each directed road one, two or three lanes with equal probability. On the first two-by-two block give the east-then-north route from its southwest corner one lane per direction of forward travel and the north-then-east route three lanes per forward arc. Both routes have equal nominal length and different congestion exposure. [assumed: synthetic road geometry, directional lane inventories and a local competing-route market]",
+      "4. Use K=ceil(2.2 sqrt(N)) distinct OD pairs. Include the southwest-to-northeast trip across the first block. Sample the others without replacement from distinct-endpoint ordered pairs, weighting a pair fourfold for a peripheral origin and fourfold for a destination in the middle third of the city's columns. Peripheral means the first or last grid column. Give each market integer demand uniformly from 100 through 900 vehicles/hour. [assumed: commuting toward central employment districts, with K=45 at Stockholm's 416 nodes]",
+      "5. Outside the MILP, compute distances D[k,v] to each destination under m by reverse shortest paths. Starting at the origin with its demand, process nodes in decreasing distance. Split all arriving traffic among outgoing arcs satisfying D[k,i]=m[a]+D[k,j], in proportion to their lanes. Record commodity flows and sum them to F[a]. Positive lengths make this propagation acyclic. Step 6 certifies these externally computed flows as system-optimal. [source: \"Computation of both the user and system equilibrium ﬂows is external to the MINTB model.\" https://miplib2010.zib.de/contrib/submission2010/paul_rubin/description.pdf]",
+      "6. Calibrate affine congestion functions l_a(x)=free_time[a]+slope[a] x. On a loaded arc set g=0.36/lanes[a], free_time=m[a](1-2g), and slope=g m[a]/F[a]. On an unloaded arc set free_time=m[a] and slope=m[a]/900. Thus the derivative of x l_a(x) at F[a] equals m[a] on every arc. Each commodity uses only minimum marginal-cost routes. By convexity of total travel time, these flows jointly minimize it over all demand-conserving assignments. [assumed: inverse calibration supplies an exact synthetic optimum without an iterative traffic solver]",
+      "7. Set arc_delays[a]=l_a(F[a]), retaining full calculation precision. [source: \"the travel delay on each arc in the system equilibrium solution\" https://miplib2010.zib.de/contrib/submission2010/paul_rubin/mintb.zpl]",
+      "8. Set min_flow=0.001. Apply the strict comparison to stored flows. [source: \"param minFlow := 0.001;\" https://miplib2010.zib.de/contrib/submission2010/paul_rubin/mintb.zpl]",
+      "9. For pairs above the threshold set epsilon[k,a]=relative_tolerance times arc_delays[a], and use zero elsewhere. [parameter: relative_tolerance]",
+      "10. Use Stockholm's max_toll=1000. Certify it against the known feasible marginal-cost charges t[a]=F[a] slope[a], each at most 0.36 times 95.07 minutes. Store the deliberately nonminimal witness y[a]=1 on every arc, these charges and p[k,v]=D[k,v] in minutes. Since arc_delays[a]+t[a]=m[a], shortest-distance inequalities prove every equilibrium row, with equality on every positive-flow arc. [source: \"Stockholm 416 962 45 1000 133 102.3\" https://miplib2010.zib.de/contrib/submission2010/paul_rubin/description.pdf]"
+    ],
+    "boundary_conditions": [
+      "This is a static assignment with no initial or terminal period. For each commodity, outgoing minus incoming supplied flow equals demand at its origin, negative demand at its destination and zero elsewhere. These balances belong to the external assignment.",
+      "The solution fields are exactly toll_selected[a], toll_charge[a] and node_potential[k][v], corresponding to y, t and p. Count every selected arc, including a selected arc with zero charge.",
+      "Potentials admit an arbitrary additive constant per commodity. For a bounded representation on the generated strongly connected graph, subtract the destination potential when importing a solution. Fix its internal value to zero by variable bounds and bound other potentials by ±(num_nodes-1)(max(arc_delays)+max_toll). Summing equilibrium inequalities along simple paths in both directions proves these bounds for every translated solution. Export the resulting potentials directly."
+    ],
+    "assumptions": {
+      "source_supported": "The executable ZIMPL declaration indexes multipliers by commodity and node. All arcs receive the first inequality, only strictly above-threshold pairs receive the second, and the binary count has unit weights.",
+      "user_specified": "Generate synthetic instances of Stockholm's submitted multicommodity toll problem and preserve its threshold and tolerance semantics.",
+      "synthetic_data": "Street geometry, bridges, capacities represented through lane-dependent congestion, OD markets, demands and numerical allowances are synthetic.",
+      "inferred_model": "Affine congestion and inverse marginal-cost calibration specify the external assignment. Destination normalization is an equivalent internal representation on the generated networks."
+    },
+    "evidence_links": [
+      "https://miplib2010.zib.de/contrib/submission2010/paul_rubin/mintb.zpl",
+      "https://miplib2010.zib.de/contrib/submission2010/paul_rubin/description.pdf",
+      "https://miplib.zib.de/instance_details_stockholm.html",
+      "https://arxiv.org/pdf/1509.07260"
+    ],
+    "limitations": [
+      "The supplied evidence gives Stockholm's dimensions and toll bound. Its street geometry, individual congestion curves and commodity-specific tolerances were not recovered. The RHS fit is approximate.",
+      "At the defaults there are 128 nodes, 25 commodities and 440 directed arcs, giving 4080 variables and 11440 rows before used-arc rows. The construction supplies an incumbent certificate for every seed. Time to find an incumbent independently in SCIP has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "junctions",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of road junctions. The street network and the number of distinct commuter markets grow with the city.",
+      "default": 128,
+      "minimum": 16,
+      "maximum": 1024,
+      "adjustable": true
+    },
+    {
+      "name": "relative_tolerance",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Used-arc allowance as a fraction of its experienced delay. Smaller values tighten the equilibrium certificate.",
+      "default": 0.0001,
+      "minimum": 0.0,
+      "maximum": 0.001,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "4cc4c6303ec4d601102418856cd6a7a1289912aa7afb5a45dd3eccee393b814b",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/stockholm/4cc4c6303ec4/config.json --generator library/milp/stockholm/4cc4c6303ec4/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

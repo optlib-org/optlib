@@ -1,0 +1,447 @@
+{
+  "generator_sha256": "39c278a0d673985b52b3a2b0c2af0aa7d67a13870b105f4aaf6e5ec539fad73a",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T05:25:23+00:00",
+  "title": "Evolomino puzzle",
+  "summary": "The goal is to find any cell occupancies $x_{i}$ that preserve pre-drawn squares and leave shaded cells empty. Each block of orthogonally connected squares must contain exactly one square on an arrow. From tail to tip, each arrow must pass through at least two blocks, with each successive block formed by translating its predecessor and adding exactly one square.",
+  "formulation_summary": "Binary variables select occupied cells and assign each to one block. Active blocks form a prefix on each arrow, with the first two required and exactly one arrow cell anchoring each active block. Integer flow from the anchor connects the block, and orthogonally adjacent occupied cells must belong to the same block. A selected translation embeds the entire preceding block in its successor, whose size increases by exactly one. The objective is constant.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "0"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i"
+      ],
+      "type": "binary",
+      "description": "One if board cell i contains a square. Fixed to one for a pre-drawn square and zero for a shaded cell."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "a",
+        "k",
+        "i"
+      ],
+      "type": "binary",
+      "description": "One if cell i in C_a belongs to block position k of arrow a."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "type": "binary",
+      "description": "One if block position k of arrow a is active. Fixed to one for k = 1 and k = 2."
+    },
+    {
+      "name": "N",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "type": "integer",
+      "description": "Number of cells in block position k of arrow a, from 0 through |C_a|."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "a",
+        "k",
+        "i",
+        "j"
+      ],
+      "type": "integer",
+      "description": "Flow from i to j on directed edge (i,j) in E_a for block position k, from 0 through M."
+    },
+    {
+      "name": "F",
+      "indices": [
+        "a",
+        "k",
+        "i"
+      ],
+      "type": "integer",
+      "description": "Flow supplied at path cell i in P_a for block position k, from 0 through M."
+    },
+    {
+      "name": "t",
+      "indices": [
+        "a",
+        "k",
+        "p",
+        "q"
+      ],
+      "type": "binary",
+      "description": "One if the displacement (p,q) in D_a embeds block k-1 in block k, for k >= 2. The signed offsets count rows down and columns right. Variable names encode them as p + num_rows - 1 and q + num_columns - 1."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "partition",
+      "indices": [
+        "i"
+      ],
+      "expression": "x[i] = sum_{a in A with i in C_a} sum_{k=1..K_a} y[a,k,i], for i in I. An empty sum is zero.",
+      "optional": false
+    },
+    {
+      "name": "spacing",
+      "indices": [
+        "a",
+        "h"
+      ],
+      "expression": "x[P_a[h]] + x[P_a[h+1]] <= 1, for 1 <= h < L_a. Empty when A is empty.",
+      "optional": true
+    },
+    {
+      "name": "count",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "expression": "N[a,k] = sum_{i in C_a} y[a,k,i]. Empty when A is empty.",
+      "optional": true
+    },
+    {
+      "name": "activation",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "expression": "N[a,k] <= |C_a| * b[a,k]. Empty when A is empty.",
+      "optional": true
+    },
+    {
+      "name": "anchor",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "expression": "sum_{i in P_a intersect C_a} y[a,k,i] = b[a,k]. Empty when A is empty.",
+      "optional": true
+    },
+    {
+      "name": "prefix",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "expression": "b[a,k] <= b[a,k-1], for k >= 2. Empty when A is empty.",
+      "optional": true
+    },
+    {
+      "name": "order",
+      "indices": [
+        "a",
+        "k",
+        "h"
+      ],
+      "expression": "y[a,k-1,P_a[h]] + sum_{g=1..h-1} y[a,k,P_a[g]] <= 1, for k >= 2 and 2 <= h <= L_a whenever at least one of the first h path cells belongs to C_a. Empty when A is empty.",
+      "optional": true
+    },
+    {
+      "name": "separation",
+      "indices": [
+        "a",
+        "k",
+        "i",
+        "j"
+      ],
+      "expression": "y[a,k,i] + x[j] <= 1 + y[a,k,j], for i in C_a and j in H(i), including neighbors outside C_a. Empty when A is empty.",
+      "optional": true
+    },
+    {
+      "name": "growth",
+      "indices": [
+        "a",
+        "k",
+        "s"
+      ],
+      "expression": "(2*s - 1) * (N[a,k] - N[a,k-1] - 1) <= (M + 1) * (1 - b[a,k]), for k >= 2 and s in {0,1}. Empty when A is empty.",
+      "optional": true
+    },
+    {
+      "name": "supply",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "expression": "sum_{i in P_a} F[a,k,i] = N[a,k]. Empty when A is empty.",
+      "optional": true
+    },
+    {
+      "name": "source",
+      "indices": [
+        "a",
+        "k",
+        "i"
+      ],
+      "expression": "F[a,k,i] <= M * y[a,k,i], for i in P_a. Empty when A is empty.",
+      "optional": true
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "a",
+        "k",
+        "i",
+        "j",
+        "e"
+      ],
+      "expression": "f[a,k,i,j] <= M * y[a,k,e], for (i,j) in E_a and e in {i,j}. Empty when A is empty.",
+      "optional": true
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "a",
+        "k",
+        "i"
+      ],
+      "expression": "F[a,k,i] + sum_{j with (j,i) in E_a} f[a,k,j,i] - sum_{j with (i,j) in E_a} f[a,k,i,j] = y[a,k,i], for i in C_a. Empty when A is empty.",
+      "optional": true
+    },
+    {
+      "name": "choice",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "expression": "sum_{(p,q) in D_a} t[a,k,p,q] = b[a,k], for k >= 2. Empty when A is empty.",
+      "optional": true
+    },
+    {
+      "name": "embedding",
+      "indices": [
+        "a",
+        "k",
+        "p",
+        "q",
+        "i"
+      ],
+      "expression": "y[a,k-1,i] + t[a,k,p,q] <= 1 + y[a,k,i+(p,q)], for k >= 2, (p,q) in D_a and i in C_a. Empty when A is empty.",
+      "optional": true
+    }
+  ],
+  "data_recipe": "1. Start with an empty rectangle of height num_rows and width num_columns, both integers from 3 through 40, with defaults 5 and 15 respectively. Let M = num_rows * num_columns and I = {1,...,M}, with cells numbered in row-major order starting at one. H(i) contains all on-board orthogonal neighbors of i. The seed controls all random choices. The supplied puzzle description motivates walk-based planting and two clue regimes. The numerical generation settings are synthetic. The rectangular cutoff uses the uniqueness procedure when both dimensions are at most 14 and the guaranteed-solution procedure otherwise.\n2. Build arrows and blocks together. Measure fill as the sum of committed path lengths and block sizes divided by M, counting an anchor in both its path and its block. Stop at fill 0.55 or 12 cumulative failures on smaller boards, and at fill 0.80 or 24 cumulative failures on larger boards.\n3. For each attempt, exclude all committed path cells and squares from the walk. Choose a start uniformly among the remaining cells with a remaining neighbor. Take the first step uniformly, then choose among unvisited orthogonal neighbors with weight 3 for continuing straight and 1 for each turn. Stop when stuck or independently after each step with probability 0.22 on smaller boards and 0.10 on larger boards. Require at least 3 or 6 path cells respectively. The walk has no separate length cap.\n4. For block placement, also exclude the orthogonal neighbors of previously committed squares. Try first anchors among all path positions except the last two. For each eligible one-based position h, draw an independent uniform U_h on (0,1) and try positions in decreasing order of U_h raised to the power h. This gives earlier positions greater weight. On smaller boards try first-block sizes 1 and 2 in random order at the first two positions and only size 1 elsewhere. On larger boards independently choose a preferred size of 2 or 3 with equal probability for each candidate anchor and try sizes down to 1. For each size, try connected shapes in random order. Each must contain the anchor as its only path cell.\n5. To extend a chain, try later anchors in random order, leaving at least one intervening path cell. Add one orthogonal neighbor to the previous shape, then translate the enlarged shape so that any one of its cells lands on the new anchor. Try additions and alignments in random order, preserving orientation and requiring a translation of Manhattan length greater than one. Keep distinct placements that fit the available cells, meet the path only at the chosen anchor, and neither overlap nor touch another block orthogonally. At each chain of at least two blocks, accept with probability 0.55. Otherwise try extending it and backtrack if all extensions fail.\n6. Commit a successful path and its entire chain together. If an attempt has no start, has a short path, or exhausts its block placements, count one failure and remove the most recently committed path and chain if present. Success leaves the cumulative failure count unchanged. Use the board present at termination, which can have zero arrows. Its surviving paths in commitment order form arrow_paths. Let A index these paths from one, P_a[h] be the h-th cell from tail to tip, L_a be the path length, and K_a = ceil(L_a/2). Each arrow has block positions k = 1,...,K_a.\n7. Independently put each cell in a first group with probability clue_removal, a number from 0.1 through 0.9 with default 0.6. Shuffle this group and its complement separately and visit the first group first. On smaller boards, initially mark all planted squares, shade every empty off-path cell, and leave empty path cells white. Visit both groups. Erase a square clue if exact enumeration finds no feasible placement with that cell empty and the other current clues respected. Erase a shaded clue if the analogous test finds no placement with that cell occupied. Thus clue_removal affects visit order on these boards, and erasures preserve the unique square placement.\n8. On larger boards, erase each planted square clue in the first group and keep each planted square clue in the second. All planted and path cells stay unshaded. Independently shade each empty off-path cell with probability 0.14 + 0.44 * max(0, 1 - 75/M). Record cell_states in row-major order as square for each retained square clue, shaded for each obstacle, and white otherwise.\n9. Derive each candidate region C_a from the final clues. For each other arrow, exclude its entire path and every marked-square component containing a marked cell on that path. Flood-fill orthogonally from P_a through unshaded, nonexcluded cells. The resulting regions may overlap. Let E_a contain both directions of every orthogonal edge internal to C_a. Let D_a contain each distinct displacement (p,q) from any cell of P_a to any cell of C_a with |p| + |q| > 1. In the expressions, i+(p,q) shifts the grid coordinates without wrapping. Membership y is read as zero outside C_a, including off-board destinations, and supply F as zero outside P_a. The final clues determine the bounds on x, the regions determine the size bounds and activation coefficients, and board area M determines the flow bounds and growth coefficients.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "0",
+    "variables": {
+      "x": {
+        "symbol": "x_{i}",
+        "domain": "x_{i} \\in \\{0,1\\},\\quad \\underline{x}_{i} \\le x_{i} \\le \\bar{x}_{i}",
+        "forall": "i \\in I"
+      },
+      "y": {
+        "symbol": "y_{a,k,i}",
+        "domain": "y_{a,k,i} \\in \\{0,1\\}",
+        "forall": "a \\in A,\\ k \\in \\{1,\\ldots,K_{a}\\},\\ i \\in C_{a}"
+      },
+      "b": {
+        "symbol": "b_{a,k}",
+        "domain": "b_{a,k} \\in \\{0,1\\},\\quad b_{a,k} = 1 \\text{ if } k \\in \\{1,2\\}",
+        "forall": "a \\in A,\\ k \\in \\{1,\\ldots,K_{a}\\}"
+      },
+      "N": {
+        "symbol": "N_{a,k}",
+        "domain": "N_{a,k} \\in \\{0,\\ldots,\\lvert C_{a} \\rvert\\}",
+        "forall": "a \\in A,\\ k \\in \\{1,\\ldots,K_{a}\\}"
+      },
+      "f": {
+        "symbol": "f_{a,k,i,j}",
+        "domain": "f_{a,k,i,j} \\in \\{0,\\ldots,M\\}",
+        "forall": "a \\in A,\\ k \\in \\{1,\\ldots,K_{a}\\},\\ (i,j) \\in E_{a}"
+      },
+      "F": {
+        "symbol": "F_{a,k,i}",
+        "domain": "F_{a,k,i} \\in \\{0,\\ldots,M\\}",
+        "forall": "a \\in A,\\ k \\in \\{1,\\ldots,K_{a}\\},\\ i \\in P_{a}"
+      },
+      "t": {
+        "symbol": "t_{a,k,p,q}",
+        "domain": "t_{a,k,p,q} \\in \\{0,1\\}",
+        "forall": "a \\in A,\\ k \\in \\{2,\\ldots,K_{a}\\},\\ (p,q) \\in D_{a}"
+      }
+    },
+    "constraints": {
+      "partition": {
+        "rows": [
+          "x_{i} = \\sum_{\\substack{a \\in A \\\\ i \\in C_{a}}} \\sum_{k=1}^{K_{a}} y_{a,k,i}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "spacing": {
+        "rows": [
+          "x_{\\pi_{a,h}} + x_{\\pi_{a,h+1}} \\le 1"
+        ],
+        "forall": "a \\in A,\\ h \\in \\{1,\\ldots,L_{a}-1\\}",
+        "condition": "When $A \\ne \\varnothing$."
+      },
+      "count": {
+        "rows": [
+          "N_{a,k} = \\sum_{i \\in C_{a}} y_{a,k,i}"
+        ],
+        "forall": "a \\in A,\\ k \\in \\{1,\\ldots,K_{a}\\}",
+        "condition": "When $A \\ne \\varnothing$."
+      },
+      "activation": {
+        "rows": [
+          "N_{a,k} \\le \\lvert C_{a} \\rvert b_{a,k}"
+        ],
+        "forall": "a \\in A,\\ k \\in \\{1,\\ldots,K_{a}\\}",
+        "condition": "When $A \\ne \\varnothing$."
+      },
+      "anchor": {
+        "rows": [
+          "\\sum_{i \\in P_{a} \\cap C_{a}} y_{a,k,i} = b_{a,k}"
+        ],
+        "forall": "a \\in A,\\ k \\in \\{1,\\ldots,K_{a}\\}",
+        "condition": "When $A \\ne \\varnothing$."
+      },
+      "prefix": {
+        "rows": [
+          "b_{a,k} \\le b_{a,k-1}"
+        ],
+        "forall": "a \\in A,\\ k \\in \\{2,\\ldots,K_{a}\\}",
+        "condition": "When $A \\ne \\varnothing$."
+      },
+      "order": {
+        "rows": [
+          "y_{a,k-1,\\pi_{a,h}} + \\sum_{g=1}^{h-1} y_{a,k,\\pi_{a,g}} \\le 1"
+        ],
+        "forall": "a \\in A,\\ k \\in \\{2,\\ldots,K_{a}\\},\\ h \\in \\{2,\\ldots,L_{a}\\} \\text{ with } \\{\\pi_{a,1},\\ldots,\\pi_{a,h}\\} \\cap C_{a} \\ne \\varnothing",
+        "condition": "When $A \\ne \\varnothing$. Read $y_{a,k,i}$ as zero for $i \\notin C_{a}$."
+      },
+      "separation": {
+        "rows": [
+          "y_{a,k,i} + x_{j} \\le 1 + y_{a,k,j}"
+        ],
+        "forall": "a \\in A,\\ k \\in \\{1,\\ldots,K_{a}\\},\\ i \\in C_{a},\\ j \\in H_{i}",
+        "condition": "When $A \\ne \\varnothing$. Read $y_{a,k,j}$ as zero for $j \\notin C_{a}$."
+      },
+      "growth": {
+        "rows": [
+          "(2s-1)(N_{a,k}-N_{a,k-1}-1) \\le (M+1)(1-b_{a,k})"
+        ],
+        "forall": "a \\in A,\\ k \\in \\{2,\\ldots,K_{a}\\},\\ s \\in \\{0,1\\}",
+        "condition": "When $A \\ne \\varnothing$."
+      },
+      "supply": {
+        "rows": [
+          "\\sum_{i \\in P_{a}} F_{a,k,i} = N_{a,k}"
+        ],
+        "forall": "a \\in A,\\ k \\in \\{1,\\ldots,K_{a}\\}",
+        "condition": "When $A \\ne \\varnothing$."
+      },
+      "source": {
+        "rows": [
+          "F_{a,k,i} \\le M y_{a,k,i}"
+        ],
+        "forall": "a \\in A,\\ k \\in \\{1,\\ldots,K_{a}\\},\\ i \\in P_{a}",
+        "condition": "When $A \\ne \\varnothing$. Read $y_{a,k,i}$ as zero for $i \\notin C_{a}$."
+      },
+      "capacity": {
+        "rows": [
+          "f_{a,k,i,j} \\le M y_{a,k,e}"
+        ],
+        "forall": "a \\in A,\\ k \\in \\{1,\\ldots,K_{a}\\},\\ (i,j) \\in E_{a},\\ e \\in \\{i,j\\}",
+        "condition": "When $A \\ne \\varnothing$."
+      },
+      "balance": {
+        "rows": [
+          "F_{a,k,i} + \\sum_{j\\, :\\, (j,i) \\in E_{a}} f_{a,k,j,i} - \\sum_{j\\, :\\, (i,j) \\in E_{a}} f_{a,k,i,j} = y_{a,k,i}"
+        ],
+        "forall": "a \\in A,\\ k \\in \\{1,\\ldots,K_{a}\\},\\ i \\in C_{a}",
+        "condition": "When $A \\ne \\varnothing$. Read $F_{a,k,i}$ as zero for $i \\notin P_{a}$."
+      },
+      "choice": {
+        "rows": [
+          "\\sum_{(p,q) \\in D_{a}} t_{a,k,p,q} = b_{a,k}"
+        ],
+        "forall": "a \\in A,\\ k \\in \\{2,\\ldots,K_{a}\\}",
+        "condition": "When $A \\ne \\varnothing$."
+      },
+      "embedding": {
+        "rows": [
+          "y_{a,k-1,i} + t_{a,k,p,q} \\le 1 + y_{a,k,i+(p,q)}"
+        ],
+        "forall": "a \\in A,\\ k \\in \\{2,\\ldots,K_{a}\\},\\ (p,q) \\in D_{a},\\ i \\in C_{a}",
+        "condition": "When $A \\ne \\varnothing$. The destination $i+(p,q)$ shifts the grid coordinates of $i$ by $p$ rows down and $q$ columns right without wrapping. Read $y_{a,k,i+(p,q)}$ as zero when the destination lies outside $C_{a}$, including off-board destinations."
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "\\underline{x}_{i}",
+        "meaning": "Occupancy lower bound, one for a square clue and zero otherwise",
+        "field": "cell_states"
+      },
+      {
+        "symbol": "\\bar{x}_{i}",
+        "meaning": "Occupancy upper bound, zero for a shaded cell and one otherwise",
+        "field": "cell_states"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Board cells numbered from one in row-major order using the board dimensions",
+        "field": ""
+      },
+      {
+        "symbol": "A",
+        "meaning": "Arrow indices in the order of the given paths",
+        "field": "arrow_paths"
+      },
+      {
+        "symbol": "K_{a}",
+        "meaning": "Number of block positions, equal to half the arrow path length rounded up",
+        "field": ""
+      },
+      {
+        "symbol": "C_{a}",
+        "meaning": "Cells reachable orthogonally from the arrow path through unshaded cells after excluding other paths and marked-square components meeting those paths",
+        "field": ""
+      },
+      {
+        "symbol": "M",
+        "meaning": "Board area, the product of the row and column counts",
+        "field": ""
+      },
+      {
+        "symbol": "E_{a}",
+        "meaning": "Both directed edges for each orthogonally adjacent pair in the candidate region",
+        "field": ""
+      },
+      {
+        "symbol": "P_{a}",
+        "meaning": "Cells on the arrow path",
+        "field": "arrow_paths"
+      },
+      {
+        "symbol": "D_{a}",
+        "meaning": "Distinct signed displacements from an arrow path cell to a candidate-region cell with Manhattan distance greater than one",
+        "field": ""
+      },
+      {
+        "symbol": "\\pi_{a,h}",
+        "meaning": "Cell at position h on the arrow path, counted from the tail starting at one",
+        "field": "arrow_paths"
+      },
+      {
+        "symbol": "L_{a}",
+        "meaning": "Number of cells in the arrow path",
+        "field": ""
+      },
+      {
+        "symbol": "H_{i}",
+        "meaning": "On-board orthogonal neighbors of the cell, determined by the board dimensions",
+        "field": ""
+      }
+    ]
+  }
+}

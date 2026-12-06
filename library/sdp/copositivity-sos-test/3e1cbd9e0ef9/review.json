@@ -1,0 +1,85 @@
+{
+  "semantic_checks": [
+    "The code implements the level-1 SOS feasibility test. Its sole decision variable is a full symmetric PSD matrix Q, and its objective is identically zero.",
+    "At n = 12, the cubic basis has C(14,3) = 364 entries and the degree-six enumeration gives C(17,6) = 12,376 equalities. Both enumerations include coordinate n and repeated indices.",
+    "A feasible Q certifies copositivity. For nonzero y ≥ 0, substituting x_i = √y_i gives (Σ_i y_i)yᵀMy = zᵀQz ≥ 0. The multiplier is positive, and y = 0 satisfies the claim directly.",
+    "Initial condition: none. Final condition: none. The identity is static. The specification has no time states, flows, capacities, integer decisions, indicator constraints or big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Generate the specified symmetric Hilbert or checkerboard Hilbert matrix.",
+      "executable_code": "L0026–L0029: `sign = -1.0 if checkerboard and (i + j) % 2 else 1.0`; `value = sign / (i + j + 1)`; `matrix[i][j] = value`; `matrix[j][i] = value`.",
+      "reason": "For one-based indices I = i+1 and J = j+1, the denominator is I+J−1 and the parity of I+J equals that of i+j. Both transposed entries receive the same value."
+    },
+    {
+      "requirement": "Use one PSD Gram matrix indexed by every cubic monomial exactly once.",
+      "executable_code": "L0036–L0037: `coordinates = range(1, n + 1)` and `basis = list(itertools.combinations_with_replacement(coordinates, 3))`. L0063–L0064: `'matrices': [{'name': 'Q', 'size': len(basis)}],` and `'scalars': [],`.",
+      "reason": "Nondecreasing triples enumerate all cubic monomials in the specified lexicographic order. The model format assigns the full symmetric PSD domain to Q."
+    },
+    {
+      "requirement": "Compute each target from all ordered triples (k,i,j).",
+      "executable_code": "L0041–L0045: `for k in coordinates:`, `for i in coordinates:`, `for j in coordinates:`, `monomial = tuple(sorted((k, k, i, i, j, j)))`, and `contributions.setdefault(monomial, []).append(matrix[i - 1][j - 1])`.",
+      "reason": "Each ordered triple contributes M[i,j] once to the coefficient of x_k²x_i²x_j². The subtraction by one maps the mathematical indices to the stored matrix."
+    },
+    {
+      "requirement": "Match every degree-six coefficient exactly, including zero targets.",
+      "executable_code": "L0048–L0049: `for monomial in itertools.combinations_with_replacement(coordinates, 6):` and `target = math.fsum(contributions.get(monomial, ()))`. L0052: `'terms': [], 'lower': target, 'upper': target`. L0066: `'constraints': list(rows.values())`.",
+      "reason": "Each sorted sextuple gets an equality. An empty contribution list sums to zero, so every odd-exponent monomial still has a row."
+    },
+    {
+      "requirement": "Count diagonal Gram entries once and off-diagonal entries twice.",
+      "executable_code": "L0055–L0059: `for p, left in enumerate(basis):`, `for q in range(p, len(basis)):`, `monomial = tuple(sorted(left + basis[q]))`, `weight = 1.0 if p == q else 2.0`, and `rows[monomial]['terms'].append([['Q', p, q], weight])`.",
+      "reason": "Sorting the combined triples identifies their product monomial. Every upper-triangular pair appears exactly once, and the weight accounts for both ordered pairs when p differs from q."
+    },
+    {
+      "requirement": "Find any feasible certificate with zero objective.",
+      "executable_code": "L0062: `'sense': 'minimize',`. L0065: `'objective': {'constant': 0.0, 'terms': []},`.",
+      "reason": "Every feasible Q has objective value zero."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task supplies the two matrix formulas, including the checkerboard sign. Orders outside the named benchmarks are deterministic extensions of those formulas. L0021–L0030 make each input depend only on order and family, as required.",
+    "The specification fixes lexicographic cubic indexing as the convention for interpreting Q."
+  ],
+  "notes": "Three boundary cases check the coefficient construction. The x₁⁵x₂ row forces 2Q[0,1] = 0. The x₁⁴x₂² row has target M[1,1] + 2M[1,2] in one-based notation, giving 2 for ordinary Hilbert and 0 for checkerboard Hilbert. At the opposite end of the basis, the x_n⁶ row fixes the last diagonal entry of Q to M[n,n].",
+  "source_alignment": "The retrieved coefficient equation on page 7 of arXiv:1702.02299 sums ordered Gram entries with matching exponent sums. The SOSTOOLS guide illustrates a Gram matrix paired with its monomial vector on page 65. The task supplies the benchmark-specific formulas and level-1 multiplier. The retrieved README excerpt ends partway through the cnhil8 description, and the supplied evidence contains no archived cphil12 matrix for an entry-order comparison.",
+  "harness_checked_notes": [
+    "This review inspected the supplied executable expressions. Solver timing, SDPA roundtrip and numerical residuals were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Parrilo’s level-1 copositivity test is a zero-objective feasibility SDP that seeks a positive semidefinite Gram matrix Q on all degree-3 monomials such that every coefficient of z(x)ᵀQz(x) equals the corresponding coefficient of (∑ₖ xₖ²)(∑ᵢⱼ Mᵢⱼ xᵢ²xⱼ²).",
+    "checks": [
+      {
+        "requirement": "Generate the specified symmetric Hilbert matrix or checkerboard Hilbert matrix deterministically for each parameter setting.",
+        "executable_code": "L0021–L0030 set n = 8 + additional_indeterminates and compute each upper-triangular entry once, then copy it to the transposed position. For one-based indices a = i + 1 and b = j + 1, the denominator is a + b − 1. The numerator is 1 in ordinary mode and (−1)^(a+b) in checkerboard mode because i + j and a + b have the same parity. The seed is unused. L0006–L0007 select the ordinary order-10 case by default, and setting additional_indeterminates to 4 gives order 12.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use one symmetric PSD Gram matrix indexed on both axes by every cubic monomial exactly once.",
+        "executable_code": "L0036–L0037 enumerate every nondecreasing triple from 1 through n. The multiplicity of each index in a triple gives its exponent, so the triples are in bijection with degree-3 monomials. L0063 declares the SDP matrix block Q with that basis size, C(n+2,3), which is 364 at n = 12. L0055–L0059 use the same basis on both axes.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Compute the target coefficient from all ordered triples (k,i,j), including repeated indices, with zero for an empty sum.",
+        "executable_code": "L0041–L0045 run k, i and j independently from 1 through n and add M[i,j] to the group keyed by the sorted tuple (k,k,i,i,j,j). Sorting groups equal monomials while preserving every ordered contribution. L0049 sums each group and returns zero for an empty group. For example, the target for x₁⁴x₂² is M[1,1] + M[1,2] + M[2,1], and the target for x₁⁵x₂ is zero.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce exact Gram coefficient matching for every degree-6 monomial.",
+        "executable_code": "L0047–L0053 create one row per nondecreasing sextuple and set both bounds to its target. L0055–L0059 visit every cubic pair p ≤ q and assign its entry to the row for the sorted concatenation of the two triples. A diagonal pair contributes Q[p,p] once. For p < q, the weight 2 accounts for both Q[p,q] and Q[q,p] by symmetry. L0066 returns all C(n+5,6) rows, including all 12,376 at n = 12 and every row with a zero target.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Give every feasible certificate objective value zero and impose only the Gram cone and coefficient equalities.",
+        "executable_code": "L0062–L0066 minimize a constant of 0.0 with an empty objective term list, declare Q as the sole matrix block, declare no scalars, and return exactly the coefficient rows. The model introduces no binary decisions, product linearizations, or derived bounds on Gram entries.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

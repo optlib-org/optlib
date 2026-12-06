@@ -1,0 +1,226 @@
+{
+  "problem": {
+    "title": "p-median problem with square cost matrices",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance rmatr100-p10 (p-median problem with square cost matrices). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://publications.hse.ru/pubs/share/folder/7a7e475rya/57287136.pdf",
+      "https://miplib2010.zib.de/contrib/submission2010/dmitry_krushinsky/daten_1285755842_Dmitry_Krushinsky.txt"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "rmatr100-p10"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Uncapacitated discrete p-median with a square service-cost matrix",
+    "title": "Square-matrix p-median with reduction-resistant client rankings",
+    "formulation_summary": "Open exactly p of n facilities. Each client receives one unit from its cheapest open facility. Use the paper's truncated pseudo-Boolean formulation. For client j, order facilities by (service_costs[i][j], i). Let a(j,k) be the facility at rank k, starting at 1, and let d(j,k) be its cost. Write h=n-p. The first open facility occurs by rank h+1 because only h facilities are closed. Its cost equals d(j,1) plus each successive cost difference whose preceding facilities are all closed. Linearize these prefix products recursively using the embedded-term construction in equation (20).",
+    "variables": [
+      {
+        "name": "y",
+        "indices": [
+          "i"
+        ],
+        "type": "binary",
+        "description": "For facility i from 0 through n-1, 1 means closed and 0 means open."
+      },
+      {
+        "name": "z",
+        "indices": [
+          "j",
+          "k"
+        ],
+        "type": "continuous",
+        "description": "For client j from 0 through n-1 and rank k from 2 through h, a value in [0,1]. It equals 1 exactly when all of that client's first k facilities are closed."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_j d(j,1) + sum_j sum_{k=1..h} (d(j,k+1)-d(j,k)) u(j,k), where u(j,1) denotes y[a(j,1)] and u(j,k) denotes z[j,k] for k>=2. These are aliases, not additional variables."
+    },
+    "constraints": [
+      {
+        "name": "cardinality",
+        "indices": [],
+        "expression": "sum_i y[i] = n-p",
+        "optional": false
+      },
+      {
+        "name": "closure",
+        "indices": [
+          "j",
+          "k"
+        ],
+        "expression": "u(j,k-1) + y[a(j,k)] - z[j,k] <= 1 for every client j and 2<=k<=h. Empty when h<2.",
+        "optional": true
+      },
+      {
+        "name": "prefix",
+        "indices": [
+          "j",
+          "k"
+        ],
+        "expression": "z[j,k] <= u(j,k-1) for every client j and 2<=k<=h. Empty when h<2.",
+        "optional": true
+      },
+      {
+        "name": "site",
+        "indices": [
+          "j",
+          "k"
+        ],
+        "expression": "z[j,k] <= y[a(j,k)] for every client j and 2<=k<=h. Empty when h<2.",
+        "optional": true
+      }
+    ],
+    "data_schema": {
+      "DATA_FIELDS": {
+        "matrix_order": "Positive integer n counting both candidate facilities and unit-demand clients.",
+        "p": "Integer number of facilities to open, from 1 through matrix_order.",
+        "service_costs": "service_costs[i][j] is the finite nonnegative cost in cost units of serving client j from facility i. The outer list contains n facility rows and each row contains n client entries."
+      },
+      "feasibility_witness": "Flat dictionary giving every y_i its planted closure value. The continuous prefix variables are uniquely determined by these values.",
+      "SOLUTION_FIELDS": {
+        "open_facilities": "Binary vector in facility index order, with 1 for each open facility and 0 for each closed facility."
+      },
+      "solution_mapping": "Decode open_facilities[i] as 1 minus the rounded binary value of y_i. Encode y_i as 1-open_facilities[i]. For each z_j_k, encode the product of the first k closure values in client j's cost ordering. The objective then equals the sum of the column minima over open rows, including the objective constant."
+    },
+    "parameter_schema": [
+      {
+        "name": "matrix_order",
+        "type": "integer",
+        "default": 50,
+        "minimum": 8,
+        "maximum": 400,
+        "role": "size",
+        "description": "Number of candidate facilities and number of clients. A setting of 100 reproduces the reference dimensions."
+      },
+      {
+        "name": "open_percent",
+        "type": "integer",
+        "default": 10,
+        "minimum": 5,
+        "maximum": 40,
+        "role": "difficulty",
+        "description": "Opening budget as a percentage of facility count, rounded upward to a whole facility. At n=100 the default opens 10 facilities."
+      }
+    ],
+    "data_recipe": [
+      "Read both profile parameters. For synthetic generation, set p to the smallest integer satisfying p >= 2 and 100*p >= matrix_order*open_percent. Shuffle all n facilities and open the first p for the feasibility witness. The witness has exactly n−p closures, and each client can receive its unit demand from any of the p open facilities.",
+      "Set k to the ceiling of n divided by p. Attempt the cyclic construction when enumerating opening sets containing site zero requires at most 16,000,000 site-by-rank contributions. Shuffle the facility offsets, ensure the first k prefixes have distinct translates, and draw positive integer coverage weights with an emphasis on rank k.",
+      "Maximize weighted prefix coverage over the anchored opening sets. Every opening set has a translate containing zero. Use the cyclic construction when the maximizers form exactly one aperiodic orbit, its representative misses a client at rank k, and the completed order gives distinct translates for every proper prefix. Place the supporting opening for a missed client in its last p ranks and translate the order across clients.",
+      "Give each cyclic column secondary costs equal to one-based rank times a seeded positive integer slope. Compute the largest secondary total, peak, among the supporting openings. Increase each core rank difference by its weight times (peak + 1). After rank n−p add peak minus the column's supporting opening's secondary total. Only that supporting opening pays this final adjustment in the column. All supporting openings attain the same minimum cost.",
+      "When the cyclic construction does not apply, split the shuffled sites into base B and complement H, with first members a and b respectively. Assign the n clients in shuffled order to B, each B−a+v for v in H, and each B−i+b for i in B other than a. Place each assigned opening in its client's final p ranks. Order the complement using a shuffled ring on H together with a. Order the assigned set using a shuffled ring on B together with b, then reverse it. Traverse a ring missing one site from immediately after that site. For a block with an outside member, place that member first and shuffle the rest.",
+      "Start exchange costs at one-based rank. Add 5n²+1 after rank n−p in the columns assigned to B and B−a+b. Evaluate the resulting total cost T on each assigned opening. Set w[a]=0, w[v]=T(B−a+v)−T(B) for v in H, and w[i]=T(B−a+b)−T(B−i+b) for i in B other than a. In each column with first facility f, add w[f]−min(w) to every rank after the first.",
+      "Store the integer service costs in facility-row, client-column order and the feasible closure witness by binary variable name. The budget rule, rankings, weights and adjustments are synthetic choices. The optimization objective is the sum of the least open-facility costs for all unit-demand clients."
+    ],
+    "boundary_conditions": [
+      "This is a static decision with no initial or terminal state. Exactly p facilities open and exactly n-p close.",
+      "Each client's one unit is served in full. An open facility can serve all n units. Choosing a cheapest open facility independently for each client realizes the objective and conserves the total demand of n units.",
+      "The empty prefix has product 1. The single-facility prefix has closure value y[a(j,1)]. Every prefix longer than n-p contains an open facility, so its product is zero by cardinality.",
+      "If p=n, the objective is the sum of the column minima. If p=1, every client uses the sole open facility. For tied costs, the index tie-break is deterministic and a zero cost difference leaves the service cost unchanged."
+    ],
+    "assumptions": {
+      "source_supported": "The publication defines the least-cost open-facility objective in equation (3), the closed-site convention in equation (8), the ordered cost differences in equations (6)–(9), and the embedded linearization in equation (20). Its computational comparison uses randomized permutation matrices with unit differences. The submitter's reported 1,141 seconds for the 100-site, p=10 file matches the MBpBMb entry of Table 3.",
+      "user_specified": "Use square finite nonnegative service costs, unit demands, exact cardinality and open_facilities as the sole solution field. Synthetic instances are permitted.",
+      "synthetic_data": "The seeded rankings, collision-preserving randomization, opening percentage rule and feasible witness generate new matrices. The matrix itself is the benchmark's primitive service data.",
+      "inferred_model": "The two upper linking rows enforce the exact prefix-product value for every feasible model point, including ties. The paper's minimization linearization can use lower linking rows alone for positively weighted products. At the default n=50 and p=5, the specified model has 50 binary variables, 2,200 continuous variables and 6,601 rows."
+    },
+    "evidence_links": [
+      "https://publications.hse.ru/pubs/share/folder/7a7e475rya/57287136.pdf",
+      "https://miplib2010.zib.de/contrib/submission2010/dmitry_krushinsky/daten_1285755842_Dmitry_Krushinsky.txt",
+      "https://miplib.zib.de/instance_details_rmatr100-p10.html"
+    ],
+    "limitations": [
+      "The retrieved evidence identifies the randomized unit-difference benchmark and its reduction criterion. The precise randomization procedure for the submitted matrix and the derivation of its MPS coefficient 576 were not recovered. The recipe enforces the documented compactification properties constructively.",
+      "The default size is within the requested reference-size window and admits an explicit incumbent. SCIP time to find an incumbent under the configured limit has not been measured."
+    ],
+    "amendments": [
+      {
+        "attempt": 1,
+        "reason": "source_conflict",
+        "data_recipe": [
+          "Read n from matrix_order and set p to the upward-rounded value of n times open_percent divided by 100. Sample p distinct open facilities for the feasibility witness before generating the matrix. Finite service costs and unlimited capacity make this opening set feasible.",
+          "For the synthetic rankings, shuffle the facilities and divide them into a base opening set B of size p and its complement H of size h=n−p. Let a and b be the first shuffled members of B and H respectively. Assign one client to each of the n distinct opening sets B, B−a+v for every v in H, and B−i+b for every i in B other than a. Shuffle the assignment to client indices.",
+          "Put each client's assigned set in its last p ranks. To order its complement, use a shuffled ring on H together with a. If the complement is that ring minus one site, start immediately after the omitted site and traverse the ring. Otherwise start with the unique member outside the ring and shuffle the remaining members. Apply the same rule to the assigned opening set using a shuffled ring on B together with b, then reverse that sequence to obtain the last p ranks. This bounded construction gives distinct proper prefix sets at every length.",
+          "Start each service cost at its one-based rank. In the columns assigned to B and B−a+b, increase the costs at ranks greater than h by M=5n²+1. Each increase contributes to the objective only at its column's assigned opening set.",
+          "Evaluate the resulting service costs T(S) at the n assigned opening sets. Set w[a]=0, w[v]=T(B−a+v)−T(B) for v in H, and w[i]=T(B−a+b)−T(B−i+b) for i in B other than a. In each column with first facility f, increase all costs after the first by w[f]−min(w). Every facility occurs first exactly once, so this adds the prescribed closure costs up to a common constant. The assigned sets are optimal and each retained prefix can be closed in an optimum.",
+          "Store the completed integer costs in facility-row, client-column order. The ring construction, rank jumps and singleton adjustments are synthetic choices implementing the supplied reduction-resistance requirement. The unit-difference matrices described in the supplied comparison motivated the initial ranks."
+        ]
+      },
+      {
+        "attempt": 2,
+        "reason": "source_conflict",
+        "data_recipe": [
+          "Read both profile parameters and set p to the ceiling of matrix_order times open_percent divided by 100. Shuffle the sites and use the first p as the witness opening. Exact cardinality, finite costs and unlimited facility capacity make it feasible.",
+          "For p = 1, assign cyclic translates of ranks 1 through n to shuffled clients and increase one column's final entry by one cost unit. Each row contains every rank exactly once before the increase. All but one singleton opening remain optimal, and all but one retained prefix can be closed in an optimum.",
+          "For p ≥ 2, use a synthetic cyclic coverage problem when its anchored enumeration requires at most 16,000,000 site-by-rank contributions. Set k to the ceiling of n divided by p. Generate a shuffled list of facility offsets and assign positive integer weights to its first k prefixes, emphasizing rank k. A site's coverage at a rank consists of the client shifts placing that site in the corresponding prefix.",
+          "Enumerate opening sets containing site zero and maximize their weighted total coverage. Every opening set has a cyclic translate in this enumeration. Use the cyclic construction when the maximizers are exactly the translates of one aperiodic opening set, that set misses at least one client at rank k, and the proper prefixes have distinct translates. Place the missed client's supporting opening set in its last p ranks and translate this order across clients.",
+          "Give each client positive secondary costs equal to rank times a seeded integer slope. Let peak be the largest total secondary cost over the supporting openings. Increase each core rank difference by its weight times peak + 1, with the multiplier understood as (peak + 1). At rank n−p add a further difference equal to peak minus that client's supporting opening's secondary total. Only that opening pays the further difference. Every supporting opening therefore has secondary total peak, and every other opening loses at least one coverage point worth peak + 1 cost units.",
+          "When the cyclic construction does not apply, use the base-set exchange recipe for p ≥ 2. For shuffled base B and complement H with first members a and b, assign clients the sets B, B−a+v for v in H, and B−i+b for i in B other than a. Use the shuffled rings on H together with a and on B together with b to order the complement and reversed suffix of each assigned set. A ring with one site omitted starts immediately after that site. A block with an outside member starts with that member and shuffles the remainder.",
+          "For the exchange recipe, start with one-based rank costs. Add 5n²+1 after rank n−p in the columns for B and B−a+b. Evaluate totals T on the assigned openings. Set w[a]=0, w[v]=T(B−a+v)−T(B), and w[i]=T(B−a+b)−T(B−i+b) for i in B other than a. In each column with first site f, add w[f]−min(w) after its first rank.",
+          "Store the resulting integer costs in facility-row, client-column order. The rankings, coverage weights, exchange adjustments and singleton perturbation are synthetic generation choices. The optimization problem remains the exact-cardinality, unit-demand p-median defined by the supplied source formulation."
+        ]
+      },
+      {
+        "attempt": 3,
+        "reason": "source_conflict",
+        "data_recipe": [
+          "Read both profile parameters. For synthetic generation, set p to the smallest integer satisfying p >= 2 and 100*p >= matrix_order*open_percent. Shuffle all n facilities and open the first p for the feasibility witness. The witness has exactly n−p closures, and each client can receive its unit demand from any of the p open facilities.",
+          "Set k to the ceiling of n divided by p. Attempt the cyclic construction when enumerating opening sets containing site zero requires at most 16,000,000 site-by-rank contributions. Shuffle the facility offsets, ensure the first k prefixes have distinct translates, and draw positive integer coverage weights with an emphasis on rank k.",
+          "Maximize weighted prefix coverage over the anchored opening sets. Every opening set has a translate containing zero. Use the cyclic construction when the maximizers form exactly one aperiodic orbit, its representative misses a client at rank k, and the completed order gives distinct translates for every proper prefix. Place the supporting opening for a missed client in its last p ranks and translate the order across clients.",
+          "Give each cyclic column secondary costs equal to one-based rank times a seeded positive integer slope. Compute the largest secondary total, peak, among the supporting openings. Increase each core rank difference by its weight times (peak + 1). After rank n−p add peak minus the column's supporting opening's secondary total. Only that supporting opening pays this final adjustment in the column. All supporting openings attain the same minimum cost.",
+          "When the cyclic construction does not apply, split the shuffled sites into base B and complement H, with first members a and b respectively. Assign the n clients in shuffled order to B, each B−a+v for v in H, and each B−i+b for i in B other than a. Place each assigned opening in its client's final p ranks. Order the complement using a shuffled ring on H together with a. Order the assigned set using a shuffled ring on B together with b, then reverse it. Traverse a ring missing one site from immediately after that site. For a block with an outside member, place that member first and shuffle the rest.",
+          "Start exchange costs at one-based rank. Add 5n²+1 after rank n−p in the columns assigned to B and B−a+b. Evaluate the resulting total cost T on each assigned opening. Set w[a]=0, w[v]=T(B−a+v)−T(B) for v in H, and w[i]=T(B−a+b)−T(B−i+b) for i in B other than a. In each column with first facility f, add w[f]−min(w) to every rank after the first.",
+          "Store the integer service costs in facility-row, client-column order and the feasible closure witness by binary variable name. The budget rule, rankings, weights and adjustments are synthetic choices. The optimization objective is the sum of the least open-facility costs for all unit-demand clients."
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "matrix_order",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of candidate facilities and number of clients. A setting of 100 reproduces the reference dimensions.",
+      "default": 50,
+      "minimum": 8,
+      "maximum": 400,
+      "adjustable": true
+    },
+    {
+      "name": "open_percent",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Opening budget as a percentage of facility count, rounded upward to a whole facility. At n=100 the default opens 10 facilities.",
+      "default": 10,
+      "minimum": 5,
+      "maximum": 40,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "5afba77ea3d5e77b980ab7253fbdc18ea37624a01f2d349a5bbb2ad54d8285d4",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/rmatr100-p10/5afba77ea3d5/config.json --generator library/milp/rmatr100-p10/5afba77ea3d5/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

@@ -1,0 +1,505 @@
+{
+  "generator_sha256": "712f4f7f81e4b7d9732a4b5c90ef1d801ad92c167e9866f933d2cb0a9bc10d41",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T05:37:59+00:00",
+  "title": "Quarterly physician scheduling for specialty groups",
+  "summary": "Daily assignments $x_{p,d,a}$ schedule eligible physicians for a specialty group over a quarter, honoring approved leave and fixed shifts. Staffing caps $M_{a,d}$ and same-day incompatibilities $I$ limit assignments. The schedule minimizes total penalty $z$ for staffing below $m_{a,d}$, workload differences beyond $\\delta_r$, conditional duty violations, consecutive daytime duty periods outside $[L_r,U_r]$ days, and monthly shift counts outside $[b^{\\mathrm{l}}_r,b^{\\mathrm{u}}_r]$.",
+  "formulation_summary": "Binary decisions assign eligible physicians to duties on dates when those duties exist, with approved leave and entered clinical shifts fixed. Hard staffing caps and same-day incompatibilities limit assignments. Auxiliary variables count workloads across services and identify consecutive days on daytime duty. The objective minimizes a weighted sum of staffing shortfalls, pairwise workload differences beyond tolerance, conditional-duty violations, missing or excess block days and monthly quota violations.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "cost"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "p",
+        "d",
+        "a"
+      ],
+      "type": "binary",
+      "description": "One if physician p holds assignment a on day d. Created only for legal triples in E. Both bounds are one for entered_assignments."
+    },
+    {
+      "name": "work",
+      "indices": [
+        "r",
+        "p",
+        "d"
+      ],
+      "type": "binary",
+      "description": "One if physician p holds any assignment counted by block rule r on day d. Created for every physician and day in that block rule."
+    },
+    {
+      "name": "load",
+      "indices": [
+        "r",
+        "p"
+      ],
+      "type": "continuous",
+      "description": "Weighted workload of physician p in comparison group G_r. Its lower bound is zero and its upper bound is the sum of the weights of all legal shifts counted for p by comparison r."
+    },
+    {
+      "name": "v",
+      "indices": [
+        "h",
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Relaxation for occurrence i of soft rule ID h. Its lower bound is zero. Its upper bound is the greater of zero and the largest signed deficit attainable over the variable bounds in any row sharing the occurrence. This calculation combines coefficients of the same variable and uses the fixed bounds on entered assignments."
+    },
+    {
+      "name": "cost",
+      "indices": [],
+      "type": "continuous",
+      "description": "Total penalty. Its lower bound is zero and its upper bound is the sum over soft occurrences of rule_penalties[h] times the upper bound of v[h,i]."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "coverage",
+      "indices": [
+        "a",
+        "d"
+      ],
+      "expression": "sum_{p: (p,d,a) in E} x[p,d,a] + V(coverage,a,d) >= minimum_staff[a,d] for every existing assignment date.",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "a",
+        "d"
+      ],
+      "expression": "sum_{p: (p,d,a) in E} x[p,d,a] <= maximum_staff[a,d] for every existing assignment date.",
+      "optional": false
+    },
+    {
+      "name": "compatibility",
+      "indices": [
+        "r",
+        "p",
+        "d"
+      ],
+      "expression": "x[p,d,a] + x[p,d,b] <= 1 for pair r = (a,b) on each listed day d for which both triples are in E.",
+      "optional": false
+    },
+    {
+      "name": "accounting",
+      "indices": [
+        "r",
+        "p"
+      ],
+      "expression": "load[r,p] = sum_{a in A_r, d in D_r: (p,d,a) in E} assignment_weights[r,a,d] * x[p,d,a] for p in G_r.",
+      "optional": false
+    },
+    {
+      "name": "equalization",
+      "indices": [
+        "r",
+        "p",
+        "q"
+      ],
+      "expression": "load[r,p] - load[r,q] <= equalization_tolerance[r] + V(equalization,r,p,q) for every ordered pair of distinct physicians p and q in G_r.",
+      "optional": false
+    },
+    {
+      "name": "conditional",
+      "indices": [
+        "r",
+        "p",
+        "d",
+        "j"
+      ],
+      "expression": "For clause j of conditional rule r at physician p and anchor day d, let C be the sum of its legal target decisions, K their number and B its branch activation. A require clause imposes C + V(conditional,r,p,d,j) >= B. A forbid clause imposes C <= K * (1 - B) + V(conditional,r,p,d,j). Rows apply when the trigger and target dates are in the horizon.",
+      "optional": false
+    },
+    {
+      "name": "membership_member",
+      "indices": [
+        "r",
+        "p",
+        "d",
+        "j"
+      ],
+      "expression": "work[r,p,d] >= x[p,d,a_j] for each assignment position j in block rule r with (p,d,a_j) in E, for each scoped physician and day.",
+      "optional": false
+    },
+    {
+      "name": "membership_any",
+      "indices": [
+        "r",
+        "p",
+        "d"
+      ],
+      "expression": "work[r,p,d] <= sum_{j: (p,d,a_j) in E} x[p,d,a_j] over the assignments of block rule r, for each scoped physician and day.",
+      "optional": false
+    },
+    {
+      "name": "continuity",
+      "indices": [
+        "r",
+        "p",
+        "d",
+        "k"
+      ],
+      "expression": "V(continuity,r,p,d) >= (L_r - k) * (sum_{t=d..d+k-1} work[r,p,t] - k + 1 - work[r,p,d-1] - work[r,p,d+k]) for 1 <= k < L_r with d through d+k-1 in the same contiguous block-rule segment. Read work immediately outside the segment as zero. All lengths at the same start share one relaxation.",
+      "optional": false
+    },
+    {
+      "name": "duration",
+      "indices": [
+        "r",
+        "p",
+        "d"
+      ],
+      "expression": "sum_{t=d-U_r..d} work[r,p,t] <= U_r + V(duration,r,p,d) for each window of U_r + 1 days wholly within a block-rule segment.",
+      "optional": false
+    },
+    {
+      "name": "quota",
+      "indices": [
+        "r",
+        "j"
+      ],
+      "expression": "Let N_r = sum_{a in A_r, d in D_r: (p,d,a) in E} x[p,d,a] for the physician p of numeric rule r. For j = 0, N_r + V(quota,r,0) >= lower_r. For j = 1, N_r - V(quota,r,1) <= upper_r.",
+      "optional": false
+    },
+    {
+      "name": "valuation",
+      "indices": [],
+      "expression": "cost = sum_{(h,i) in O} rule_penalties[h] * v[h,i].",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. The requested problem is physician scheduling. The supplied specification attributes quarterly hospitalist scheduling, the staffing pattern, workload comparisons and the penalty range to the hospitalist case. The generator uses synthetic personnel and calendars. Its specialty mappings, exact policy choices and penalty priorities are modeling assumptions. 2. 2. Set n = physician_count, an integer from 6 to 288 with default 36. Create physicians P with zero-based positions and labels Physician 1 through Physician n. Set S = max(1, floor(n/8)). Use the seed for all random draws. Uniformly shuffle the physicians and deal them round-robin to S services, then sort each team by physician position. Team sizes are floor(n/S) or ceil(n/S). The default gives four teams of nine. 3. 3. Use specialty, an integer from 0 to 2 with default 0, to name four clinical duties per service. In order, hospitalists use Day, Night, Admitting and Swing for 0. Radiology uses Daytime reading, Overnight reading, Procedures and Late reading for 1. Kidney specialists use Inpatient consults, Night call, Dialysis rounds and Clinic for 2. Number services s from zero and duty positions from zero to three. Assignment a = 4*s + j is duty j of service s. Append group-wide Vacation at a = 4*S, giving 4*S + 1 assignments. Dates D are the 91 consecutive days from April 1 through June 30, 2024, numbered from zero starting on Monday. 4. 4. Draw fte_percentage[p] independently and uniformly from 60, 80 and 100 for use in monthly quotas. Set eligible true for every physician's own duty zero and for Vacation. For each of the other three duties independently, choose a uniform subset of ceil(3*m/4) physicians without replacement from the team of size m. Only those physicians qualify for that duty. No physician qualifies for another team's clinical duties. 5. 5. In each month independently, draw one Monday uniformly from those whose following Friday is still in that month. Draw one physician uniformly from P and approve Vacation for that physician on all five weekdays. The same physician can be drawn in different months. Set assignment_exists true for Vacation on those 15 dates, for duties zero and one on all 91 dates, and for duties two and three on the 65 weekdays. The legal decision set E contains exactly the triples (p,d,a) with eligible[p,a] and assignment_exists[a,d] both true. 6. 6. For each existing assignment date, set minimum_staff to one for Vacation and duties zero and one, and to zero for duties two and three. Set maximum_staff to one, then raise it to two for duty zero on one uniformly chosen weekday per service per month. Both staffing values are zero on absent dates. These arrays supply the coverage and capacity bounds. List every unordered pair of distinct assignments in incompatible_pairs with all dates D. Compatibility rows use the dates on which a physician can hold both assignments. 7. 7. To draw entered clinical shifts, visit every service and day. Choose a physician uniformly from eligible team members for duty one and then for duty zero, excluding the physician on approved leave and anyone already chosen that day for the service. This gives 2*S*91 clinical records. Draw a uniform subset without replacement of size floor(entered_fraction * 2*S*91), where entered_fraction ranges from 0 to 0.6 with default 0.15. Combine this subset with all approved Vacation records in entered_assignments. Each listed assignment is fixed to one. 8. 8. Create five equalization_rules across services, in order counting duty positions {2}, {0}, {1}, {3} and {0,1}. For comparison r, A_r contains all clinical assignments of its listed kinds, D_r is the full quarter and G_r contains every physician eligible for at least one assignment in A_r. Set assignment_weights[r,a,d] to one when a is in A_r and exists on d, and zero otherwise. Set equalization_tolerance to 4, 6, 3, 4 and 4 respectively. The fifth comparison counts both daily duties on weekdays as well as weekends. 9. 9. Create two conditional_rules per service. For every overnight-qualified physician and every anchor day, an overnight assignment activates a clause forbidding all four service duties the next day. The final day's target lies outside the horizon and produces no row. For the second rule, choose one overnight-qualified team member uniformly and use all 13 Mondays as anchors. The first clause requires at least one of duties zero and one that Monday when off Vacation. The second forbids both when on Vacation. In each row, B is the trigger decision for a branch activated by assignment and one minus that decision for a branch activated by absence. A missing trigger decision has value zero. Target counts include only legal decisions. 10. 10. Create one block rule per service for every team member, with duty zero as its sole assignment a_j at position j = 0. All 91 days form one segment, with lower length L_r = 5 and upper length U_r = 7. The inferred boundary convention closes runs at both ends of the quarter. A maximal run shorter than five incurs one unit per missing day. Each eight-day window worked in full incurs one excess day. Create one numeric rule per physician per month, so there are 3*n rules. Its A_r contains all four duties of the physician's service and its D_r contains the dates of that month. Set lower_r = floor(12 * fte_percentage[p] / 100) and upper_r = ceil(15 * fte_percentage[p] / 100). 11. 11. Assign consecutive rule IDs h from zero. Coverage and capacity receive 2*a and 2*a+1, followed by the incompatibility pairs and the five comparisons. Then register each service's two conditional rules, its lower and upper block bounds, and the lower and upper bounds of each physician-month quota. rule_is_hard marks capacities and incompatibilities as hard. For soft rules, rule_penalties assigns 1000000 to coverage, 100000 to conditional clauses, 10000 to block and quota bounds, and 1000 to comparisons. O is the set of soft occurrences (h,i), numbered from zero within each rule. V(family,indices) denotes the corresponding v[h,i]. Each soft row has its own occurrence except that all continuity rows for one rule, physician and start day share one. The valuation row sums these occurrence penalties.",
+  "changes": [
+    "The specification groups block membership into one family. The built model names the per-assignment lower rows membership_member and the aggregate upper rows membership_any."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "z",
+    "variables": {
+      "x": {
+        "symbol": "x_{p,d,a}",
+        "domain": "x_{p,d,a} \\in \\{0,1\\},\\quad f_{p,d,a} \\le x_{p,d,a}",
+        "forall": "(p,d,a) \\in E"
+      },
+      "work": {
+        "symbol": "y_{r,p,d}",
+        "domain": "y_{r,p,d} \\in \\{0,1\\}",
+        "forall": "r \\in R^{\\mathrm{b}},\\ p \\in P^{\\mathrm{b}}_{r},\\ s \\in S_{r},\\ d \\in D^{\\mathrm{b}}_{r,s}"
+      },
+      "load": {
+        "symbol": "\\ell_{r,p}",
+        "domain": "0 \\le \\ell_{r,p} \\le \\sum_{(a,d) \\in A^{\\mathrm{e}}_{r} \\times D^{\\mathrm{e}}_{r}\\ \\text{with } (p,d,a) \\in E} w_{r,a,d}",
+        "forall": "r \\in R^{\\mathrm{e}},\\ p \\in G_{r}"
+      },
+      "v": {
+        "symbol": "v_{h,i}",
+        "domain": "0 \\le v_{h,i} \\le \\bar{v}_{h,i}",
+        "forall": "(h,i) \\in O"
+      },
+      "cost": {
+        "symbol": "z",
+        "domain": "0 \\le z \\le \\sum_{(h,i) \\in O} c_{h}\\bar{v}_{h,i}",
+        "forall": ""
+      }
+    },
+    "constraints": {
+      "coverage": {
+        "rows": [
+          "\\sum_{p\\,:\\,(p,d,a) \\in E} x_{p,d,a} + v_{\\omega^{\\mathrm{c}}_{a,d}} \\ge m_{a,d}"
+        ],
+        "forall": "(a,d) \\in F",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "\\sum_{p\\,:\\,(p,d,a) \\in E} x_{p,d,a} \\le M_{a,d}"
+        ],
+        "forall": "(a,d) \\in F",
+        "condition": ""
+      },
+      "compatibility": {
+        "rows": [
+          "x_{p,d,a} + x_{p,d,b} \\le 1"
+        ],
+        "forall": "r = (a,b) \\in I,\\ d \\in D^{\\mathrm{i}}_{r},\\ p\\ \\text{with } (p,d,a) \\in E,\\ (p,d,b) \\in E",
+        "condition": ""
+      },
+      "accounting": {
+        "rows": [
+          "\\ell_{r,p} = \\sum_{(a,d) \\in A^{\\mathrm{e}}_{r} \\times D^{\\mathrm{e}}_{r}\\ \\text{with } (p,d,a) \\in E} w_{r,a,d} x_{p,d,a}"
+        ],
+        "forall": "r \\in R^{\\mathrm{e}},\\ p \\in G_{r}",
+        "condition": ""
+      },
+      "equalization": {
+        "rows": [
+          "\\ell_{r,p} - \\ell_{r,q} \\le \\delta_{r} + v_{\\omega^{\\mathrm{e}}_{r,p,q}}"
+        ],
+        "forall": "r \\in R^{\\mathrm{e}},\\ (p,q) \\in G_{r} \\times G_{r}\\ \\text{with } p \\ne q",
+        "condition": ""
+      },
+      "conditional": {
+        "rows": [
+          "\\sum_{(t,a) \\in T_{r,p,d,j}} x_{p,t,a} + v_{\\omega^{\\mathrm{t}}_{r,p,d,j}} \\ge B_{r,p,d,j}",
+          "\\sum_{(t,a) \\in T_{r,p,d,j}} x_{p,t,a} \\le \\lvert T_{r,p,d,j} \\rvert (1-B_{r,p,d,j}) + v_{\\omega^{\\mathrm{t}}_{r,p,d,j}}"
+        ],
+        "forall": "(r,p,d,j) \\in C^{+}\\ \\text{for the first row},\\quad (r,p,d,j) \\in C^{-}\\ \\text{for the second row}",
+        "condition": "For a branch activated by assignment, $B_{r,p,d,j} = \\sum_{(t,a) \\in Q_{r,p,d,j}} x_{p,t,a}$. For a branch activated by absence, $B_{r,p,d,j} = 1 - \\sum_{(t,a) \\in Q_{r,p,d,j}} x_{p,t,a}$. The trigger set is empty when the trigger decision is missing."
+      },
+      "membership_member": {
+        "rows": [
+          "y_{r,p,d} \\ge x_{p,d,\\alpha_{r,j}}"
+        ],
+        "forall": "r \\in R^{\\mathrm{b}},\\ p \\in P^{\\mathrm{b}}_{r},\\ s \\in S_{r},\\ d \\in D^{\\mathrm{b}}_{r,s},\\ j \\in J_{r}\\ \\text{with } (p,d,\\alpha_{r,j}) \\in E",
+        "condition": ""
+      },
+      "membership_any": {
+        "rows": [
+          "y_{r,p,d} \\le \\sum_{j \\in J_{r}\\ \\text{with } (p,d,\\alpha_{r,j}) \\in E} x_{p,d,\\alpha_{r,j}}"
+        ],
+        "forall": "r \\in R^{\\mathrm{b}},\\ p \\in P^{\\mathrm{b}}_{r},\\ s \\in S_{r},\\ d \\in D^{\\mathrm{b}}_{r,s}",
+        "condition": ""
+      },
+      "continuity": {
+        "rows": [
+          "v_{\\omega^{\\mathrm{l}}_{r,p,d}} \\ge (L_{r}-k)\\left(\\sum_{t=d}^{d+k-1} y_{r,p,t} - k + 1 - y_{r,p,d-1} - y_{r,p,d+k}\\right)"
+        ],
+        "forall": "r \\in R^{\\mathrm{b}},\\ p \\in P^{\\mathrm{b}}_{r},\\ s \\in S_{r},\\ d \\in D^{\\mathrm{b}}_{r,s},\\ k \\in \\mathbb{Z}\\ \\text{with } 1 \\le k < L_{r},\\ d+k-1 \\in D^{\\mathrm{b}}_{r,s}",
+        "condition": "In a row for segment $s$, read $y_{r,p,t}=0$ when $t$ is immediately outside that segment."
+      },
+      "duration": {
+        "rows": [
+          "\\sum_{t=d-U_{r}}^{d} y_{r,p,t} \\le U_{r} + v_{\\omega^{\\mathrm{u}}_{r,p,d}}"
+        ],
+        "forall": "r \\in R^{\\mathrm{b}},\\ p \\in P^{\\mathrm{b}}_{r},\\ s \\in S_{r},\\ d \\in D^{\\mathrm{b}}_{r,s}\\ \\text{with } d-U_{r} \\in D^{\\mathrm{b}}_{r,s}",
+        "condition": ""
+      },
+      "quota": {
+        "rows": [
+          "\\sum_{(a,d) \\in A^{\\mathrm{n}}_{r} \\times D^{\\mathrm{n}}_{r}\\ \\text{with } (\\pi_{r},d,a) \\in E} x_{\\pi_{r},d,a} + v_{\\omega^{\\mathrm{n}}_{r,0}} \\ge b^{\\mathrm{l}}_{r}",
+          "\\sum_{(a,d) \\in A^{\\mathrm{n}}_{r} \\times D^{\\mathrm{n}}_{r}\\ \\text{with } (\\pi_{r},d,a) \\in E} x_{\\pi_{r},d,a} - v_{\\omega^{\\mathrm{n}}_{r,1}} \\le b^{\\mathrm{u}}_{r}"
+        ],
+        "forall": "r \\in R^{\\mathrm{n}}",
+        "condition": ""
+      },
+      "valuation": {
+        "rows": [
+          "z = \\sum_{(h,i) \\in O} c_{h} v_{h,i}"
+        ],
+        "forall": "",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "f_{p,d,a}",
+        "meaning": "Indicator that the physician, date and assignment triple is entered",
+        "field": "entered_assignments"
+      },
+      {
+        "symbol": "E",
+        "meaning": "Legal triples formed from physician eligibility and assignment existence on the date",
+        "field": ""
+      },
+      {
+        "symbol": "R^{\\mathrm{b}}",
+        "meaning": "Block rules",
+        "field": "block_rules"
+      },
+      {
+        "symbol": "P^{\\mathrm{b}}_{r}",
+        "meaning": "Physicians covered by the block rule",
+        "field": "block_rules"
+      },
+      {
+        "symbol": "S_{r}",
+        "meaning": "Indices of the block rule's contiguous date segments",
+        "field": "block_rules"
+      },
+      {
+        "symbol": "D^{\\mathrm{b}}_{r,s}",
+        "meaning": "Dates in the block-rule segment",
+        "field": "block_rules"
+      },
+      {
+        "symbol": "A^{\\mathrm{e}}_{r}",
+        "meaning": "Assignments counted by the workload comparison",
+        "field": "equalization_rules"
+      },
+      {
+        "symbol": "D^{\\mathrm{e}}_{r}",
+        "meaning": "Dates counted by the workload comparison",
+        "field": "equalization_rules"
+      },
+      {
+        "symbol": "w_{r,a,d}",
+        "meaning": "Workload weight for the comparison, assignment and date",
+        "field": "assignment_weights"
+      },
+      {
+        "symbol": "R^{\\mathrm{e}}",
+        "meaning": "Workload comparison rules",
+        "field": "equalization_rules"
+      },
+      {
+        "symbol": "G_{r}",
+        "meaning": "Physicians in the workload comparison group",
+        "field": "equalization_rules"
+      },
+      {
+        "symbol": "\\bar{v}_{h,i}",
+        "meaning": "Greater of zero and the largest signed deficit of any unrelaxed row sharing the occurrence, maximized over variable bounds after combining coefficients of each variable and fixing entered assignments",
+        "field": ""
+      },
+      {
+        "symbol": "O",
+        "meaning": "Rule ID and occurrence index pairs generated from soft rules, numbered from zero within each rule and shared across continuity lengths at the same physician and start date",
+        "field": ""
+      },
+      {
+        "symbol": "c_{h}",
+        "meaning": "Penalty per unit of relaxation for the rule",
+        "field": "rule_penalties"
+      },
+      {
+        "symbol": "\\omega^{\\mathrm{c}}_{a,d}",
+        "meaning": "Rule ID and occurrence index pair generated for the coverage row",
+        "field": ""
+      },
+      {
+        "symbol": "m_{a,d}",
+        "meaning": "Minimum staffing for the assignment and date",
+        "field": "minimum_staff"
+      },
+      {
+        "symbol": "F",
+        "meaning": "Assignment and date pairs on which the assignment exists",
+        "field": "assignment_exists"
+      },
+      {
+        "symbol": "M_{a,d}",
+        "meaning": "Maximum staffing for the assignment and date",
+        "field": "maximum_staff"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Listed incompatible assignment pairs",
+        "field": "incompatible_pairs"
+      },
+      {
+        "symbol": "D^{\\mathrm{i}}_{r}",
+        "meaning": "Dates listed for the incompatible pair",
+        "field": "incompatible_pairs"
+      },
+      {
+        "symbol": "\\delta_{r}",
+        "meaning": "Workload difference tolerance",
+        "field": "equalization_tolerance"
+      },
+      {
+        "symbol": "\\omega^{\\mathrm{e}}_{r,p,q}",
+        "meaning": "Rule ID and occurrence index pair generated for the comparison and ordered physician pair",
+        "field": ""
+      },
+      {
+        "symbol": "T_{r,p,d,j}",
+        "meaning": "Target date and assignment pairs from the conditional clause that are legal for the physician",
+        "field": ""
+      },
+      {
+        "symbol": "\\omega^{\\mathrm{t}}_{r,p,d,j}",
+        "meaning": "Rule ID and occurrence index pair generated for the conditional clause at the physician and anchor date",
+        "field": ""
+      },
+      {
+        "symbol": "B_{r,p,d,j}",
+        "meaning": "Branch activation expression derived from the conditional clause and its trigger decision",
+        "field": ""
+      },
+      {
+        "symbol": "C^{+}",
+        "meaning": "Require-clause indices from conditional rules with a scoped physician and anchor date and with trigger and target dates in the horizon",
+        "field": ""
+      },
+      {
+        "symbol": "C^{-}",
+        "meaning": "Forbid-clause indices from conditional rules with a scoped physician and anchor date and with trigger and target dates in the horizon",
+        "field": ""
+      },
+      {
+        "symbol": "Q_{r,p,d,j}",
+        "meaning": "Singleton containing the conditional clause's trigger date and assignment if legal for the physician, otherwise the empty set",
+        "field": ""
+      },
+      {
+        "symbol": "\\alpha_{r,j}",
+        "meaning": "Assignment at the specified position of the block rule",
+        "field": "block_rules"
+      },
+      {
+        "symbol": "J_{r}",
+        "meaning": "Assignment positions in the block rule",
+        "field": "block_rules"
+      },
+      {
+        "symbol": "\\omega^{\\mathrm{l}}_{r,p,d}",
+        "meaning": "Rule ID and occurrence index pair generated for all continuity rows sharing the block rule, physician and start date",
+        "field": ""
+      },
+      {
+        "symbol": "L_{r}",
+        "meaning": "Minimum block length in days",
+        "field": "block_rules"
+      },
+      {
+        "symbol": "U_{r}",
+        "meaning": "Maximum block length in days",
+        "field": "block_rules"
+      },
+      {
+        "symbol": "\\omega^{\\mathrm{u}}_{r,p,d}",
+        "meaning": "Rule ID and occurrence index pair generated for the duration window ending on the date",
+        "field": ""
+      },
+      {
+        "symbol": "A^{\\mathrm{n}}_{r}",
+        "meaning": "Assignments counted by the quota rule",
+        "field": "numeric_rules"
+      },
+      {
+        "symbol": "D^{\\mathrm{n}}_{r}",
+        "meaning": "Dates counted by the quota rule",
+        "field": "numeric_rules"
+      },
+      {
+        "symbol": "\\pi_{r}",
+        "meaning": "Physician covered by the quota rule",
+        "field": "numeric_rules"
+      },
+      {
+        "symbol": "\\omega^{\\mathrm{n}}_{r,j}",
+        "meaning": "Rule ID and occurrence index pair generated for quota bound zero for the minimum or one for the maximum",
+        "field": ""
+      },
+      {
+        "symbol": "b^{\\mathrm{l}}_{r}",
+        "meaning": "Minimum assignment count for the quota rule",
+        "field": "numeric_rules"
+      },
+      {
+        "symbol": "b^{\\mathrm{u}}_{r}",
+        "meaning": "Maximum assignment count for the quota rule",
+        "field": "numeric_rules"
+      },
+      {
+        "symbol": "R^{\\mathrm{n}}",
+        "meaning": "Numeric quota rules",
+        "field": "numeric_rules"
+      }
+    ]
+  }
+}

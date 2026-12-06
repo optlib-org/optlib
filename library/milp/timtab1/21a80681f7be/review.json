@@ -1,0 +1,94 @@
+{
+  "semantic_checks": [
+    "The model minimizes total passenger and vehicle waiting cost. L0093–L0097 charge through passengers and vehicle time on stops, L0168–L0169 charge transfer volume on changes, and L0170–L0174 divide the incoming vehicle value among its compatible continuations. L0302–L0303 retain the cost of fixed activities.",
+    "Every positive-span activity has one bounded continuous duration indexed by its original activity ID. Every chord has one bounded integer winding, including chords whose winding bounds coincide. All model rows and objective terms are linear.",
+    "L0266–L0275 use the seed for a local generator and read both profile parameters. The line-pair count determines services and connection sample size. The connection margin changes the upper bound of every third sampled transfer. Model construction uses no randomness.",
+    "L0044–L0047 implement the specified passenger-volume mixture. L0108–L0115 sample running times, dwell templates, group phases and train types. L0122–L0126 reuse the corresponding branch times and shift sisters by 30 minutes. The specification calls for an hourly repeating timetable with no seasonal sampling."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Preserve fixed durations and their offsets through contraction.",
+      "executable_code": "L0192–L0194 insert both signed directions of each fixed arc. L0197–L0211 traverse roots in event-ID order, propagate `phase = (offset[i] + step) % period` and check previously reached events. L0212 computes `offset[arc['head']] - offset[arc['tail']]`.",
+      "reason": "Each fixed component has a consistent phase for every original event relative to its smallest event ID. This preserves fixed runs, minor stops and synchronization, including fixed arcs that close a cycle."
+    },
+    {
+      "requirement": "Enforce periodicity on a complete fundamental-cycle basis with the specified winding bounds.",
+      "executable_code": "L0216–L0224 select forest edges in `(upper[a] - lower[a], a)` order. L0242–L0252 start each cycle with `(a, 1)` and append the signed head-to-tail forest path. L0294 bounds each duration. L0297–L0301 compute signed extrema and enforce `pyscipopt.quicksum(s * x[a] for a, s in cycle) == period * p + delta`.",
+      "reason": "Subtracting `delta` gives the required signed sum of offset-adjusted durations. Negative coefficients use the upper activity bound for the minimum and the lower bound for the maximum. Ceiling and floor give the inclusive integer winding bounds. Parallel chords and contracted self-loops each retain their own equation."
+    },
+    {
+      "requirement": "Enforce passenger connections, compatible terminal continuations and shared-track separation.",
+      "executable_code": "L0157–L0169 sample distinct ordered transfers at H and apply walking and priority bounds. L0171–L0174 generate every terminal and train-type match with bounds `[5, 5 + period - 1]`. L0132–L0138 impose synchronization and entry headways. L0139–L0144 cover every eastbound–westbound pair on the single track.",
+      "reason": "The generated sisters have equal fixed intermediate timings on the five-track stretch, so entry separation persists through it. Both directions on the single track use `minutes[0]`, making `period - 2 * minutes[0]` the specified clearance upper bound."
+    },
+    {
+      "requirement": "Create the correct initial and final trip events and preserve periodic boundary conditions.",
+      "executable_code": "L0079–L0097 create a departure at position zero, both events at each interior stop, and an arrival at the final position. L0088 links each departure to the next arrival. L0173 links final arrivals to eligible initial departures. L0313–L0316 initialize forest-root phases to zero and reconstruct original phases modulo the period.",
+      "reason": "Each terminal participates through its supplied activities. Root zero selects a phase origin for decoding. A trip's initial departure and final arrival have no separate absolute-time or terminal-zero constraint. Each decoded phase represents an event recurring every 60 minutes."
+    },
+    {
+      "requirement": "Translate between timetable decisions and model variables.",
+      "executable_code": "L0310–L0317 restore fixed durations from their lower bounds, read free durations and integrate signed `duration[a] - shift[a]` along the forest. L0147–L0152, L0256–L0262 and L0322–L0326 recover durations from event times and compute chord windings.",
+      "reason": "Every generated span is strictly below the period, so a feasible phase difference has a unique duration in its interval. The chord equations extend the decoded forest phases consistently to every activity."
+    }
+  ],
+  "counterexamples": [
+    "Attempted to assign a 3-minute headway on the synchronized trunk. The [30,30] synchronization contracts its endpoints with offset difference congruent to 30. The remaining headway self-loop requires its duration to be congruent to 30, and [3,57] admits only 30.",
+    "Checked clearance across the period boundary with a 6-minute single-track run. A westbound entry 49 minutes after the eastbound exit would clear one minute after the next eastbound entry. L0143 permits at most 48 minutes, exactly the boundary at which the occupations can touch."
+  ],
+  "assumptions": [
+    "The task permits synthetic geography, traffic volumes, train values and reference phases. The specification supplies the corridor recipe, priority-transfer rule and continuation cost sharing.",
+    "The minimum-span forest is the specified deterministic basis choice. The benchmark report describes weighted UV for timtab1. Both yield fundamental cycles that enforce periodic timetable consistency."
+  ],
+  "notes": "Reference phases construct activity data and the witness. L0289–L0303 leave the optimizer free to choose other feasible durations. Track capacity is represented by the specified pairwise timing intervals. The task has no passenger-flow balance, vehicle-assignment indicator or big-M constraint.",
+  "source_alignment": "The supplied excerpts of the 2003 benchmark report, Sections 1–3 and Tables 1–2, support the waiting-cost categories, compatible cross-line turnovers, fixed-arc contraction and integer cycle formulation. The supplied 2004 report, Sections 2 and 3.1, supports the modular duration formula, cycle periodicity, headways and opposing-track clearance. The default recipe produces 44 extensible stops, ten synchronized pairs, 55 changes and 38 turnovers, matching Table 1. The geography and individual weights are documented synthetic inputs.",
+  "harness_checked_notes": [
+    "L0276–L0285 check planted duration bounds and exact divisibility of each signed cycle sum before storing the winding witness.",
+    "This was a static semantic review. Harness execution, MPS roundtrip, measured model size and default time to a SCIP incumbent were not independently verified."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The cyclic railway timetabling problem assigns one phase per event in a common period, respects every activity interval, safety separation, opposing single-track conflict and designated half-period synchronization, and minimizes total weighted passenger and vehicle waiting time.",
+    "checks": [
+      {
+        "requirement": "Build the railway events and activities from the line plan.",
+        "executable_code": "L0104–L0126 build station and track sequences for each service. L0074–L0097 reverse the sequence for the return direction, link each departure to the next arrival with an interval fixed to the track running time, and link each intermediate arrival to its departure with a dwell interval. L0050–L0067 record the line, stop, station and event kind, and append the bounds and cost at the same index as the activity.",
+        "verdict": "Pass. The model uses activities between identified railway events, with a common period of 60 from L0268."
+      },
+      {
+        "requirement": "Generate designated passenger changes and compatible vehicle turnovers.",
+        "executable_code": "L0157–L0169 select ordered line pairs from different services and connect their hub arrival and departure. The lower bound is the hub walking time. The upper bound is walking time plus 59, tightened for every third selected connection to at most its reference wait plus the margin. L0170–L0174 enumerate every destination line whose origin equals the source terminal and whose train type matches, connecting final arrival to starting departure. At the default size, these loops produce 55 changes and 38 turnovers.",
+        "verdict": "Pass. The selected changes define the synthetic passenger connections. Every selected connection and every eligible turnover enters the activity graph. The published counts are reference-case quantities."
+      },
+      {
+        "requirement": "Enforce same-direction headways and exact half-period synchronization on the shared service.",
+        "executable_code": "L0127–L0138 handle both directions of each paired group. The synchronized departures have duration fixed to 30, so the gap to the next occurrence is also 30. Each headway interval is [3,57], which requires at least three minutes in both cyclic directions. The loop emits one headway arc at the single-track entrance and one at the entrance to the five-track common stretch. L0083–L0097 and L0110–L0126 give the paired trains identical fixed runs and identical fixed intermediate dwells on that stretch, preserving their entry separation throughout.",
+        "verdict": "Pass. One headway arc covers the five consecutive common tracks as specified by the preprocessing rule."
+      },
+      {
+        "requirement": "Prevent every pair of opposing trains from occupying a single track simultaneously, including across the period boundary.",
+        "executable_code": "L0139–L0144 take the full product of eastbound and westbound users of each generated single track. For fixed traversal time r, the cyclic gap g from eastbound exit to westbound entry must lie in [0,60−2r]. The gap from westbound exit to the next eastbound entry is then 60−2r−g. Both gaps are nonnegative exactly when the traversals do not overlap. L0108–L0109 give r between 3 and 8.",
+        "verdict": "Pass. The bound admits either traversal touching the end of the other and excludes overlap in either direction."
+      },
+      {
+        "requirement": "Enforce all activity intervals and recover one periodic timetable consistent with every duration.",
+        "executable_code": "L0190–L0212 propagate signed offsets modulo 60 on every fixed-duration arc and check consistency on revisits. L0216–L0253 put every remaining arc either in a spanning forest or in a fundamental cycle as its defining chord, including chords whose endpoints contracted together. L0294–L0301 bound each free duration and require the signed sum of duration minus endpoint-offset difference on each cycle to equal 60 times an integer. L0310–L0317 integrate those differences along the forest and restore the offsets modulo 60.",
+        "verdict": "Pass. The forest determines event phases up to a time origin per connected component, and every chord agrees with those phases. All generated intervals have width below 60, so each admitted duration is uniquely the lower bound plus the required residue."
+      },
+      {
+        "requirement": "Verify the derived winding bounds and any logical linearizations.",
+        "executable_code": "L0297–L0300 compute the minimum signed cycle sum using lower bounds for positive terms and negated upper bounds for negative terms. They reverse those choices for the maximum, subtract the same signed offset from both, divide by 60, and round inward to integer winding bounds. L0294–L0303 contain continuous durations, integer windings and linear expressions only.",
+        "verdict": "Pass. Every winding compatible with the activity bounds lies within the computed integer interval. There are no binary products or logical auxiliary variables requiring a truth-table check."
+      },
+      {
+        "requirement": "Minimize the full weighted duration sum and retain a genuine scheduling decision.",
+        "executable_code": "L0093–L0097 add through-passenger and vehicle costs on stops. L0168–L0174 assign passenger volume to changes and a vehicle cost share to each turnover. Other activities use the zero default in L0056. L0302–L0303 minimize the sum of cost times duration over all free arcs plus the exact cost of all fixed arcs. For seed 2, line_pairs=2 and connection_margin=59, moving events 4 and 5 from phases 36 and 43 to 37 and 44 preserves their connecting run. The affected stop durations change from 4 to 5 and from 3 to 2, and two transfer waits fall from 33 to 32 and from 7 to 6. All four remain within bounds. The objective changes by 2001−1650−711−250 = −610.",
+        "verdict": "Pass. Two feasible timetables on the same instance have different costs. A single fixed timetable cannot solve every instance either, since the required first running time is 7 for seed 2 and 5 for seed 0 at the same size."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

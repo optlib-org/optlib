@@ -1,0 +1,126 @@
+{
+  "problem": {
+    "title": "Phasor measurement unit placement as a minimum dominating set QUBO (Jones et al.)",
+    "description": "A phasor measurement unit (PMU) observes the bus it is placed on and every adjacent bus. With the buses of a power grid as the nodes and its branches as the edges of a graph G = (V, E), the simplest variant of optimal PMU placement for full observability is the minimum dominating set: minimize sum_i x_i subject to A x >= b, where A is the adjacency matrix plus the identity and b the all-ones vector (Jones, Kapit, Chang, Biagioni, Vaidhynathan, Graf and Jones, On the computational viability of quantum optimization for PMU placement, 2020, Section III, (6)-(7)). For the QUBO they write each constraint with a nonnegative integer surplus y_i, which never needs to exceed d_i + 1 - b_i (d_i the degree of bus i), expand y_i in binary ancilla bits y_i = sum_mu 2^mu y_i,mu (9), and minimize H = sum_i x_i + sum_i alpha_i (sum_j A_ij x_j - b_i - sum_mu 2^mu y_i,mu)^2 ((8), (10), (11)) with penalty strength alpha_i = 2 for all i. The model uses the binary variables alone, with no other variables and no constraints, every penalty in the objective. As the QP contract requires, the quadratic objective is set with set_nonlinear_objective; the objective variable and the epigraph row that this recipe adds only carry the objective, which the harness reads back as the quadratic form in the binaries, and are not variables or constraints of the QUBO. Data: Their instances: the IEEE 9, 14, 24, 30, 39, 57, 118 and 300-bus test systems (Table I: 9 buses and 9 branches up to 300 buses and 409 branches), with domination numbers 3, 4, 7, 10, 13, 17 and 32 found up to 118 buses (Table II); larger instances from synthetic transmission grid topologies of the same sparsity (average degree about 2.5 to 3), with hundreds to a few thousand buses; all coefficients are small integers.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://arxiv.org/pdf/2001.04489"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Minimum dominating set QUBO",
+    "title": "Phasor measurement unit placement for full power-grid observability",
+    "formulation_summary": "A PMU observes its own bus and every bus joined to it by a branch. Let N[i] contain bus i and its distinct neighbors, d_i = |N[i]| − 1, and c_i = ∑_{j∈N[i]} x_j. The objective charges one unit per PMU and uses a squared residual at each bus to encode c_i ≥ 1. For fixed placements, minimizing over the surplus bits gives exactly the PMU count plus twice the number of unobserved buses. Installing a PMU at an unobserved bus costs one and removes at least two units of penalty after the bits are updated. Thus every optimum observes every bus, and its objective equals the domination number.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i"
+        ],
+        "type": "binary",
+        "description": "For 0 ≤ i < num_buses, x_i equals 1 exactly when bus i has a PMU."
+      },
+      {
+        "name": "z",
+        "indices": [
+          "i",
+          "mu"
+        ],
+        "type": "binary",
+        "description": "For 0 ≤ mu < k_i, z_i_mu is the surplus bit of weight 2^mu at bus i, where k_i = ceil(log2(d_i + 1)). At zero penalty these bits encode c_i − 1, the number of observing PMUs beyond the first."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "H(x,z) = ∑_i x_i + 2 ∑_i (∑_{j∈N[i]} x_j − 1 − ∑_{mu=0}^{k_i−1} 2^mu z_i_mu)^2."
+    },
+    "constraints": [],
+    "data_schema": {
+      "num_buses": "Integer number of buses. Bus identifiers run from 0 through num_buses − 1.",
+      "branches": "List indexed by branch. Each entry [i, j] names two bus endpoints of one undirected grid branch. Generated pairs have i < j, are distinct, and are sorted lexicographically.",
+      "bus_locations": "List indexed by bus. Each entry contains its east and north coordinates in kilometres in the synthetic region. The branch list determines electrical adjacency.",
+      "feasibility_witness": "Flat mapping from every x_i and z_i_mu variable name to its binary value for the fully observed reference placement.",
+      "solution_fields": {
+        "pmu_placed": "List of placement bits in bus order. Entry i is the value of x_i.",
+        "surplus_bits": "List in bus order. Entry i lists the k_i values of z_i_mu in increasing bit position, least significant first. Both solution mappings copy the placement and surplus bits by index so that even a positive-penalty assignment retains its exact energy."
+      }
+    },
+    "parameter_schema": [
+      {
+        "name": "num_buses",
+        "type": "integer",
+        "default": 300,
+        "minimum": 3,
+        "maximum": 2400,
+        "role": "size",
+        "description": "Number of substations represented as buses in the generated transmission region. The default matches the bus count of the largest reported IEEE case."
+      }
+    ],
+    "data_recipe": [
+      "1. Create n buses numbered 0 through n − 1 in identifier order. [parameter: num_buses]",
+      "2. Lay out the buses in row-major order over a region of width ceil(sqrt(n)) sites. Space consecutive rows and columns 25 km apart, with a 55 km gap after every fourth row or column to separate districts. Independently displace each bus east and north by uniform draws on [−8, 8] km using the supplied seed. Store the resulting locations. [assumed: groups of nearby substations separated by longer interdistrict corridors provide a geographic basis for line construction]",
+      "3. Form candidate transmission corridors between occupied sites whose row and column indices each differ by at most one. Order the distinct pairs by Euclidean endpoint distance, breaking ties by endpoint identifiers. Apply Kruskal's minimum spanning tree rule in this order to connect all buses. Horizontal and vertical neighbors already connect the occupied region, including its partial last row. [assumed: a connected backbone using short local corridors approximates the cost of building transmission lines]",
+      "4. Set the branch target to the smaller of the candidate count and floor(409n/300 + 0.5). Retain the backbone and add the shortest remaining candidate corridors until the target is reached. The target is at least n − 1 throughout the declared range. [fitted: Table I reports 409 branches for 300 buses, giving mean degree 2.727 and matching the requested sparsity for larger grids]",
+      "5. Record each retained corridor as one undirected branch between its endpoint buses. Derive each closed neighborhood from these branches and include the bus itself exactly once. [source: \"a power grid may be modeled as an undirected graph where buses in the system are assigned to graph nodes and branches are assigned to graph edges.\" https://arxiv.org/pdf/2001.04489]",
+      "6. Construct the witness by placing a PMU on every bus and writing d_i in binary in the k_i surplus positions at bus i. Every bus then has c_i = d_i + 1, so every residual is zero and the witness objective is n. [assumed: full instrumentation gives a directly checkable reference placement for any generated topology]"
+    ],
+    "boundary_conditions": [
+      "Observation extends one branch from each installed PMU. An observed bus with x_i = 0 does not relay observation to its neighbors.",
+      "For an isolated bus, d_i = 0, k_i = 0, and its penalty is 2(x_i − 1)^2. An empty surplus-bit list represents zero.",
+      "All bit patterns are admissible. If a bit pattern encodes a surplus greater than d_i, its residual is nonzero for every placement.",
+      "Placement is static. There are no initial or terminal states, time transitions, or conserved flows."
+    ],
+    "assumptions": {
+      "source_supported": "Section III, equations (6)–(11), gives unit installation cost, closed-neighborhood coverage, and binary expansion of each nonnegative surplus. Section V sets every logical penalty strength to 2 for the AQA benchmark. Its chain strength applies to the physical embedding only.",
+      "user_specified": "Use an unconstrained binary model, return both placement and surplus bits, and allow synthetic transmission topologies. Set the complete objective once with set_nonlinear_objective. Its objective carrier and epigraph row are harness implementation details.",
+      "synthetic_data": "Bus locations and branch endpoints are generated. The distance-based backbone and additional local branches produce connected, sparsely meshed grids at the specified bus count.",
+      "inferred_model": "Use the minimum bit count that represents the inclusive surplus range 0 through d_i. Section III prints ceil(log2(d_i)) after substituting b_i = 1. At degree 2, for example, that gives one bit although two are needed to encode surplus 2. Using ceil(log2(d_i + 1)) preserves the stated surplus meaning for every placement, including at power-of-two degrees."
+    },
+    "evidence_links": [
+      "https://arxiv.org/pdf/2001.04489"
+    ],
+    "limitations": [
+      "The supplied benchmark tables give aggregate counts and solution results. The synthetic grids do not reproduce the IEEE branch lists, and the reported domination numbers are not targets for them.",
+      "The inclusive surplus encoding can produce different ancilla and interaction counts from Table I.",
+      "The 300-bus default targets a nontrivial solve at a documented benchmark scale. Its runtime has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_buses",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of substations represented as buses in the generated transmission region. The default matches the bus count of the largest reported IEEE case.",
+      "default": 300,
+      "minimum": 3,
+      "maximum": 2400,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "169d8c7f752c29677e165141cf5ce9a2ae45a4bd5099c131e5cc3a855122f32f",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/qubo/pmu-placement-dominating-set-qubo/169d8c7f752c/config.json --generator library/qubo/pmu-placement-dominating-set-qubo/169d8c7f752c/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

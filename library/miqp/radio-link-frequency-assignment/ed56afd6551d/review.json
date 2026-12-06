@@ -1,0 +1,91 @@
+{
+  "semantic_checks": [
+    "Every feasible binary row selects exactly one representative frequency. Its unique reverse-link partner completes the duplex assignment. Conversely, every legal duplex assignment selects one available column in that row.",
+    "Original directed-link IDs determine which frequencies a rule compares. Gaps in the IDs do not affect indexing. Reversing the order of a rule's endpoints preserves its absolute difference and objective contribution.",
+    "The model minimizes the total weight of failed records. A strict separation fails at the threshold, and a weighted equality fails exactly when the distance differs from its threshold. The magnitude of a violation does not multiply its cost.",
+    "Each decision has finite binary bounds. On feasible assignments the objective lies between zero and the sum of the interference costs. The static problem has no initial or terminal state, flow balance, capacity, or big-M condition."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Select at least one and at most one allowed frequency per group, including the first and last groups.",
+      "executable_code": "L0183: for g, (rep, rev) in enumerate(data['assignment_groups']):\nL0188: choices = [model.addVar(name=_name(g, a), vtype='B', lb=0, ub=1) for a in range(len(domains[i]))]\nL0189: model.addCons(quicksum(choices) == 1, name=f'assign_{g}')",
+      "reason": "The loop covers every group and every entry of its representative domain. The equality enforces both cardinality bounds, and the binary domain excludes fractional selections."
+    },
+    {
+      "requirement": "Both directed frequencies must belong to their own domains, and their absolute difference must be exactly 238.",
+      "executable_code": "L0106: separation = 238\nL0163: 'duplex_separations': [separation for _ in kept],\nL0048: available = set(reverse_domain)\nL0051: partner, = [v for v in (f - separation, f + separation) if v in available]\nL0052: matches.append(partner)\nL0186: frequencies[i] = domains[i]\nL0187: frequencies[j] = _partners(domains[i], domains[j], data['duplex_separations'][g])",
+      "reason": "Each column represents a legal pair, enforcing both the lower and upper separation bounds. For example, selecting 254 in the first catalog row assigns 16 to its reverse link. Matching by sorted index would give the wrong frequency here."
+    },
+    {
+      "requirement": "Charge each failed inter-group record once at its original directed endpoints, accumulating distinct records on the same product.",
+      "executable_code": "L0175: return distance <= deviation if operator == '>' else distance != deviation\nL0194: for r, (left, right) in enumerate(data['constraint_endpoints']):\nL0195: i, j = str(left), str(right)\nL0196: if start[i] > start[j]:\nL0197: i, j = j, i\nL0206: for a, f in enumerate(frequencies[i]):\nL0207: row = quadratic[start[i] + a]\nL0208: for k, h in enumerate(frequencies[j], start[j]):\nL0209: if _failed(abs(f - h), operator, deviation):\nL0210: row[k] = row.get(k, 0) + cost",
+      "reason": "L0198–L0200 read the operator, deviation, and cost at the same record index. Ordering by group offset preserves endpoint identity. Exactly one product for the two groups is active, and its coefficient sums the weights of all records those choices fail."
+    },
+    {
+      "requirement": "Score a within-group rule using the single selected column and minimize the combined cost.",
+      "executable_code": "L0185: start[i] = start[j] = len(variables)\nL0201: if start[i] == start[j]:\nL0202: for a, (f, h) in enumerate(zip(frequencies[i], frequencies[j])):\nL0203: if _failed(abs(f - h), operator, deviation):\nL0204: linear[start[i] + a] += cost\nL0212: unary = quicksum(w * variables[k] for k, w in enumerate(linear) if w)\nL0213: pairwise = quicksum(w * variables[k] * variables[m] for k, row in enumerate(quadratic) for m, w in row.items())\nL0214: set_nonlinear_objective(model, unary + pairwise, 'minimize')",
+      "reason": "Both endpoint arrays use representative-choice order. Zipping them evaluates the jointly determined frequencies for each possible selection. The selected column incurs exactly its unary cost."
+    },
+    {
+      "requirement": "Represent the solution solely by frequency_selected in group and representative-domain order.",
+      "executable_code": "L0222: selected.append([int(values[_name(g, a)] > 0.5) for a in choices])\nL0223: return {'frequency_selected': selected}\nL0230: values[_name(g, a)] = solution['frequency_selected'][g][a]",
+      "reason": "Both mappings iterate the same groups and domain lengths as variable creation. They recover every binary decision on an integral solution."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic data and weighted equality records. The generator emits strict greater-than records, and the model supports both permitted operators.",
+    "The frequency catalog, relay layout, service classes, and individual weighted records are documented synthetic inputs. The formulation uses the supplied endpoint records and costs directly.",
+    "Unique duplex matching supports eliminating the reverse decision. A within-group cost is consequently a function of one choice."
+  ],
+  "notes": "The planted assignment imposes no preassignment in build_model. Relay sites and service classes determine generated records and weights. The specification gives them no separate decision constraint.",
+  "source_alignment": "The supplied Cabon et al. excerpts give the strict interference comparison, hard duplex equality, and MAX weighted-violation criterion. The FAP excerpt supports unique reverse matching. QPLIB reports 640 binaries, 16 linear constraints, and an indefinite quadratic minimization objective. The published optimum of 159 and the 64,032 quadratic terms describe the original benchmark. The supplied excerpts do not establish the synthetic catalog entries as original CELAR frequencies.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Witness validation, reproducibility, QPS roundtrip, runtime, and solver results were not independently executed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The CELAR minimum-interference radio link frequency assignment problem selects one frequency per directed link from its domain, enforces a separation of exactly 238 within each duplex pair, and minimizes the total weight of failed pairwise frequency rules.",
+    "checks": [
+      {
+        "requirement": "Each assignment group must represent two opposite directions of the same connection, with exactly one reverse frequency for every representative choice.",
+        "executable_code": "L0105–L0114 and L0119–L0130 pair links 2t+1 and 2t+2, give them reversed site endpoints, and assign both the same 40-value domain. In each catalog row, entries 11–20 equal entries 1–10 plus 238, and entries 31–40 equal entries 21–30 plus 238. Each value has exactly one neighbor at absolute distance 238. L0047–L0053 computes that neighbor for each representative value, preserving choice order.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "The domain generation rule calls for reusing CELAR frequency domains.",
+        "executable_code": "L0013–L0022 define two fixed 40-value domains with 48 distinct values in their union. L0120 and L0127–L0128 select a row by circuit parity and copy it to both links. The seed changes the planted assignment while preserving the catalog values. The supplied source excerpts give the 48-frequency limit and describe unique matching, but do not enumerate the original domain rows.",
+        "verdict": "The cardinality and matching properties are verified. Exact catalog identity is unverified. No specific domain-value discrepancy is established."
+      },
+      {
+        "requirement": "Generate an undirected constraint graph with interconnected cliques and extract a connected, nearly equal-sized part by simulated annealing on the weight of removed constraints.",
+        "executable_code": "L0134–L0147 consider every pair of circuits in the same or adjacent four-circuit blocks and all four directed-link endpoint combinations. They randomly omit interference edges while preserving the representative-to-representative edge between consecutive circuits. Together with the hard duplex pairs, those preserved edges connect each initial half. L0069–L0098 contract the duplex pairs, sum the cost of every record crossing the partition, and swap one circuit from each side. Both sides retain size n. A swap requires connectivity on both sides, and the acceptance probability for a worse cut decreases with temperature. L0149–L0167 return every generated record internal to the selected side.",
+        "verdict": "Pass. Contracting a hard-connected duplex pair preserves the connectivity test, and the extraction retains distinct internal records."
+      },
+      {
+        "requirement": "Initial deviations must be strictly below the planted endpoint distance, with optional subsequent randomization. Each MAX cost must belong to {1, 10, 100, 1000}.",
+        "executable_code": "L0109–L0126 align shared duplex frequency pairs at the same positions in two 20-position lists and apply one permutation to both. L0135 compares circuits at most seven positions apart, so their positions modulo 20 differ and their planted pairs have disjoint frequency values. Thus the distance D at L0143 is positive, and floor(3D/4) at L0144 is strictly below D. L0145–L0146 optionally add 64 afterward. L0132 and L0136 compute each cost as 10 raised to the smaller of two classes in {0, 1, 2, 3}.",
+        "verdict": "Pass. The initial strict inequality holds even at the largest supported circuit count. The class-dependent weights all belong to the required set."
+      },
+      {
+        "requirement": "Choose exactly one allowed frequency per group and enforce every mandatory duplex separation.",
+        "executable_code": "L0183–L0190 create one binary for each representative-domain entry and impose sum(choices) == 1 for every group. The same binary index identifies the representative frequency and its computed reverse partner. Every selected index therefore assigns two allowed frequencies exactly 238 apart, and every legal duplex assignment has a corresponding index. With the default at L0008, the loops create 640 assignment binaries and 16 assignment equalities.",
+        "verdict": "Pass. The group encoding represents every legal assignment without additional frequency restrictions."
+      },
+      {
+        "requirement": "Charge each failed rule once using its original directed endpoints, including a strict rule at its threshold.",
+        "executable_code": "L0174–L0175 return failure for D <= deviation under '>' and for D != deviation under '='. L0194–L0204 visit each endpoint record once. For an internal rule, they compare both directed frequencies at the same group index and add its cost to each failing choice. L0205–L0210 visit the full Cartesian product for different groups and add the record's cost to each failing pair. Swapping endpoint IDs at L0196–L0197 preserves the absolute difference. Addition at L0204 and L0210 preserves the costs of multiple records involving the same choices.",
+        "verdict": "Pass. Both comparison operators have the required boundary behavior, and every generated record is scored."
+      },
+      {
+        "requirement": "Minimize the sum of the active violation costs and check every binary product case.",
+        "executable_code": "L0212–L0214 minimize the sum of unary coefficients times their choice bits and pair coefficients times the products of their two choice bits. For a pair coefficient w, inputs (1,1) contribute w, while (1,0), (0,1), and (0,0) each contribute zero. A unary coefficient contributes its value for bit 1 and zero for bit 0. The assignment equalities activate exactly one choice pair for each cross-group rule. At tightening probability zero, the planted assignment has zero cost, while assigning a common allowed frequency to the endpoints of any retained interference record violates that record and incurs positive cost.",
+        "verdict": "Pass. The direct products implement the weighted violation objective without a product linearization, big-M bound, or constant-objective shortcut."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

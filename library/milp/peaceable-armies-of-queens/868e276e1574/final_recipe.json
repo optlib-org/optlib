@@ -1,0 +1,166 @@
+{
+  "problem": {
+    "title": "Peaceably coexisting armies of queens (Bosch; CSPLib 110)",
+    "description": "Place two equal-sized armies of black and white queens on an n x n chessboard so that no queen of one army attacks a queen of the other (queens of the same army may attack each other), and make the armies as large as possible (CSPLib problem 110, proposed by Özgür Akgün; Bosch, Mind sharpener, OPTIMA MPS Newsletter 2000, as in the GAMS model library model COEX). An integer program: binary b_ij and w_ij (a black, respectively white, queen on square (i, j)); b_ij + w_i'j' <= 1 for every pair of squares in the same row, column or diagonal, including the same square; sum b_ij = sum w_ij = tot; maximize tot. Data: The only data is the board size n; the GAMS model uses n = 8 (armies of 9 queens). Instances: n from 6 to 14, larger boards giving much harder, highly symmetric integer programs.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://www.gams.com/latest/gamslib_ml/libhtml/gamslib_coex.html",
+      "https://www.csplib.org/Problems/prob110/"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Two-color queen placement on a square board",
+    "title": "Peaceably coexisting armies of queens (Bosch; CSPLib 110)",
+    "formulation_summary": "Use two binary occupancy variables per square. For each ordered pair of squares on a common queen line, forbid a black queen on the first square together with a white queen on the second. Include self-pairs to prevent double occupancy. Count each color separately and maximize their common count.",
+    "variables": [
+      {
+        "name": "b",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "binary",
+        "description": "Equals 1 exactly when square (i,j) holds a black queen."
+      },
+      {
+        "name": "w",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "binary",
+        "description": "Equals 1 exactly when square (i,j) holds a white queen."
+      },
+      {
+        "name": "tot",
+        "indices": [],
+        "type": "integer",
+        "description": "Number of queens in each army, bounded from 0 through floor(n²/2). Equal army counts and single occupancy imply this upper bound."
+      }
+    ],
+    "objective": {
+      "sense": "maximize",
+      "expression": "tot"
+    },
+    "constraints": [
+      {
+        "name": "peace",
+        "indices": [
+          "i",
+          "j",
+          "k",
+          "l"
+        ],
+        "expression": "b[i,j] + w[k,l] <= 1 for each ordered pair ((i,j),(k,l)) satisfying i = k or j = l or |i-k| = |j-l|. Create one row per qualifying ordered pair, including exactly one self-pair per square.",
+        "optional": false
+      },
+      {
+        "name": "blackcount",
+        "indices": [],
+        "expression": "sum_{i=1..n, j=1..n} b[i,j] = tot",
+        "optional": false
+      },
+      {
+        "name": "whitecount",
+        "indices": [],
+        "expression": "sum_{i=1..n, j=1..n} w[i,j] = tot",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "data_fields": {
+        "n": "Positive integer side length in squares. Both row and column coordinates run from 1 through n."
+      },
+      "feasibility_witness": "Flat mapping from every b_i_j, w_i_j and tot variable name to 0, representing the empty board.",
+      "solution_fields": {
+        "black_queen": "An n-by-n binary list of rows. Entry [i-1][j-1] equals 1 exactly when square (i,j) holds a black queen.",
+        "white_queen": "An n-by-n binary list of rows. Entry [i-1][j-1] equals 1 exactly when square (i,j) holds a white queen.",
+        "army_size": "Nonnegative integer number of queens in each army."
+      },
+      "solution_mapping": "Map b_i_j to black_queen[i-1][j-1], w_i_j to white_queen[i-1][j-1], and tot to army_size in both directions. Round integral solver values to their nearest integer when exporting a solution."
+    },
+    "parameter_schema": [
+      {
+        "name": "n",
+        "type": "integer",
+        "default": 8,
+        "minimum": 1,
+        "maximum": 64,
+        "role": "size",
+        "description": "Board side length in squares. The default reproduces the GAMS board. The range includes the requested 6 through 14, smaller boundary cases, and larger scaling instances."
+      }
+    ],
+    "data_recipe": [
+      "1. Read n from the profile and return it as the sole primitive input. Each size defines one board for every seed. [parameter: n]",
+      "2. In build_model, index the n² squares by row and column. From each square enumerate itself and the squares reached along its eight queen directions up to the board edge. Derive the ordered conflict rows directly from these coordinates. [source: \"M(i,j,ii,jj) = (ord(i) = ord(ii)) or\\n               (ord(j) = ord(jj)) or\\n               (abs(ord(i) - ord(ii)) = abs(ord(j) - ord(jj)));\" https://www.gams.com/latest/gamslib_ml/libhtml/gamslib_coex.html]",
+      "3. Generate the feasibility_witness by assigning zero to both occupancy variables at every square and to tot. Every conflict row then has left side zero, and both count equalities hold. [assumed: the empty placement gives a deterministic feasible witness at every board size]"
+    ],
+    "boundary_conditions": [
+      "The board has edges at coordinates 1 and n in both dimensions. Queen lines end at the edge and do not wrap.",
+      "Both indicators may be zero on a square. A self-pair forbids both being one. Distinct same-color queens may share any queen line.",
+      "Each occupied square contributes one queen to its color's count. Both counts must equal tot. On a 1-by-1 board these conditions force army_size to zero.",
+      "The model describes a single placement. There are no initial or final states, moves, or interperiod conservation laws."
+    ],
+    "assumptions": {
+      "source_supported": [
+        "CSPLib specifies equal-sized armies, peace between opposing colors, and maximization of army size.",
+        "GAMS COEX uses an 8-by-8 board, the ordered coordinate test for conflicts, and two count equalities. Its reported black placements appear in a commented example and impose no fixed positions in the executable model."
+      ],
+      "user_specified": [
+        "Use board size as the only problem datum, include the benchmark sizes 6 through 14, and expose both occupancy arrays and the common integer army size as the solution."
+      ],
+      "synthetic_data": [
+        "Selecting n other than 8 resizes the board deterministically. No coefficients, squares, or conflicts are sampled."
+      ],
+      "inferred_model": [
+        "Declare tot explicitly integer. GAMS declares it as a general variable, but its equality to a sum of binary variables already forces integrality.",
+        "Use 1 through 64 as the generator range to cover boundary cases and scaling up to eight times the reference side length."
+      ]
+    },
+    "evidence_links": [
+      "https://www.gams.com/latest/gamslib_ml/libhtml/gamslib_coex.html",
+      "https://www.csplib.org/Problems/prob110/"
+    ],
+    "limitations": [
+      "The default of 8 follows the retrieved GAMS instance. The empty-board witness establishes feasibility, but SCIP time to an incumbent or an optimality certificate was not measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "n",
+      "type": "integer",
+      "role": "size",
+      "description": "Board side length in squares. The default reproduces the GAMS board. The range includes the requested 6 through 14, smaller boundary cases, and larger scaling instances.",
+      "default": 8,
+      "minimum": 1,
+      "maximum": 64,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "868e276e157428395d6dcc348d54f671257094c1a9bda740de134076aa675a5c",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": "same by definition",
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/peaceable-armies-of-queens/868e276e1574/config.json --generator library/milp/peaceable-armies-of-queens/868e276e1574/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

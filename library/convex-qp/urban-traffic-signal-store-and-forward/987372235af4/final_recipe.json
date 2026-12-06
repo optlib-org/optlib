@@ -1,0 +1,311 @@
+{
+  "problem": {
+    "title": "Network-wide traffic signal control by quadratic programming on a store-and-forward model (Aboudolas et al.)",
+    "description": "Choose the green times of the signal stages at every junction of an urban road network over a horizon of K cycles so that the link queues stay small and balanced. Aboudolas, Papageorgiou, Kouvelas and Kosmatopoulos (A rolling-horizon quadratic-programming approach to the signal control problem in large-scale congested urban road networks, Transportation Research Part C, 2010, Section 3) use the store-and-forward model: the number of vehicles x_z(k) on link z evolves as x_z(k + 1) = x_z(k) + T [q_z(k) - s_z(k) + d_z(k) - u_z(k)] (3), with inflow q_z = sum_w t_wz u_w from the upstream links by turning rates, exit flow s_z = t_z0 q_z, demand d_z and outflow u_z(k) = G_z(k) S_z / C (5) for the link green time G_z and saturation flow S_z; at each junction j the stage green times satisfy sum_i g_ji + L_j = C (or <= C) (1) and g_ji >= g_ji,min (2); 0 <= G_z(k) <= sum of g_ji over the stages in which z has right of way (9); and 0 <= x_z(k) <= x_z,max (4). The quadratic-programming control (Section 3.3) minimizes J = (1/2) sum_{k=0..K} sum_z x_z(k)^2 / x_z,max (11) from a known initial state, minimizing and balancing the relative occupancies to reduce the risk of queue spillback; a convex QP with very sparse matrices, solved once per cycle in a rolling horizon. Data: Their case study (Section 5.2): the city centre of Chania, Greece, with 16 signalized junctions and 60 links, cycle C = 90 s and control interval T = C (turning rates, lost times, staging and saturation flows are not listed), five demand scenarios over one hour (40 cycles): very low, low (25% higher), medium (50% higher), high with serious congestion for some 20 cycles, and high with strong fluctuations, trapezoidal demand trajectories at the origins and moderate internal demands. Synthetic instances: grid networks of 4 x 4 to 12 x 12 signalized junctions with two-stage signal plans, saturation flows of about 1800 vehicles per hour and lane, link storage capacities from link lengths, random turning and exit rates, lost times and minimum greens of a few seconds, initial queues and trapezoidal demands, horizons of 10 to 40 cycles.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://eprints.gla.ac.uk/81373/1/81373.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Continuous convex quadratic optimal control on a directed traffic network",
+    "title": "Rolling-horizon signal control with independent effective link greens",
+    "formulation_summary": "One instance is the QP solved at one signal update. Let j denote a junction, i a local stage, z and w directed links, and n(z) the downstream junction of z. Controls use k=0,...,K−1 and queues use h=0,...,K. Stage greens allocate intersection time. Effective link greens determine discharge and can use any fraction of the green offered to an approach. The controller applies the first stage plan and updates the measured queues before solving again.",
+    "variables": [
+      {
+        "name": "g",
+        "indices": [
+          "k",
+          "j",
+          "i"
+        ],
+        "type": "continuous",
+        "description": "Stage green in seconds, bounded below by minimum_green_seconds[j][i] and above by C−L[j]."
+      },
+      {
+        "name": "G",
+        "indices": [
+          "k",
+          "z"
+        ],
+        "type": "continuous",
+        "description": "Effective link green in seconds, between zero and C−L[n(z)]."
+      },
+      {
+        "name": "x",
+        "indices": [
+          "h",
+          "z"
+        ],
+        "type": "continuous",
+        "description": "Vehicle count, between zero and storage capacity H[z], including at h=K."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "(1/2) sum_{h=0}^K sum_z x[h,z]^2/H[z]"
+    },
+    "constraints": [
+      {
+        "name": "budget",
+        "indices": [
+          "k",
+          "j"
+        ],
+        "expression": "sum_{i in stages[j]} g[k,j,i] = C−L[j] if allow_all_red_slack is false, or ≤ C−L[j] if true.",
+        "optional": false
+      },
+      {
+        "name": "availability",
+        "indices": [
+          "k",
+          "z"
+        ],
+        "expression": "G[k,z] ≤ sum_{i in right_of_way_stages[z]} g[k,n(z),i].",
+        "optional": false
+      },
+      {
+        "name": "initial",
+        "indices": [
+          "z"
+        ],
+        "expression": "x[0,z] = initial_queues[z].",
+        "optional": false
+      },
+      {
+        "name": "balance",
+        "indices": [
+          "k",
+          "z"
+        ],
+        "expression": "x[k+1,z] = x[k,z] + C*d[k,z] − S[k,z]*G[k,z] + (1−e[z])*sum_{w ending at the upstream node of z} t[k,w,z]*S[k,w]*G[k,w].",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "num_junctions": "Number J of signals, indexed from zero.",
+      "num_links": "Number Z of directed approaches, indexed from zero.",
+      "horizon_cycles": "Number K of control intervals.",
+      "links": "[z][upstream node, downstream signal], ordered in the travel direction. External origin node IDs start at J.",
+      "stages_by_junction": "[j] lists local stage IDs in order.",
+      "right_of_way_stages": "[z] lists the local stages serving approach z.",
+      "cycle_seconds": "C, common signal cycle and QP interval in seconds.",
+      "lost_seconds": "L[j], seconds unavailable at junction j each cycle.",
+      "allow_all_red_slack": "True permits additional all-red time equal to the unused budget. False requires full allocation.",
+      "minimum_green_seconds": "[j][i], minimum stage duration in seconds.",
+      "saturation_flows": "S[k][z], vehicles per second of effective green.",
+      "turning_rates": "t[k][w] is a sparse dictionary from decimal destination-link ID to discharge fraction. Omitted entries mean zero.",
+      "exit_rates": "e[z], fraction of routed inflow exiting within z before external demand enters.",
+      "storage_capacities": "H[z], positive maximum vehicle count.",
+      "initial_queues": "[z], measured or synthetic vehicle count at the selected update.",
+      "demand_flows": "d[k][z], predicted external arrivals in vehicles per second.",
+      "network_geometry": "Integer grid coordinates by node ID, block lengths in metres by link, and lane counts by link.",
+      "scenario_data": "Scenario ID, forecast and sensitivity flags, update cycle, true and perturbed movement fractions by upstream link, and full actual external demand by simulation cycle and link in vehicles per second. Retain the sampled approach demand intensities and stage-plan inputs with their junction or link IDs.",
+      "feasibility_witness": "Flat dictionary of g_k_j_i, G_k_z and x_h_z values.",
+      "solution_fields": {
+        "stage_green_seconds": "g in [cycle][junction][local stage] order, seconds.",
+        "link_green_seconds": "G in [cycle][link] order, seconds.",
+        "link_queues": "x in [state time][link] order, vehicles."
+      }
+    },
+    "parameter_schema": [
+      {
+        "name": "junctions",
+        "type": "integer",
+        "default": 16,
+        "minimum": 4,
+        "maximum": 144,
+        "role": "size",
+        "description": "Number of signalized intersections. Square counts give square grids, including 4×4 and 12×12."
+      },
+      {
+        "name": "additional_cycles",
+        "type": "integer",
+        "default": 3,
+        "minimum": 0,
+        "maximum": 30,
+        "role": "size",
+        "description": "Control cycles beyond the ten-cycle base horizon, giving every K from 10 to 40."
+      },
+      {
+        "name": "scenario",
+        "type": "integer",
+        "default": 4,
+        "minimum": 1,
+        "maximum": 5,
+        "role": "difficulty",
+        "description": "Demand case in the paper's order, from very low demand through the fluctuating high peak."
+      },
+      {
+        "name": "perfect_forecast",
+        "type": "boolean",
+        "default": true,
+        "minimum": false,
+        "maximum": true,
+        "role": "data",
+        "description": "True selects QPC-B and false selects QPC-A."
+      },
+      {
+        "name": "sensitivity",
+        "type": "boolean",
+        "default": false,
+        "minimum": false,
+        "maximum": true,
+        "role": "data",
+        "description": "Use perturbed turning fractions in the controller when true."
+      },
+      {
+        "name": "allow_all_red_slack",
+        "type": "boolean",
+        "default": false,
+        "minimum": false,
+        "maximum": true,
+        "role": "other",
+        "description": "Select the inequality cycle budget when true."
+      }
+    ],
+    "data_recipe": [
+      "1. Set J to junctions and K to 10 + additional_cycles. Fill a compact grid row by row with width ceil(sqrt(J)). Give each signal four compass approaches, using both directions on shared streets and external feeders at missing neighbors. Identify the westbound external approach at the southeast corner and its westbound internal continuation.",
+      "2. Use a 90-second cycle. Retain 40 cycles as the nominal one-hour scenario. Permit additional zero-demand simulation cycles to satisfy physical clearance.",
+      "3. Sample block spacings uniformly from 100 through 210 metres and share each spacing between directions. Use two lanes on the middle east-west arterial and the southeast westbound feeder and one elsewhere. Set storage to floor(length times lanes divided by 7) vehicles and saturation to 0.5 times lanes vehicles per second. Pair opposing approaches in two stages. Sample lost times of 6 through 10 seconds and stage minima of 5 through 9 seconds uniformly as integers. Use the selected budget convention.",
+      "4. Route eastbound and northbound approaches east or north, and westbound and southbound approaches west or south. Sample the straight fraction uniformly from 0.45 through 0.60, except at the southeast feeder where the predominant movement has fraction 0.72 through 0.78. Assign the complement to the turn. Missing outward movements leave the modeled area. Sample within-link exits uniformly from 0.03 through 0.12. Repeat controller rates across cycles.",
+      "5. Independently draw a random sign per approach. When exactly one movement is represented, change its fraction by 40% of its own initial value. If the upward choice would exhaust the complementary movement, use the random draw to choose a 39% or 41% decrease. For two represented complementary fractions p and 1-p, transfer 0.8 times p times (1-p) in the sampled direction. Their relative changes then lie within eight percentage points of 40% over the sampled range. Store both straight shares and sparse tables. Use true turns in the physical simulation and select the controller table with the sensitivity flag.",
+      "6. Sample feeder intensities uniformly from 0.7 through 1.3 units per lane, doubling middle-arterial feeder intensities. Sample local intensities on internal approaches entering the middle district from 0.1 through 0.2 units per lane. Reserve the special feeder's high-case demand so its true retained movement supplies 1.20 times its receiver's equal-split service. Set its background component to zero. Use the sampled intensities for other feeders and half the sampled intensities for local arrivals. Propagate reserved and background arrivals separately under both tables. Choose the largest common background multiplier that respects stage minima and budgets under both tables.",
+      "7. Apply origin factors 0.30, 0.375, 0.5625, 1 and 1 for scenarios 1 through 5. Keep moderate internal peak rates common to all scenarios. Use trapezoidal trajectories for scenarios 1 through 4 and a fluctuating peak for scenario 5.",
+      "8. Use three rising cycles, twenty peak cycles and three falling cycles. For scenario 5 alternate two-cycle high and low bands sampled uniformly from 0.85 through 1 and 0.30 through 0.50. Choose the update uniformly from cycles 2 through 12. Sample occupancies of 5% through 20% in scenarios 1 and 2 and 20% through 45% in scenario 3. In high cases use 75% through 90% on the busiest internal approach, its feeding corridor and the designated bottleneck pair, and 20% through 45% elsewhere. In scenario 4 use these as cycle-zero occupancies, with 87% through 90% on the designated receiver. In the other cases they are update measurements.",
+      "9. Append at least fourteen zero-demand cycles. Derive a sufficient tail for both directional streams from total possible link visits under true turns, external admissions, minimum five-second service and longest route length. For scenario 4 replay actual demand with true turns and equal stage splits. Limit sending by vehicle availability and service, block senders at 85% successor occupancy, preserve turn proportions when receiving space binds, and carry unadmitted arrivals forward. Take the update snapshot before its first interval. Record the starting counts, plateau blocking duration, residual at the nominal boundary, clearance boundary and final residual. QPC-B uses the actual K-cycle segment with zero continuation. QPC-A uses K zero predictions.",
+      "10. Propagate each forecast cycle's demand under the selected controller turns. Set effective green to cycle duration times throughflow divided by saturation. Give each stage its minimum or its largest required approach green, whichever is greater, and distribute the remaining time equally. Use the update counts at every witness state time. Store all three decision families in the flat feasibility witness."
+    ],
+    "boundary_conditions": "External feeders have zero routed inflow. Missing outward movement mass leaves at the junction. Within-link exits remove their specified fraction of routed inflow. Initial queues and the K balances determine the QP trajectory for chosen effective greens. Terminal queues retain storage bounds and the full objective weight. Clearance is a condition on the physical simulation's zero-demand tail. The simulation starts with no external waiting backlog, carries subsequent unadmitted arrivals, and uses work-conserving physical discharge at the applied stage times.",
+    "assumptions": {
+      "source_supported": "Sections 3.3 and 5.4 use independent effective greens, cycle-average conservation and the queue-only objective. Section 5.1 uses a separate five-second nonlinear spillback simulator for performance evaluation.",
+      "user_specified": "Continuous bounded convex QP, synthetic two-stage urban grids, storage derived from link lengths, and 10–40-cycle synthetic horizons.",
+      "synthetic_data": "Grid geometry, commuter streams, approach attributes, local arrivals and measured queue snapshots are generated. Smaller grids support validation below the 16-junction reference size.",
+      "inferred_model": "Flows are substituted directly into balance rows. The Hessian has diagonal entries 1/H[z] for queues and zero for green times. Solution conversion copies the three indexed families in either direction."
+    },
+    "evidence_links": [
+      "https://eprints.gla.ac.uk/81373/1/81373.pdf"
+    ],
+    "limitations": [
+      "Section 5.2 explicitly omits Chania's turning rates, lost times, staging and saturation flows. The generated network represents the application rather than reconstructing its 60 links.",
+      "Twenty-cycle congestion and complete clearance across the paper's investigated strategies are closed-loop simulation outcomes. The synthetic profiles target those conditions. Their realized spillback duration, clearance time and default QP solve time have not been measured."
+    ],
+    "amendments": [
+      {
+        "attempt": 1,
+        "reason": "source_conflict",
+        "data_recipe": [
+          "1. Set J to junctions and K to 10 + additional_cycles. Fill a compact grid row by row with width ceil(sqrt(J)). Give each signal four compass approaches, using both directions on shared streets and external feeders at missing neighbors. Identify the westbound external approach at the southeast corner and its westbound internal continuation.",
+          "2. Use a 90-second cycle and a 40-cycle actual scenario, as specified in the supplied case study.",
+          "3. Sample block spacings uniformly from 100–210 metres and share each spacing between directions. Use two lanes on the middle east–west arterial and on the southeast westbound feeder, and one elsewhere. Set storage to floor(length × lanes / 7) vehicles and saturation to 0.5 × lanes vehicles/s. Pair opposing approaches in two stages. Sample lost times of 6–10 seconds and stage minima of 5–9 seconds uniformly as integers. Use the selected budget convention.",
+          "4. Route eastbound and northbound approaches east or north, and westbound and southbound approaches west or south. Sample the straight fraction uniformly from 0.45–0.60, except at the southeast feeder where the synthetic predominant movement has fraction 0.72–0.78. Assign the complement to the turn. Missing outward movements leave the modeled area. Sample within-link exits uniformly from 0.03–0.12. Repeat controller rates across cycles.",
+          "5. Independently shift each straight share up or down by 0.4 times the smaller movement share and adjust the complementary movement. Keep both sparse tables, including their straight shares before outward movements are omitted. Use true turns for the physical scenario and select the controller table with the sensitivity flag.",
+          "6. Sample feeder intensities uniformly from 0.7–1.3 units per lane, doubling middle-arterial feeder intensities. Sample local intensities on internal approaches entering the middle district from 0.1–0.2 units per lane. Reserve the special feeder's high-case demand so that its true retained movement supplies 1.20 times the receiving link's equal-split service. Its other movement leaves the network. Set its background component to zero. Use the sampled intensities for other feeders and half the sampled intensities for local arrivals. Propagate reserved and background arrivals separately in travel order under both tables. Choose the largest common background multiplier such that the sum of the required stage greens, including minima, fits each junction's budget under either table.",
+          "7. Apply origin factors 0.30, 0.375, 0.5625, 1 and 1 for scenarios 1 through 5. Keep the moderate internal peak rates common to all scenarios. Scenarios 1 through 4 have a trapezoidal profile. Scenario 5 has a fluctuating peak.",
+          "8. Use three rising cycles, twenty peak cycles, three falling cycles and fourteen zero cycles. For scenario 5 alternate two-cycle high and low bands with factors drawn uniformly from 0.85–1 and 0.30–0.50. Choose the update uniformly from cycles 2–12. Sample occupancies of 5–20% in scenarios 1–2 and 20–45% in scenario 3. In high cases, use 75–90% on the busiest internal approach, its feeding corridor and the designated bottleneck pair, and 20–45% elsewhere. In scenario 4 these are cycle-zero occupancies, with the designated receiver starting at 87–90%. Replay the full actual trajectory in five-second intervals with true turns and equal stage splits. Limit sending by available vehicles and service, and block an approach when any modeled successor reaches 85% occupancy. Preserve turning proportions when receiving space is scarce. Carry unadmitted external arrivals forward at the point of entry. Take the update snapshot before its first interval. Store starting queues, the number of plateau cycles with a waiting feeder blocked by the receiver, and final vehicles including waiting arrivals. In the other scenarios the sampled counts represent the update directly.",
+          "9. Extend actual demand by zero beyond cycle 39. For QPC-B extract the K-cycle segment starting at the update. For QPC-A use zero predicted demand throughout.",
+          "10. Propagate each forecast cycle's demand using the selected controller turns. Set effective green to C times throughflow divided by saturation. Allocate each stage its minimum or its largest required approach green, whichever is greater, and distribute remaining time equally. Use the update counts at all witness state times. The common demand envelope covers both tables and every scenario factor. Store all three decision families in the flat feasibility witness."
+        ]
+      },
+      {
+        "attempt": 2,
+        "reason": "source_conflict",
+        "data_recipe": [
+          "1. Set J to junctions and K to 10 + additional_cycles. Fill a compact grid row by row with width ceil(sqrt(J)). Give each signal four compass approaches, using both directions on shared streets and external feeders at missing neighbors. Identify the westbound external approach at the southeast corner and its westbound internal continuation.",
+          "2. Use a 90-second cycle. Retain 40 cycles as the nominal one-hour scenario. Permit additional zero-demand simulation cycles to satisfy physical clearance.",
+          "3. Sample block spacings uniformly from 100 through 210 metres and share each spacing between directions. Use two lanes on the middle east-west arterial and the southeast westbound feeder and one elsewhere. Set storage to floor(length times lanes divided by 7) vehicles and saturation to 0.5 times lanes vehicles per second. Pair opposing approaches in two stages. Sample lost times of 6 through 10 seconds and stage minima of 5 through 9 seconds uniformly as integers. Use the selected budget convention.",
+          "4. Route eastbound and northbound approaches east or north, and westbound and southbound approaches west or south. Sample the straight fraction uniformly from 0.45 through 0.60, except at the southeast feeder where the predominant movement has fraction 0.72 through 0.78. Assign the complement to the turn. Missing outward movements leave the modeled area. Sample within-link exits uniformly from 0.03 through 0.12. Repeat controller rates across cycles.",
+          "5. Independently draw a random sign per approach. When exactly one movement is represented, change its fraction by 40% of its own initial value. If the upward choice would exhaust the complementary movement, use the random draw to choose a 39% or 41% decrease. For two represented complementary fractions p and 1-p, transfer 0.8 times p times (1-p) in the sampled direction. Their relative changes then lie within eight percentage points of 40% over the sampled range. Store both straight shares and sparse tables. Use true turns in the physical simulation and select the controller table with the sensitivity flag.",
+          "6. Sample feeder intensities uniformly from 0.7 through 1.3 units per lane, doubling middle-arterial feeder intensities. Sample local intensities on internal approaches entering the middle district from 0.1 through 0.2 units per lane. Reserve the special feeder's high-case demand so its true retained movement supplies 1.20 times its receiver's equal-split service. Set its background component to zero. Use the sampled intensities for other feeders and half the sampled intensities for local arrivals. Propagate reserved and background arrivals separately under both tables. Choose the largest common background multiplier that respects stage minima and budgets under both tables.",
+          "7. Apply origin factors 0.30, 0.375, 0.5625, 1 and 1 for scenarios 1 through 5. Keep moderate internal peak rates common to all scenarios. Use trapezoidal trajectories for scenarios 1 through 4 and a fluctuating peak for scenario 5.",
+          "8. Use three rising cycles, twenty peak cycles and three falling cycles. For scenario 5 alternate two-cycle high and low bands sampled uniformly from 0.85 through 1 and 0.30 through 0.50. Choose the update uniformly from cycles 2 through 12. Sample occupancies of 5% through 20% in scenarios 1 and 2 and 20% through 45% in scenario 3. In high cases use 75% through 90% on the busiest internal approach, its feeding corridor and the designated bottleneck pair, and 20% through 45% elsewhere. In scenario 4 use these as cycle-zero occupancies, with 87% through 90% on the designated receiver. In the other cases they are update measurements.",
+          "9. Append at least fourteen zero-demand cycles. Derive a sufficient tail for both directional streams from total possible link visits under true turns, external admissions, minimum five-second service and longest route length. For scenario 4 replay actual demand with true turns and equal stage splits. Limit sending by vehicle availability and service, block senders at 85% successor occupancy, preserve turn proportions when receiving space binds, and carry unadmitted arrivals forward. Take the update snapshot before its first interval. Record the starting counts, plateau blocking duration, residual at the nominal boundary, clearance boundary and final residual. QPC-B uses the actual K-cycle segment with zero continuation. QPC-A uses K zero predictions.",
+          "10. Propagate each forecast cycle's demand under the selected controller turns. Set effective green to cycle duration times throughflow divided by saturation. Give each stage its minimum or its largest required approach green, whichever is greater, and distribute the remaining time equally. Use the update counts at every witness state time. Store all three decision families in the flat feasibility witness."
+        ],
+        "boundary_conditions": "External feeders have zero routed inflow. Missing outward movement mass leaves at the junction. Within-link exits remove their specified fraction of routed inflow. Initial queues and the K balances determine the QP trajectory for chosen effective greens. Terminal queues retain storage bounds and the full objective weight. Clearance is a condition on the physical simulation's zero-demand tail. The simulation starts with no external waiting backlog, carries subsequent unadmitted arrivals, and uses work-conserving physical discharge at the applied stage times."
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "additional_cycles",
+      "type": "integer",
+      "role": "size",
+      "description": "Control cycles beyond the ten-cycle base horizon, giving every K from 10 to 40.",
+      "default": 3,
+      "minimum": 0,
+      "maximum": 30,
+      "adjustable": true
+    },
+    {
+      "name": "allow_all_red_slack",
+      "type": "boolean",
+      "role": "other",
+      "description": "Select the inequality cycle budget when true.",
+      "default": false,
+      "adjustable": true
+    },
+    {
+      "name": "junctions",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of signalized intersections. Square counts give square grids, including 4×4 and 12×12.",
+      "default": 16,
+      "minimum": 4,
+      "maximum": 144,
+      "adjustable": true
+    },
+    {
+      "name": "perfect_forecast",
+      "type": "boolean",
+      "role": "data",
+      "description": "True selects QPC-B and false selects QPC-A.",
+      "default": true,
+      "adjustable": true
+    },
+    {
+      "name": "scenario",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Demand case in the paper's order, from very low demand through the fluctuating high peak.",
+      "default": 4,
+      "minimum": 1,
+      "maximum": 5,
+      "adjustable": true
+    },
+    {
+      "name": "sensitivity",
+      "type": "boolean",
+      "role": "data",
+      "description": "Use perturbed turning fractions in the controller when true.",
+      "default": false,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "987372235af450581718ec3b1e43a654f218272ef99bd2bdd4fb5cb37f0c5ef9",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "flagged",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/convex-qp/urban-traffic-signal-store-and-forward/987372235af4/config.json --generator library/convex-qp/urban-traffic-signal-store-and-forward/987372235af4/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

@@ -1,0 +1,83 @@
+{
+  "semantic_checks": [
+    "Each operation has one continuous start and a fixed finish equal to its start plus its processing time. Its machine comes from the operation record.",
+    "The precedence loop covers every adjacent pair in each job. The completion row covers every job, including a job with only one operation.",
+    "Each same-machine pair from different jobs has exactly one binary order decision. Both values enforce the specified order and allow one operation to start exactly when the other finishes.",
+    "The sum of all durations is a valid horizon and big-M coefficient. All variables are bounded, and every constraint and the minimized objective are linear.",
+    "Both solution mappings use operation IDs for starts and the same lexicographic pair order for binaries. L0093 and L0098 preserve the supplied makespan, including a feasible loose upper bound."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Jobs and machines are available at time zero. Each operation runs for its full duration on its designated machine.",
+      "executable_code": "L0031 `by_machine[op['machine_id']].append(a)`; L0070 `duration = [op['processing_time'] for op in data['operations']]`; L0072–L0073 `start = [model.addVar(name=f's_{a}', vtype='C', lb=0, ub=horizon - p) for a, p in enumerate(duration)]`.",
+      "reason": "Each operation occupies the single interval [start[a], start[a] + duration[a]) on its recorded machine. The lower bound permits a first operation to start at zero, and the upper bound puts its finish at or before the horizon. If every start were positive, shifting the whole schedule earlier would preserve all orders and reduce the attainable makespan."
+    },
+    {
+      "requirement": "Each job follows its prescribed sequence and may wait between operations.",
+      "executable_code": "L0075–L0078 `for j, job in enumerate(data['jobs']):`, `for k in range(len(job) - 1):`, `a, b = job[k], job[k + 1]`, `model.addCons(start[b] >= start[a] + duration[a], name=f'precedence_{j}_{k}')`.",
+      "reason": "The last iteration links the penultimate operation to the final one. The inequality allows waiting. Chaining these rows also orders any two visits to the same machine within a job."
+    },
+    {
+      "requirement": "A machine processes at most one operation at a time.",
+      "executable_code": "L0028 `owner[a] = j`; L0033–L0035 `for b in by_machine[op['machine_id']]:`, `if a < b and owner[a] != owner[b]:`, `yield a, b`; L0081–L0084 `for a, b in _machine_pairs(data):`, `order = model.addVar(name=f'y_{a}_{b}', vtype='B', lb=0, ub=1)`, `model.addCons(start[b] >= start[a] + duration[a] - horizon * (1 - order), name=f'forward_{a}_{b}')`, `model.addCons(start[a] >= start[b] + duration[b] - horizon * order, name=f'reverse_{a}_{b}')`.",
+      "reason": "For order 1, the forward row requires a to finish by b's start. For order 0, the reverse row requires b to finish by a's start. In either case the inactive right-hand side is at most zero because every finish is bounded by the horizon. Consequently both legal orders remain available."
+    },
+    {
+      "requirement": "Bound every job's final completion and minimize the makespan.",
+      "executable_code": "L0071 `horizon = sum(duration)`; L0074 `makespan = model.addVar(name='C', vtype='C', lb=0, ub=horizon)`; L0079–L0080 `last = job[-1]`, `model.addCons(makespan >= start[last] + duration[last], name=f'completion_{j}')`; L0085 `model.setObjective(makespan, 'minimize')`.",
+      "reason": "The completion row is inside the job loop and outside the adjacent-pair loop, so it also applies to a single-operation job. Final completion times may differ. Minimization sets C to the latest one, and a serial schedule finishes within its upper bound."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The supplied source excerpt establishes fixed job routes, designated machines, uninterrupted processing, machine exclusivity and the minimum-makespan objective.",
+    "The user requires a bounded disjunctive MILP. The specification permits continuous starts and represents each finish by start plus duration.",
+    "The routing pattern, shuffled downstream visits and sampled station durations are documented synthetic data choices. The source example supplies observed processing times, and the pooled distribution for additional stations is an extrapolation."
+  ],
+  "notes": "The source example uses a maximum equality. The problem definition explicitly permits a makespan upper bound, and the implemented inequalities yield the same maximum at optimum.",
+  "source_alignment": "The implementation preserves the scheduling requirements in the supplied Google OR-Tools excerpt. The two binary-controlled inequalities implement the source's two permissible orders for operations sharing a machine.",
+  "harness_checked_notes": [
+    "L0057–L0064 construct the serial witness using cumulative durations, order 1 for each enumerated pair, and C equal to the total duration. This review inspected the code. Solver acceptance and time to first incumbent were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The job shop MILP minimizes the latest job completion time by scheduling each operation for its full duration on its designated machine, in the prescribed job order and without machine overlap.",
+    "checks": [
+      {
+        "requirement": "Generate ordered jobs whose operations each have one machine and one positive processing time.",
+        "executable_code": "L0039–L0056 create one list per job, shuffle machine IDs 1 through num_machines minus one, and prepend machine 0 when j % 3 != 2. L0059–L0062 append six more groups of min(3, num_machines) operations per job. Each append records the next operation ID and creates one record with a valid machine ID and a positive duration. These route and duration choices are synthetic. The problem definition prescribes no sampling distribution or limit on machine revisits.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Run each operation without interruption and respect every consecutive job precedence.",
+        "executable_code": "L0079–L0082 create one nonnegative continuous start s[a] per operation with fixed duration p[a]. Its occupied interval is [s[a], s[a] + p[a]). For every job and every k from 0 through len(job) - 2, L0084–L0087 require s[job[k+1]] >= s[job[k]] + p[job[k]]. This also separates any two visits to the same machine within one job.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Create an order decision for every same-machine pair from different jobs.",
+        "executable_code": "L0025–L0035 assign each operation its job owner, group all operation IDs by designated machine, and yield every pair in that group with a < b and different owners. Each qualifying pair occurs exactly once. L0090–L0093 create a binary and two rows for every yielded pair. L0098–L0112 use the same pair enumeration in both solution conversions.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce exactly the selected machine order in both binary cases.",
+        "executable_code": "Let H be the sum of all durations. L0081–L0082 give s[i] >= 0 and s[i] + p[i] <= H. With order = 1, L0092 requires b to start after or at a's finish, and the right side of L0093 is s[b] + p[b] - H <= 0. With order = 0, L0093 requires a to start after or at b's finish, and the right side of L0092 is s[a] + p[a] - H <= 0. Thus the inactive row is satisfied in either case, and the active row permits operations to meet at an endpoint.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use a horizon that preserves optimal schedules.",
+        "executable_code": "L0080–L0083 bound every finish and the makespan by H. L0055–L0062 allocate operation IDs in job order, so running all operations serially in ID order from time zero gives a feasible schedule finishing exactly at H. Every schedule with a later finish is therefore dominated, and every schedule finishing by H satisfies all the start bounds.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the latest completion across all jobs.",
+        "executable_code": "L0088–L0089 impose C >= s[last] + p[last] once per job. L0094 minimizes C alone, so its optimal value is the latest final-operation finish. The objective can distinguish schedules even at the default sizes. Jobs 0 and 2 begin on different machines under L0049–L0053, so their first operations can overlap from time zero. Running the remaining work serially after both finish gives a makespan strictly below that of the fully serial schedule because both durations are positive.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

@@ -1,0 +1,362 @@
+{
+  "generator_sha256": "6948c3dcc8d5dde1638ab3c9424f405f42aff0e7296014410b59ee2c7bc7678b",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T14:09:00+00:00",
+  "title": "Fixed-route ridesharing with flexible drivers and time windows",
+  "summary": "Assignments $x_{r,d,p,q}$ match riders to fixed routes with pickup before drop-off to maximize the number served. Each flexible driver either drives ($y_{u}=1$) or rides with another driver ($y_{u}=0$). On each occupied route, passenger counts must stay within $K_{d}$ on every leg, and one timetable must satisfy leg travel times $\\tau_{d,k}$, the driver\u2019s window $[e^{\\mathrm{o}}_{d},\\ell^{\\mathrm{o}}_{d}]$, and each assigned rider\u2019s window $[e^{\\mathrm{r}}_{r},\\ell^{\\mathrm{r}}_{r}]$.",
+  "formulation_summary": "A binary assignment selects a request, another user\u2019s offer, and ordered pickup and drop-off positions on that route. Each ordinary request can be served at most once, and a flexible driver, called a shifter, drives exactly when their request is unassigned. Each occupied offer has one timetable that respects travel times and all applicable windows, with passenger capacity enforced separately on each leg. The objective counts each assigned passenger once regardless of the reward recorded on the request.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{(r,d,p,q) in C} x[r,d,p,q]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "r",
+        "d",
+        "p",
+        "q"
+      ],
+      "type": "binary",
+      "description": "For each candidate in C, equals one if request r uses offer d from stop position p through drop-off position q."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "u"
+      ],
+      "type": "binary",
+      "description": "Equals one if shifter u drives, including when driving alone, and zero if u rides as a passenger."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "d"
+      ],
+      "type": "binary",
+      "description": "Equals one if offer d carries at least one passenger. Its upper bound is zero when the offer has no candidates."
+    },
+    {
+      "name": "a",
+      "indices": [
+        "d",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Arrival time in minutes from midnight at stop position k of offer d, bounded by B and H inclusive."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "d",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Departure time in minutes from midnight at stop position k of offer d, bounded by B and H inclusive."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "serve",
+      "indices": [
+        "r"
+      ],
+      "expression": "sum_{(r,d,p,q) in C_r[r]} x[r,d,p,q] <= 1 for each ordinary request r with nonempty C_r[r].",
+      "optional": false
+    },
+    {
+      "name": "role",
+      "indices": [
+        "u"
+      ],
+      "expression": "y[u] + sum_{(r,d,p,q) in C_r[r(u)]} x[r,d,p,q] = 1 for each shifter u, with an empty sum equal to zero.",
+      "optional": false
+    },
+    {
+      "name": "availability",
+      "indices": [
+        "u"
+      ],
+      "expression": "z[d(u)] <= y[u] for each shifter u.",
+      "optional": false
+    },
+    {
+      "name": "occupancy",
+      "indices": [
+        "d"
+      ],
+      "expression": "z[d] <= sum_{(r,d,p,q) in C_d[d]} x[r,d,p,q] for each offer d with nonempty C_d[d].",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "d",
+        "k"
+      ],
+      "expression": "sum_{(r,d,p,q) in C_leg[d,k]} x[r,d,p,q] <= K[d] * z[d] for each leg k of offer d with nonempty C_leg[d,k].",
+      "optional": false
+    },
+    {
+      "name": "dwell",
+      "indices": [
+        "d",
+        "k"
+      ],
+      "expression": "a[d,k] <= b[d,k] for each offer d and stop position 0 <= k <= f[d].",
+      "optional": false
+    },
+    {
+      "name": "travel",
+      "indices": [
+        "d",
+        "k"
+      ],
+      "expression": "a[d,k+1] >= b[d,k] + t[d,k] * z[d] for each offer d and leg 0 <= k < f[d].",
+      "optional": false
+    },
+    {
+      "name": "start",
+      "indices": [
+        "d"
+      ],
+      "expression": "b[d,0] >= B + (E_offer[d] - B) * z[d] for each offer d.",
+      "optional": false
+    },
+    {
+      "name": "finish",
+      "indices": [
+        "d"
+      ],
+      "expression": "a[d,f[d]] <= H - (H - L_offer[d]) * z[d] for each offer d.",
+      "optional": false
+    },
+    {
+      "name": "pickup",
+      "indices": [
+        "r",
+        "d",
+        "p",
+        "q"
+      ],
+      "expression": "b[d,p] >= B + (E_request[r] - B) * x[r,d,p,q] for each (r,d,p,q) in C.",
+      "optional": false
+    },
+    {
+      "name": "dropoff",
+      "indices": [
+        "r",
+        "d",
+        "p",
+        "q"
+      ],
+      "expression": "a[d,q] <= H - (H - L_request[r]) * x[r,d,p,q] for each (r,d,p,q) in C.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set the node count from locations (50 to 400, default 50), the offer count from drivers (20 to 150, default 20), and the total request count from riders (50 to 400, default 50). Both counts include shifters in their respective roles. Set the ordinary request width w from rider_window (15 to 60 minutes, default 30). The map, offer and request fields follow the supplied problem description. The geography and sampling rules below are synthetic. The seed controls the draws, and all integer draw ranges include both endpoints. 2. 2. Number nodes from zero in row-major order on a grid of width ceil(sqrt(locations)) and height ceil(locations / width), truncating the last row. Visit nodes in increasing order, adding the right neighbor before the lower neighbor when present. For each street draw a length uniformly from 1 to 3. Give it cost equal to length and travel time of 1 + length minutes on horizontal rows or vertical columns whose zero-based index is divisible by three, and 1 + 2 * length minutes elsewhere. Assign consecutive arc IDs, recording the forward arc and then its reverse with identical attributes. Each arc records source, destination, distance, travel time and cost. 3. 3. Choose one of the four bounding-box corners uniformly. The employment terminal is the existing node nearest that corner by squared Euclidean distance, breaking ties by lowest node ID. Among nodes within 44 minutes of the terminal by shortest travel time, let M be the greatest such time. Draw a residential anchor uniformly from nodes with times between 0.9 * M and 44 minutes. Its shortest-time route to the terminal defines the corridor. For this and every offer route, break shortest-path ties at each node by taking the lowest-ID outgoing arc that preserves the remaining shortest travel time. 4. 4. Give offers and their users the same zero-based IDs. Draw the shifter count uniformly from ceil(drivers / 10) through floor(3 * drivers / 10), shuffle the offer IDs uniformly, and take the first IDs in that order as shifters. The synthetic percentage therefore applies to offer holders. 5. 5. Let F be the corridor length in legs and R = floor(F / 4). For each offer draw independent inward offsets from the two corridor ends. For an ordinary driver each offset is the minimum of two independent uniform integers from 0 to R. For a shifter each offset is uniform from ceil(R / 2) to R. The resulting stops give the initial origin and destination. With probability one quarter for an ordinary driver, choose one endpoint with equal probability and move it to a uniformly chosen adjacent off-corridor node if one exists. Store the shortest-time route between the resulting endpoints as an ordered list of arc IDs. 6. 6. For offer d, let h[d,k] be cumulative travel time to stop position k, starting at zero, f[d] the final position, t[d,k] the arc time from k to k+1, and T[d] = h[d,f[d]]. Draw the passenger capacity K[d] as 2, 3 or 4 with probabilities one half, one third and one sixth. Draw an allowance uniformly from 10 to 24 minutes for four seats or 24 to 38 minutes otherwise. Set the offer width W = min(60, max(15, T[d] + allowance)) and spare time S = W - T[d]. 7. 7. Set target arrival to minute 480 plus corridor time from the anchor to the originally selected workplace corridor stop plus a uniform integer from -14 to 14. Use that corridor stop even when the actual destination moved to a side street. Subtract T[d] to get target departure, then subtract a uniform integer from floor(S / 3) to S - floor(S / 3) to get earliest start E_offer[d]. Set latest arrival L_offer[d] = E_offer[d] + W. Each offer records its user, actual endpoints, earliest start, latest arrival and passenger capacity. 8. 8. Create one request per shifter, first in the shuffled shifter order. Copy the user ID, both endpoints and both window endpoints from their offer. Denote a shifter u\u2019s request and offer by r(u) and d(u). Fill the remaining request positions with ordinary riders whose user IDs are consecutive starting at drivers. 9. 9. For each ordinary request independently, choose a reference offer d with probability proportional to T[d] squared. Its eligible ordered stop pairs p < q have trip time h[d,q] - h[d,p] at most w. With probability one eighth, choose uniformly from all eligible pairs. Otherwise restrict to eligible pairs with both stops on the corridor if any exist, using all eligible pairs if none do. In this branch draw a desired duration uniformly from ceil(4 * w / 5) to w. Find the smallest absolute difference between an available trip time and the desired duration, then choose uniformly among pairs whose difference is within two minutes of that minimum. Use the chosen stops as the request endpoints. 10. 10. For that ordinary request, draw three independent integer departure times uniformly from E_offer[d] through L_offer[d] - T[d]. Draw a margin uniformly from zero through min(2, w - (h[d,q] - h[d,p])). With equal probability either set latest arrival L_request[r] to the earliest draw plus h[d,q] plus the margin, or set earliest start E_request[r] to the latest draw plus h[d,p] minus the margin. Set the other endpoint so the window is exactly w minutes wide. Each request, including each shifter request, records its user, endpoints, earliest start, latest arrival and a reward drawn as 1 with probability two thirds or 3 with probability one third. Every assignment has objective coefficient one. 11. 11. Derive the model candidates from all requests and offers. Reconstruct each stop list from its origin followed by each route arc\u2019s destination. Include (r,d,p,q) in C whenever the request and offer have different users, p < q, and the stops at p and q equal the request origin and destination respectively. Time windows enter through timetable rows. C_r[r] and C_d[d] are the subsets for request r and offer d, and C_leg[d,k] is the subset for offer d with p <= k < q. Across all offers and requests, set B to the minimum earliest start and H to the maximum latest arrival.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{(r,d,p,q) \\in C} x_{r,d,p,q}",
+    "variables": {
+      "x": {
+        "symbol": "x_{r,d,p,q}",
+        "domain": "x_{r,d,p,q} \\in \\{0,1\\}",
+        "forall": "(r,d,p,q) \\in C"
+      },
+      "y": {
+        "symbol": "y_{u}",
+        "domain": "y_{u} \\in \\{0,1\\}",
+        "forall": "u \\in U"
+      },
+      "z": {
+        "symbol": "z_{d}",
+        "domain": "z_{d} \\in \\{0,1\\},\\quad z_{d} \\le \\lvert C^{\\mathrm{o}}_{d} \\rvert",
+        "forall": "d \\in D"
+      },
+      "a": {
+        "symbol": "a_{d,k}",
+        "domain": "B \\le a_{d,k} \\le H",
+        "forall": "d \\in D,\\ k \\in \\{0,\\ldots,f_{d}\\}"
+      },
+      "b": {
+        "symbol": "b_{d,k}",
+        "domain": "B \\le b_{d,k} \\le H",
+        "forall": "d \\in D,\\ k \\in \\{0,\\ldots,f_{d}\\}"
+      }
+    },
+    "constraints": {
+      "serve": {
+        "rows": [
+          "\\sum_{(d,p,q) \\in C^{\\mathrm{r}}_{r}} x_{r,d,p,q} \\le 1"
+        ],
+        "forall": "r \\in O \\text{ with } C^{\\mathrm{r}}_{r} \\ne \\varnothing",
+        "condition": ""
+      },
+      "role": {
+        "rows": [
+          "y_{u} + \\sum_{(d,p,q) \\in C^{\\mathrm{r}}_{\\rho_{u}}} x_{\\rho_{u},d,p,q} = 1"
+        ],
+        "forall": "u \\in U",
+        "condition": ""
+      },
+      "availability": {
+        "rows": [
+          "z_{\\delta_{u}} \\le y_{u}"
+        ],
+        "forall": "u \\in U",
+        "condition": ""
+      },
+      "occupancy": {
+        "rows": [
+          "z_{d} \\le \\sum_{(r,p,q) \\in C^{\\mathrm{o}}_{d}} x_{r,d,p,q}"
+        ],
+        "forall": "d \\in D \\text{ with } C^{\\mathrm{o}}_{d} \\ne \\varnothing",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "\\sum_{(r,p,q) \\in C^{\\mathrm{leg}}_{d,k}} x_{r,d,p,q} \\le K_{d} z_{d}"
+        ],
+        "forall": "d \\in D,\\ k \\in \\{0,\\ldots,f_{d}-1\\} \\text{ with } C^{\\mathrm{leg}}_{d,k} \\ne \\varnothing",
+        "condition": ""
+      },
+      "dwell": {
+        "rows": [
+          "a_{d,k} \\le b_{d,k}"
+        ],
+        "forall": "d \\in D,\\ k \\in \\{0,\\ldots,f_{d}\\}",
+        "condition": ""
+      },
+      "travel": {
+        "rows": [
+          "a_{d,k+1} \\ge b_{d,k} + \\tau_{d,k} z_{d}"
+        ],
+        "forall": "d \\in D,\\ k \\in \\{0,\\ldots,f_{d}-1\\}",
+        "condition": ""
+      },
+      "start": {
+        "rows": [
+          "b_{d,0} \\ge B + (e^{\\mathrm{o}}_{d} - B) z_{d}"
+        ],
+        "forall": "d \\in D",
+        "condition": ""
+      },
+      "finish": {
+        "rows": [
+          "a_{d,f_{d}} \\le H - (H - \\ell^{\\mathrm{o}}_{d}) z_{d}"
+        ],
+        "forall": "d \\in D",
+        "condition": ""
+      },
+      "pickup": {
+        "rows": [
+          "b_{d,p} \\ge B + (e^{\\mathrm{r}}_{r} - B) x_{r,d,p,q}"
+        ],
+        "forall": "(r,d,p,q) \\in C",
+        "condition": ""
+      },
+      "dropoff": {
+        "rows": [
+          "a_{d,q} \\le H - (H - \\ell^{\\mathrm{r}}_{r}) x_{r,d,p,q}"
+        ],
+        "forall": "(r,d,p,q) \\in C",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "C",
+        "meaning": "Candidate quadruples of request, other user\u2019s offer, pickup position and later drop-off position, obtained by matching request endpoints to the offer\u2019s route stops",
+        "field": ""
+      },
+      {
+        "symbol": "U",
+        "meaning": "Shifters identified by user IDs shared by an offer and a request",
+        "field": ""
+      },
+      {
+        "symbol": "C^{\\mathrm{o}}_{d}",
+        "meaning": "Request, pickup and drop-off triples from candidates for offer d",
+        "field": ""
+      },
+      {
+        "symbol": "D",
+        "meaning": "Zero-based offer indices",
+        "field": "num_driver_offers"
+      },
+      {
+        "symbol": "B",
+        "meaning": "Minimum earliest start across all offers and requests",
+        "field": ""
+      },
+      {
+        "symbol": "H",
+        "meaning": "Maximum latest arrival across all offers and requests",
+        "field": ""
+      },
+      {
+        "symbol": "f_{d}",
+        "meaning": "Final stop position, equal to the number of arcs in the route of offer d",
+        "field": ""
+      },
+      {
+        "symbol": "C^{\\mathrm{r}}_{r}",
+        "meaning": "Offer, pickup and drop-off triples from candidates for request r",
+        "field": ""
+      },
+      {
+        "symbol": "O",
+        "meaning": "Ordinary requests identified by user IDs absent from the offers",
+        "field": ""
+      },
+      {
+        "symbol": "\\rho_{u}",
+        "meaning": "Request index found by matching shifter u to a request user ID",
+        "field": ""
+      },
+      {
+        "symbol": "\\delta_{u}",
+        "meaning": "Offer index found by matching shifter u to an offer user ID",
+        "field": ""
+      },
+      {
+        "symbol": "C^{\\mathrm{leg}}_{d,k}",
+        "meaning": "Request, pickup and drop-off triples for offer d with pickup at or before stop k and drop-off after stop k",
+        "field": ""
+      },
+      {
+        "symbol": "K_{d}",
+        "meaning": "Passenger capacity of offer d",
+        "field": "driver_offers"
+      },
+      {
+        "symbol": "\\tau_{d,k}",
+        "meaning": "Travel time in minutes of the arc at position k in the route of offer d",
+        "field": "map_arcs"
+      },
+      {
+        "symbol": "e^{\\mathrm{o}}_{d}",
+        "meaning": "Earliest start of offer d",
+        "field": "driver_offers"
+      },
+      {
+        "symbol": "\\ell^{\\mathrm{o}}_{d}",
+        "meaning": "Latest arrival of offer d",
+        "field": "driver_offers"
+      },
+      {
+        "symbol": "e^{\\mathrm{r}}_{r}",
+        "meaning": "Earliest start of request r",
+        "field": "rider_requests"
+      },
+      {
+        "symbol": "\\ell^{\\mathrm{r}}_{r}",
+        "meaning": "Latest arrival of request r",
+        "field": "rider_requests"
+      }
+    ]
+  }
+}

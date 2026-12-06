@@ -1,0 +1,77 @@
+{
+  "semantic_checks": [
+    "The only primitive input is n. L0025–L0032 read it from the profile and return the same board size for every seed.",
+    "The initial pattern is the binary state on rows and columns 1 through n. L0040–L0042 fix every cell on the surrounding ring to zero.",
+    "The required final state is the initial pattern after one simultaneous Life update. L0045–L0052 enforce this equality cell by cell, including on the ring. Every cell farther out has zero live neighbours and stays dead.",
+    "L0053–L0054 maximize the number of live cells in the square. L0058–L0072 decode the full square and ring and reconstruct both binary variables at every position."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Keep every exterior cell dead.",
+      "executable_code": "L0037–L0038 set `width = n + 2` and `board = range(width)`. L0040–L0042 give each binary x `lb=0` and `ub=int(1 <= i <= n and 1 <= j <= n)`.",
+      "reason": "A cell on row or column 0 or n+1 has both bounds zero. The ring separates all interior cells from the rest of the infinite board, so assigning zero everywhere beyond it satisfies the exterior update."
+    },
+    {
+      "requirement": "Count the horizontally, vertically and diagonally adjacent live cells.",
+      "executable_code": "L0018–L0021 iterate `range(max(0, i - 1), min(width, i + 2))` and `range(max(0, j - 1), min(width, j + 2))`, yielding a position if `r != i or c != j`. L0047 sums `x[r][c]` over those positions.",
+      "reason": "The loops visit each represented neighbour once and exclude the cell itself. Positions clipped at the outer edge of the ring contribute zero."
+    },
+    {
+      "requirement": "A live cell survives with two or three live neighbours. A dead cell stays dead exactly when its count differs from three.",
+      "executable_code": "L0040–L0044 make x and h binary. For every pair of board indices in L0045–L0046, L0050–L0052 impose `alive + high <= 1`, `count >= 2 * alive + 4 * high`, and `count <= 2 + alive + 6 * high`.",
+      "reason": "Substitution gives all three permitted cases. A live cell forces high=0 and count 2–3. A dead cell with high=0 permits count 0–2, and a dead cell with high=1 permits count 4–8. Eight is the physical maximum. These intervals cover every stable local state and exclude every state that changes on update."
+    },
+    {
+      "requirement": "Maximize the interior population and return the state of the square and ring.",
+      "executable_code": "L0053–L0054 use `interior = range(1, n + 1)` and `model.setObjective(quicksum(x[i][j] for i in interior for j in interior), 'maximize')`. L0059–L0060 return the x array in row-column order. L0067–L0071 assign each x from that array and each h from `int(count >= 4)`.",
+      "reason": "Each interior live cell contributes exactly one. Every valid still-life has a model assignment with the same objective, including patterns with disconnected components."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The source supplies the eight-neighbour Life rule on an infinite board. The user specifies an explicit one-cell ring and a solution array covering it.",
+    "The specification introduces h as a binary linearization of a neighbour count of at least four. Its value is uniquely determined for every feasible cell state.",
+    "There are no synthetic problem data. The specified size range of 1 through 64 includes the requested benchmark sizes of 6 through 20."
+  ],
+  "notes": "A boundary case distinguishes whole-board stability from interior stability. Three consecutive live cells along an edge would give the adjacent exterior cell opposite the middle cell exactly three live neighbours. Its fixed zero state makes both choices of h infeasible under L0051–L0052, so the model excludes that exterior birth.",
+  "source_alignment": "The feasible patterns and objective match the supplied CSPLib 032 excerpt. It requires the entire pattern to survive an update with the exterior dead and defines density by the number of live cells. It allows disconnected patterns.",
+  "harness_checked_notes": [
+    "L0028–L0032 provide zero for every x and h. This represents the empty still-life, whose neighbour counts and objective are all zero.",
+    "This review inspected the supplied code. No solver run, benchmark optimum, incumbent timing or MPS roundtrip was independently verified."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "CSPLib 032 asks for the most live cells in an n by n square such that every cell outside the square is dead and one Conway’s Game of Life update leaves the entire board unchanged.",
+    "checks": [
+      {
+        "requirement": "The instance is determined by its positive integer side length.",
+        "executable_code": "L0004–L0006 declare n as an integer size parameter with default 8 and range 1 through 64. L0024–L0032 return the chosen n and an all-zero witness without using the seed. L0035–L0038 read only n from the data, so the witness imposes no restriction.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Interior cells are binary, all exterior cells are dead, and every cell that could change state is checked.",
+        "executable_code": "L0037–L0042 create binary x variables for both indices from 0 through n+1. Their upper bound is 1 exactly when both indices are in 1 through n, fixing the whole ring to 0. L0017–L0021 enumerate each position within one row and one column of the cell, excluding the cell itself and clipping at the ring. L0045–L0047 sum those neighbours for every interior and ring cell. Omitted neighbours are exterior dead cells, and every cell beyond the ring has zero live neighbours.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "A live cell has two or three live neighbours, and a dead cell has any neighbour count except three.",
+        "executable_code": "For each cell, L0043–L0052 impose x+h <= 1 and 2x+4h <= count <= 2+x+6h with binary x and h. For (x,h)=(1,1), the first row forbids the assignment. For (1,0), the bounds are 2 through 3. For (0,1), they are 4 through 8. For (0,0), they are 0 through 2. Eight is the largest possible count, so every permitted state and count has exactly one feasible h, including on the ring.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize the number of live cells in the square.",
+        "executable_code": "L0053–L0054 maximize the sum of x[i][j] over both indices from 1 through n, counting each interior live cell once. For every n at least 2, the empty pattern scores 0 and a solid 2 by 2 block scores 4. Each block cell has three live neighbours, and every exterior neighbour of the block sees at most two. For n=1, only the empty pattern is stable under the stated rules.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "The solution records the binary state of every interior and ring cell by row and column.",
+        "executable_code": "L0058–L0060 export x for both indices from 0 through n+1 in row-major order. L0063–L0072 restore those states and set h to 1 exactly when the neighbour count is at least four, recovering the unique auxiliary assignment for each still-life.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

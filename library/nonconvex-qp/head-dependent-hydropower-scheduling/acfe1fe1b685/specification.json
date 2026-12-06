@@ -1,0 +1,128 @@
+{
+  "ready": true,
+  "family": "Sequentially coupled bilinear program",
+  "title": "Head-dependent hydropower scheduling for one reservoir",
+  "formulation_summary": "In each hour t = 1,...,T, release x_t earns revenue at the head y_t reached after that release. Water retained in storage s_t affects both the current head and future release opportunities. The exact QP has 3T continuous variables, 2T linear equalities and T bilinear objective terms. Each nonzero w_t gives the objective Hessian an (x_t,y_t) block with eigenvalues +|w_t| and −|w_t|.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Water released through the turbine during hour t, in m³, bounded inclusively by min_releases[t] and max_releases[t]."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Hydraulic head at the end of hour t, in m, bounded inclusively by min_heads[t] and max_heads[t]."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Reservoir storage at the end of hour t, in m³. Since k > 0, its implied finite bounds are (min_heads[t] − h0)/k and (max_heads[t] − h0)/k."
+    }
+  ],
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{t=1}^T w_t x_t y_t, where w_t = market_values[t]. The product uses end-of-hour head and gives revenue in currency units."
+  },
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "t"
+      ],
+      "expression": "s_t − s_{t−1} = I_t − x_t for t = 1,...,T, with s_0 = initial_storage as a datum and I_t = inflows[t].",
+      "optional": false
+    },
+    {
+      "name": "head",
+      "indices": [
+        "t"
+      ],
+      "expression": "y_t = h0 + k s_t for t = 1,...,T, with h0 = head_intercept and k = head_slope.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "indexing": "Hourly lists are chronological. Mathematical hour t occupies JSON position t−1. Tributary lists use the same tributary order throughout.",
+    "fields": {
+      "num_periods": "Integer T, the number of consecutive one-hour scheduling periods.",
+      "initial_storage": "Water volume in the reservoir immediately before hour 1, in m³.",
+      "inflows": "Total exogenous water volume entering the reservoir in each hour, in m³.",
+      "market_values": "Hourly revenue coefficient per m³ of turbine release per metre of head, including the conversion to electrical energy.",
+      "head_intercept": "Head h0 at the reservoir's zero-storage datum, in m.",
+      "head_slope": "Head increase k per unit of stored water, in m/m³.",
+      "min_releases": "Minimum turbine release volume in each hour, in m³.",
+      "max_releases": "Maximum turbine release volume in each hour, in m³.",
+      "min_heads": "Minimum permitted end-of-hour head in each hour, in m.",
+      "max_heads": "Maximum permitted end-of-hour head in each hour, in m.",
+      "reference_flows": "Reference discharge of each tributary feeding the reservoir, in m³/s.",
+      "tributary_flows": "Hourly mean discharge, in m³/s, indexed first by tributary and then by hour.",
+      "electricity_prices": "Hourly electricity market price in currency units per MWh.",
+      "feasibility_witness": "Flat mapping from x_t, y_t and s_t model names to feasible numeric values, using decimal hour indices starting at 1."
+    },
+    "solution_fields": {
+      "water_release": "Chronological list of x_t values in m³.",
+      "hydraulic_head": "Chronological list of y_t values in m.",
+      "reservoir_storage": "Chronological list of s_t values in m³."
+    },
+    "solution_mapping": "Read each of the three lists directly from its variable family. The inverse mapping assigns every supplied list entry to the corresponding variable at the same hour."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_periods",
+      "type": "integer",
+      "default": 96,
+      "minimum": 4,
+      "maximum": 768,
+      "role": "size",
+      "description": "Number of hourly release decisions. The range includes all four published benchmark horizons."
+    },
+    {
+      "name": "num_tributaries",
+      "type": "integer",
+      "default": 3,
+      "minimum": 1,
+      "maximum": 24,
+      "role": "size",
+      "description": "Number of tributaries in the synthetic catchment. Each contributes its own flow history. Their combined reference discharge determines the reservoir area and plant capacity."
+    }
+  ],
+  "data_recipe": [
+    "1. Create T consecutive hourly periods. Use one harness seed per instance. The published experiment groups ten seeds at each of 24, 48, 96 and 168 periods. [parameter: num_periods]",
+    "2. Generate the opening storage, hourly inflows and hourly market values as random instance data, fixed before optimization. [source: \"The SCBP problems are built using randomly-generated values of the static parameters S₀, (Iₜ)ₜ₌₁,...,T, and (wₜ)ₜ₌₁,...,T and multiple sequence durations T.\" https://arxiv.org/pdf/2608.27312]",
+    "3. Create one reservoir fed by N tributaries and retain one hourly discharge series for each. [parameter: num_tributaries]",
+    "4. Independently draw each tributary's reference flow q_j uniformly from [2,8] m³/s. Let Q be their sum. Use a constant reservoir surface area A sized to Q: an 8 m operating depth stores 16 hours of reference inflow, so A = 16 × 3600 × Q / 8 m². Set h0 = 12 m, k = 1/A and operating storage limits L = 2A and U = 10A m³, corresponding to water depths of 2 and 10 m. Set each hour's head limits to h0 + kL and h0 + kU. [assumed: a prismatic regulating reservoir above a fixed tailwater gives an affine head relation and an operating volume suitable for daily release shifts]",
+    "5. Draw initial_storage uniformly from [L + 0.25(U−L), L + 0.75(U−L)]. Set hourly release limits to 3600 × 0.1Q and 3600 × 2Q m³. [assumed: the reservoir starts inside its operating band and the turbine can pass both a minimum downstream flow and a peak discharge twice the reference flow]",
+    "6. For elapsed hour u = t−1 let m_t = 1 + 0.15 sin(2πu/8760). For each tributary initialize its previous normalized discharge to 1. Draw its current discharge uniformly within q_j times [0.75r + 0.25m_t − 0.04, 0.75r + 0.25m_t + 0.04], where r is its previous discharge divided by q_j. Store the draw and carry its normalized value forward. Set I_t to 3600 times the sum of tributary discharges. [assumed: seasonal runoff changes slowly and hourly streamflow disturbances persist across adjacent hours]",
+    "7. Start at Monday midnight. Let h be the hour of day from 0 to 23. Use a base price of 34 currency units/MWh, add 30 during hours 7–9 and 65 during hours 17–20, and subtract 22 during hours 11–15. Multiply by 0.85 on weekends. Draw each hourly price uniformly within ±4 currency units/MWh of this level. Set w_t = electricity_prices[t] × 1000 × 9.81 × 0.90 / 3.6e9. [assumed: morning and evening demand peaks, a midday price trough and a weekend discount shape market prices. Water density is 1000 kg/m³, gravitational acceleration is 9.81 m/s², turbine efficiency is 0.90 and one MWh is 3.6e9 J]",
+    "8. Store the pass-through operating schedule as the feasibility witness. Assign x_t = I_t, s_t = initial_storage and y_t = h0 + k s_t. The flow recurrence preserves normalized discharge in [0.69,1.31] by induction, strictly inside the turbine range [0.1,2] on the same scale. Balance therefore keeps storage and head inside their bounds at every hour for every supported horizon. [assumed: passing the incoming flow through the turbine provides a feasible reference operation independent of the electricity price]"
+  ],
+  "boundary_conditions": {
+    "initial": "Hour 1 opens with the given initial_storage. Every subsequent hour opens with the preceding hour's closing storage.",
+    "conservation": "Over any prefix ending at hour t, s_t = initial_storage + sum_{i=1}^t (I_i − x_i). All released water passes through the turbine.",
+    "terminal": "Closing storage s_T is free within the final head-implied bounds and the water balance. The objective assigns zero salvage value to retained water.",
+    "indicators": "All decisions are continuous. There are no indicators."
+  },
+  "assumptions": {
+    "source_supported": "Section 4.1, equations (14)–(18), gives the release–head product, sequential balance, head relation and finite bounds. The authors specialize the head relation to linear for the remainder of the paper. Section 5.1.2 uses this SCBP with four horizons and ten seeds per horizon.",
+    "user_specified": "Model one hydropower reservoir in one-hour periods. Use exact bilinear revenue, synthetic seasonal inflows, daily and weekly market patterns, turbine release limits and geometry-derived head bounds.",
+    "synthetic_data": "The tributary discharges, geometry, operating levels, opening volume, turbine ratings, efficiency and electricity prices follow the explicit recipe above.",
+    "inferred_model": "Constant surface area, fixed tailwater and constant conversion efficiency give the specified affine head and revenue coefficient. Tributaries supply exogenous water to the single balance. Their individual flows are data."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/2608.27312"
+  ],
+  "limitations": [
+    "The original generator in reference [32] was not retrieved. The synthetic distributions and physical scales are documented construction choices. They do not establish numerical replication of the published instances.",
+    "The 96-hour default gives 288 variables and 192 equalities. Section 5.2.1 reports that SCIP's solve rate fell to zero at horizons of 96 and 168 under the paper's 600-second limit and 1% gap target. Runtime for this synthetic default is unmeasured."
+  ]
+}

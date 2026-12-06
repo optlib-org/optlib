@@ -1,0 +1,136 @@
+{
+  "id": "binary-image-restoration/99ad568b133a",
+  "family_id": "binary-image-restoration",
+  "version": "99ad568b133a",
+  "collection": "sdp",
+  "title": "SDP relaxation of binary image restoration",
+  "miplib_instance": null,
+  "description": "Restore a binary image x in {-1,1}^n from noisy grey values g (scaled to [-1,1]) by minimizing sum_i (x_i - g_i)^2 + (lambda/2) sum_{ij 4-neighbours} (x_i - x_j)^2. Adding a homogenizing variable x_0 and lifting X = [x_0; x][x_0; x]^T gives min <L,X> subject to diag(X) = e, with X PSD of order n+1. This is a max-cut-type SDP on the pixel grid plus one node joined to every pixel. L carries lambda/2 on grid edges and the data term g in the extra row and column. The benchmark instance p_auss2 of Hans Mittelmann's Several SDP codes on sparse and other SDP problems benchmark is an instance of this problem; its data: Keuchel's thesis (Mannheim 2004), Table 4.1, the 'arrow/bar' image: 93x98 = 9114 pixels, matrix order 9115, clean grey levels 0 and 220/255. Estimated from the file: about 70% of pixels are replaced by uniform random values in roughly 35-255. The suffix 3.0 is lambda; the off-diagonal entries are lambda/2 = 1.5. The other instances of the same model: ice_2.0 (Iceland map, 78x104, binary salt-and-pepper noise, about 20% of pixels flipped, lambda = 2.0) and checker_1.5 (63x63 checkerboard with 8-pixel squares, lambda = 1.5).",
+  "formulation_summary": "For an H by W image, let n=HW and index pixel (r,c) by i=1+rW+c for zero-based array coordinates. Node 0 homogenizes the signed labels. Lift a binary labeling x to X=vv\u1d40 with v=(1,x), then allow X to have arbitrary rank. Each observed intensity couples its pixel to node 0. Smoothness couples pixels sharing a side. All pixels belong to one PSD matrix, including pairs with zero objective coefficient.",
+  "problem_class": "data",
+  "tags": [],
+  "created_utc": "2026-12-03T02:49:56.848676+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "99ad568b133a6cf73db68610e662184be7c3ace77905f2e536661fe49821e6d3",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "image_kind",
+      "type": "string",
+      "default": "arrow_bar",
+      "role": "other",
+      "adjustable": false,
+      "description": "Task parameter fixed at its supplied value (no validated range was declared)"
+    },
+    {
+      "name": "noise_multiplier",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Multiplies the baseline fraction of corrupted pixels. Higher settings remove more clean observations while preserving the SDP feasible set.",
+      "default": 1.0,
+      "minimum": 0.5,
+      "maximum": 1.4,
+      "adjustable": true
+    },
+    {
+      "name": "pixel_budget",
+      "type": "integer",
+      "role": "size",
+      "description": "Target pixel count. The grid follows the selected image's reference aspect ratio. Budgets 9114, 8112 and 3969 recover the stated arrow/bar, Iceland and checkerboard dimensions respectively.",
+      "default": 1024,
+      "minimum": 64,
+      "maximum": 10000,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "image_kind": "arrow_bar",
+      "noise_multiplier": 1.0,
+      "pixel_budget": 1024
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "easy": 2
+    },
+    "diversity": "ok",
+    "fidelity": null,
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 524800,
+        "constraints": 1024,
+        "nonzeros": 4029,
+        "integer_variables": 0,
+        "matrices": 1,
+        "largest_matrix": 1024,
+        "scalars": 0
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://madoc.bib.uni-mannheim.de/759/1/keuchel_diss.pdf",
+    "relation": "other",
+    "title": "Image Partitioning based on Semidefinite Programming",
+    "authors": [
+      "Jens Keuchel"
+    ],
+    "year": 2004
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "image_kind",
+      "rule": "Copy profile['image_kind'] unchanged. Use it to select the scene constants, clean-image rule and corruption rule. The lookup has three keys: arrow_bar, iceland and checkerboard. An unknown key raises KeyError.",
+      "basis": "parameter",
+      "evidence": "The returned identifier is the image_kind parameter itself."
+    },
+    {
+      "field": "smoothness_weight",
+      "rule": "Return the weight selected by image_kind: 3.0 for arrow_bar, 2.0 for iceland and 1.5 for checkerboard.",
+      "basis": "parameter",
+      "evidence": "The lookup depends only on image_kind. Its three constants are the smoothness weights specified in the problem statement."
+    },
+    {
+      "field": "height, width",
+      "rule": "Convert pixel_budget to an integer B. Select reference dimensions (H,W) by image_kind: (93,98) for arrow_bar, (78,104) for iceland and (63,63) for checkerboard. Compute height h = floor(sqrt(B \u00d7 H / W) + 0.5), then width w = floor(B / h). All subsequent rules use the realized pixel count n = h \u00d7 w. Any remainder B \u2212 n is discarded.",
+      "basis": "parameter",
+      "evidence": "height depends on pixel_budget and the reference aspect ratio selected by image_kind. width depends on pixel_budget and height. The problem statement supplies the reference dimensions, and the generator specifies the rounding order."
+    },
+    {
+      "field": "clean_grey_values",
+      "rule": "Fill an h-by-w array of integer grey levels in row-major order, starting at row r = 0 and column c = 0. For checkerboard, return 255 \u00d7 ((floor(r/8) + floor(c/8)) mod 2) at each pixel. For either other scene, set u = 500(2c + 1) and v = 500(2r + 1). For arrow_bar, set d = |v \u2212 380h|. The shaft contains pixels with 100w \u2264 u \u2264 550w and d \u2264 70h. The head contains pixels with 550w \u2264 u \u2264 900w and 5wd \u2264 3h(900w \u2212 u). The bar contains pixels with 180w \u2264 u \u2264 820w and 720h \u2264 v \u2264 840h. Return 220 inside the union and 0 elsewhere. For iceland, test the ellipses (cx,cy,rx,ry) = (540,550,360,260), (280,340,140,140) and (210,520,150,35), in that order. For each, set dx = u \u2212 cx \u00d7 w, dy = v \u2212 cy \u00d7 h, a = rx \u00d7 w and b = ry \u00d7 h. Return 255 on the first test satisfying (dx \u00d7 b)\u00b2 + (dy \u00d7 a)\u00b2 \u2264 (a \u00d7 b)\u00b2. Return 0 if all three tests fail.",
+      "basis": "assumed",
+      "evidence": "The problem statement specifies the arrow/bar clean levels and the eight-pixel checker squares. The exact shaft, head, bar and ellipse boundaries, the checkerboard phase and the use of 0 and 255 for both binary scenes are generator choices. The clean array is synthetic ground truth."
+    },
+    {
+      "field": "corrupted_pixels",
+      "rule": "Select baseline percentage p by image_kind: 70 for arrow_bar and 20 for each other scene. Convert noise_multiplier to a float and split its string representation at the decimal point into whole and fractional digit strings. Let k be the number of fractional digits, D = 100 \u00d7 10^k and A = n \u00d7 p \u00d7 the integer formed by concatenating the two strings. Compute the count K = floor((2A + D)/(2D)), rounding an exact half pixel upward. Initialize Python's random.Random with seed. Its first sampling operation chooses K distinct indices uniformly without replacement from 1 through n. Sort them in increasing order and return the list. Membership records selection even when a later replacement equals the clean level.",
+      "basis": "assumed",
+      "evidence": "The problem statement gives approximate corruption fractions for arrow_bar and iceland. The checkerboard percentage, exact fixed count, decimal rounding and uniform sampling without replacement are generator choices. Selection depends on the realized pixel count and is independent of the clean levels."
+    },
+    {
+      "field": "noisy_grey_values",
+      "rule": "First initialize every observation in row-major order to 2.0 \u00d7 clean_grey_values[r][c] / 255.0 \u2212 1.0. Then visit corrupted_pixels in increasing order. For index i, set r = floor((i \u2212 1)/w) and c = (i \u2212 1) mod w. For arrow_bar, continue the same seeded random stream used for pixel selection and draw one discrete uniform integer z from 35 through 255 inclusive for each selected index. Keep the first draw, including z = clean_grey_values[r][c]. For iceland and checkerboard, set z = 255 \u2212 clean_grey_values[r][c] with no further draw. Overwrite the selected observation with 2.0 \u00d7 z / 255.0 \u2212 1.0. All unselected pixels retain their initialized values.",
+      "basis": "assumed",
+      "evidence": "The source passages describe Iceland as \"degraded by adding binary salt and pepper noise\" and state that \"The pixel values for these examples are scaled to the interval [\u22121, 1]\". The cited source has no URL. The problem statement gives an approximate arrow/bar replacement range. The discrete uniform law on the inclusive integer range, the use of the same random stream in sorted pixel order, the exact affine conversion and the checkerboard flip are implementation choices."
+    },
+    {
+      "field": "grid_edges",
+      "rule": "Start with an empty list and visit each pixel (r,c) in row-major order. Set i = 1 + rw + c. Append [i,i+1] if c + 1 < w, then append [i,i+w] if r + 1 < h. These boundary tests include each horizontal and vertical adjacency exactly once, in lexicographic order.",
+      "basis": "source",
+      "evidence": "The source supplies the adjacency rule. The generator chooses one-based numbering and right-before-down traversal. \"all pairwise adjacent pixels on the regular image grid\" https://cvg.cit.tum.de/_media/spezial/bib/keuchel_et_al_pami03.pdf"
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 2,
+    "reason": "The image is an arrow and bar, a rough outline of Iceland or a checkerboard; random pixels get new grey values in the arrow-and-bar image and are flipped in the other two. The resulting intensities set the data coefficients, the image dimensions alone decide which pixels share a side, and every pixel connects to the extra node."
+  }
+}

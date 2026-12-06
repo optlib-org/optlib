@@ -1,0 +1,299 @@
+{
+  "problem": {
+    "title": "Scheduling tests on machines with shared global resources (CP 2015 industrial modelling challenge; CSPLib 073)",
+    "description": "A testing facility must run a set of tests in minimal time (CSPLib problem 073, proposed by Morten Mossige of ABB; Hurley, Mossige and Simonis, Industrial modelling competition at CP 2015). Each test has a duration and runs on one machine, without interruption, and no other test may use that machine meanwhile; some tests may run only on a given subset of the machines, the others on any machine; some tests also need one or more global resources, which no other test may use while they run. All start times are nonnegative, and the objective is the makespan, from the earliest start to the latest finish. A MILP: binary machine assignment variables, start times, disjunctive precedence binaries for pairs of tests that share a machine or a resource, and the makespan variable. Data: The challenge data (Prolog facts): instances named t<tests>m<machines>r<resources>-<number>, for example 40 tests, 10 machines and 3 resources, one family, each test using a resource with probability 30%, durations from 1 to 800, and machine restrictions for a share of the tests; CSPLib also has larger instance sets (tsbig, Mossige-CP17). Instances: 20 to 500 tests, 4 to 50 machines and 1 to 10 resources with the same rules.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://www.csplib.org/Problems/prob073/assets/description.pdf",
+      "https://www.csplib.org/Problems/prob073/"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Nonpreemptive parallel-machine test scheduling with eligibility restrictions and exclusive shared resources",
+    "title": "CSPLib 073 — Scheduling tests on machines with shared global resources",
+    "formulation_summary": "Let N, M and R count tests, machines and resources. For test i, let p_i be its duration, E_i its eligible machines after expanding an empty list, and Q_i its requested resources. Derive P = {(i,j): i<j and either E_i intersects E_j or Q_i intersects Q_j}. Let H = sum_i p_i. Normalize the earliest start to zero. Two directional rows per pair enforce uninterrupted, half-open execution intervals. A pair may bypass these rows only by certifying distinct assigned machines and having disjoint resource requests. This keeps the row count quadratic in tests even when many machines are eligible.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i",
+          "m"
+        ],
+        "type": "binary",
+        "description": "For m in E_i, 1 assigns test i to machine m. Ineligible assignment entries are implicit zeros."
+      },
+      {
+        "name": "s",
+        "indices": [
+          "i"
+        ],
+        "type": "continuous",
+        "description": "Normalized start time of test i, in [0,H-p_i]."
+      },
+      {
+        "name": "g",
+        "indices": [
+          "i"
+        ],
+        "type": "continuous",
+        "description": "Assigned machine ID in [1,M]. The assignment equality gives it an integer value."
+      },
+      {
+        "name": "y",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "binary",
+        "description": "For (i,j) in P, 1 selects i before j and 0 selects j before i whenever nonoverlap is required. Either value is permitted for tests on distinct machines with disjoint requests."
+      },
+      {
+        "name": "d",
+        "indices": [
+          "i",
+          "j",
+          "k"
+        ],
+        "type": "binary",
+        "description": "For pairs with intersecting eligibility and k in {0,1}, 1 certifies g_i<g_j for k=0 or g_j<g_i for k=1. Both indicators have upper bound zero if the tests share a requested resource."
+      },
+      {
+        "name": "first",
+        "indices": [
+          "i"
+        ],
+        "type": "binary",
+        "description": "1 designates a test attaining the earliest start. Ties are permitted."
+      },
+      {
+        "name": "last",
+        "indices": [
+          "i"
+        ],
+        "type": "binary",
+        "description": "1 designates a test attaining the latest finish. Ties are permitted."
+      },
+      {
+        "name": "span",
+        "indices": [],
+        "type": "continuous",
+        "description": "Elapsed time from earliest start to latest finish, in [0,H]."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "span"
+    },
+    "constraints": [
+      {
+        "name": "assign",
+        "indices": [
+          "i"
+        ],
+        "expression": "sum_{m in E_i} x[i,m] = 1",
+        "optional": false
+      },
+      {
+        "name": "machine",
+        "indices": [
+          "i"
+        ],
+        "expression": "g[i] = sum_{m in E_i} m*x[i,m]",
+        "optional": false
+      },
+      {
+        "name": "distinct",
+        "indices": [
+          "i",
+          "j",
+          "k"
+        ],
+        "expression": "For i<j with intersecting eligibility, take (a,b)=(i,j) for k=0 and (j,i) for k=1. g[a]+1 <= g[b]+M*(1-d[i,j,k]). Opposite certificates cannot both hold.",
+        "optional": true
+      },
+      {
+        "name": "sequence",
+        "indices": [
+          "i",
+          "j",
+          "k"
+        ],
+        "expression": "For (i,j) in P, let D=d[i,j,0]+d[i,j,1] when E_i intersects E_j, and D=0 otherwise. For k=0, s[i]+p_i <= s[j]+H*(1-y[i,j]+D). For k=1, s[j]+p_j <= s[i]+H*(y[i,j]+D). The family is empty if P is empty.",
+        "optional": true
+      },
+      {
+        "name": "pickfirst",
+        "indices": [],
+        "expression": "sum_i first[i] = 1",
+        "optional": false
+      },
+      {
+        "name": "origin",
+        "indices": [
+          "i"
+        ],
+        "expression": "s[i] <= (H-p_i)*(1-first[i])",
+        "optional": false
+      },
+      {
+        "name": "picklast",
+        "indices": [],
+        "expression": "sum_i last[i] = 1",
+        "optional": false
+      },
+      {
+        "name": "finish",
+        "indices": [
+          "i"
+        ],
+        "expression": "s[i]+p_i <= span",
+        "optional": false
+      },
+      {
+        "name": "attain",
+        "indices": [
+          "i"
+        ],
+        "expression": "span <= s[i]+p_i+H*(1-last[i])",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "indexing": "Test, machine and resource IDs start at 1. A dense JSON list stores ID h at position h-1. Nested machine and resource lists contain actual IDs.",
+      "num_tests": "Number N of tests.",
+      "num_machines": "Number M of machines.",
+      "num_resources": "Number R of global resources.",
+      "test_durations": "List by test of positive integer durations in scheduling time units.",
+      "eligible_machines": "List by test of distinct eligible machine IDs. An empty list permits all M machines.",
+      "required_resources": "List by test of distinct resource IDs held simultaneously. An empty list requests none.",
+      "resource_capacities": "List by resource of simultaneous user capacities, each equal to one test.",
+      "feasibility_witness": "Flat map from exact model variable names to values for the serial schedule.",
+      "solution_fields": {
+        "machine_assignment": "Dense N by M binary list by test then machine, including zeros for ineligible machines.",
+        "start_times": "List by test of nonnegative start times in scheduling time units.",
+        "precedes": "Binary list in lexicographic order of the derived pairs (i,j) in P, with the meaning of y.",
+        "makespan": "Latest finish minus earliest start, in scheduling time units."
+      },
+      "solution_mapping": "Decode x, s, y and span into the four solution fields. To encode a schedule, subtract its earliest start from every start, preserve every supplied precedes bit, and use the assigned IDs for g. Set the matching strict-order certificate for distinct machines when eligible for bypass, and all other certificates to zero. Select the lowest-ID test in each endpoint tie. Use the schedule's elapsed makespan for span."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_tests",
+        "type": "integer",
+        "default": 32,
+        "minimum": 20,
+        "maximum": 500,
+        "role": "size",
+        "description": "Number of tests in the suite."
+      },
+      {
+        "name": "num_machines",
+        "type": "integer",
+        "default": 6,
+        "minimum": 4,
+        "maximum": 50,
+        "role": "size",
+        "description": "Number of embedded-board machines in the facility."
+      },
+      {
+        "name": "num_resources",
+        "type": "integer",
+        "default": 1,
+        "minimum": 1,
+        "maximum": 10,
+        "role": "size",
+        "description": "Number of distinct exclusive global resources available to tests."
+      }
+    ],
+    "data_recipe": [
+      "1. Create the numbered tests, embedded-board machines and global resources in the specified counts. [parameter: num_tests, num_machines, num_resources]",
+      "2. Give every resource capacity one. [source: \"currently we only use 1 as capacity\" https://www.csplib.org/Problems/prob073/assets/description.pdf]",
+      "3. Use inclusive duration limits 1 and 800 scheduling time units. [source: \"Minimum test duration : 1 ... Maximim test duration : 800\" https://www.csplib.org/Problems/prob073/assets/description.pdf]",
+      "4. Draw each test duration independently and uniformly over the integers within those limits. [assumed: the supplied settings give endpoints and the example uses integer durations]",
+      "5. Choose floor(0.4*N+0.5) restricted tests uniformly without replacement. Give all other tests empty eligibility lists. [assumed: interpret the example header MPri of 40% as a nominal machine-restriction share]",
+      "6. For each restricted test, draw a list length of one or three with probabilities 8/11 and 3/11. Sample that many distinct board IDs uniformly and sort them. [fitted: the 40-test example has eight singleton and three three-machine nonempty eligibility lists; board selection is assumed exchangeable]",
+      "7. Independently give each test a 0.30 probability of a nonempty resource request. Otherwise record an empty list. [source: \"Prob that a test use a resource : 30%\" https://www.csplib.org/Problems/prob073/assets/description.pdf]",
+      "8. Conditional on a request, draw its target count from one, two and three with probabilities 6/8, 1/8 and 1/8. Take the smaller of that count and R, sample distinct resource IDs uniformly, and sort them. [fitted: the example has six single-resource requests, one double and one triple; exchangeable IDs and truncation to availability are assumed]",
+      "9. Construct the witness in test-ID order. Assign each test its lowest eligible machine and start it at the sum of earlier durations. Set span=H, first[1]=last[N]=1, all other endpoint bits zero, every y=1 and every d=0. Record all assignments, machine IDs and starts. Every earlier test finishes by every later test's start, so both machine and resource capacities hold. [assumed: a serial witness works for every generated suite without changing its data]"
+    ],
+    "boundary_conditions": [
+      "Machines and resources are initially idle. Test i holds its assigned machine and all of Q_i on [s_i,s_i+p_i). A finish and a subsequent start may coincide. Each test executes exactly once.",
+      "All machines and resources are released by the latest finish. Resource use reserves capacity temporarily and consumes no inventory. There is no terminal stock or carryover state.",
+      "Translation preserves elapsed time. Every suite admits the serial schedule of span H, so the normalized horizon preserves an optimum. Within the horizon, the endpoint rows give the exact elapsed time even for a nonoptimal schedule.",
+      "The distinct family is empty when no two eligibility sets intersect. Generated suites always have multiple unrestricted tests, so both distinct and sequence have rows."
+    ],
+    "assumptions": {
+      "source_supported": "The challenge specifies one uninterrupted machine assignment per test, exclusive machines and global resources, eligibility and request list semantics, and elapsed makespan. Family and priority fields are unused.",
+      "user_specified": "Use a bounded MILP, synthetic instances, the stated size ranges and the four specified solution fields. Optimize execution makespan.",
+      "synthetic_data": "Board eligibility and simultaneous requests are sampled as test attributes. Their intersections determine conflicts. Conditional list lengths use the displayed suite as the empirical reference.",
+      "inferred_model": "Continuous start times, time-origin normalization, endpoint selectors and strict machine-ID certificates implement the scheduling semantics. The numerical ordering of board IDs serves only to certify inequality."
+    },
+    "evidence_links": [
+      "https://www.csplib.org/Problems/prob073/assets/description.pdf",
+      "https://www.csplib.org/Problems/prob073/",
+      "https://www.csplib.org/Problems/prob073/data/"
+    ],
+    "limitations": [
+      "The retrieved data index lists larger collections. The synthetic distributions use the printed 40-test example and do not establish the distributions of those archives.",
+      "The default is smaller than the printed example and includes one shared resource. Profiles with two or more resources can produce simultaneous multi-resource requests. An incumbent is supplied algebraically; SCIP time to find an incumbent independently has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_machines",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of embedded-board machines in the facility.",
+      "default": 6,
+      "minimum": 4,
+      "maximum": 50,
+      "adjustable": true
+    },
+    {
+      "name": "num_resources",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of distinct exclusive global resources available to tests.",
+      "default": 1,
+      "minimum": 1,
+      "maximum": 10,
+      "adjustable": true
+    },
+    {
+      "name": "num_tests",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of tests in the suite.",
+      "default": 32,
+      "minimum": 20,
+      "maximum": 500,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "5949fb5c558d171394250e197269ca3d6eb63ca026c858613925ecc2cf030c76",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "inconclusive",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/industrial-test-scheduling/5949fb5c558d/config.json --generator library/milp/industrial-test-scheduling/5949fb5c558d/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

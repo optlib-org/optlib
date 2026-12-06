@@ -1,0 +1,77 @@
+{
+  "semantic_checks": [
+    "One continuous coefficient vector x is shared by all m observations. Each stored one-based feature index j selects x[j - 1], the coefficient named x_j.",
+    "Each observation has exactly one linear balance enforcing (Ax)_i − b_i = u_i + r_i − s_i. The balance also applies when the sparse feature row is empty.",
+    "The domains match the specification. Both x and u are unrestricted, and r and s range over the nonnegative reals. M sets the excess penalty. There are no indicator decisions, capacity constraints, or big-M bounds.",
+    "For a fixed residual t and component u, the least feasible r + s equals |t − u|. Minimizing u² + 2M|t − u| gives u = clip(t, −M, M) and exactly the stated Huber penalty, including t = ±M. The objective is bounded below by zero and has positive semidefinite Hessian diag(0, 2I_m, 0, 0).",
+    "Both solution mappings preserve all four decision vectors componentwise, including feasible residual splits that do not minimize the cost for their fixed x."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Create n unrestricted coefficients and m components of each residual type, with only the two excess components constrained to be nonnegative.",
+      "executable_code": "L0065–L0068: x = [model.addVar(name=f'x_{j}', vtype='C', lb=None, ub=None) for j in range(1, n + 1)]\nu = [model.addVar(name=f'u_{i}', vtype='C', lb=None, ub=None) for i in range(1, m + 1)]\nr = [model.addVar(name=f'r_{i}', vtype='C', lb=0.0, ub=None) for i in range(1, m + 1)]\ns = [model.addVar(name=f's_{i}', vtype='C', lb=0.0, ub=None) for i in range(1, m + 1)]",
+      "reason": "The ranges include n and m in the variable names. The declarations impose the specified continuous domains and permit either sign for the fitted coefficients and quadratic components."
+    },
+    {
+      "requirement": "Enforce the residual equality for every observation. There is no separate initial or final state condition.",
+      "executable_code": "L0036: for i in range(m):\nL0046: a.append(row)\nL0069–L0072: for i, row in enumerate(data['a']):\n        terms = [-u[i], -r[i], s[i]]\n        terms.extend(weight * x[j - 1] for j, weight in row)\n        model.addCons(quicksum(terms) == data['b'][i], name=f'balance_{i + 1}')",
+      "reason": "The generator appends one row per observation, and the model adds an equality for every appended row. The first observation gets balance_1 and the last gets balance_m. An empty row still enforces −u_i − r_i + s_i = b_i."
+    },
+    {
+      "requirement": "Minimize the sum of the quadratic component costs and both excess penalties over all observations.",
+      "executable_code": "L0073–L0075: slope = 2.0 * data['threshold_m']\n    objective = quicksum(u[i] * u[i] + slope * (r[i] + s[i]) for i in range(m))\n    set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "Every u_i² has coefficient one, and every r_i and s_i has coefficient 2M. The single objective call sets the required minimization direction after the balances are built."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic benchmark instances and requires the four specified solution fields. The generated v and observation_noise determine b and remain generator data. The fit estimates x from A and b.",
+    "Uniform placement of the fixed-size support and independence of the synthetic draws are documented generator assumptions. Sequential hypergeometric row counts followed by uniform sampling without replacement within each row implement uniform placement over the full matrix."
+  ],
+  "notes": "A feasible split can have both excesses positive. Decreasing both by the same amount preserves the balance and lowers cost until one reaches zero. The implementation therefore recovers the minimizing split while preserving all splits admitted by the specified QP.",
+  "source_alignment": "The supplied Appendix A.6 excerpt, pages 27–28, gives equation (38), the equivalent QP, and the benchmark distributions. L0030–L0059 implement m = 100n, 15n² selected feature positions at 15% density, standard normal feature draws, coefficient standard deviation 1/√n, and the 95% Gaussian noise mixture with standard deviation 0.5 and uniform [0, 10] alternative. The responses use the stored sparse rows, v, and noise in b = Av + ε, and M is 1. L0065–L0075 implement the excerpt’s domains, balance, and objective.",
+  "harness_checked_notes": [
+    "The witness at L0053–L0057 satisfies each balance algebraically with x = 0, u_i = −b_i, and r_i = s_i = 0.",
+    "This was a static semantic review. Solver timing, QPS roundtrip, and runtime harness results were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The OSQP Huber regression benchmark fits unrestricted coefficients x by minimizing ∑ᵢ[uᵢ² + 2M(rᵢ + sᵢ)] subject to Ax − b − u = r − s for every observation, with unrestricted u and nonnegative r and s.",
+    "checks": [
+      {
+        "requirement": "Generate m = 100n observations and use M = 1.",
+        "executable_code": "L0007–L0009 declare num_features as the size parameter with default 48. L0031–L0032 compute m = 100n, and L0058 returns threshold_m = 1.0.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Populate 15% of A with standard-normal draws and leave the remaining entries zero.",
+        "executable_code": "L0033–L0046 allocate 15n² selected positions among mn = 100n² entries. Each hypergeometric draw counts how many remaining selected positions fall in the next row of n entries. The last row consumes the remaining count. Within each row, the code selects distinct columns uniformly and assigns standard-normal draws. L0071 sums only stored entries, so omitted entries contribute zero.",
+        "verdict": "Pass. L0044 replaces an exactly zero draw with the smallest positive float, a floating-point detail that preserves the support count."
+      },
+      {
+        "requirement": "Generate v and the observation noise according to Appendix A.6, and construct b = Av + ε.",
+        "executable_code": "L0048 draws n coefficients with mean zero and standard deviation 1/√n, giving variance 1/n. L0049–L0050 make a fresh mixture choice for every observation, drawing normal noise with standard deviation 0.5 and variance 1/4 with probability 0.95, and uniform noise on [0, 10] otherwise. L0051–L0052 multiply each stored weight by its matching v[j − 1] and add that observation's noise. L0058–L0059 retain A, b, v and the noise.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Use the specified continuous variable domains and impose one exact residual balance for every observation.",
+        "executable_code": "L0064–L0068 create n free coefficients, m free quadratic residuals and two nonnegative continuous excess variables per observation. L0036–L0046 append exactly m rows. L0069–L0072 enumerate all of them and impose ∑ⱼ Aᵢⱼxⱼ − uᵢ − rᵢ + sᵢ = bᵢ. Even an empty feature row receives its balance equation. L0079–L0093 map all four variable groups to and from the specified solution fields in index order.",
+        "verdict": "Pass. The equations and domains give the required feasible set on the reported variables."
+      },
+      {
+        "requirement": "Minimize the stated quadratic objective and recover the Huber loss in both tails and at the threshold.",
+        "executable_code": "L0073–L0075 minimize the sum over all m observations of the direct square uᵢ² and the linear charge 2M(rᵢ + sᵢ). For a residual t = (Ax)ᵢ − bᵢ and fixed uᵢ, the balance gives rᵢ − sᵢ = t − uᵢ, so the least possible rᵢ + sᵢ is |t − uᵢ|. Minimizing uᵢ² + 2M|t − uᵢ| gives (uᵢ, rᵢ, sᵢ) = (t, 0, 0) for |t| ≤ M, (M, t − M, 0) for t > M, and (−M, 0, −t − M) for t < −M.",
+        "verdict": "Pass. The costs are t² in the central interval and M(2|t| − M) in either tail. The square is modeled directly, with no binary logic, product linearization or derived residual bound."
+      },
+      {
+        "requirement": "Preserve a data-dependent regression objective.",
+        "executable_code": "L0069–L0075 allow increasing rᵢ and sᵢ together by δ > 0 at any observation, preserving its balance and increasing the objective by 4Mδ. The fitted objective also depends on the responses. At fixed A and noise, shifting the generating v by d shifts b by Ad in L0051–L0052, so the Huber loss at x + d for the shifted data equals its former value at x. L0062–L0076 impose no witness values on the fit.",
+        "verdict": "Pass. The objective varies over feasible solutions, and the optimal predictions can move with the generated responses."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

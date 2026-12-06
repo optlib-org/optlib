@@ -1,0 +1,100 @@
+{
+  "semantic_checks": [
+    "Each slot has exactly one selected two- or three-person watch. The membership equations identify precisely the people in that watch.",
+    "Every unordered pair must serve together by the final slot. Intermediate certificates may be zero after contact, and both solution conversions preserve that choice.",
+    "Both rest limits apply across the last-to-first boundary. The common workload is integral, its upper bound is valid, and the objective maximizes it."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use the complete candidate sets and the specified index conventions.",
+      "executable_code": "L0096–L0100 construct `crew = list(range(1, n + 1))`, `'t': list(range(len(roster)))`, `combinations(crew, 2)` and `combinations(crew, 3)`. L0106–L0110 and L0135–L0140 use these ordered lists for the four binary tables.",
+      "reason": "Every increasing pair and triple appears once. Slot identifiers coincide with their positions, so indexing a row by `s` selects the intended slot."
+    },
+    {
+      "requirement": "Staff every slot, including slot 0, with two or three distinct members and link them to the selected watch.",
+      "executable_code": "L0143–L0146 apply `staff >= 2` and `staff <= 3` for `s in slots`. L0150 selects `row for group, row in watches if i in group`. L0152 enforces `duty[s] == quicksum(row[s] for row in eligible)`.",
+      "reason": "Selecting no watch would give zero staff. Two overlapping selections would give a shared member a duty value of at least two, violating its binary domain at L0136. Two disjoint selections would require at least four staff. Thus exactly one candidate is selected."
+    },
+    {
+      "requirement": "Fix all five starting assignments at their zero-based slot indices.",
+      "executable_code": "L0149 iterates `for i, duty in zip(crew, x)`. L0156–L0158 use `if i <= 5:`, `start_slot = 1 if i <= 3 else 2` and `model.addCons(duty[start_slot] == 1, name=f'start_{i}')`.",
+      "reason": "These rows fix x[1,1], x[2,1], x[3,1], x[4,2] and x[5,2] to one. The staffing cap fills slot 1 exactly and leaves room for a third member in slot 2."
+    },
+    {
+      "requirement": "Apply the six-slot and two-slot rest limits cyclically.",
+      "executable_code": "Inside `for s in slots:` at L0151, L0153 enforces `quicksum(duty[(s + d) % horizon] for d in range(6)) <= 2` and L0154 enforces `duty[s] + duty[(s + 1) % horizon] <= 1`.",
+      "reason": "Every slot starts both windows. For the final slot, the adjacency row includes slot 0, and the six-slot row includes slots 0 through 4."
+    },
+    {
+      "requirement": "Start with empty contact history and permit a certificate only for contact through the current slot, inclusive.",
+      "executable_code": "L0161 forms `shared = [two[p]] + [row for group, row in zip(triples, three) if i in group and j in group]`. L0162–L0164 build per-slot contact counts and set `prior = 0` for each pair. L0167–L0169 enforce `h == prior + quicksum(contact[first - 7:first])` and set `prior = h`. L0170–L0171 enforce `z[p][s] <= prior + quicksum(contact[first:s + 1])`.",
+      "reason": "At slot 0 the upper bound is exactly the pair's contact in slot 0. Each subsequent subtotal counts all contact strictly before its block, and the slice adds contact through s. The continuous bound `ub=first` is valid because a pair can meet at most once per slot."
+    },
+    {
+      "requirement": "Require a final certificate for every pair.",
+      "executable_code": "L0160 iterates `for p, (i, j) in enumerate(pairs):`. L0172 adds `model.addCons(z[p][horizon - 1] >= 1, name=f'contact_{i}_{j}')`.",
+      "reason": "The binary terminal value is explicitly fixed to one. Its inclusive upper bound permits a first meeting in the final slot and excludes a pair that never meets."
+    },
+    {
+      "requirement": "Maximize the common integer number of watches worked.",
+      "executable_code": "L0141 creates `k = model.addVar(name='k', vtype='I', lb=0, ub=horizon // 3)`. L0155 imposes `quicksum(duty) == k` for each member. L0173 calls `model.setObjective(k, 'maximize')`.",
+      "reason": "Summing one member's cyclic six-slot rows counts each duty six times, giving 6k ≤ 2 × horizon. The integer upper bound therefore preserves every feasible workload."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "Crew sizes, trip durations and planted rosters follow the documented synthetic construction. The planted roster supplies a witness and imposes no additional crew assignments in build_model.",
+    "Seven-slot continuous subtotals are a documented formulation choice. Their defining equalities uniquely recover the required contact prefixes from watch selections."
+  ],
+  "notes": "L0106–L0126 map all five solution fields in both directions. In particular, they copy intermediate certificate values directly, preserving solutions in which a pair meets early and waits until the final slot to certify contact.",
+  "source_alignment": "The staffing, pair contact, equal workloads and maximization direction agree with the retrieved submission text. The rest windows, five fixed starts and one-way inclusive certificate inequalities agree with the active rows in the retrieved wachplan.zpl. The MIPLIB size and reported objective are reference information.",
+  "harness_checked_notes": [
+    "This review inspected the supplied code. Witness feasibility, solver timing and MPS roundtrip were not independently tested."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Assign two or three crew members to each watch so that every pair serves together, all members work the same number of watches, the cyclic rest limits and fixed starting assignments hold, and the common workload is maximized.",
+    "checks": [
+      {
+        "requirement": "Generate consecutive crew and slot identifiers and every increasing pair and triple exactly once.",
+        "executable_code": "L0097–L0105 set n from crew_count and H from the roster length, generate crew 1 through n and slots 0 through H−1, and apply combinations of sizes 2 and 3 to the ordered crew list. This enumerates each required candidate once. L0135–L0144 build binary variables for every member, candidate and pair witness at every slot. The planted roster supplies a witness at L0106 and does not restrict the model's choices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Each slot must select exactly one watch of two or three distinct members, with matching duty indicators.",
+        "executable_code": "L0147–L0156 bound the sum of binary duties in each slot between 2 and 3 and equate each member's duty to the number of selected candidates containing that member. Zero selected candidates give zero staff. Two overlapping candidates would give a shared member duty of at least 2, and two disjoint candidates would give at least four staff. Thus exactly one candidate is selected. Its members have duty 1 and every other member has duty 0. Conversely, every legal two- or three-member staff set has its own candidate.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Each pair must serve together at least once, and a witness of 1 must certify contact by its slot.",
+        "executable_code": "For every pair and slot, L0164–L0166 sum the selected exact-pair watch and all selected triples containing both members. With exactly one selected watch, the sum is 1 when both serve and 0 when only the first serves, only the second serves, or neither serves. At each seven-slot boundary, L0167–L0173 set h equal to the count in all preceding slots. Its upper bound of first is valid because those first slots contribute at most one each. L0174–L0175 add the current block through s inclusive, so the witness must be 0 before contact and may be 0 or 1 after contact. L0176 forces the final witness to 1 for every pair. Any roster covering every pair can satisfy these rows by setting each final witness to 1 and every earlier witness to 0.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply both rest limits to every cyclic window for every member.",
+        "executable_code": "L0153–L0158 iterate over every member and every starting slot s. The first rest row sums duties at offsets 0 through 5 modulo H and caps the sum at 2. The second caps the sum at offsets 0 and 1 modulo H at 1. Both include windows crossing the end of the trip.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce equal workloads without cutting off a feasible workload.",
+        "executable_code": "L0159 equates each member's total duty over all slots to the same integer k. L0145 bounds k between 0 and floor(H/3). Summing that member's H six-slot rest rows counts each duty six times, giving 6k ≤ 2H. The upper bound follows from the rest rule, and the lower bound follows from binary duties.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Fix members 1, 2 and 3 in slot 1 and members 4 and 5 in slot 2.",
+        "executable_code": "L0160–L0162 apply a duty equality to each generated identifier at most 5. Identifiers 1 through 3 receive duty 1 in slot 1, and identifiers 4 and 5 receive duty 1 in slot 2. The staffing rows allow a third member in slot 2.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize the common number of watches worked.",
+        "executable_code": "L0177 maximizes k with coefficient 1 and no other term. Two feasible workloads illustrate that the objective can vary even on the same generated data. For n = 15 and longer = 0, L0050–L0061 form 15 rounds of seven watches. Each member serves once per round, and every pair meets in the round indexed by its midpoint modulo 15, giving k = 15. Add round member r to the fourth watch of round r for each r. That watch was a pair, so it becomes a triple and each member gains one duty, giving k = 16. Before the additions, successive duties for a member are at least six slots apart because its watch position changes by at most one between rounds. For member r, the added duty splits the seven-slot gap between the first watches of rounds r and r+1 into gaps of three and four, preserving both rest limits. The rotation and relabeling at L0064–L0073 preserve these properties, and both rosters have the same required starting assignments.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

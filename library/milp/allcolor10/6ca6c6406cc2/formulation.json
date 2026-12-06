@@ -1,0 +1,352 @@
+{
+  "generator_sha256": "6ca6c6406cc258d04e30e86ac2c62b48180247c3c03c5ef3d1dda72aa84a86d3",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T17:49:44+00:00",
+  "title": "Retail prepack optimization",
+  "summary": "Choose how many shirts $y_{b,i}$ of each size and color $i \\in I$ go into each shared box design $b \\in B$, and how many whole boxes $x_{b,s}$ of each design to send to each store $s \\in S$. Each design must exactly fill a selected capacity $C_k$. Minimize total shortage and excess penalties $\\sum_{i\\in I}\\sum_{s\\in S}(\\alpha u_{i,s}+\\beta o_{i,s})$ relative to demand $r_{i,s}$, subject to the excess limit $o_{i,s}\\le d_{i,s}$.",
+  "formulation_summary": "Each of fourteen configuration slots selects one capacity and one product mix shared by all stores. Slots may have identical contents or go unused. Binary shipment digits and linking constraints make each product delivery equal to its units per box times the number of boxes shipped. The model balances deliveries against demand for each product and store, caps excess stock, and charges ten units per item short and one per excess item.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i in I, s in S} (understock_penalty * u[i,s] + overstock_penalty * o[i,s])"
+  },
+  "variables": [
+    {
+      "name": "t",
+      "indices": [
+        "b",
+        "k"
+      ],
+      "type": "binary",
+      "description": "Equals one when configuration b uses capacity C[k]."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "b",
+        "i"
+      ],
+      "type": "integer",
+      "description": "Units of product i in one box of configuration b, from 0 to Y."
+    },
+    {
+      "name": "x",
+      "indices": [
+        "b",
+        "s"
+      ],
+      "type": "continuous",
+      "description": "Boxes of configuration b shipped to store s, from 0 to H[s]. The binary expansion forces a whole number of boxes."
+    },
+    {
+      "name": "v",
+      "indices": [
+        "b",
+        "s",
+        "l"
+      ],
+      "type": "binary",
+      "description": "Digit at position l in the binary expansion of the shipment count for configuration b and store s."
+    },
+    {
+      "name": "q",
+      "indices": [
+        "b",
+        "i",
+        "s"
+      ],
+      "type": "integer",
+      "description": "Units of product i delivered to store s in boxes of configuration b, from 0 to r[i,s] + d[i,s]. An upper bound of one makes the variable binary."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "b",
+        "i",
+        "s",
+        "l"
+      ],
+      "type": "integer",
+      "description": "Units of product i per box used in the contribution from digit l, from 0 to Y. Equals y[b,i] when the digit is one and zero when it is zero."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "type": "continuous",
+      "description": "Shortfall charged for product i at store s, from 0 to r[i,s] + d[i,s]."
+    },
+    {
+      "name": "o",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "type": "continuous",
+      "description": "Excess charged for product i at store s, from 0 to d[i,s]."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "select",
+      "indices": [
+        "b"
+      ],
+      "expression": "sum_{k in K} t[b,k] = 1",
+      "optional": false
+    },
+    {
+      "name": "fill",
+      "indices": [
+        "b"
+      ],
+      "expression": "sum_{i in I} y[b,i] = sum_{k in K} C[k] * t[b,k]",
+      "optional": false
+    },
+    {
+      "name": "expand",
+      "indices": [
+        "b",
+        "s"
+      ],
+      "expression": "x[b,s] = sum_{l in L} 2^l * v[b,s,l]",
+      "optional": false
+    },
+    {
+      "name": "gate",
+      "indices": [
+        "b",
+        "i",
+        "s",
+        "l"
+      ],
+      "expression": "w[b,i,s,l] <= Y * v[b,s,l]",
+      "optional": false
+    },
+    {
+      "name": "content",
+      "indices": [
+        "b",
+        "i",
+        "s",
+        "l"
+      ],
+      "expression": "w[b,i,s,l] <= y[b,i]",
+      "optional": false
+    },
+    {
+      "name": "activate",
+      "indices": [
+        "b",
+        "i",
+        "s",
+        "l"
+      ],
+      "expression": "w[b,i,s,l] >= y[b,i] - Y * (1 - v[b,s,l])",
+      "optional": false
+    },
+    {
+      "name": "delivery",
+      "indices": [
+        "b",
+        "i",
+        "s"
+      ],
+      "expression": "q[b,i,s] = sum_{l in L} 2^l * w[b,i,s,l]",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "expression": "sum_{b in B} q[b,i,s] + u[i,s] - o[i,s] = r[i,s]",
+      "optional": false
+    },
+    {
+      "name": "parity",
+      "indices": [
+        "s"
+      ],
+      "expression": "sum_{i in I} (u[i,s] + o[i,s]) >= 1 for each s in S with odd sum_{i in I} r[i,s] when every C[k] is even. The family is empty if no store qualifies.",
+      "optional": true
+    }
+  ],
+  "data_recipe": "1. 1. Set n to the integer size parameter num_stores, which ranges from 1 to 80 and defaults to 10. It sets the number of selected stores and the minimum size of the parent chain. Use the supplied seed for all random draws. 2. 2. Form the product set I with indices 0 through 23. Pair each size from 1 through 6, in ascending order, with black, blue, red and green, in that order, so color varies fastest. The reference setting supplies the size and color counts, the four capacities and the penalty rates. Use capacity positions K = {0,1,2,3} with C[k] equal to 4, 6, 8 and 10 items respectively. Use the reference budget of fourteen slots, B = {0,...,13}, for every store count. Set understock_penalty = 10 and overstock_penalty = 1 in the objective. 3. 3. Each product has a common excess allowance across stores. Using the fitted count of four products with allowance one, choose four distinct indices from I uniformly without replacement. Set d[i,s] = 1 for these products and 0 for the other twenty at every selected store. 4. 4. Create P = max(58,n) synthetic parent stores with identifiers 0 through P-1. Independently for each parent p, draw volume uniformly on [0.8,1.2], preferred color uniformly from the four colors, and size shift uniformly from {-1,0,1}. Draw an independent perturbation uniformly on [0.75,1.25] for each parent and product. 5. 5. Score each parent-product pair by volume * perturbation * affinity / (1 + 0.35 * abs(size - 3.5 - size_shift)), with affinity 1.3 for the parent's preferred color and 1 otherwise. Sort all 24 * P pairs by ascending score, breaking ties by ascending parent identifier and then product index. This scoring rule is a synthetic assumption. 6. 6. For zero-based rank j, compute the midpoint quantile (j + 0.5) / (24 * P). Give the pair the smallest demand count from 0 through 6 whose cumulative relative frequency reaches that quantile. The fitted frequency weights for counts 0 through 6 are 37, 81, 44, 47, 22, 8 and 1, divided by 240. Assigning the final observation to count six is an inference. 7. 7. Sample n parent identifiers uniformly without replacement and keep them in draw order. Index the selected positions by S = {0,...,n-1}. Set r[i,s] to the demand assigned to product i at the parent drawn in position s. 8. 8. Derive the formulation bounds from the selected data. Set Y = max_{k in K} C[k] = 10. For each store set H[s] = min(max_{i in I} (r[i,s] + d[i,s]), floor(sum_{i in I} (r[i,s] + d[i,s]) / min_{k in K} C[k])). Use the same digit positions L = {0,...,m-1} for every shipment, where m = max(1,ceil(log2(1 + max_{s in S} H[s]))). Digit l has weight 2^l.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in I}\\sum_{s \\in S}\\left(\\alpha u_{i,s} + \\beta o_{i,s}\\right)",
+    "variables": {
+      "t": {
+        "symbol": "t_{b,k}",
+        "domain": "t_{b,k} \\in \\{0,1\\}",
+        "forall": "b \\in B,\\ k \\in K"
+      },
+      "y": {
+        "symbol": "y_{b,i}",
+        "domain": "y_{b,i} \\in \\{0,\\ldots,M\\}",
+        "forall": "b \\in B,\\ i \\in I"
+      },
+      "x": {
+        "symbol": "x_{b,s}",
+        "domain": "0 \\le x_{b,s} \\le H_{s}",
+        "forall": "b \\in B,\\ s \\in S"
+      },
+      "v": {
+        "symbol": "v_{b,s,\\ell}",
+        "domain": "v_{b,s,\\ell} \\in \\{0,1\\}",
+        "forall": "b \\in B,\\ s \\in S,\\ \\ell \\in L"
+      },
+      "q": {
+        "symbol": "q_{b,i,s}",
+        "domain": "q_{b,i,s} \\in \\{0,\\ldots,r_{i,s}+d_{i,s}\\}",
+        "forall": "b \\in B,\\ i \\in I,\\ s \\in S"
+      },
+      "w": {
+        "symbol": "w_{b,i,s,\\ell}",
+        "domain": "w_{b,i,s,\\ell} \\in \\{0,\\ldots,M\\}",
+        "forall": "b \\in B,\\ i \\in I,\\ s \\in S,\\ \\ell \\in L"
+      },
+      "u": {
+        "symbol": "u_{i,s}",
+        "domain": "0 \\le u_{i,s} \\le r_{i,s}+d_{i,s}",
+        "forall": "i \\in I,\\ s \\in S"
+      },
+      "o": {
+        "symbol": "o_{i,s}",
+        "domain": "0 \\le o_{i,s} \\le d_{i,s}",
+        "forall": "i \\in I,\\ s \\in S"
+      }
+    },
+    "constraints": {
+      "select": {
+        "rows": [
+          "\\sum_{k \\in K} t_{b,k} = 1"
+        ],
+        "forall": "b \\in B",
+        "condition": ""
+      },
+      "fill": {
+        "rows": [
+          "\\sum_{i \\in I} y_{b,i} = \\sum_{k \\in K} C_{k} t_{b,k}"
+        ],
+        "forall": "b \\in B",
+        "condition": ""
+      },
+      "expand": {
+        "rows": [
+          "x_{b,s} = \\sum_{\\ell \\in L} 2^{\\ell} v_{b,s,\\ell}"
+        ],
+        "forall": "b \\in B,\\ s \\in S",
+        "condition": ""
+      },
+      "gate": {
+        "rows": [
+          "w_{b,i,s,\\ell} \\le M v_{b,s,\\ell}"
+        ],
+        "forall": "b \\in B,\\ i \\in I,\\ s \\in S,\\ \\ell \\in L",
+        "condition": ""
+      },
+      "content": {
+        "rows": [
+          "w_{b,i,s,\\ell} \\le y_{b,i}"
+        ],
+        "forall": "b \\in B,\\ i \\in I,\\ s \\in S,\\ \\ell \\in L",
+        "condition": ""
+      },
+      "activate": {
+        "rows": [
+          "w_{b,i,s,\\ell} \\ge y_{b,i} - M\\left(1-v_{b,s,\\ell}\\right)"
+        ],
+        "forall": "b \\in B,\\ i \\in I,\\ s \\in S,\\ \\ell \\in L",
+        "condition": ""
+      },
+      "delivery": {
+        "rows": [
+          "q_{b,i,s} = \\sum_{\\ell \\in L} 2^{\\ell} w_{b,i,s,\\ell}"
+        ],
+        "forall": "b \\in B,\\ i \\in I,\\ s \\in S",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "\\sum_{b \\in B} q_{b,i,s} + u_{i,s} - o_{i,s} = r_{i,s}"
+        ],
+        "forall": "i \\in I,\\ s \\in S",
+        "condition": ""
+      },
+      "parity": {
+        "rows": [
+          "\\sum_{i \\in I} \\left(u_{i,s}+o_{i,s}\\right) \\ge 1"
+        ],
+        "forall": "s \\in S \\text{ with } \\sum_{i \\in I} r_{i,s} \\equiv 1 \\pmod{2}",
+        "condition": "when every box capacity is even"
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Product type indices",
+        "field": "product_types"
+      },
+      {
+        "symbol": "S",
+        "meaning": "Selected store positions",
+        "field": "stores"
+      },
+      {
+        "symbol": "\\alpha",
+        "meaning": "Penalty per unit short",
+        "field": "understock_penalty"
+      },
+      {
+        "symbol": "\\beta",
+        "meaning": "Penalty per excess unit",
+        "field": "overstock_penalty"
+      },
+      {
+        "symbol": "B",
+        "meaning": "Configuration slot indices",
+        "field": "max_configurations"
+      },
+      {
+        "symbol": "K",
+        "meaning": "Box capacity indices",
+        "field": "bin_capacities"
+      },
+      {
+        "symbol": "M",
+        "meaning": "Maximum of the available box capacities",
+        "field": ""
+      },
+      {
+        "symbol": "H_{s}",
+        "meaning": "Shipment bound per configuration at the store. Add each product\u2019s excess allowance to its demand. Take the smaller of the largest adjusted demand and the total adjusted demand divided by the smallest box capacity, rounded down.",
+        "field": ""
+      },
+      {
+        "symbol": "L",
+        "meaning": "Zero-based binary digit positions, using the fewest digits that represent all counts through the largest store shipment bound, with at least one digit.",
+        "field": ""
+      },
+      {
+        "symbol": "r_{i,s}",
+        "meaning": "Demand for the product at the store",
+        "field": "demand"
+      },
+      {
+        "symbol": "d_{i,s}",
+        "meaning": "Excess allowance for the product at the store",
+        "field": "overstock_limit"
+      },
+      {
+        "symbol": "C_{k}",
+        "meaning": "Items per box of the selected capacity type",
+        "field": "bin_capacities"
+      }
+    ]
+  }
+}

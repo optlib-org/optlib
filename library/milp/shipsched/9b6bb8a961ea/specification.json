@@ -1,0 +1,163 @@
+{
+  "ready": true,
+  "family": "Continuous-time bidirectional canal traffic scheduling with segment-specific passage orders",
+  "title": "Ship scheduling on the Kiel Canal",
+  "formulation_summary": "Section 6.2 identifies shipsched as the 87-ship instance of the Section 3.1 combinatorial relaxation. Clip each ship's request to the canal segments and enumerate its positive-length portions in heading order, k=0,...,m_i−1. Let a_ik and b_ik be their directed entrance and exit coordinates, q_ik=60|b_ik−a_ik|/v_i, and D_i=sum_k q_ik. Event m_i is target arrival. For ships visiting the same transit e, intersect their clipped closed portions to obtain I. For nonempty I and positive clearance h_eij, define Δ_eij=h_eij+max over the endpoints p of I of (60|p−a_ik|/v_i−60|p−a_jl|/v_j), where k,l locate e on the respective routes. The difference is affine on I, so the endpoint maximum enforces clearance everywhere, including a singleton intersection. Retain signed Δ values.",
+  "variables": [
+    {
+      "name": "d",
+      "indices": [
+        "i",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Event time in minutes, including target event m_i. With P_ik the sailing time before event k, bounds are L_ik=r_i+P_ik and U_ik=H−(D_i−P_ik)."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "i",
+        "e"
+      ],
+      "type": "continuous",
+      "description": "Wait in minutes on visited siding e, bounded from zero to H−r_i−D_i."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "e",
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For each overlapping conflicting pair i<j on transit e, one means i passes first at every shared position and zero means j passes first."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_i (d[i,m_i] − r_i − D_i)"
+  },
+  "constraints": [
+    {
+      "name": "sail",
+      "indices": [
+        "i",
+        "k"
+      ],
+      "expression": "d[i,k+1] − d[i,k] = q_ik for each visited transit portion.",
+      "optional": false
+    },
+    {
+      "name": "dwell",
+      "indices": [
+        "i",
+        "k"
+      ],
+      "expression": "d[i,k+1] − d[i,k] = q_ik + w[i,e] for each visited siding portion e.",
+      "optional": false
+    },
+    {
+      "name": "forward",
+      "indices": [
+        "e",
+        "i",
+        "j"
+      ],
+      "expression": "d[j,l] − d[i,k] ≥ Δ_eij − M_eij(1−z[e,i,j]) for each indexed conflict, with M_eij=max(0,U_ik+Δ_eij−L_jl).",
+      "optional": false
+    },
+    {
+      "name": "reverse",
+      "indices": [
+        "e",
+        "i",
+        "j"
+      ],
+      "expression": "d[i,k] − d[j,l] ≥ Δ_eji − M_eji z[e,i,j] for the same conflicts, with M_eji=max(0,U_jl+Δ_eji−L_ik).",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_ships": "Number of retained requests, equal to the length of ships.",
+    "num_segments": "Number of ordered canal intervals, equal to the length of segments.",
+    "segments": "Increasing-coordinate list of records with left_km, right_km, kind ('siding' or 'transit'), and passage_number (6, 7 or 8 on transit, null on sidings).",
+    "ships": "Ship-indexed records with start_km, target_km, release_min from midnight, speed_kmh, and integer traffic_group from 1 to 6.",
+    "headways": "Dense [segment][preceding_ship][following_ship] clearances in minutes. Siding, diagonal and permitted-meeting entries are zero. Route intersection determines where a positive clearance applies.",
+    "feasibility_witness": "Flat mapping from every z_e_i_j name to its binary value in the constructed timetable. Continuous values can be completed.",
+    "solution_fields": {
+      "visit_times": "Per ship, entrance minutes in heading order for its visited portions. Recover target arrival from the final entrance, sailing duration and any final siding wait.",
+      "siding_waits": "Per ship, waiting minutes in visited-siding order along its route.",
+      "transit_precedences": "Binary values in lexicographic (segment,i,j) order over the derived conflicts with i<j. Both solution conversions use this ordering and the same clipped routes."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "num_ships",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of requests retained after two-hour filtering and biased removal. Counts above 35 scale the experiment.",
+      "default": 28,
+      "minimum": 6,
+      "maximum": 224,
+      "adjustable": true
+    }
+  ],
+  "data_recipe": [
+    "1. Read n, the exact number of requests to retain, from num_ships.",
+    "2. Build 12 sidings with intervening transit reaches classified by passage numbers 6, 7 or 8, following the supplied paper excerpts.",
+    "3. Use a synthetic 98 km canal with terminal sidings at its ends and siding 5 centered at km 49. Draw siding widths from 0.8 to 1.6 km. Space centers evenly on each side of km 49 before jittering each nonterminal, noncentral center by up to 0.5 km. Bisect three distinct reaches and give the transit segments on either side of each split different passage numbers.",
+    "4. Construct a synthetic whole-day timetable with n + min(ceil(n/4), 232 − n) main trips and two late local trips. The parent fleet has at most 116 main ships per heading and a positive surplus at every supported size. Split the main headings as evenly as possible. Independently choose each endpoint at its canal end with probability 0.75, otherwise uniformly within the outer quarter on that side. Draw traffic groups uniformly from 1 through 6.",
+    "5. Assign group 6 a speed of 12 km/h and all other groups 15 km/h. Every aligned pair requires transit clearance. Opposed pairs require transit clearance when their traffic-group sum exceeds the segment passage number. Siding clearances and parking distances are zero.",
+    "6. Convert protected distance to minutes at the follower's speed. Use 0.6 km for aligned followers in groups 1 through 4, 1 km for group 5, and 0.8 km for group 6. Use 0.1 km for conflicting opposed traffic. These distances and class assignments are synthetic.",
+    "7. Construct two convoys exchanging at the central siding. Choose a common base launch minute B uniformly from the integers 300 through 420 for n at most 35, and use midnight for larger fleets. In each heading sort by descending speed with random ties. Launch from the virtual canal end four minutes apart and translate launch time to the actual start coordinate. Release each ship up to 20 minutes before entry, floored at midnight. Set the first outbound dispatch four minutes after the latest inbound arrival plus the central siding crossing time at 12 km/h. Dispatch at four-minute intervals in the same heading orders and assign the intervening waits to the central siding.",
+    "8. After all main traffic clears, schedule one local trip on each side, serially with four-minute gaps. In distance from the respective canal end, draw each start within 1 to 9 km. For n at most 35, draw its target within 12 to 23 km. For larger fleets, draw a local journey length from 0.25 to 0.75 km to keep the parent schedule within the day. Let E be the latest actual main entry. Choose the window start uniformly from max(B + 100, E − 120) to ten minutes later. This reproduces the B + 100 to B + 110 window for small fleets. Retain candidates whose entry is at or before the window end and whose finish is at or after its start. Randomly remove candidates until exactly n remain, doubling removal weight for the currently overrepresented heading and independently doubling it for journeys shorter than 75 km. Apply this selection at every size.",
+    "9. Shuffle and reindex the retained requests. Derive witness times and siding waits from their parent timetable. Compare passage times at a shared endpoint for every conflicting transit pair and check the selected clearance over the entire overlap."
+  ],
+  "boundary_conditions": [
+    "Initial entry is at or after release. Conservation along the entire request gives target arrival minus release equal to initial delay plus uninterrupted sailing plus all siding waits. Initial delay counts in the objective. The final portion obeys the same elapsed-time law as every earlier portion.",
+    "For a finite optimization horizon let N=sum_i(m_i+1), Q=max q_ik, hmax=max headways, and H=max_i r_i + N(Q+hmax). For fixed feasible orders, eliminate waits to obtain event-time difference inequalities. Each forward arc adds at most Q+hmax, reverse transit-equality arcs have negative weight, and feasible orders have no positive cycle. Longest simple paths from releases therefore give earliest times within H. This bound preserves every realizable order and an optimum; it truncates arbitrarily delayed schedules."
+  ],
+  "assumptions": {
+    "source_supported": "Section 6.2 uses the unrestricted-siding MIP. Orders apply independently on each shared transit and geometry couples them through ship visit times.",
+    "user_specified": "Serve every request and minimize waiting from release through target arrival, using minutes and the three prescribed solution fields.",
+    "synthetic_data": "Canal coordinates, convoy construction, vessel mix, release jitter, berth probabilities, clearance distances, 75 km retention threshold and removal weights are synthetic. Assigning all group 6 ships the lower speed specializes the reported speed policy.",
+    "inferred_model": "Clipped entrance coordinates, an explicit target event, endpoint-derived signed separations and finite event bounds implement the continuous passage rule. The small-experiment sampling cap applies through 35 ships. Larger profiles use a synthetic whole day."
+  },
+  "evidence_links": [
+    "https://optimization-online.org/wp-content/uploads/2014/12/4681.pdf",
+    "https://miplib.zib.de/instance_details_shipsched.html"
+  ],
+  "limitations": [
+    "The retrieved evidence identifies the benchmark formulation and fleet size. It does not establish the original 87 requests, surveyed geometry or operational clearance table used in that instance.",
+    "The default has a constructive integer witness. Its exact model counts and time to a SCIP incumbent have not been measured."
+  ],
+  "amendments": [
+    {
+      "attempt": 1,
+      "reason": "source_conflict",
+      "parameter_schema": [
+        {
+          "name": "num_ships",
+          "type": "integer",
+          "role": "size",
+          "description": "Number of requests retained after two-hour filtering and biased removal. Counts above 35 scale the experiment.",
+          "default": 28,
+          "minimum": 6,
+          "maximum": 224,
+          "adjustable": true
+        }
+      ],
+      "data_recipe": [
+        "1. Read n, the exact number of requests to retain, from num_ships.",
+        "2. Build 12 sidings with intervening transit reaches classified by passage numbers 6, 7 or 8, following the supplied paper excerpts.",
+        "3. Use a synthetic 98 km canal with terminal sidings at its ends and siding 5 centered at km 49. Draw siding widths from 0.8 to 1.6 km. Space centers evenly on each side of km 49 before jittering each nonterminal, noncentral center by up to 0.5 km. Bisect three distinct reaches and give the transit segments on either side of each split different passage numbers.",
+        "4. Construct a synthetic whole-day timetable with n + min(ceil(n/4), 232 − n) main trips and two late local trips. The parent fleet has at most 116 main ships per heading and a positive surplus at every supported size. Split the main headings as evenly as possible. Independently choose each endpoint at its canal end with probability 0.75, otherwise uniformly within the outer quarter on that side. Draw traffic groups uniformly from 1 through 6.",
+        "5. Assign group 6 a speed of 12 km/h and all other groups 15 km/h. Every aligned pair requires transit clearance. Opposed pairs require transit clearance when their traffic-group sum exceeds the segment passage number. Siding clearances and parking distances are zero.",
+        "6. Convert protected distance to minutes at the follower's speed. Use 0.6 km for aligned followers in groups 1 through 4, 1 km for group 5, and 0.8 km for group 6. Use 0.1 km for conflicting opposed traffic. These distances and class assignments are synthetic.",
+        "7. Construct two convoys exchanging at the central siding. Choose a common base launch minute B uniformly from the integers 300 through 420 for n at most 35, and use midnight for larger fleets. In each heading sort by descending speed with random ties. Launch from the virtual canal end four minutes apart and translate launch time to the actual start coordinate. Release each ship up to 20 minutes before entry, floored at midnight. Set the first outbound dispatch four minutes after the latest inbound arrival plus the central siding crossing time at 12 km/h. Dispatch at four-minute intervals in the same heading orders and assign the intervening waits to the central siding.",
+        "8. After all main traffic clears, schedule one local trip on each side, serially with four-minute gaps. In distance from the respective canal end, draw each start within 1 to 9 km. For n at most 35, draw its target within 12 to 23 km. For larger fleets, draw a local journey length from 0.25 to 0.75 km to keep the parent schedule within the day. Let E be the latest actual main entry. Choose the window start uniformly from max(B + 100, E − 120) to ten minutes later. This reproduces the B + 100 to B + 110 window for small fleets. Retain candidates whose entry is at or before the window end and whose finish is at or after its start. Randomly remove candidates until exactly n remain, doubling removal weight for the currently overrepresented heading and independently doubling it for journeys shorter than 75 km. Apply this selection at every size.",
+        "9. Shuffle and reindex the retained requests. Derive witness times and siding waits from their parent timetable. Compare passage times at a shared endpoint for every conflicting transit pair and check the selected clearance over the entire overlap."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+{
+  "semantic_checks": [
+    "Each feasible binary assignment represents exactly one permutation per layer, including the positions of isolated vertices. Every pair of permutations satisfies the model.",
+    "The objective minimizes the exact number of interior crossings. This holds for both endpoint orientations and for the separate complete-bipartite case.",
+    "All ordering variables have explicit binary bounds. The only additional variable created by the implementation has equal finite bounds and introduces no decision.",
+    "The drawing is static. There are no initial conditions, terminal conditions, flows, capacities, or big-M implications to enforce."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Choose one orientation for every unordered vertex pair on each free layer.",
+      "executable_code": "L0067–L0070: `for layer, shore in enumerate(data['layer_vertices']):`, `indices = range(len(shore))`, `for i, j in combinations(indices, 2):`, and `x[layer, i, j] = model.addVar(name=_xname(layer, i, j), vtype='B', lb=0, ub=1)`.",
+      "reason": "The loops use the full vertex lists, so isolated vertices participate. A single bit selects between the two possible orientations of each pair."
+    },
+    {
+      "requirement": "Enforce both 3-dicycle inequalities for every triple.",
+      "executable_code": "L0071–L0075: `for i, j, k in combinations(indices, 3):`, `triple = x[layer, i, j] + x[layer, j, k] - x[layer, i, k]`, `model.addCons(triple >= 0, name='translower' + suffix)`, and `model.addCons(triple <= 1, name='transupper' + suffix)`.",
+      "reason": "The two cyclic orientations give triple values −1 and 2. The six permutation orders give 0 or 1. Excluding every directed triangle makes the complete pairwise orientation transitive."
+    },
+    {
+      "requirement": "Count each crossing once and minimize the sum.",
+      "executable_code": "L0056–L0061: `for (i, a), (j, b) in combinations(sorted(edges), 2):`, `if i == j or a == b:`, `continue`, `p = x[0, i, j]`, `q = x[1, a, b] if a < b else 1 - x[1, b, a]`, and `yield p + q - 2 * p * q`. L0079 sums these terms. L0089 calls `set_nonlinear_objective(model, objective, 'minimize')`.",
+      "reason": "Sorting gives i < j after shared endpoints are skipped. The complement for a > b makes q mean that a precedes b in either case. The polynomial equals one exactly when p and q disagree, retaining the constant contributed by the complement."
+    },
+    {
+      "requirement": "Preserve one crossing per complete two-by-two subgraph, including when all occupied vertices form a complete bipartite graph.",
+      "executable_code": "L0046–L0048 compare the edge count with the product of the occupied shore sizes. L0052 returns `neighbors * (neighbors - 1) // 2`. L0085 fixes `reversepairs` with `lb=count, ub=count`. L0086–L0088 compute `pairs`, `forward`, and `objective = forward * reverse + (pairs - forward) * (2 * count - reverse)`.",
+      "reason": "Generated edges are distinct, so equality in the edge-count test establishes completeness on the occupied shores. Substituting reverse = count gives pairs × count, exactly the number of ways to choose two occupied vertices on each shore. Each such choice contributes one crossing under every order. A shore of size one gives zero."
+    },
+    {
+      "requirement": "Represent the solution through the sole field `precedes`.",
+      "executable_code": "L0097 iterates `for j in range(i + 1, n)` inside `for i in range(n)`. L0098 returns `{'precedes': precedes}`. L0103 reads `solution['precedes'][layer][i][j - i - 1]`. L0107–L0109 restore the fixed auxiliary value when present.",
+      "reason": "Both conversions use the same triangular offset. The last vertex receives an empty row, and every ordering bit round-trips."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic graphs. L0028–L0042 implement the amended specification’s seeded sampling without replacement and retain every sampled edge. The paper identifies Stanford GraphBase as its historical generator.",
+    "The 20 percent default is the specification’s inference from the published density menu and QPLIB term count. Vertex identifiers and even sizes above 24 are synthetic conventions."
+  ],
+  "notes": "On a complete occupied bipartite graph, the fixed auxiliary leaves quadratic products in the written expression even though the crossing count is constant over all feasible orders. Its bounds establish the equivalence for every drawing.",
+  "source_alignment": "Equation (4) in the supplied Buchheim–Wiegele–Zheng excerpt gives the implemented triple bounds. Section 4 describes both free layers, straight edges, and the invariant crossing in each complete two-by-two subgraph. The MINLPLib excerpt corroborates the drawing objective. QPLIB_2359 reports 306 binaries and 3,264 linear constraints. Its reported objective value of −648 and its 1,740 quadratic terms are attributes of that benchmark instance. The specification calls for the raw crossing count on the generated graph.",
+  "harness_checked_notes": [
+    "At the declared defaults, the formulas give 18 vertices per layer, 64 edges, 306 ordering binaries, and 3,264 transitivity rows.",
+    "L0035–L0039 assign every ordering bit the value 1 in the witness, giving triple value 1 on both layers. The fixed continuous auxiliary is determined by its bounds when present.",
+    "This was a static semantic review. Solver runtime, QPS round-trip, and instance-specific curvature were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Two-layer bipartite crossing minimization chooses a permutation of every vertex on each layer, enforces transitivity on every vertex triple, and minimizes the number of straight-line edge pairs that cross in their interiors.",
+    "checks": [
+      {
+        "requirement": "Generate equal-sized layers, retain isolated vertices, and use a permitted density.",
+        "executable_code": "L0029-L0034 create two lists of n = 10 + 2·size_step vertices before drawing any edges. Over slots 0 through 17, L0031-L0032 produce every multiple of 10 from 10 through 90 for n ≤ 16, and exactly 10 and 20 for n > 16. The defaults give n = 18 and d = 20.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Generate a random bipartite graph with exactly floor(d·n²/100) edges.",
+        "executable_code": "L0028, L0033, and L0040-L0042 sample that many distinct integers uniformly without replacement. Quotient and remainder by n map the n² possible integers bijectively to endpoint pairs. This gives the fixed-size uniform simple-bigraph draw. The implementation uses Python's seeded sampler for synthetic instances. The definition supplies no required seed-to-graph mapping.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Represent exactly the permutations of both layers with all pair decisions and all 3-dicycle rows.",
+        "executable_code": "L0067-L0075 create one binary for each i < j and impose both bounds on x_ij + x_jk − x_ik for each i < j < k on each layer. When (x_ij,x_jk) is (0,0), the lower bound forces x_ik = 0. When it is (1,1), the upper bound forces x_ik = 1. For (0,1) and (1,0), either value is valid. These cases exclude exactly the two cyclic orientations, so the complete pair decisions define a total order. At n = 18 the loops create 306 ordering binaries and 3,264 linear transitivity rows. L0035-L0042 store the all-ones witness separately from these decisions.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Count each interior crossing once when the general objective branch runs.",
+        "executable_code": "L0056-L0061 visit every unordered edge pair once. Sorting gives i < j after the shared-endpoint skip. For a < b, q is x[1,a,b]. For a > b, q is 1 − x[1,b,a]. Thus q always indicates that a precedes b. For (p,q) = (0,0), (0,1), (1,0), (1,1), the direct product p·q is 0, 0, 0, 1 and the term p + q − 2·p·q is 0, 1, 1, 0. L0077-L0079 and L0089 minimize their sum.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Preserve the crossing count for every ordering in the special objective branch, including graphs with isolated vertices.",
+        "executable_code": "L0045-L0052 select this branch when the edge count equals the product of the two occupied layer sizes. Generated edges are distinct, so every possible edge between those occupied vertices is present. Let P be the number of pairs on the selected occupied layer and C the number on the opposite occupied layer. L0085-L0088 fix reversepairs to C. Each selected pair contributes C when its ordering bit is 1 and 2C − C = C when it is 0. The objective therefore equals P·C. Each choice of two occupied vertices per layer forms a K₂,₂ with exactly one crossing in every ordering. This also gives zero for a star. The auxiliary bound leaves every ordering feasible.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Let the graph determine which orders minimize crossings, and preserve those orders in the solution fields.",
+        "executable_code": "A supported n = 10, d = 10 graph is the matching (i,i) for i = 0 through 9. L0056-L0061 give zero crossings with both layers ascending and 45 with one layer reversed. Relabeling the matching to (i,9−i) interchanges those scores. L0093-L0105 read and restore every ordering bit at the same triangular index, and L0107-L0109 restore the fixed auxiliary value when applicable.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

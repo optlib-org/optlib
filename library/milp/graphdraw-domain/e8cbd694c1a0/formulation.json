@@ -1,0 +1,310 @@
+{
+  "generator_sha256": "e8cbd694c1a0e4f1946937ef998c30b903f0579a73251569633635141c2a3a38",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-25T17:41:27+00:00",
+  "title": "Rectangular symbol placement for graph drawing",
+  "summary": "Choose integer coordinates $x_{i,a}$ for the lower-left corner of each rectangular symbol on a square canvas, leaving at least one grid unit between each pair horizontally or vertically. Minimize the sum of Manhattan distances between the centers of connected symbols, weighted by $w$, plus the sum of Manhattan distances from symbol centers to the canvas center, using distance allowances $d_{e,a}$ and $c_{i,a}$, respectively.",
+  "formulation_summary": "The model represents the placement phase of graph drawing and measures each connection by the Manhattan distance between its endpoints\u2019 centers. Integer coordinates locate each rectangle\u2019s lower-left corner, and one binary choice per pair certifies a horizontal or vertical separation in a specific direction. Triangle inequalities exclude cycles of three separation choices on one axis. The objective weights total connection distance and total displacement from the canvas center, with additional lower bounds on connection distances and aggregate displacement.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "w * sum_{e in E, a in A} dist[e,a] + sum_{i in I, a in A} center[i,a]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "a"
+      ],
+      "type": "integer",
+      "description": "Lower-left coordinate of symbol i on axis a, from 1 through U[i,a] inclusive."
+    },
+    {
+      "name": "zV",
+      "indices": [
+        "i",
+        "j",
+        "a",
+        "s"
+      ],
+      "type": "binary",
+      "description": "For i < j, a value of one certifies separation on axis a. Direction s = 0 places i before j, and s = 1 places j before i."
+    },
+    {
+      "name": "dist",
+      "indices": [
+        "e",
+        "a"
+      ],
+      "type": "continuous",
+      "description": "Allowance for the absolute distance between the centers of connection e\u2019s endpoints on axis a, from 0 through B + |H[e,a]| inclusive."
+    },
+    {
+      "name": "center",
+      "indices": [
+        "i",
+        "a"
+      ],
+      "type": "continuous",
+      "description": "Allowance for the absolute displacement of symbol i\u2019s center from the canvas midpoint on axis a, from 0 through (U[i,a] - 1)/2 inclusive."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "triangle",
+      "indices": [
+        "i",
+        "j",
+        "k",
+        "a",
+        "s"
+      ],
+      "expression": "For i < j < k, zV[i,j,a,s] + zV[j,k,a,s] + zV[i,k,a,1-s] <= 2.",
+      "optional": false
+    },
+    {
+      "name": "axisVdifLB",
+      "indices": [
+        "i",
+        "j",
+        "a"
+      ],
+      "expression": "For i < j, x[j,a] - x[i,a] - M[i,a] * zV[i,j,a,0] >= -B.",
+      "optional": false
+    },
+    {
+      "name": "axisVdifRT",
+      "indices": [
+        "i",
+        "j",
+        "a"
+      ],
+      "expression": "For i < j, x[i,a] - x[j,a] - M[j,a] * zV[i,j,a,1] >= -B.",
+      "optional": false
+    },
+    {
+      "name": "compDistAxis",
+      "indices": [
+        "e",
+        "a",
+        "s"
+      ],
+      "expression": "For connection e with endpoints i < j, dist[e,a] - t[s] * (x[i,a] - x[j,a]) >= t[s] * H[e,a].",
+      "optional": false
+    },
+    {
+      "name": "choose",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "For i < j, sum_{a in A, s in S} zV[i,j,a,s] = 1.",
+      "optional": false
+    },
+    {
+      "name": "centerDistAxis",
+      "indices": [
+        "i",
+        "a",
+        "s"
+      ],
+      "expression": "center[i,a] - t[s] * x[i,a] >= -t[s] * T[i,a].",
+      "optional": false
+    },
+    {
+      "name": "DistAxisLB",
+      "indices": [
+        "e",
+        "a"
+      ],
+      "expression": "For connection e with endpoints i < j, dist[e,a] + L[e,a] * (zV[i,j,1-a,0] + zV[i,j,1-a,1]) >= L[e,a].",
+      "optional": false
+    },
+    {
+      "name": "DistSumLB",
+      "indices": [
+        "e"
+      ],
+      "expression": "dist[e,0] + dist[e,1] >= min_{a in A} L[e,a].",
+      "optional": false
+    },
+    {
+      "name": "CenterDistSumLB",
+      "indices": [],
+      "expression": "sum_{i in I, a in A} center[i,a] >= 3 * n.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. The size parameter symbols gives n, the number of rectangles, with default 10 and inclusive range 3 to 80. Use symbol IDs I = {0,...,n-1}, axes A = {0,1} for horizontal and vertical, and directions S = {0,1}. The sign coefficients are t[0] = 1 and t[1] = -1. Every unordered pair i < j and triple i < j < k is included. 2. 2. Size the synthetic square canvas using C = ceil(sqrt(9*n/10)) columns and R = ceil(n/C) rows. Set the greatest outline coordinate on both axes to B = max(14*C, 10*R), the least coordinate to 1, and the required clearance to g = 1. The default gives B = 42. 3. 3. The seeded random generator first shuffles a list of all symbol IDs. Core and detail roles follow the original IDs. The first ceil(n/2) IDs are cores and the rest are details. Start the synthetic connection list with (0,1). For each remaining core i in increasing order, choose one existing edge (u,v) uniformly and append (u,i) and (v,i), in that order. After all cores are connected, each detail i in increasing order independently chooses one core-to-core edge uniformly and appends (u,i) and (v,i). The edge ID set E = {0,...,2*n-4} follows insertion order. Each edge has endpoints i < j, and there are 2*n-3 connections, or 17 by default. 4. 4. Draw each symbol\u2019s width h[i,0] and height h[i,1] in ID order, width first. All dimension draws are independent and uniform over inclusive integer ranges. Core widths range from 9 to 11 and heights from 6 to 8. Detail widths range from 9 to 13 and heights from 5 to 9. 5. 5. The geometric formulation uses axis-aligned rectangles and center attachment points. For each symbol and axis, set the coordinate upper bound U[i,a] = B - h[i,a] and the separation coefficient M[i,a] = B + h[i,a] + g. The canvas midpoint is (B+1)/2, so the lower-left coordinate that centers the symbol is T[i,a] = (U[i,a]+1)/2. The maximum displacement on that axis is (U[i,a]-1)/2. Use 3*n as the lower bound on total displacement. 6. 6. For each edge e with endpoints i < j and each axis a, set the signed center offset H[e,a] = (h[i,a]-h[j,a])/2 and the distance upper bound to B + |H[e,a]|. Set L[e,a] = g + (h[i,a]+h[j,a])/2, the minimum center distance when that axis certifies separation. The smaller of the two axis values bounds the edge\u2019s total distance from below. Weight each unit of connection distance by w = 2*(B+1), or 86 by default, and each unit of center displacement by 1.",
+  "changes": [
+    "The generator shuffles symbol IDs before drawing the graph edges. The specification puts the shuffle after graph construction, so a fixed seed can yield different connections."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "w \\sum_{e \\in E} \\sum_{a \\in A} d_{e,a} + \\sum_{i \\in I} \\sum_{a \\in A} c_{i,a}",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,a}",
+        "domain": "x_{i,a} \\in \\mathbb{Z},\\quad 1 \\le x_{i,a} \\le U_{i,a}",
+        "forall": "i \\in I,\\ a \\in A"
+      },
+      "zV": {
+        "symbol": "z_{i,j,a,s}",
+        "domain": "z_{i,j,a,s} \\in \\{0,1\\}",
+        "forall": "i,j \\in I,\\ i<j,\\ a \\in A,\\ s \\in S"
+      },
+      "dist": {
+        "symbol": "d_{e,a}",
+        "domain": "0 \\le d_{e,a} \\le B + \\lvert H_{e,a} \\rvert",
+        "forall": "e \\in E,\\ a \\in A"
+      },
+      "center": {
+        "symbol": "c_{i,a}",
+        "domain": "0 \\le c_{i,a} \\le \\frac{U_{i,a}-1}{2}",
+        "forall": "i \\in I,\\ a \\in A"
+      }
+    },
+    "constraints": {
+      "triangle": {
+        "rows": [
+          "z_{i,j,a,s} + z_{j,k,a,s} + z_{i,k,a,1-s} \\le 2"
+        ],
+        "forall": "i,j,k \\in I,\\ i<j<k,\\ a \\in A,\\ s \\in S",
+        "condition": ""
+      },
+      "axisVdifLB": {
+        "rows": [
+          "x_{j,a} - x_{i,a} - M_{i,a} z_{i,j,a,0} \\ge -B"
+        ],
+        "forall": "i,j \\in I,\\ i<j,\\ a \\in A",
+        "condition": ""
+      },
+      "axisVdifRT": {
+        "rows": [
+          "x_{i,a} - x_{j,a} - M_{j,a} z_{i,j,a,1} \\ge -B"
+        ],
+        "forall": "i,j \\in I,\\ i<j,\\ a \\in A",
+        "condition": ""
+      },
+      "compDistAxis": {
+        "rows": [
+          "d_{e,a} - t_{s} \\left(x_{p_{e},a} - x_{q_{e},a}\\right) \\ge t_{s} H_{e,a}"
+        ],
+        "forall": "e \\in E,\\ a \\in A,\\ s \\in S",
+        "condition": ""
+      },
+      "choose": {
+        "rows": [
+          "\\sum_{a \\in A} \\sum_{s \\in S} z_{i,j,a,s} = 1"
+        ],
+        "forall": "i,j \\in I,\\ i<j",
+        "condition": ""
+      },
+      "centerDistAxis": {
+        "rows": [
+          "c_{i,a} - t_{s} x_{i,a} \\ge -t_{s} T_{i,a}"
+        ],
+        "forall": "i \\in I,\\ a \\in A,\\ s \\in S",
+        "condition": ""
+      },
+      "DistAxisLB": {
+        "rows": [
+          "d_{e,a} + L_{e,a} \\left(z_{p_{e},q_{e},1-a,0} + z_{p_{e},q_{e},1-a,1}\\right) \\ge L_{e,a}"
+        ],
+        "forall": "e \\in E,\\ a \\in A",
+        "condition": ""
+      },
+      "DistSumLB": {
+        "rows": [
+          "d_{e,0} + d_{e,1} \\ge \\min_{a \\in A} L_{e,a}"
+        ],
+        "forall": "e \\in E",
+        "condition": ""
+      },
+      "CenterDistSumLB": {
+        "rows": [
+          "\\sum_{i \\in I} \\sum_{a \\in A} c_{i,a} \\ge 3n"
+        ],
+        "forall": "",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "w",
+        "meaning": "Connection distance weight, twice the sum of the greatest canvas coordinate and one",
+        "field": ""
+      },
+      {
+        "symbol": "E",
+        "meaning": "Connection IDs in insertion order",
+        "field": "connections"
+      },
+      {
+        "symbol": "A",
+        "meaning": "Canvas axes, indexed by 0 for horizontal and 1 for vertical",
+        "field": ""
+      },
+      {
+        "symbol": "I",
+        "meaning": "Rectangle symbol IDs",
+        "field": "symbols"
+      },
+      {
+        "symbol": "U_{i,a}",
+        "meaning": "Greatest lower-left coordinate, equal to the greatest canvas coordinate minus the rectangle size on the axis",
+        "field": ""
+      },
+      {
+        "symbol": "S",
+        "meaning": "Directions for an ordered pair, indexed by 0 when the smaller ID precedes the larger and 1 for the reverse",
+        "field": ""
+      },
+      {
+        "symbol": "B",
+        "meaning": "Greatest canvas coordinate on either axis",
+        "field": "canvas"
+      },
+      {
+        "symbol": "H_{e,a}",
+        "meaning": "Half the rectangle size at the smaller-ID endpoint minus half the size at the larger-ID endpoint on the axis",
+        "field": ""
+      },
+      {
+        "symbol": "M_{i,a}",
+        "meaning": "Separation coefficient, equal to the greatest canvas coordinate plus the rectangle size on the axis plus clearance",
+        "field": ""
+      },
+      {
+        "symbol": "t_{s}",
+        "meaning": "Sign from the direction index, equal to 1 for direction 0 and \u22121 for direction 1",
+        "field": ""
+      },
+      {
+        "symbol": "p_{e}",
+        "meaning": "Smaller endpoint ID of the connection",
+        "field": "connections"
+      },
+      {
+        "symbol": "q_{e}",
+        "meaning": "Larger endpoint ID of the connection",
+        "field": "connections"
+      },
+      {
+        "symbol": "T_{i,a}",
+        "meaning": "Lower-left coordinate that centers the rectangle, halfway between 1 and its coordinate upper bound",
+        "field": ""
+      },
+      {
+        "symbol": "L_{e,a}",
+        "meaning": "Clearance plus half the sum of the endpoint rectangle sizes on the axis",
+        "field": ""
+      },
+      {
+        "symbol": "n",
+        "meaning": "Number of rectangle symbols",
+        "field": "symbols"
+      }
+    ]
+  }
+}

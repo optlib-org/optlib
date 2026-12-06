@@ -1,0 +1,238 @@
+{
+  "generator_sha256": "d33bc76eb463607ae1183e93be81b98473faa25a6b585bd2fa73746a633ee416",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T03:24:42+00:00",
+  "title": "Satellite observation scheduling",
+  "summary": "Choose at most one resource $j \\in J$ and compatible visibility window $k \\in K_{i,j}$ for each mission $i \\in I$ using $x_{i,j,k}$, and set its start time $t_i$ to fit the observation within that window. Maximize the total reward from completed missions, each worth $w_i$, while respecting each resource\u2019s imaging-time budget $A_j$ and allowing a gap of at least $g_j$ between successive observations on that resource.",
+  "formulation_summary": "Each mission can use at most one eligible window on one of six independently scheduled resources. Its continuous start time must leave enough time to finish within the selected window and is zero if the mission is skipped. The objective maximizes the sum of mission rewards. Each resource has a budget for imaging time, and a binary ordering decision separates any two missions scheduled on that resource by the required maneuver and settling time.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{i in I} sum_{j in J} sum_{k in K_ij} w_i * x_ijk"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j",
+        "k"
+      ],
+      "type": "binary",
+      "description": "One if mission i uses resource j in eligible window k in K_ij. The index k is the window's original position in the chronological access list."
+    },
+    {
+      "name": "t",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Start time of mission i in seconds from the scheduling epoch. Its bounds are [0,H] for a mission with an eligible window and [0,0] otherwise."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "i",
+        "h",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For (i,h) in P_j, one selects mission i before h and zero selects h before i when both use resource j. Either value is allowed otherwise."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "selection",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{j in J} a_ij <= 1 for i in I_active",
+      "optional": false
+    },
+    {
+      "name": "opening",
+      "indices": [
+        "i"
+      ],
+      "expression": "t_i >= sum_{j in J} sum_{k in K_ij} l_ijk * x_ijk for i in I_active",
+      "optional": false
+    },
+    {
+      "name": "closing",
+      "indices": [
+        "i"
+      ],
+      "expression": "t_i <= sum_{j in J} sum_{k in K_ij} u_ijk * x_ijk for i in I_active",
+      "optional": false
+    },
+    {
+      "name": "usage",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_{i in I_j} D_i * a_ij <= A_j for j in J with nonempty I_j",
+      "optional": false
+    },
+    {
+      "name": "forward",
+      "indices": [
+        "i",
+        "h",
+        "j"
+      ],
+      "expression": "t_h - t_i >= D_i + g_j - M_ij * (3 - a_ij - a_hj - y_ihj) for j in J and (i,h) in P_j",
+      "optional": false
+    },
+    {
+      "name": "reverse",
+      "indices": [
+        "i",
+        "h",
+        "j"
+      ],
+      "expression": "t_i - t_h >= D_h + g_j - M_hj * (2 - a_ij - a_hj + y_ihj) for j in J and (i,h) in P_j",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set n = mission_count, an integer from 4 through 1280 with default 160. Create missions I = {0,...,n-1} with identifiers M0 through M followed by the last index. Use the scenario's 48-hour horizon, H = 172800 seconds, beginning at 06:00 UTC on June 1, 2016. Every mission has earliest start E_i = 0 and latest completion L_i = H. The seed controls all random draws. 2. 2. Use the three spacecraft in scenario order, HJ-1A, HJ-1B and HJ-1C. Their respective altitudes are 650, 650 and 500 kilometres, and their revolution counts per 86400 seconds are 14.737, 14.737 and 15.22. Index the six resources by J = {0,...,5}. Resources 0 and 1 are HJ-1A's CCD scanner and hyperspectral imager. Resources 2 and 3 are HJ-1B's CCD scanner and infrared scanner. Resources 4 and 5 are HJ-1C's two S-band radar modes. The model gives each resource its own timeline and budget. The assumed request-type mapping, in resource order, is visible, multispectral, visible, infrared, radar and radar. 3. 3. Generate synthetic land clusters from seven anchors in latitude and longitude degrees, in this order: (39,-99), (-14,-52), (24,13), (40,-4), (-24,134), (46,104) and (-78,90). Add an independent continuous uniform offset on [-0.15,0.15] degrees to each anchor coordinate to obtain the cluster centers. Assign missions 0 and 1 to the first center. Choose a center independently and uniformly among all seven for each remaining mission. For every target, add an independent continuous uniform offset on [-0.12,0.12] degrees to each coordinate of its assigned center. 4. 4. Give missions 0 and 1 visible requests. For every remaining mission, independently draw its requested type using synthetic probabilities of 0.50 for visible, 0.15 for multispectral, 0.15 for infrared and 0.20 for radar. Use the scenario's discrete uniform distributions to draw each uninterrupted imaging duration D_i from 3 through 10 seconds and each completion reward w_i from 1 through 10, independently. 5. 5. Draw synthetic maneuver characteristics independently for each resource j using continuous uniform distributions. Draw maximum swing angle alpha_j from [40,48] degrees, swing rate theta_j from [2,4] degrees per second, rotation rate phi_j from [4,8] degrees per second and settling time delta_j from [2,5] seconds. Convert angles and angular rates to radians and radians per second. The separation after an observation ends is g_j = 2 * alpha_j / theta_j + pi / phi_j + delta_j seconds. The ordering coefficient is M_ij = H + D_i + g_j. 6. 6. Construct synthetic ground tracks on a sphere of radius 6371 kilometres with inclination c = 98 degrees for all three spacecraft. Choose HJ-1A's epoch node and orbital phase so its ascending track crosses the sampled first cluster center at 600 seconds. Specifically, for center latitude b and longitude d in radians, the crossing phase is v = asin(sin(b) / sin(c)) and the crossing node is N = d - atan2(cos(c) * sin(v), cos(v)). With f = 2 * pi * 600 / 86400 and host revolution count r, the epoch node is N + f and the epoch phase is v - r * f, both reduced modulo 2 * pi. For each other host, draw the epoch node and phase independently and uniformly on [0,2 * pi]. 7. 7. At 60-second knots from 0 through H, let z be elapsed days. For each host, compute node N = epoch node - 2 * pi * z and phase v = epoch phase + 2 * pi * r * z. Rotate the vector (cos(v), cos(c) * sin(v), sin(c) * sin(v)) about the polar axis by N to obtain the unit subpoint. Between successive knots, move at constant angular speed along the shorter great-circle arc. 8. 8. For resource j on a host at altitude h, compute the footprint radius gamma_j = asin((1 + h / 6371) * sin(alpha_j)) - alpha_j. For a compatible target with unit position vector p, find the portion of each track arc where its unit subpoint q satisfies q dot p >= cos(gamma_j). Convert the arc endpoints to elapsed seconds, retain positive-length intervals and merge intervals that touch or overlap. This gives the chronological raw access windows [b_ijk,e_ijk] on [0,H]. An incompatible mission-resource pair has an empty list. 9. 9. For each compatible raw window, compute its earliest start l_ijk = max(0,E_i,b_ijk) and latest start u_ijk = min(H,L_i,e_ijk) - D_i. Let K_ij contain exactly the original window indices k with l_ijk <= u_ijk. Define I_j as the missions with nonempty K_ij, I_active as the union of the I_j, and P_j as all pairs (i,h) in I_j with i < h. The assignment expression a_ij = sum_{k in K_ij} x_ijk is zero for an empty sum. 10. 10. Set each resource's eligible imaging demand B_j = sum_{i in I_j} D_i, counting each mission once regardless of its number of windows. The parameter usage_fraction ranges from 0.05 through 1.0 with default 0.28. Set the synthetic imaging-time budget A_j to the larger of floor(usage_fraction * B_j) and the longest duration in I_j, or to zero when I_j is empty. Only imaging durations consume this budget.",
+  "changes": [
+    "The generator changes the default mission_count from 48 to 160.",
+    "The generator changes the default usage_fraction from 0.36 to 0.28."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in I}\\sum_{j \\in J}\\sum_{k \\in K_{i,j}} w_{i} x_{i,j,k}",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,j,k}",
+        "domain": "x_{i,j,k} \\in \\{0,1\\}",
+        "forall": "i \\in I,\\ j \\in J,\\ k \\in K_{i,j}"
+      },
+      "t": {
+        "symbol": "t_{i}",
+        "domain": "0 \\le t_{i} \\le \\bar{t}_{i}",
+        "forall": "i \\in I"
+      },
+      "y": {
+        "symbol": "y_{i,h,j}",
+        "domain": "y_{i,h,j} \\in \\{0,1\\}",
+        "forall": "j \\in J,\\ (i,h) \\in P_{j}"
+      }
+    },
+    "constraints": {
+      "selection": {
+        "rows": [
+          "\\sum_{j \\in J}\\sum_{k \\in K_{i,j}} x_{i,j,k} \\le 1"
+        ],
+        "forall": "i \\in I^{\\mathrm{a}}",
+        "condition": ""
+      },
+      "opening": {
+        "rows": [
+          "t_{i} \\ge \\sum_{j \\in J}\\sum_{k \\in K_{i,j}} \\ell_{i,j,k} x_{i,j,k}"
+        ],
+        "forall": "i \\in I^{\\mathrm{a}}",
+        "condition": ""
+      },
+      "closing": {
+        "rows": [
+          "t_{i} \\le \\sum_{j \\in J}\\sum_{k \\in K_{i,j}} u_{i,j,k} x_{i,j,k}"
+        ],
+        "forall": "i \\in I^{\\mathrm{a}}",
+        "condition": ""
+      },
+      "usage": {
+        "rows": [
+          "\\sum_{i \\in I_{j}} d_{i} \\sum_{k \\in K_{i,j}} x_{i,j,k} \\le A_{j}"
+        ],
+        "forall": "j \\in J \\text{ with } I_{j} \\ne \\varnothing",
+        "condition": ""
+      },
+      "forward": {
+        "rows": [
+          "t_{h} - t_{i} \\ge d_{i} + g_{j} - M_{i,j}\\left(3 - \\sum_{k \\in K_{i,j}} x_{i,j,k} - \\sum_{k \\in K_{h,j}} x_{h,j,k} - y_{i,h,j}\\right)"
+        ],
+        "forall": "j \\in J,\\ (i,h) \\in P_{j}",
+        "condition": ""
+      },
+      "reverse": {
+        "rows": [
+          "t_{i} - t_{h} \\ge d_{h} + g_{j} - M_{h,j}\\left(2 - \\sum_{k \\in K_{i,j}} x_{i,j,k} - \\sum_{k \\in K_{h,j}} x_{h,j,k} + y_{i,h,j}\\right)"
+        ],
+        "forall": "j \\in J,\\ (i,h) \\in P_{j}",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Set of missions",
+        "field": "missions"
+      },
+      {
+        "symbol": "J",
+        "meaning": "Resource indices from zero through the resource count minus one",
+        "field": "num_resources"
+      },
+      {
+        "symbol": "K_{i,j}",
+        "meaning": "Original chronological indices of compatible access windows whose earliest start is at most their latest start",
+        "field": ""
+      },
+      {
+        "symbol": "w_{i}",
+        "meaning": "Mission completion reward",
+        "field": "mission_weights"
+      },
+      {
+        "symbol": "\\bar{t}_{i}",
+        "meaning": "Scheduling horizon if the mission has an eligible window on any resource, zero otherwise",
+        "field": ""
+      },
+      {
+        "symbol": "P_{j}",
+        "meaning": "Pairs of distinct missions with eligible windows on the resource, with the smaller mission index first",
+        "field": ""
+      },
+      {
+        "symbol": "I^{\\mathrm{a}}",
+        "meaning": "Missions with an eligible window on at least one resource",
+        "field": ""
+      },
+      {
+        "symbol": "\\ell_{i,j,k}",
+        "meaning": "Maximum of zero, the mission's earliest observation time, and the access window opening",
+        "field": ""
+      },
+      {
+        "symbol": "u_{i,j,k}",
+        "meaning": "Minimum of the scheduling horizon, the mission's latest completion time, and the access window closing, minus the imaging duration",
+        "field": ""
+      },
+      {
+        "symbol": "I_{j}",
+        "meaning": "Missions with an eligible window on the resource",
+        "field": ""
+      },
+      {
+        "symbol": "d_{i}",
+        "meaning": "Mission imaging duration in seconds",
+        "field": "observation_durations"
+      },
+      {
+        "symbol": "A_{j}",
+        "meaning": "Resource imaging-time budget in seconds",
+        "field": "maximum_usage_times"
+      },
+      {
+        "symbol": "g_{j}",
+        "meaning": "Twice the maximum swing angle divided by the swing rate, plus a half-turn divided by the rotation rate, plus stabilization time",
+        "field": ""
+      },
+      {
+        "symbol": "M_{i,j}",
+        "meaning": "Sum of the scheduling horizon, the mission imaging duration, and the resource separation time",
+        "field": ""
+      }
+    ]
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "semantic_checks": [
+    "The objective maximizes one binary selection per patient. A round trip contributes one unit and requires four visits. Each visit belongs to exactly one vehicle when selected.",
+    "Pickup and drop-off are consecutive entries in the visit index for each requested direction. For a round trip, the return pickup is two indices after the outbound pickup. The same-vehicle equality uses that offset only when the return exists and the flag is true.",
+    "Vehicle flow forms an empty route or one source-to-sink path. A disconnected cycle would require the position variable to increase strictly around the cycle. Reversing a trip's pickup and drop-off would likewise contradict route order and trip precedence.",
+    "All decision variables are bounded and the constraints are linear. The inactive order rows are redundant for positions in [0,N]. The inactive load rows are redundant because the absolute load difference is at most the largest capacity before applying the signed patient load. The time constant exceeds H plus the largest service and travel durations, so inactive time rows do not restrict generated schedules."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Serve every requested direction and count the patient once.",
+      "executable_code": "L0117–L0125 construct pickup and drop-off visits for each direction with both endpoints present. L0162 creates binary y. L0203–L0205 collect vehicle inflows. L0222 imposes `y[node['p']] == _total(coverage[i])` at every visit. L0224 sets `model.setObjective(_total(y), 'maximize')`.",
+      "reason": "Every required visit has total inflow equal to the same patient selection. Even an unreachable visit forces that selection to zero."
+    },
+    {
+      "requirement": "Use an eligible vehicle for both ends of each trip, with pickup first. Couple round-trip vehicles when required.",
+      "executable_code": "L0129–L0132 filter by category membership and individual load. L0141–L0145 restrict real arc endpoints to eligible visits. L0171 and L0183–L0184 impose trip precedence and arc order. L0214–L0220 equate per-vehicle inflows at the paired visits and conditionally at both pickups.",
+      "reason": "A patient cannot change vehicles during a trip. With the flag false, the two directions may use different vehicles. With it true, either pickup's vehicle must serve the other pickup as well."
+    },
+    {
+      "requirement": "Enforce a single route with valid initial and terminal conditions for each used vehicle.",
+      "executable_code": "L0141–L0145 allow the source only as an origin and the sink only as a destination, excluding a direct source-to-sink arc. L0197–L0202 bound source departures by one and balance each real visit per vehicle. L0184 increases position on each selected real-to-real arc.",
+      "reason": "Summing the real-visit balances equates sink arrivals to source departures. Coverage prevents branching and strict position increases exclude detached cycles. A vehicle with no departure therefore has no selected arc."
+    },
+    {
+      "requirement": "Respect outbound and return appointment windows and allow time for each service.",
+      "executable_code": "L0115–L0125 form the outbound interval from `appointment - wait` to `appointment` and the return interval from `back` to `back + wait`. L0163–L0164 apply those bounds to service starts. L0207–L0213 select one service window for an assigned visit and require the whole service to fit.",
+      "reason": "Both pickup release times and both drop-off deadlines are enforced directly. The deadline applies to drop-off service start. L0186 includes its duration before the vehicle can move again, including after its final drop-off."
+    },
+    {
+      "requirement": "Allow travel within availability, including the initial and final depot legs.",
+      "executable_code": "L0138–L0149 use the specified start and end depots, a zero drive for an absent endpoint, and retain arcs only if `max(start, ready[i]) + drive <= min(end, due[j])`. L0186–L0190 set `h = 0 if i == source else t[i] + visits[i]['service']` and `g = horizon if j == sink else t[j]`, then impose the three travel inequalities.",
+      "reason": "The initial movement can start at the window opening. The final movement must follow the last service and finish by the window end and H. For every retained, selected arc, the pruning test ensures the drive fits the window length. Together with the three rows, this gives `max(h,start) + drive <= min(g,end)`. Pruning uses the earliest origin readiness and latest destination deadline, so it preserves feasible legs."
+    },
+    {
+      "requirement": "Start empty, respect the assigned vehicle's capacity throughout, and finish empty.",
+      "executable_code": "L0125 sets the signed load change. L0165 bounds q between zero and the largest capacity. L0191–L0196 set `before = 0 if i == source else q[i]`, `after = 0 if j == sink else q[j]` and `delta = 0 if j == sink else visits[j]['delta']`, enforcing `after - before - delta == 0` on a selected arc. L0205 and L0223 bound each post-visit load by the assigned vehicle's capacity.",
+      "reason": "The first pickup adds its load to zero. Each subsequent visit updates the number aboard, including companions. On the final arc, both the sink load and its change are zero, which forces the load after the final real visit to zero."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification interprets visit times as service starts. Service and travel are serial operations, each fits wholly in an availability window, and waiting is allowed.",
+    "Coordinates, clinic catchments, shifts, appointments and loads are synthetic. The generated vehicles each have one shift. The travel-time matrix supplies movement durations, including when several visits share a centre."
+  ],
+  "notes": "The solution fields match the problem definition. L0235–L0246 decode visits by following selected successors from the source and report their service-start times. L0252–L0285 encode the supplied route and times, including both endpoint legs. Continuous positions can be completed by numbering visits along each route.",
+  "source_alignment": "The model implements the supplied CSPLib 082 problem excerpt's patient-count objective, trip completeness, appointment limits, eligibility, capacity, service, availability, depots and optional same-vehicle requirement. The retrieved data listing identifies three difficulty archives. The synthetic coefficients are documented assumptions.",
+  "harness_checked_notes": [
+    "L0092–L0105 construct a patient-zero round-trip witness through the solution encoder. Witness validation, solver timing, instance size and MPS roundtrip were not run in this static review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "CSPLib 082 maximizes the number of patients who receive every requested trip, subject to pickup and drop-off windows, service and travel times, vehicle eligibility, capacity, availability, depot endpoints and the optional same-vehicle rule for round trips.",
+    "checks": [
+      {
+        "requirement": "Generate the places, vehicles, requests and travel matrix used by the routing problem.",
+        "executable_code": "L0047–L0091 create consecutive IDs, two medical centres, two depots and one patient location per request. Vehicle endpoints are depot 2, depot 3 or −1. Each vehicle has one availability window, capacity 2–8 and an eligibility set drawn from a system of two or three categories. The two tests on `kind` generate both trips below 0.6, outbound only from 0.6 to below 0.8, and return only from 0.8 onward. Both directions use the patient's assigned centre. Coordinates lie within the 30 km square, and each matrix entry is the ceiling of Euclidean distance times 60/50. Appointment starts lie in minutes 480–1020, appointment durations in 30–120 and service durations in 2–10. Fleet size, request count, wait time and the same-vehicle flag come from the profile. The clustering and the first patient's fixed noon appointment are synthetic choices.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Represent both endpoints of every requested trip and enforce its appointment window.",
+        "executable_code": "L0109–L0126 skip a direction only when an endpoint is −1. Every remaining direction contributes a pickup followed in the visit list by its drop-off, with opposite signed loads. L0163–L0164 bound both service starts by [appointment − wait, appointment] outbound and [appointment + duration, appointment + duration + wait] on return, intersected with [0, horizon]. Bounding both visits this way preserves every valid trip because its pickup precedes its drop-off. The generated horizon is 1230, the latest vehicle shift end. With the stated wait range, all generated visit domains are nonempty, including those for unserved patients.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Include every movement a feasible route might use and respect eligibility and depot endpoints.",
+        "executable_code": "L0129–L0132 retain a visit for a vehicle exactly when its category is accepted and its individual load fits. L0135–L0150 examine every ordered pair from the source or an eligible visit to an eligible visit or the sink, excluding self-loops and the empty source-to-sink movement. A pair survives for a window when the earliest possible departure plus travel can reach the destination by both its latest time and the window end. This is a necessary condition for any scheduled movement. Travel uses the directed matrix entry, including for specified depots, and takes zero time at an absent depot endpoint. An idle vehicle selects no arcs.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Form one ordered route per active vehicle, with each pickup before its drop-off.",
+        "executable_code": "L0177–L0184 and L0197–L0205 allow at most one departure from each vehicle's source and balance incoming and outgoing arcs at each eligible visit. L0221–L0222 bound total inflow at each visit by the request's binary selection. On a selected internal arc, the destination rank exceeds the origin rank by at least one, excluding cycles. On an unselected arc, the inequality reduces to u[j] ≥ u[i] − n, automatic on [0,n]. Thus every used visit lies on the vehicle's source-to-sink path. L0169–L0171 require the drop-off rank to exceed the pickup rank when the request is selected. When unselected, that row is likewise automatic. Numbering visits in route order fits the rank bound of n.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Serve every requested direction exactly once, with the correct vehicle links.",
+        "executable_code": "L0214–L0222 equate each visit's fleet-wide inflow to y[p] and each vehicle's pickup inflow to its drop-off inflow for the same trip. If y[p]=0, all its visit inflows are zero. If y[p]=1, every requested visit has exactly one incoming arc, and each pickup and its drop-off use the same vehicle. For a round trip with the flag true, the additional per-vehicle equality makes the outbound and return pickup inflows both one or both zero. With the flag false, either vehicle assignment is possible subject to the other constraints. A skipped equality with no incoming arcs on either side would only equate two zeros.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Fit travel and the full service duration inside vehicle availability, allowing waiting.",
+        "executable_code": "In L0185–L0190, let h be the preceding service completion or zero at the source, g the next service start or the horizon at the sink, and D the arc travel time. For x=1 the rows require h+D ≤ g, h+D ≤ end and start+D ≤ g. L0148–L0150 already ensure start+D ≤ end, so departure at max(h,start) fits the travel into the window. For x=0 all three rows are inactive because L0161 sets M above horizon + maximum service + maximum travel. In L0206–L0213, zero inflow forces all service-window indicators to zero and relaxes their time rows. Unit inflow selects exactly one indicator, requiring service to start at or after that window's start and finish by its end. Each generated vehicle has one window, so these checks cover its entire route.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Track the passengers on board and enforce the assigned vehicle's capacity after every visit.",
+        "executable_code": "L0191–L0196 force after − before = delta when x=1, starting with zero at the source, adding the patient's load at pickup, subtracting it at drop-off and requiring zero at the sink. When x=0, the absolute residual is at most fleet maximum capacity plus maximum patient load from L0159–L0165, so neither inequality restricts the loads. L0203–L0205 and L0223 bound q[i] by the sum of vehicle capacities times their visit inflows. If no vehicle visits, that bound is zero. If one visits, it is exactly that vehicle's capacity. Together with q[i] ≥ 0, this enforces capacity on every leg.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Maximize the number of fully satisfied patients, counting a round trip once.",
+        "executable_code": "L0162 creates one binary per request, and L0224 maximizes their sum with coefficient one for each patient. The visit equalities make that binary count every required direction together. The objective can vary even on a single generated instance: empty routes score zero, while vehicle 0 can serve patient 0's round trip for a score of one. L0065–L0091 give that vehicle the required category, capacity and shift, and place patient 0 within two driving minutes of the centre.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

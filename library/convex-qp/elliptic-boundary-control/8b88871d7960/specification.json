@@ -1,0 +1,113 @@
+{
+  "ready": true,
+  "family": "Convex continuous quadratic program for elliptic boundary control",
+  "title": "Elliptic boundary control of the Laplace equation with control and state bounds",
+  "formulation_summary": "Choose the state on the top edge of the unit square to minimize tracking error in the central quarter. Let m = n+1, I = {1,...,n}, G = {0,...,m}², and C = {(i,j) in G | m <= 4i <= 3m and m <= 4j <= 3m}. Each noncorner node has one decision variable. The top-edge entries serve directly as controls. This gives (n+2)²−4 variables and n²+3n linear equalities. At n = 499 these counts are 250,997 and 250,498, and C contains all 251² nodes with both indices from 125 through 375.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "State in model state units at each noncorner node (i,j) in G, named x_i_j using the physical grid indices. Its lower bound is 0. Its upper bound is 3.15 on C and 10 elsewhere. For i in I, x[i,m] is the control u[i]. The four corner values are prescribed constants."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "(h²/2) sum_{(i,j) in C} (x[i,j] − z[i,j])² + (h*a/2) sum_{i in I} x[i,m]². Here z[i,j] = 1 and a = 0. Retain the constant in the tracking squares. The Hessian is diagonal with entry h² at each central node and zero elsewhere."
+  },
+  "constraints": [
+    {
+      "name": "laplace",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "4*x[i,j] − x[i−1,j] − x[i+1,j] − x[i,j−1] − x[i,j+1] = g*h² for i,j in I.",
+      "optional": false
+    },
+    {
+      "name": "bottom",
+      "indices": [
+        "k"
+      ],
+      "expression": "x[k,0] − x[k,1] = 0 for k in I.",
+      "optional": false
+    },
+    {
+      "name": "left",
+      "indices": [
+        "k"
+      ],
+      "expression": "(1−h)*x[0,k] − x[1,k] = −h*t for k in I.",
+      "optional": false
+    },
+    {
+      "name": "right",
+      "indices": [
+        "k"
+      ],
+      "expression": "(1−h)*x[m,k] − x[m−1,k] = −h*t for k in I.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "n": "Integer number of interior nodes along each axis.",
+    "h": "Spacing between adjacent nodes along either axis in unit-square coordinates.",
+    "grid_nodes": "Implicit Cartesian grid encoded by its two inclusive integer index intervals [[0,m],[0,m]], horizontal first. Node (i,j) has coordinates (i*h,j*h).",
+    "central_nodes": "Central square encoded by two inclusive integer index intervals [[L,U],[L,U]], horizontal first. L = ceil(m/4) and U = floor(3m/4). Their Cartesian product contains every tracked node.",
+    "z": "Dense n by n interior target in model state units. The entry at list position [i−1][j−1] is the mathematical target z[i,j] for i,j in I.",
+    "g": "Uniform interior source in state units per squared coordinate unit. Each unscaled stencil has right-hand side g*h².",
+    "t": "Reference state on both Robin edges in model state units.",
+    "a": "Scalar weight on the squared top-edge control in the objective.",
+    "lower_bounds": "Dense (n+2) by (n+2) array of lower state bounds in model state units, indexed [i][j], including controls and corners.",
+    "upper_bounds": "Dense (n+2) by (n+2) array of upper state bounds in model state units, indexed [i][j], including controls and corners."
+  },
+  "parameter_schema": [
+    {
+      "name": "n",
+      "type": "integer",
+      "default": 247,
+      "minimum": 15,
+      "maximum": 1999,
+      "role": "size",
+      "description": "Interior nodes per coordinate direction. Refinement increases both the number of state nodes and the number of independent top-edge control entries. The range includes the QPLIB mesh at 499 and the AMPL default at 1999."
+    }
+  ],
+  "data_recipe": [
+    "1. Take n from the profile. All subsequent values are deterministic for this n. [parameter: n]",
+    "2. Set m = n+1 and h = 1/m. [source: \"param n1 := n+1;\" and \"param h := 1/n1;\" http://plato.asu.edu/ftp/barrier/bdry2_0.mod]",
+    "3. Form grid_nodes from the complete horizontal and vertical index intervals. Their Cartesian product includes all four edges and corners. [source: \"var x{0..n1, 0..n1};\" http://plato.asu.edu/ftp/barrier/bdry2_0.mod]",
+    "4. Derive central_nodes by applying the inclusive physical-coordinate test on both axes. Use the integer tests m <= 4i <= 3m and m <= 4j <= 3m to classify nodes exactly for every n. [source: \"if n1/4<=i<=3*n1/4 && n1/4<=j<=3*n1/4 then 3.15 else 10;\" http://plato.asu.edu/ftp/barrier/bdry2_0.mod]",
+    "5. Set a = 0, g = 0 and t = 5. [source: \"param a default .0;\\nparam g default 0;\\nparam t default 5;\" http://plato.asu.edu/ftp/barrier/bdry2_0.mod]",
+    "6. Fill the entire interior target field with 1. [source: \"param z{i in 1..n, j in 1..n} := 1;\" http://plato.asu.edu/ftp/barrier/bdry2_0.mod]",
+    "7. Below the top edge, set the lower bound to 0 and the upper bound to 3.15 on central_nodes and 10 elsewhere, before applying the corner values. [source: \"0<= x[i,j] <=\" and \"if n1/4<=i<=3*n1/4 && n1/4<=j<=3*n1/4 then 3.15 else 10;\" http://plato.asu.edu/ftp/barrier/bdry2_0.mod]",
+    "8. Set the bounds at each noncorner top node to 0 and 10. [source: \"s.t. cc{i in 1..n}: 0 <= x[i,n1] <= 10;\" http://plato.asu.edu/ftp/barrier/bdry2_0.mod]",
+    "9. Set both bounds to 0 at each bottom corner and to 10 at each top corner. [source: \"s.t. fix_corners1{j in {0}, i in {0,n1}}: x[i,j] = 0;\" and \"s.t. fix_corners2{j in {n1}, i in {0,n1}}: x[i,j] = 10;\" http://plato.asu.edu/ftp/barrier/bdry2_0.mod]"
+  ],
+  "boundary_conditions": {
+    "spatial": "The bottom edge has zero normal difference. On each side edge, the boundary state minus the adjacent interior state equals h times the boundary state minus h*t. The top-edge state is the chosen control at each noncorner node. Edge equations apply only to indices 1 through n. The bottom corners are 0 and the top corners are 10.",
+    "conservation": "At every interior node the sum of its four state differences to neighboring nodes equals g*h² = 0. Thus each interior state equals the arithmetic mean of its four neighbors.",
+    "initial_final_and_indicators": "The model is stationary. Initial states, terminal states and indicator decisions do not apply.",
+    "solution_fields": {
+      "state": "Full (n+2) by (n+2) state array indexed [i][j]. To report a model solution, insert the four prescribed corners and copy every other entry from its x variable. To encode a task solution, assign x_i_j from state[i][j] at every noncorner node.",
+      "control": "Length-n list in increasing horizontal index. For every i in I, control[i−1] and state[i][m] report the same decision x[i,m]."
+    }
+  },
+  "assumptions": {
+    "source_supported": "The AMPL and SIF models specify the tracking objective, five-point stencil, boundary equations, bounds and fixed corners. The CUTEst summary lists BDRY2 with 251,001 grid variables and 250,498 constraints.",
+    "user_specified": "Reproduce QPLIB_8500 at n = 499, use n as the sole size parameter, and report both the complete state and its top-edge control.",
+    "synthetic_data": "None. Changing the mesh resolution regenerates the documented deterministic fields.",
+    "inferred_model": "Eliminate the four fixed corners to match the requested QPLIB variable count. They occur in neither the objective nor an edge or stencil row, so inserting them on output exactly recovers the full-grid solution. For mesh sizes with fractional quarter indices, use the inclusive physical-coordinate definition supplied in the task."
+  },
+  "evidence_links": [
+    "http://plato.asu.edu/ftp/barrier/bdry2_0.mod",
+    "https://bitbucket.org/optrove/sif/raw/master/BDRY2.SIF",
+    "https://raw.githubusercontent.com/ralna/QPLIB/master/CUTEst/QPLIB_summary"
+  ],
+  "limitations": [
+    "The proposed default n = 247 gives 61,997 decision variables and 61,750 equalities. Its solver runtime has not been measured."
+  ]
+}

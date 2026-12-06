@@ -1,0 +1,108 @@
+{
+  "semantic_checks": [
+    "The model minimizes daily fuel and startup costs. Commitment is binary. Dispatch, water flows and storage are continuous and bounded. The start and outage indicators are continuous, but the linear rows determine their values for every binary commitment schedule.",
+    "The six solution fields recover the physical schedule. L0187–L0204 encode above-minimum output and reconstruct starts and outage lengths from commitment history. L0212–L0218 recover total thermal MW, the three hydro decisions and hydro MW from turbine discharge."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Thermal capacity and exact period demand",
+      "executable_code": "L0279–L0284 declare binary `on`, bound `x` in `[0,span]`, append `x + low * on` to supply and impose `x <= span * on`. L0323 appends `data['hydro_mw_per_m3s'][h] * q`. L0337 imposes `quicksum(supply[t]) == data['demand_mw'][t]`.",
+      "reason": "An offline unit produces zero. An online unit produces between its minimum and maximum. Every period includes all thermal units and plants, and only turbine flow produces hydro MW."
+    },
+    {
+      "requirement": "Initial commitment, residual minimum time and exact starts",
+      "executable_code": "L0267–L0273 compute `release` and `earliest_start` and set `prev_on = initial`. L0281 bounds `start`. L0285 imposes `start >= on - prev_on`. L0286 includes the current start in a sum bounded by `on`. L0287–L0288 impose `on == initial` for `t < release`. L0241–L0254 bound each ordinary start window by `1 - before`.",
+      "reason": "Initial elapsed hours reduce the outstanding online or offline obligation. Taking `first=t` in the downtime rows gives `start[t] <= 1 - prev_on`, because all other terms are nonnegative. Together the rows force one on a 0-to-1 transition and zero in the other three cases."
+    },
+    {
+      "requirement": "Minimum online and offline spells, including late transitions",
+      "executable_code": "L0263–L0264 convert minimum hours to period counts. L0286 uses `starts[max(0, t - up_count + 1):]`. L0240–L0243 use `end = min(periods, first + down_count)` and `ordinary = starts[first:end]` in L0251 or L0254.",
+      "reason": "A start forces commitment throughout its remaining in-horizon uptime window. For a shutdown at `first`, the preceding online status makes the downtime row’s right-hand side zero, blocking every restart through `first + down_count - 1`. Both rules apply through the last modeled period. A residual obligation can continue beyond the day without fixing a terminal commitment."
+    },
+    {
+      "requirement": "Ramps between online periods, including the initial output boundary",
+      "executable_code": "L0265–L0266 cap period ramp allowances at `span`. L0274 sets `prev_x = data['initial_output_mw'][i] - low * initial`. L0289–L0291 use `continuing = on - start` in the ramp rows. L0299 advances both previous values.",
+      "reason": "When both periods are online, the minimum-output offsets cancel and the two rows bound the physical MW increase and decrease. At startup or shutdown, the applicable transition allowance covers the full above-minimum span. The same algebra applies at period zero."
+    },
+    {
+      "requirement": "Startup price by completed offline periods, including pre-day history",
+      "executable_code": "L0182 selects each price change. L0272 computes `earliest` using initial status and elapsed hours. L0223–L0234 bound `z` and use `statuses[max(0, t - k):max(0, t - down_count):up_count]`. L0249–L0251 include `indicators[p][max(end, earliest[p]):min(periods, first + k)]` in downtime rows.",
+      "reason": "At a start, minimum downtime accounts for the most recent offline periods. If the entire threshold window was offline, the lower bound or equality forces `z=1` once pre-day history permits it. If an older in-day online period j interrupts that window, the extended row with `first=j+1` contains this z and has right-hand side zero. A pre-day shortfall sets its upper bound to zero. These rows also admit every correctly priced start: two events in one extended row cannot both require uninterrupted downtime from its left boundary, since the earlier start interrupts the later outage."
+    },
+    {
+      "requirement": "Hydro flow bounds, initial storage, cascade conservation and final storage",
+      "executable_code": "L0319–L0320 bound turbine discharge and spill. L0307 computes seconds per period. L0313–L0314 index incoming links. L0327 initializes `previous` from `initial_storage_m3`. L0329–L0334 bound each `volume`, add local releases on the left, subtract upstream releases there, impose the water equality and set `previous = volume`.",
+      "reason": "Each reservoir gains local inflow and same-period upstream turbine discharge and spill, and loses its own discharge and spill. Outlet releases leave the system. The final volume obeys its own conservation equation and both storage bounds. The specification permits any terminal volume consistent with those conditions."
+    },
+    {
+      "requirement": "Convex quadratic fuel cost and one outage-priced charge per start",
+      "executable_code": "L0091–L0094 and L0105 give a positive quadratic coefficient. L0292–L0293 add `(hours * a) * x * x`, the translated linear and commitment terms, and `table[0] * start`. L0297 adds `(table[k] - table[k - 1]) * z`. L0338 minimizes the sum.",
+      "reason": "For an online unit, substitution of physical output P = x + low gives exactly hours times (c + bP + aP²). Offline fuel cost is zero. The active tariff increments sum to the applicable table price, including its last entry for longer outages. Only individual dispatch squares contribute curvature."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The problem definition specifies exact electrical balance, constant-head aggregate turbines, immediate downstream routing and a terminal storage level determined by dispatch within reservoir bounds.",
+    "Fleet shares, engineering ranges, fuel allocations, startup thresholds, initial states, river chains and forecasts are documented synthetic inputs. Above-minimum dispatch and continuous transition indicators are formulation choices."
+  ],
+  "notes": "The strided outage-history slice does not enforce the tariff by itself. Its lower bound works together with the extended downtime rows, which supply the upper bounds for interrupted outages. No model violation was found.",
+  "source_alignment": "The retrieved CommaLAB excerpts support the thermal operating restrictions, class-dependent fleet and cascaded hydro system. The separate stochastic input-format excerpt documents quadratic generation costs and outage-sensitive startup costs. MINLPLib and QPLIB identify the reference as a convex minimization problem with linear constraints and 1,152 diagonal quadratic terms. The supplied excerpts do not establish the exact _8 transformation or original physical inputs. The implementation follows the documented synthetic specification.",
+  "harness_checked_notes": [
+    "This was a semantic review of the supplied executable code. Witness feasibility, QPS roundtrip, measured model size and solve time were not tested here."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Daily hydro-thermal unit commitment minimizes quadratic thermal fuel costs and outage-dependent startup costs while meeting demand exactly and respecting thermal capacity, minimum up and down times, online ramp limits, and water balances and operating limits throughout each hydro cascade.",
+    "checks": [
+      {
+        "requirement": "Generate a fleet of small, medium, and large units with class-dependent characteristics.",
+        "executable_code": "L0074–L0083 assign one unit to each class, distribute the remaining units in proportions 2:2:1 by largest remainder, and shuffle the labels. The default 50-unit fleet contains 20 small, 20 medium, and 10 large units. L0086–L0106 draw ratings in the respective ranges 40–120, 121–300, and 301–600 MW and use the class to determine minimum output, operating-time ranges, ramp rates, and startup thresholds. The three-class structure comes from the supplied CommaLAB excerpt. The numerical shares and engineering ranges are synthetic choices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Build a daily instance over physical units, reservoirs, and periods, with all dispatch decisions available to the optimizer.",
+        "executable_code": "L0138–L0178 generate 24 hourly periods, thermal records and initial conditions, local inflows, conversion factors, reservoir limits, and links from h−1 to h whenever h modulo 3 is nonzero. Each upstream plant has at most one downstream plant. Demand is the sum of the constructed thermal and hydro outputs in each hour. L0303–L0338 build decisions for every unit, plant, and period independently of the stored witness. The QPLIB counts describe the cited benchmark instance. This generator constructs a synthetic instance of the defined problem.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce thermal output bounds in both commitment states and meet demand exactly.",
+        "executable_code": "L0260–L0261 and L0279–L0284 define span = high − low, impose 0 ≤ x ≤ span × on, and contribute x + low × on to supply. When on = 0, both x and output equal zero. When on = 1, output ranges from low to high. L0316–L0325 add conversion × turbine discharge for every hydro plant. L0335–L0337 equate the complete supply sum to demand in every period. The generated fleet makes supply nonempty in every period. L0208–L0219 recover these same physical outputs.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Identify every startup exactly, including the transition from the initial state.",
+        "executable_code": "For each t, L0285 gives start ≥ on − prev_on. The uptime sum at L0286 includes start[t], so start[t] ≤ on[t]. The downtime row with first = t at L0240–L0254 includes start[t] and has right-hand side 1 − prev_on. All other terms are nonnegative. Consequently the four transitions 0→0, 0→1, 1→0, and 1→1 force start to 0, 1, 0, and 0 respectively, even though start is continuous. L0273 and L0298–L0299 supply the correct predecessor at the day boundary and thereafter.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Respect minimum online and offline spells, crediting hours already served.",
+        "executable_code": "L0263–L0269 convert minimum times to period counts U and D and compute the unserved initial duration R. L0287–L0288 fix the first R statuses to the initial status. The earliest possible start is R for an initially offline unit and R+D for an initially online unit that must first shut down. L0286 requires on[t] = 1 whenever a start lies in the last U periods. For every first period f, L0240–L0254 bound starts in [f, f+D) by 1 − on[f−1], using initial status at f = 0 and truncating at day end. Thus a shutdown at f precludes restarting before f+D. The additional outage-indicator terms in these rows are valid, as checked below.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply both ramp limits to adjacent online periods without restricting startup or shutdown output.",
+        "executable_code": "L0265–L0266 cap each hourly ramp allowance at span, the largest possible change between two online outputs. L0289–L0291 use continuing = on − start. On 1→1, continuing = 1 and the two rows give x − prev_x ≤ rise and prev_x − x ≤ fall. The minimum-output offsets cancel. On 0→1, the rows reduce to x ≤ span and −x ≤ 0. On 1→0, they reduce to −prev_x ≤ 0 and prev_x ≤ span. On 0→0, both outputs are zero. L0274 initializes prev_x from actual initial output using the same offset.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Charge each startup according to its completed outage, including time offline before the day.",
+        "executable_code": "L0106 and L0181–L0182 produce one increase from hot to twice hot at k = 4, 6, or 8 completed periods. L0272 and L0223–L0224 fix z to zero until a qualifying start can occur, crediting elapsed time when initially offline. Thereafter, if start = 0, L0230–L0234 force z = 0. If start = 1 and all preceding k periods are offline, every inspected status is zero, forcing z = 1. If start = 1 and a preceding status j in that window is online, minimum downtime already rules out j in the last D periods. For an earlier such j, the row with first = j+1 includes z[t] in L0249–L0251 and has right-hand side zero, forcing z = 0. The strided history at L0229 is consistent with that upper bound. An online spell crossing the history's left endpoint is sampled there, and a spell starting later lasts at least U periods before the final D offline periods, so a stride of U detects it. The aggregate downtime row also preserves every valid schedule. At most one ordinary start can occur in its D-period window, and a qualifying later start needs an uninterrupted outage covering every earlier event counted in the row. L0293–L0297 therefore charge hot once per start and the extra hot amount exactly when the threshold is reached.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce discharge, spill, and storage bounds and conserve water on every cascade link.",
+        "executable_code": "L0319–L0323 bound turbine discharge by its generated minimum and maximum, bound spill between zero and its maximum, and compute hydro power from turbine discharge alone. L0312–L0314 collect every incoming link. For every reservoir and period, L0326–L0334 give end storage = previous storage + seconds × (local inflow + all upstream discharge and spill − local discharge − local spill). L0307 converts the period duration to seconds. L0327 starts from initial storage, L0334 carries the result forward, and L0329 applies both storage limits at every period end, including the last.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the specified, dispatch-dependent quadratic operating cost.",
+        "executable_code": "With minimum output L, physical output p = x + L × on, and coefficients a, b, c for quadratic, linear, and constant fuel cost, L0292–L0293 contribute hours × [a x² + (b + 2aL)x + (c + bL + aL²)on]. Offline, x = 0 and fuel cost is zero. Online, substitution gives hours × (c + bp + ap²). L0091–L0105 give a positive quadratic coefficient. L0293–L0297 add startup charges per event, and L0338 minimizes the sum. The objective can vary even with commitment fixed. For example, at the default ramp factor the constructed final-hour dispatch has an online large unit with room to increase output. Replacing a small amount of final-hour turbine discharge with equal spill preserves reservoir balances and downstream releases. Increasing thermal output by the lost hydro MW then preserves demand and raises fuel cost.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

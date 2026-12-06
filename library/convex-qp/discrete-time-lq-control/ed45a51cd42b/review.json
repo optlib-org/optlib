@@ -1,0 +1,75 @@
+{
+  "semantic_checks": [
+    "The model fixes the initial state at (15, 5), creates one unrestricted real control per transition, and enforces both state equations through period N. Every control sequence determines exactly one feasible state trajectory.",
+    "The objective minimizes the required successor-state and control costs. Its Hessian is diagonal and positive semidefinite. The positive control penalty and the feasible zero-control trajectory ensure a finite minimum.",
+    "L0087–L0088 and L0094–L0095 map all N state pairs and N−1 controls in both directions, preserving component order and including both endpoints."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Fix the first state component to 15 and the second to 5 using variable bounds.",
+      "executable_code": "L0037: 'initial_state': [15.0, 5.0],\nL0058: initial = data['initial_state']\nL0065: bound = initial[i] if t == 0 else None\nL0066: row.append(model.addVar(name=f'y_{t+1}_{i+1}', vtype='C', lb=bound, ub=bound))",
+      "reason": "At t=0, each state's lower and upper bounds equal its prescribed initial value. At every later period, including N, both bounds are unrestricted."
+    },
+    {
+      "requirement": "Allow one unrestricted continuous control for each interval, ending at period N−1.",
+      "executable_code": "L0068: u = [model.addVar(name=f'u_{t+1}', vtype='C', lb=None, ub=None) for t in range(n - 1)]",
+      "reason": "The loop creates u_1 through u_{N−1}, each with a continuous domain and both signs available."
+    },
+    {
+      "requirement": "Enforce both transition equations on every interval, including the transition into the terminal state.",
+      "executable_code": "L0033: h = 1.0 / n\nL0038: 'state_transition_matrix': [[1.0, h], [-h, 1.0]],\nL0039: 'control_input_vector': [0.0, h],\nL0027: value = row[0] * state[0] + row[1] * state[1]\nL0028: return value + gain * control if gain else value\nL0069: for t in range(n - 1):\nL0070:     for i in range(2):\nL0071:         successor = _successor_component(matrix[i], gain[i], y[t], u[t])\nL0072:         model.addCons(y[t+1][i] == successor, name=f'transition_{t+1}_{i+1}')",
+      "reason": "The first equality sets the successor to y1+h·y2. The second sets it to −h·y1+y2+h·u. At the last Python index t=n−2, both equalities bind y[n−1], the period-N state. There is no additional terminal target."
+    },
+    {
+      "requirement": "Minimize h/2 times the weighted sum of squared successor states and controls, charging the terminal state once.",
+      "executable_code": "L0040: 'state_cost_weights': [2.0, 1.0],\nL0041: 'control_cost_weight': 6.0,\nL0042: 'stage_cost_multiplier': h / 2.0\nL0074: q1, q2 = data['state_cost_weights']\nL0075: r = data['control_cost_weight']\nL0076: objective = data['stage_cost_multiplier'] * quicksum(\nL0077:     q1 * y[t+1][0]**2 + q2 * y[t+1][1]**2 + r * u[t]**2\nL0078:     for t in range(n - 1)\nL0079: )\nL0080: set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "Each interval contributes exactly one term for each successor component and one for its control. The state terms start at period 2 and end at period N."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification selects the listed N=5000 benchmark variant as the default. The retrieved SIF activates N=1500 and also lists N=5000.",
+    "N determines every model coefficient. The implementation uses no synthetic data or inferred dynamics."
+  ],
+  "notes": "For the single-transition case N=2, choosing u_1=−1 forces the terminal state to (17.5, −3) and gives an objective of 156.875 under both the code and the problem definition. Changing either terminal component while holding that control fixed violates its transition equality.",
+  "source_alignment": "The executable bounds, transition coefficients, successor indices, weights, and h/2 multiplier agree with the DTOC3.SIF excerpt. At N=5000, the loops imply 14999 decision variables, 9998 transition rows, 34993 nonzero row coefficients, and 14997 squared variables, matching the retrieved Maros–Mészáros listing.",
+  "harness_checked_notes": [
+    "L0046–L0051 construct the zero-control witness by propagating both components from the same preceding state. This review used code inspection. Solver runtime, witness acceptance, and QPS roundtrip were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Coleman–Liao problem 3 (DTOC3) minimizes the weighted sum of squared successor states and controls over N−1 linear transitions from the fixed initial state (15, 5), with one unrestricted real control per transition.",
+    "checks": [
+      {
+        "requirement": "Generate the documented deterministic data from N.",
+        "executable_code": "L0032–L0042 compute h = 1/N and return the initial state [15, 5], matrix [[1, h], [−h, 1]], input vector [0, h], state weights [2, 1], control weight 6, and multiplier h/2. L0044–L0052 also derive a zero-control witness from those same coefficients. No returned datum depends on the seed.",
+        "verdict": "Pass. Every coefficient matches the problem definition."
+      },
+      {
+        "requirement": "Fix both initial components by variable bounds and allow real-valued successor states and controls.",
+        "executable_code": "L0062–L0068 create two continuous states per period and one continuous control per interval. At t = 0, both bounds equal initial[i], fixing the components to 15 and 5. All later states and all controls have lb=None and ub=None. L0055–L0081 never apply the witness as a restriction.",
+        "verdict": "Pass. At the declared default N = 5000 (L0005–L0007), the model has 14,999 state and control variables."
+      },
+      {
+        "requirement": "Enforce both component equations on every transition.",
+        "executable_code": "L0026–L0028 compute the matrix-row dot product with the current state and add gain times control when the gain is nonzero. With L0038–L0039, the first row gives y[t+1,1] = y[t,1] + h·y[t,2]. The second gives y[t+1,2] = −h·y[t,1] + y[t,2] + h·u[t]. L0069–L0072 impose both as equalities for every Python index from 0 through N−2.",
+        "verdict": "Pass. The loops impose all 2(N−1) transition equalities, including the transition into period N. This gives 9,998 transition rows at N = 5000. Every real control sequence determines exactly one feasible state trajectory."
+      },
+      {
+        "requirement": "Minimize the specified quadratic cost, including the terminal state.",
+        "executable_code": "L0074–L0080 minimize (h/2) times the sum of 2·y[t+1][0]² + y[t+1][1]² + 6·u[t]² for t in range(n−1). The state terms cover periods 2 through N exactly once, and the control terms cover all N−1 intervals. The nonlinear-objective recipe represents minimization by an epigraph whose least feasible value at each trajectory equals that sum.",
+        "verdict": "Pass. The weights, scale, indices, and minimization sense match DTOC3. Holding earlier controls fixed, the cost is quadratic in the last control with positive coefficient (h/2)(h²+6), so it varies over feasible trajectories."
+      },
+      {
+        "requirement": "Preserve the state and control solution fields and verify any logical or product linearizations.",
+        "executable_code": "L0084–L0095 map all N state pairs and N−1 controls to and from the variable names in period order. L0028 branches only on a fixed data coefficient, and L0077 squares continuous variables directly. There are no binary inputs, logical linearizations, or big-M bounds.",
+        "verdict": "Pass. The mappings preserve every trajectory decision, and no binary cases arise."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

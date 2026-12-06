@@ -1,0 +1,88 @@
+{
+  "semantic_checks": [
+    "All assignment, size-choice and colour-presence variables are binary with explicit bounds of 0 and 1 (L0083–L0088). The load, capacity, constraints and objective are linear.",
+    "Every order contributes its full weight to exactly one slot. Consequently, total assigned load equals total order weight, and total cast capacity equals that weight plus unused capacity.",
+    "There are d candidate slots for d orders (L0075, L0086). This suffices because each occupied slab contains at least one distinct order. Each slot has its own size choices, so a casting size can be used repeatedly.",
+    "The encoder ranks slots by decreasing assigned weight, breaking ties by original index (L0135–L0136). It applies the same permutation to assignment columns, size rows and colour rows (L0139–L0145), preserving the packing and its objective.",
+    "The decoder returns exactly the three required solution fields. It expands colour indicators to all 88 routes, placing route c at column c−1 and leaving absent routes at zero (L0119–L0127)."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign each order intact to exactly one slab.",
+      "executable_code": "L0084: return model.addVar(name=name, vtype='B', lb=0, ub=1)\nL0086: x = [[binary(f'x_{i}_{s}') for s in slots] for i in range(len(orders))]\nL0093: model.addCons(total(x[i]) == 1, name=f'assign_{i}')",
+      "reason": "Each order has one binary entry per slot. Its row sum of one excludes omission, duplication and splitting."
+    },
+    {
+      "requirement": "Choose exactly one allowed size for each occupied slab and none for an empty slot. Respect the chosen capacity.",
+      "executable_code": "L0098: count = total(y[s])\nL0099: load = total(weight * x[i][s] for i, (weight, colour) in enumerate(orders))\nL0100: capacity = total(sizes[j] * y[s][j] for j in options)\nL0103: model.addCons(count <= 1, name=f'choice_{s}')\nL0104: model.addCons(load <= capacity, name=f'capacity_{s}')\nL0105: model.addCons(count <= total(row[s] for row in x), name=f'nonempty_{s}')",
+      "reason": "Positive order weights force an occupied slot to select a size. The choice bound permits only one, so the entire load must fit that option. An empty slot has assignment count zero, forcing every size choice to zero. The largest possible load per slot is 44."
+    },
+    {
+      "requirement": "Count each represented route exactly once and allow at most two distinct routes per slab.",
+      "executable_code": "L0081: members[colour].append(i)\nL0095: model.addCons(x[i][s] <= z[s][colour], name=f'presence_{i}_{s}')\nL0107: model.addCons(z[s][c] <= total(x[i][s] for i in indices), name=f'support_{s}_{c}')\nL0108: model.addCons(total(z[s].values()) <= data['max_colours_per_slab'], name=f'colourlimit_{s}')",
+      "reason": "An assigned order forces its route indicator on. An indicator can be on only if a member of that route is assigned. Multiple orders of one route therefore consume one of the two places set by L0057."
+    },
+    {
+      "requirement": "Order slots by nonincreasing load and preserve both endpoint conditions.",
+      "executable_code": "L0110: for s in range(len(loads) - 1):\nL0111: model.addCons(loads[s] >= loads[s + 1], name=f'loadorder_{s}')",
+      "reason": "The first load is positive because orders must be assigned, weights are positive and the first load is maximal. The final comparison bounds the last load by its predecessor. The last slot may be occupied and is subject to the same capacity and colour rows as every other slot (L0097–L0108). There is no initial inventory or terminal target."
+    },
+    {
+      "requirement": "Minimize the full capacity cast across all used slabs.",
+      "executable_code": "L0100: capacity = total(sizes[j] * y[s][j] for j in options)\nL0102: capacities.append(capacity)\nL0112: model.setObjective(total(capacities), 'minimize')",
+      "reason": "Each selected size contributes its full capacity exactly once, including unused space. Empty slots contribute zero. Slab count carries no secondary objective."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task fixes the synthetic range at 20–120 orders, the colour limit at two and the symmetry rule at nonincreasing load.",
+    "The synthetic sampling assumption is that each of the 111 reference rows is equally likely on each independent draw. L0048–L0050 retain each weight–route pair and treat repeated draws as separate orders.",
+    "The specified formulation treats slab labels as interchangeable and allows repeated casts of each size. Omitting variables for routes absent from the order book is exact because their solution indicators are necessarily zero."
+  ],
+  "notes": "The load-order rows preserve a representative of every feasible packing. In particular, assigning one order per slot in descending weight order permits a positive final load. Equal-load ties do not affect feasibility or cast capacity.",
+  "source_alignment": "The model implements the supplied CSPLib Type 1 excerpt, which minimizes steel produced subject to capacity and distinct-colour limits. The additional slab-count objective belongs to Type 2. The size menu at L0025 and the paired observations at L0027–L0040 agree with the supplied 111Orders.txt excerpt, whose header declares 20 sizes, 88 colours and 111 orders.",
+  "harness_checked_notes": [
+    "The witness at L0059–L0069 assigns one order per slot in nonincreasing weight order, selects capacity 44 and activates only that order’s colour. Every reference weight is at most 30.",
+    "This was a static semantic review. Harness execution, MPS roundtrip and time to a SCIP incumbent were not independently verified."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "CSPLib 038 Type 1 assigns each indivisible order to exactly one slab and minimizes the sum of the chosen slab sizes, subject to each slab’s capacity and a limit of two distinct colours per slab on the generated instances.",
+    "checks": [
+      {
+        "requirement": "Generate orders from the reference file with its slab sizes and colour catalogue, using the requested synthetic colour limit.",
+        "executable_code": "L0020–L0025 declare 20 to 120 orders, a default of 20, and the 20 reference capacities. L0027–L0040 contain the 111 reference weight-colour pairs. L0047–L0057 make one seeded draw with replacement per order, copying the pair together, and return the capacities, 88 colour labels, and a limit of two. Sampling whole records with replacement is the generator’s synthetic sampling choice.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Assign every order exactly once and allow enough slab slots for every packing.",
+        "executable_code": "L0075 and L0083–L0087 create a binary assignment for every order and each of d slots. L0092–L0093 sum all slot assignments for each order and require the sum to equal one. Every used slab contains at least one order, so d slots suffice even when every order occupies its own slab.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Select exactly one allowed size for each occupied slab, select none for each empty slot, and respect capacity.",
+        "executable_code": "For every slot, L0097–L0105 sum its binary size choices, sum all assigned order weights, and sum all selected capacities. The choice count is at most one and at most the number of assigned orders. When all assignments are zero, these bounds force every size choice to zero. When any assignment is one, the load is positive because generated weights range from 2 to 30. The load bound then forces one size choice, and its capacity must cover the entire load. Every allowed size that covers that load satisfies these rows.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Count each represented colour exactly once per slab and allow at most two.",
+        "executable_code": "L0043–L0044 and L0079–L0088 group every order by colour and create a binary indicator for every slot and every colour present in the instance. L0094–L0095 bound each assignment by its indicator. L0106–L0108 bound that indicator by the sum of all same-colour assignments in the slot and limit the indicator sum to two. If all assignments of a colour are zero, its indicator is zero. If any one is true, its indicator is one, regardless of which others are false. This also covers all assignments being true. Colours absent from the entire instance have no assigned orders, and L0119–L0123 return zero for them.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Break slab-label symmetry while preserving every physical packing.",
+        "executable_code": "L0099–L0101 and L0110–L0111 require the assigned weight in each slot to be at least the assigned weight in the next. Any packing satisfies these rows after sorting its slabs by load, including packings with ties. L0135–L0145 apply the same permutation to assignments, size choices, and colour indicators.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize total steel produced under the Type 1 objective.",
+        "executable_code": "L0100–L0102 and L0112 minimize the sum of size times binary size choice over every option and slot. Each occupied slot contributes its full chosen capacity, and each empty slot contributes zero. There is no slab-count term. The objective varies even with assignments held fixed. On any generated instance, placing each order on its own slab in descending load order permits both size 30 and size 44 for every slab, yielding feasible totals of 30d and 44d.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,266 @@
+{
+  "id": "snp-02-004-104/5c18eab251e1",
+  "family_id": "snp-02-004-104",
+  "version": "5c18eab251e1",
+  "collection": "milp",
+  "title": "Supply network planning",
+  "miplib_instance": "snp-02-004-104",
+  "description": "Generate new instances of the optimization problem behind MIPLIB instance snp-02-004-104 (Supply network planning). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+  "formulation_summary": "Plan purchases, recipe starts, lane dispatches, inventory and customer deliveries jointly. A single activity quantity determines its material withdrawals, later receipts and capacity consumption. Products compete for shared plant, receiving and dispatch capacity. Indices l,p,t,a,o,d,r denote location, product, bucket, lane, recipe, demand and resource. All sums use eligible records only.",
+  "problem_class": "production",
+  "tags": [],
+  "created_utc": "2026-11-24T07:46:59.309432+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "5c18eab251e133fd9fc29acd342fdbbb5185cda961dd6ff566d1ec9a3b3bbbeb",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "alternative_sources",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Additional upstream districts contracted per receiving site. More contracts expand sourcing choices.",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 2,
+      "adjustable": true
+    },
+    {
+      "name": "capacity_factor",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Available operating capacity relative to average local workload. Smaller values tighten shared pools.",
+      "default": 0.95,
+      "minimum": 0.65,
+      "maximum": 1.4,
+      "adjustable": true
+    },
+    {
+      "name": "product_lines",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of manufactured product lines, each adding an intermediate, two finished products, plant recipes and customer assortment entries.",
+      "default": 12,
+      "minimum": 1,
+      "maximum": 96,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "alternative_sources": 1,
+      "capacity_factor": 0.95,
+      "product_lines": 12
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "unsolved": 2
+    },
+    "diversity": "ok",
+    "fidelity": {
+      "structure_score": 0.8948,
+      "label": "close"
+    },
+    "crosscheck": "inconclusive",
+    "dimensions": [
+      {
+        "variables": 144140,
+        "constraints": 60288,
+        "nonzeros": 354184,
+        "integer_variables": 1236
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://optimization-online.org/wp-content/uploads/2016/11/5741.pdf",
+    "relation": "submitter",
+    "title": "Tackling Industrial-Scale Supply Chain Problems by Mixed-Integer Programming",
+    "authors": [
+      "Gerald Gamrath",
+      "Ambros Gleixner",
+      "Thorsten Koch",
+      "Matthias Miltenberger",
+      "Dimitri Kniasew",
+      "Dominik Schl\u00f6gel",
+      "Alexander Martin",
+      "Dieter Weninger"
+    ],
+    "year": 2016
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "time_buckets",
+      "rule": "For each integer t from 0 through 103, append [7t, 7(t+1)]. The endpoints are days from the opening of the horizon, with the end exclusive. Write W = len(time_buckets) below.",
+      "basis": "assumed",
+      "evidence": "generate_data fixes the horizon at 104 consecutive seven-day buckets. The publication describes time buckets and several possible calendars. The exact calendar is a generator choice."
+    },
+    {
+      "field": "products",
+      "rule": "Append two raw grades in order. Both have stage 'raw', line \u22121, unit 'material unit' and weekly_holding 0.1. Their purchase_tariff values are 1 and 1.1, respectively. Then visit lines i from 0 through int(product_lines)\u22121. For each line, first draw raw_grade uniformly from {0,1}, then draw raw_per_unit from [1,1.072,1.608,2.01] with respective probabilities [6/9,1/9,1/9,1/9]. Append the intermediate at ID 2+3i with stage 'intermediate', line i, unit 'intermediate unit', those two drawn attributes and weekly_holding 0.1. Immediately append two finished products at IDs 3+3i+f in finish order f=0,1. Each has stage 'finished', line i, unit 'piece', finish f and weekly_holding 0.1. Set units_per_case to 12 for (i,f)=(0,0) and to 1 for every other finish. Each product contains only the attributes specified for its stage.",
+      "basis": "assumed",
+      "evidence": "_materials sets the catalog, grade law, usage weights and case exception. The reference matrix contains +1, +1.072, +1.608 and +2.01 with counts 220950, 1242, 1242 and 1242. Those aggregate counts do not establish a recipe sampling law. The objective also contains the selected tariffs 0.1, 1 and 1.1."
+    },
+    {
+      "field": "locations",
+      "rule": "Visit districts k=0,1,2,3 in order. Within each district visit roles ['supplier','plant','depot','town','town'] in that order. For each site draw a fresh x offset uniformly on [\u221220,20], then a fresh y offset uniformly on [\u221220,20]. Append [k,role,200(k mod 2)+x_offset,200\u230ak/2\u230b+y_offset]. Coordinates are in km. The site ID is its zero-based position, so the two towns have distinct IDs.",
+      "basis": "assumed",
+      "evidence": "_network specifies the district grid, role sequence, spacing and coordinate jitter. The publication describes supply network sites but gives no such layout or coordinate distribution."
+    },
+    {
+      "field": "handled_products",
+      "rule": "Immediately after appending each location l, scan products in ID order. Keep every product at a plant, only raw products at a supplier, and only finished products at a depot or town. Save the resulting ordered list for the lane construction and append [l,p] for each retained p.",
+      "basis": "parameter",
+      "evidence": "The filter uses locations.role and products.stage. product_lines determines the line-specific product entries."
+    },
+    {
+      "field": "arcs",
+      "rule": "After creating all sites, scan destinations in location ID order and skip suppliers. For a plant, depot or town destination, use upstream role offset h=0, 1 or 2, respectively. In district k the candidate origin is site 5k+h. Compute its Euclidean distance D_k from the destination using the stored coordinates. Select the destination's own district first with certainty. List the other districts in increasing order. For each of int(alternative_sources) further selections, draw one remaining district k with probability (1/D_k) divided by the sum of 1/D_j over remaining districts, append k and remove it before the next draw. In selection order append [origin,destination,D_k,'local',7,1] for the home district or [origin,destination,D_k,'regional',14,1.1] otherwise. The last two entries are transit days and tariff per product unit. The arc ID is the append position.",
+      "basis": "assumed",
+      "evidence": "_network implements the home contract, inverse-distance sampling without replacement, service labels, transit times and tariffs. alternative_sources sets the number of extra contracts. The sources do not specify this contract-selection law."
+    },
+    {
+      "field": "arc_products",
+      "rule": "Immediately after appending arc a, form a membership set from the destination's handled products. Scan the origin's handled products in their stored order and append [a,p] exactly when p belongs to that set.",
+      "basis": "parameter",
+      "evidence": "The ordered intersection uses arcs and handled_products, which depend on alternative_sources and product_lines."
+    },
+    {
+      "field": "demands",
+      "rule": "Scan locations in ID order and skip every role except 'town'. At each town draw one contract from ['standard','preferred','critical'] with respective probabilities [45/100,35/100,20/100]. Reuse it for both requests at that town. For finish f=0 and then f=1, build the assortment [3+3i+f] over lines i in ascending order. Draw phase uniformly from {0,1}, then peak_week uniformly from the integers 0 through 51. For each assortment entry in order, draw U uniformly on [ln(8),ln(260)] and store exp(U) as its unrounded baseline_units value. Append a demand record with location, assortment, phase, peak_week, baseline_units and contract. Its index is d. Generate its due rows before moving to the next finish or town.",
+      "basis": "assumed",
+      "evidence": "_requests_and_pools specifies the town-level contract draw and the request-level assortment, calendar and log-uniform baseline law. The publication describes demand fulfillment but supplies none of these sampling rules."
+    },
+    {
+      "field": "requested_quantities",
+      "rule": "Start a four-district accumulator V[k,i] at integer zero for every line i. For demand d visit t=phase, phase+2, \u2026 while t<W. Compute s=1+0.3 cos(2\u03c0(t\u2212peak_week)/52). For each product p at line position i in the assortment, compute H=round(100\u00b7baseline_units[i]\u00b7s) using Python round on the computed float, with ties to even. Append [d,p,t,H/100]. After appending the corresponding penalty, add the integer H to V[district,i]. Thus both finishes and both towns in a district contribute to its line total. Unscheduled weeks have no demand rows.",
+      "basis": "parameter",
+      "evidence": "The calculation uses demands.assortment, phase, peak_week and baseline_units, the district in locations, product_lines and time_buckets. The alternating schedule, cosine amplitude and period, and hundredth-unit rounding are fixed synthetic assumptions."
+    },
+    {
+      "field": "non_delivery_penalties",
+      "rule": "Immediately after each [d,p,t,q] due row, append [d,p,t,c] with c=100 for a standard contract, 200 for preferred and 10000 for critical. The same per-unit penalty applies to every due product and week of that contract.",
+      "basis": "fitted",
+      "evidence": "The three tariff levels reproduce positive objective coefficient values in snp-02-004-104. The supplied counts are 10406 for 100, 10315 for 200 and 12694 for 10000. Assigning them to these contract classes is assumed. The generator samples contracts at town level and does not enforce the benchmark counts or frequencies."
+    },
+    {
+      "field": "resources",
+      "rule": "After all demand rows have been generated, visit sites in ID order. At each supplier append receiving then dispatch. At each plant append processing then dispatch. At each depot append dispatch. Towns contribute no pools. Each record is [site,function,unit], where processing uses 'machine-hour' and every other function uses 'handling unit'. Assign pool ID r by append position and retain its site/function lookup.",
+      "basis": "parameter",
+      "evidence": "Pool membership, order and unit are deterministic functions of locations.role under the generator's assumed site/function mapping."
+    },
+    {
+      "field": "resource_capacities",
+      "rule": "For each site in district k, compute average finished units F_k=\u03a3_i V[k,i]/(100W). For each line i take raw_per_unit from products[2+3i], multiply by 1000 and apply Python round. Compute average raw units R_k=\u03a3_i(V[k,i]\u00b7round(1000\u00b7raw_per_unit_i))/(100000W). Use workload R_k for each supplier receiving and dispatch pool, 2F_k for plant processing, and F_k for plant dispatch and depot dispatch. As each pool r is appended, compute c=ceil(float(capacity_factor)\u00b7workload) and append [r,t,c] for every t from 0 through W\u22121. Each week receives the same integer capacity, including weeks with low or high realized demand.",
+      "basis": "parameter",
+      "evidence": "Inputs are capacity_factor, time_buckets, locations.district, resources.function, product_lines, products.raw_per_unit and the integer hundredths accumulated while generating requested_quantities. The workload multipliers and ceiling are deterministic staffing assumptions."
+    },
+    {
+      "field": "initial_stock",
+      "rule": "Begin the operations pass by visiting handled_products in stored order. For each [l,p], append [l,p,0] as its stock immediately before week zero.",
+      "basis": "assumed",
+      "evidence": "_operations fixes opening inventory at zero for every handled pair. This boundary condition also supports the idle feasibility witness."
+    },
+    {
+      "field": "holding_costs",
+      "rule": "Immediately after setting opening stock for [l,p], append [l,p,t,products[p].weekly_holding] for every t from 0 through W\u22121. This is 0.1 per unit of ending stock at every handled site, stage and week.",
+      "basis": "parameter",
+      "evidence": "The rows copy products.weekly_holding over handled_products and time_buckets. The catalog assigns the tariff. The reference objective contains 0.1 with count 53882."
+    },
+    {
+      "field": "procurement_options, procurement_costs",
+      "rule": "For the current handled pair [l,p], enter the procurement loop only if l is a supplier. For every t from 0 through W\u22121 append [l,p,t] as a purchase receipt and then [l,p,t,products[p].purchase_tariff] as its unit cost. Both raw grades are available every week at every supplier at their respective catalog tariffs, 1 and 1.1. Record receiving resource use for that key before advancing to the next week.",
+      "basis": "parameter",
+      "evidence": "The supplier filter and keys use locations.role, handled_products and time_buckets. The cost is copied from products.purchase_tariff."
+    },
+    {
+      "field": "production_models",
+      "rule": "Within the same handled-pair pass, skip recipe creation unless l is a plant and product p is nonraw. Append exactly one recipe per qualifying pair, giving it ID o by append position. For an intermediate on line i, append [l,'convert',i,7,'kettle',m,0,1], with minimum run m=2 if i=0 and 0 otherwise. For a finished product on line i with finish f, append [l,'finish',i,7,'packer',0,b,1.1], with batch size b=12 if (i,f)=(0,0) and 0 otherwise. Duration is in days, minimum and batch sizes are in recipe applications, and the final value is cost per application. A zero minimum or batch size suppresses the corresponding lot row.",
+      "basis": "assumed",
+      "evidence": "_operations specifies the two processes, their equipment, durations, tariffs and localized lot restrictions. The revised publication describes discrete lots. The particular recipes, sizes and assignments are synthetic."
+    },
+    {
+      "field": "recipe_inputs, recipe_outputs",
+      "rule": "Immediately after appending recipe o for product p, append one input row followed by one output row. For conversion, the input is [o,products[p].raw_grade,products[p].raw_per_unit]. For finishing on line i, the input is [o,2+3i,1], consuming one intermediate from that line. In both cases the output is [o,p,1]. Quantities are per application, including when starts must be grouped in batches.",
+      "basis": "parameter",
+      "evidence": "The rows use production_models, the corresponding handled plant/product pair, products.line, products.raw_grade and products.raw_per_unit. The one-unit yields and one-intermediate finishing requirement are fixed recipe assumptions."
+    },
+    {
+      "field": "production_receipt_buckets, production_costs",
+      "rule": "For the newly created recipe o compute lag=\u230aduration_days/7\u230b. For t in ascending order with 0\u2264t<W\u2212lag, append [o,t,t+lag] and then [o,t,tariff], copying the recipe's per-application start tariff. Record processing use and any applicable lot rows for this start before advancing t. A start whose receipt would fall outside the horizon is omitted.",
+      "basis": "parameter",
+      "evidence": "Keys, receipt weeks and costs follow from production_models.duration_days, production_models.tariff and time_buckets."
+    },
+    {
+      "field": "minimum_production_lots, fixed_production_lots",
+      "rule": "After recording processing use for each retained [o,t], append [o,t,minimum_run] to minimum_production_lots if minimum_run is nonzero. Then append [o,t,batch_size] to fixed_production_lots if batch_size is nonzero. Thus conversion on line 0 has a minimum positive start of 2 applications, and the finish-0 recipe on line 0 starts in multiples of 12. All other starts have neither row.",
+      "basis": "parameter",
+      "evidence": "Each filter and copied quantity uses production_models.minimum_run or production_models.batch_size on the starts in production_receipt_buckets."
+    },
+    {
+      "field": "transport_receipt_buckets, transport_costs",
+      "rule": "After the handled-pair pass, visit [a,p] in arc_products order. Read the origin, destination, service, transit days and tariff from arcs[a]. Compute lag=\u230atransit_days/7\u230b. Read units_per_case from products[p], falling back to 1 if the attribute is absent. Flag the lane if service is 'local' and destination mod 5 equals 3. For t in ascending order with 0\u2264t<W\u2212lag, append [a,p,t,t+lag] and then [a,p,t,tariff]. Record dispatch use and any applicable load row before advancing t. Thus local and regional movements arrive one and two weeks after departure, respectively. Departures that would arrive beyond the horizon are omitted.",
+      "basis": "parameter",
+      "evidence": "The accepted pairs come from arc_products. Timing and tariffs use arcs and time_buckets. The case lookup and lane flag use products and arcs.destination for the fixed_transport_lots filter."
+    },
+    {
+      "field": "fixed_transport_lots",
+      "rule": "After recording dispatch use for a retained [a,p,t], append [a,p,t,case] only if the lane flag is true and case>1. This restricts the line-0 finish-0 product to loads of 12 on local lanes into the first town of each district. The second town, regional lanes and products with case size 1 receive no load row.",
+      "basis": "parameter",
+      "evidence": "The rule filters transport_receipt_buckets using arcs.service, arcs.destination and products.units_per_case with fallback 1. The destination test refers to the fixed order in locations."
+    },
+    {
+      "field": "resource_use",
+      "rule": "Append one row inline for each retained operation. Immediately after a purchase cost append [r,t,'buy',[l,p,t],1] using the supplier's receiving pool. Immediately after a recipe start cost append [r,t,'make',[o,t],1] using the plant's processing pool. Immediately after a shipment cost append [r,t,'ship',[a,p,t],1] using the origin's dispatch pool. The time charged is the purchase receipt week, production start week or shipment departure week, respectively. Each coefficient is one unit of its pool per unit of the corresponding activity.",
+      "basis": "parameter",
+      "evidence": "Pool IDs come from resources by site and function. Activity keys come from procurement_options, production_receipt_buckets and transport_receipt_buckets. production_models identifies the plant and arcs identifies the dispatch origin."
+    },
+    {
+      "field": "num_time_buckets, num_locations, num_products, num_arcs, num_production_models, num_demands, num_resources",
+      "rule": "After all operations rows are complete, set each count to the final length of the list obtained by removing the 'num_' prefix from its field name.",
+      "basis": "parameter",
+      "evidence": "generate_data takes the lengths of time_buckets, locations, products, arcs, production_models, demands and resources, respectively."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Build the witness last. Visit the following family/table pairs in order, using the indicated leading columns as the key. Use buy with the first 3 columns of procurement_options, make with the first 2 of production_receipt_buckets, ship with the first 3 of transport_receipt_buckets, stock with the first 3 of holding_costs, deliver and then miss each with the first 3 of requested_quantities, active with the first 2 of minimum_production_lots, batches with the first 2 of fixed_production_lots, and loads with the first 3 of fixed_transport_lots. Form each dictionary key by joining the family and the decimal key components with underscores. Set each miss value to the fourth column of its requested_quantities row. Set every other value to 0. With zero opening stock, zero activity preserves every stock balance, uses zero capacity and satisfies the lot constraints with zero activations and counts. For each due row, zero delivery plus the full missed quantity equals the request.",
+      "basis": "parameter",
+      "evidence": "generate_data reads the eight distinct tables named in the rule through _LAYOUT and uses _name for keys. initial_stock supplies the zero opening condition. The witness is computed from completed data and changes no demand, stock, capacity, lot or cost field."
+    }
+  ],
+  "data_fidelity": {
+    "objective": {
+      "zero": 0.0,
+      "integral": 0.1379,
+      "negative": 0.0,
+      "decades": 0.425
+    },
+    "matrix": {
+      "zero": 0.0,
+      "integral": 0.0252,
+      "negative": 0.1336,
+      "decades": 0.1817
+    },
+    "rhs": {
+      "zero": 0.0774,
+      "integral": 0.1469,
+      "negative": 0.0,
+      "decades": 0.2106
+    },
+    "upper_bounds": {
+      "zero": 0.0031,
+      "integral": 0.3423,
+      "negative": 0.0,
+      "decades": 1.9228
+    }
+  },
+  "level": {
+    "level": 1,
+    "reason": "Suppliers, plants, depots and towns lie at random within four districts; each destination is linked to a local source, and further sources are drawn with a preference for nearer sites. Product stages decide what each site can make or ship, and random town contracts, baseline quantities and seasonal timing give demand penalties, weekly requests and the workloads that size capacity."
+  }
+}

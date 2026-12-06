@@ -1,0 +1,88 @@
+{
+  "semantic_checks": [
+    "Each EV has 81 binary start indicators, one for each slot from 0 through 80 inclusive. Exactly one must equal 1.",
+    "A selected start contributes 3.3 kW in exactly 16 consecutive slots. Each EV therefore receives 3.3 × 16 × 0.25 = 13.2 kWh, independently of its start.",
+    "Every slot has a linear balance equality that fixes aggregate demand from the selected starts and the household-scaled base load. The finite demand bounds admit simultaneous charging by the entire fleet.",
+    "The objective minimizes the sum of all 96 squared aggregate demands. It is convex in demand, and the fixed total energy makes its minimizers coincide with those of demand variance.",
+    "The solution mappings use the same EV and start-slot ordering in both directions. For every legal schedule, the reverse mapping reconstructs the demand required by each balance equality."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Choose exactly one admissible start per EV.",
+      "executable_code": "L0042: starts = [list(range(slots - duration + 1)) for i in range(n)]\nL0076: start = model.addVar(name=f's_{i}_{tau}', vtype='B', lb=0, ub=1)\nL0077: choices.append(start)\nL0080: if choices:\nL0081:     model.addCons(quicksum(choices) == 1, name=f'choice_{i}')",
+      "reason": "L0039–L0041 give 96 slots and a duration of 16, so each generated row contains starts 0 through 80. The guard is true for every EV, and the equality excludes both a skipped session and multiple starts."
+    },
+    {
+      "requirement": "Draw fixed power throughout the selected interval and include it in aggregate demand in every occupied slot.",
+      "executable_code": "L0060: 'charging_power_kw': 3.3,\nL0070: power = data['charging_power_kw']\nL0078: for t in range(tau, tau + duration):\nL0079:     active[t].append(start)\nL0086: charging = power * quicksum(active[t]) if active[t] else 0\nL0087: model.addCons(total == base + charging, name=f'balance_{t}')",
+      "reason": "A start enters the balance for slot t exactly when tau <= t < tau + 16. Its binary value thus contributes either the full 3.3 kW or zero. L0084 applies the equality to every base-load slot."
+    },
+    {
+      "requirement": "Allow charging at both horizon boundaries and determine demand in the first and last slots.",
+      "executable_code": "L0042: starts = [list(range(slots - duration + 1)) for i in range(n)]\nL0078: for t in range(tau, tau + duration):\nL0084: for t, base in enumerate(data['base_load_kw']):\nL0087: model.addCons(total == base + charging, name=f'balance_{t}')",
+      "reason": "Only start 0 covers slot 0, so its balance fixes d[0] = b[0] + 3.3 times the number of EVs starting at 0. Only start 80 covers slot 95, so its balance fixes d[95] = b[95] + 3.3 times the number starting at 80. Start 80 occupies slots 80 through 95 and finishes exactly at the horizon."
+    },
+    {
+      "requirement": "Bound demand without excluding any legal schedule and minimize its squared value across the horizon.",
+      "executable_code": "L0085: total = model.addVar(name=f'd_{t}', vtype='C', lb=base, ub=base + power * data['num_evs'])\nL0088: demand.append(total)\nL0089: objective = quicksum(total * total for total in demand)\nL0090: set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "Between zero and num_evs vehicles can charge simultaneously. The bounds include both extremes. Squaring the demand fixed by balance includes the base load and its interaction with EV charging exactly once per slot."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits a synthetic residential trace. L0029–L0032 and L0046–L0053 implement the specified circular peak shapes and seeded household components. A shared seed gives the same per-household trace across penetration scenarios.",
+    "L0038 rounds the implied household count upward as specified. Actual penetration is num_evs divided by that whole household count.",
+    "The user requires a bounded mixed-integer QP. The continuous demand variable is an exact representation because the balance equality uniquely determines it for every schedule."
+  ],
+  "notes": "The full start range follows the problem definition. Arrival and departure restrictions are optional in the broader task description. The public solution contains only starts_charging, which determines the complete schedule and its objective.",
+  "source_alignment": "The supplied Section II-A excerpt, equation (1), supports minimizing squared aggregate demand with fixed service energy. Section IV, page 19, supports the 96 quarter-hour slots, uninterrupted four-hour sessions at 3.3 kW, and the final 16:00 start. Page 20 identifies one EV per household as 100% penetration. The retrieved excerpts identify the historical SCE day but omit its 96 numerical readings. The implementation uses the documented synthetic substitute.",
+  "harness_checked_notes": [
+    "L0043–L0044 assign every EV to start 0 in the witness. Substitution gives demand at its upper bound in slots 0 through 15 and at base load in slots 16 through 95.",
+    "This was a static semantic review. Solver runtime, QPS roundtrip, and numerical harness results were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Choose exactly one admissible start for each EV’s uninterrupted 16-slot, 3.3 kW charging session to minimize the sum of squared aggregate demand over all 96 quarter-hour slots.",
+    "checks": [
+      {
+        "requirement": "Generate every start that fits the complete session within the horizon.",
+        "executable_code": "L0039–L0042 compute 96 slots and a duration of 16 slots, then generate range(81) separately for every EV. Start 0 occupies slots 0 through 15. Start 80, corresponding to 16:00 the next day, occupies slots 80 through 95 and finishes exactly at 20:00.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use a common residential profile across penetration scenarios and scale it to the represented households.",
+        "executable_code": "L0036–L0038 compute the household count as ceil(100 × num_evs / penetration_percent), giving exactly one household per EV at 100%. L0029–L0032 and L0046–L0053 generate a synthetic per-household trace from a baseline and two daily peaks centered at 08:00 and 19:00. The trace is sampled at quarter-hour midpoints from 20:00 and multiplied by the household count. For a fixed seed, changing the penetration or fleet size preserves the per-household trace. The peak shapes and amplitudes are synthetic assumptions permitted by the task.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Select exactly one admissible start for every EV.",
+        "executable_code": "L0073–L0081 create one binary variable for every generated EV and start pair and constrain the sum of all 81 variables for each EV to equal one. Every generated row is nonempty, so the constraint is always added. Zero selections and multiple selections both violate the equality. The witness constructed at L0043–L0044 does not fix a model variable.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Draw 3.3 kW in each of the 16 consecutive slots beginning at the selected start and zero elsewhere.",
+        "executable_code": "L0060–L0061 and L0070–L0079 place each start variable in precisely the slot sums for tau through tau + 15. L0086 multiplies each sum by 3.3. A selected start contributes 3.3 kW in each covered slot and zero outside it. An unselected start contributes zero in every slot. With one selected start, each EV therefore receives 16 × 0.25 × 3.3 = 13.2 kWh.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Compute aggregate demand in every slot and preserve every feasible charging schedule.",
+        "executable_code": "L0083–L0088 add one equality per base-load entry, fixing demand to the base load plus 3.3 times the number of selected sessions covering that slot. Each EV contributes at most once per slot, so the active count lies between zero and num_evs. The lower and upper bounds at L0085 include that entire range.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the sum of squared aggregate demand.",
+        "executable_code": "L0089–L0090 minimize the sum of total × total over all 96 demand variables. Each square uses the full slot demand, including base load and all overlapping sessions. The square is expressed directly and requires no binary-product linearization. The objective distinguishes schedules. For example, moving all EVs from start 0 to start 1 replaces charging at slot 0 with charging at slot 16, which has lower base load on the generated trace.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent the solution by the selected start for each EV.",
+        "executable_code": "L0094–L0098 read each start binary in the order of its EV’s admissible slots. L0101–L0113 map those entries back to the same variable names and reconstruct each slot’s demand by counting selected sessions over the same 16-slot intervals used in the model.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

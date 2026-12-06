@@ -1,0 +1,105 @@
+{
+  "semantic_checks": [
+    "The model allocates one continuous weight to each eligible feed. The same weight multiplies all four measurements, and total effort equals one. Positive weight identifies a selected experiment.",
+    "The response and global information matrices use transformed coordinates. Undoing the transformation recovers the specified physical matrices and both objective values for the same design weights.",
+    "The six directional tau coordinates are separate. Example 3 adds three alpha coordinates, each varying both symmetric entries together. The model uses the first two component fractions in each of the two phases.",
+    "The feed is fixed and the equilibrium endpoints are calculated before optimization. There is no time index, terminal decision variable, integer selection variable or big-M bound."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each initial feed is a normalized ternary composition on the full grid.",
+      "executable_code": "L0267: feeds = [[a / m, b / m, (m - a - b) / m] for a in range(m + 1) for b in range(m + 1 - a)]",
+      "reason": "The three nonnegative numerators sum to m. The inclusive triangular loop generates (m+1)(m+2)/2 feeds."
+    },
+    {
+      "requirement": "Final phase compositions are normalized, satisfy iso-fugacity and conserve every component with one physical phase fraction.",
+      "executable_code": "L0045: x = np.column_stack((w, rest)); L0055: x = np.column_stack((w, rest * r, rest * s)); L0167: balance = x[0] + f * (x[1] - x[0]) - z; L0168: residual = np.r_[mu[0] - mu[1], balance[:-1]]; L0312: if not (0.0 <= f <= 1.0 and np.max(np.abs(residual)) < 2e-8):",
+      "reason": "L0043 and L0053–L0055 construct normalized endpoints. L0163 and L0184–L0186 preserve the phase sums and positivity during refinement. Equal log activities enforce iso-fugacity on active species. Normalization supplies the last component balance. L0295–L0309 skip pure vertices and select binary or ternary pairs. L0319–L0322 restore absent components as zero and reverse both phase and derivative order together."
+    },
+    {
+      "requirement": "Each elemental information matrix is the outer product of one fixed-feed sensitivity row.",
+      "executable_code": "L0317: rhs[:n] = _parameter_mu(pair[1], t, factors, dt_face, dg_face) - _parameter_mu(pair[0], t, factors, dt_face, dg_face); L0318: dy = np.linalg.solve(J, rhs)[:-1].reshape(2, n - 1, len(coords)); L0325: measured = deriv[:, :2, :]; L0327: information.append((measured[..., :, None] * measured[..., None, :]).tolist())",
+      "reason": "The right-hand side is the negative parameter derivative of the residual in L0168. The balance rows have zero parameter derivative at fixed feed. The solve includes the phase-fraction derivative, then discards that auxiliary row before forming the four outer products."
+    },
+    {
+      "requirement": "Weights lie in [0,1] and sum to one.",
+      "executable_code": "L0357: weights = [f'w_{i}' for i in range(len(data['candidate_grid_indices']))]; L0358: scalars = [{'name': w, 'lower': 0.0, 'upper': 1.0} for w in weights]; L0366: equal('effort', [[w, 1.0] for w in weights], 1.0)",
+      "reason": "L0364 sets both constraint sides to the supplied value. Each eligible feed, including the last, appears exactly once."
+    },
+    {
+      "requirement": "Each response matrix equals its weighted elemental sum, and the global matrix sums all four with unit coefficients.",
+      "executable_code": "L0392: products = factors[:, r, k] * factors[:, r, l]; L0395: terms.append([w, -float(value)]); L0396: equal(f'info_{r // 2}_{r % 2}_{k}_{l}', terms, diagonal); L0397: total.append([ref, -1.0]); L0398: equal(f'sum_{k}_{l}', total, -4.0 * diagonal)",
+      "reason": "For generated H = ssᵀ, L0341–L0344 recover s up to sign, including the zero-row case. Write R = V diag(1/a), with V and positive scales a from L0348–L0351. Each stored response block equals I + RᵀBR. The four identity shifts cancel in L0398, leaving stored M equal to RᵀM_physical R. Every physical B is PSD by its nonnegative weighted outer products. L0383–L0387 cover every upper-triangular entry once."
+    },
+    {
+      "requirement": "A-optimality minimizes the physical inverse trace and excludes singular information from finite loss.",
+      "executable_code": "L0375: objective = [[['Q', d + k, d + k], float(1.0 / (c * a * a))] for k, a in enumerate(scales)]; L0400: equal(f'block_{k}_{l}', [[['Q', k, l], 1.0 / root_c], [['M', k, l], -root_c]]); L0408–L0409: for l in range(d):\n                equal(f'identity_{k}_{l}', [[['Q', k, d + l], 1.0 / root_c]], root_c * float(k == l))",
+      "reason": "The PSD block has upper-left block cRᵀM_physical R and full cross-block cI. For positive definite information, its Schur complement gives the minimum lower-right block c(RᵀM_physical R)⁻¹. The objective coefficients undo the scaling, yielding tr(M_physical⁻¹). A singular upper-left block is incompatible with the full-rank cross-block."
+    },
+    {
+      "requirement": "E-optimality minimizes the negative smallest eigenvalue of physical information.",
+      "executable_code": "L0380: scalars.append({'name': 'u', 'lower': None, 'upper': None}); L0381: objective = [['u', -unit]]; L0402: metric = float(unit / (scales[k] * scales[k])); L0404: equal(f'shift_{k}_{l}', [[['S', k, l], row_scale], [['M', k, l], -row_scale], ['u', metric * row_scale]])",
+      "reason": "L0406 copies every off-diagonal entry. With t = unit·u, the diagonal rows and PSD declaration at L0379 give S = Rᵀ(M_physical − tI)R. Thus t is bounded above by the physical smallest eigenvalue, and L0410 minimizes −t."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification chooses a deterministic, vertex-anchored grid, increasing feed order and water-richer-first phase labels. Additional grid resolutions use calculated equilibria from the nominal chemical systems.",
+    "Stable-branch continuation is a documented numerical assumption. The finite curvature probes and bracketing logic do not independently certify global stability or candidate completeness for every resolution. No specific misclassified feed was established."
+  ],
+  "notes": "The positive scale floor at L0350 changes the coordinate map. It adds no prior information to the physical matrix. The response-block identity shifts likewise contribute zero to global information.",
+  "source_alignment": "The nominal matrices and parameter selections agree with the supplied excerpts from Sections 4.1–4.3. The activity calculation follows Appendix A. The fixed-feed derivatives, four unit-weight information contributions, effort simplex and objective directions agree with Equations (1), (4), (6)–(7) and (12)–(18).",
+  "harness_checked_notes": [
+    "This was a static semantic review. Generation across profiles, solver runtime, SDPA roundtrip and numerical solution residuals were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Choose nonnegative experimental weights summing to one over eligible two-phase ternary mixtures to minimize the trace of the inverse NRTL information matrix for A-optimality or maximize its smallest eigenvalue for E-optimality, using four equally weighted composition measurements per mixture.",
+    "checks": [
+      {
+        "requirement": "Generate the specified chemical systems, parameter coordinates and complete deterministic feed grid.",
+        "executable_code": "L0255–L0266 select the specified species and nominal matrices, enumerate the six off-diagonal tau entries in row order, and append the three upper-triangular alpha entries only for Example 3. L0273–L0278 vary both symmetric entries of each selected alpha together. L0267 takes every integer pair 0 ≤ a ≤ m and 0 ≤ b ≤ m−a and returns (a/m, b/m, (m−a−b)/m). This gives exactly (m+1)(m+2)/2 normalized feeds with spacing 1/m. The seed does not enter the calculation.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Determine eligibility from distinct equilibrium phases satisfying NRTL iso-fugacity, phase normalization and a common lever-rule balance.",
+        "executable_code": "L0026–L0033 and L0270 compute the Appendix A log activity coefficients with G[i,j] = exp(−alpha[i,j] tau[i,j]). At a fixed chemical-potential difference h, L0040–L0072 normalize each phase and solve for its solvent ratio. L0089–L0152 find distinct endpoints sharing the remaining chemical-potential slope and intercept. L0193–L0237 use tabulated ties to bracket and refine a tie for the actual feed. L0294–L0309 visit every feed, handle binary faces using their active species, and skip pure feeds. For every retained pair, L0310–L0313 check the phase fraction is in [0,1] and test the L0165–L0168 residuals: all active log activities agree between phases, and the same phase fraction reproduces every independent feed fraction. Normalization supplies the remaining balance.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Compute fixed-feed sensitivities for both measured components in both phases and form one elemental outer product per response.",
+        "executable_code": "L0162–L0169 form the equilibrium Jacobian in independent composition coordinates plus the phase fraction. L0242–L0248 differentiate the NRTL terms at fixed composition. L0314–L0318 solve with the phase-2 minus phase-1 parameter derivative in the chemical-potential rows and zero in the fixed-feed balance rows. L0319–L0326 restore the dependent component derivative, keep absent species at zero, reverse phase order consistently, and select components 1 and 2. L0327 multiplies entries k and l of the same sensitivity row, giving H[i,p,j,k,l] = s[i,p,j,k] s[i,p,j,l].",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Allocate exactly one unit of continuous effort, using the same mixture weight for all four responses.",
+        "executable_code": "L0357–L0359 create one scalar in [0,1] per eligible grid index and four response blocks. L0363–L0366 set the sum of all weights equal to 1. For every response and every upper-triangular matrix entry, L0383–L0396 use that same complete weight vector. L0394 omits only zero coefficients. All products in these rows are products of generated data, so there are no binary logical cases or product linearizations.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve each response information matrix, its positive semidefiniteness and the unit-coefficient sum of all four matrices.",
+        "executable_code": "For H = ssᵀ, L0339–L0344 divide a largest-diagonal pivot row by the square root of its diagonal. This recovers s up to sign when s is nonzero and returns zero when s is zero. L0348–L0351 apply the common coordinate map R = V diag(1/a), where V contains the right singular vectors and every scale a is positive. L0383–L0397 therefore set each stored response block to I + Rᵀ(Σᵢ wᵢ H[i,p,j])R. The physical matrix inside this expression is positive semidefinite because it is a nonnegative sum of outer products. L0397–L0398 subtract exactly four identity offsets, leaving the stored global matrix equal to Rᵀ M R for the required physical sum M.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the physical inverse trace for A, with infinite loss at singular information.",
+        "executable_code": "L0372–L0375, L0400 and L0407–L0409 give the positive semidefinite block Q upper-left block cRᵀMR and cross block cI. The full-rank cross block rules out singular M. For positive definite M, the Schur complement requires Q₂₂ ⪰ c(RᵀMR)⁻¹, and equality is attainable. L0375 minimizes Σₖ Q₂₂[k,k]/(c aₖ²), which at equality is tr(VᵀM⁻¹V) = tr(M⁻¹).",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize the physical smallest eigenvalue for E.",
+        "executable_code": "L0379–L0381 introduce a free scalar u and minimize −unit·u. L0401–L0406 set the positive semidefinite slack to RᵀMR − unit·u·diag(1/aₖ²), including every off-diagonal entry. Since diag(1/aₖ²) = RᵀR, this is the congruence of M − unit·u·I. The positive row scalings preserve each equality. Thus the largest feasible unit·u is λ_min(M).",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "The design choices must affect the information criteria.",
+        "executable_code": "A single experiment contributes at most four rank-one matrices by L0325–L0327, so concentrating all effort there gives singular information for six or nine parameters. As a concrete check in Example 1 with m = 10, the feeds (0.5,0.5,0), (0.9,0,0.1) and (0.5,0.3,0.2) have distinct equilibrium phases. A numerical differentiation check of the two water-fraction responses from each feed gives six independent rows over the six tau coordinates. Positive effort on all three therefore gives finite A-loss and a positive E-value, while concentration on one gives infinite A-loss and zero E-value.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

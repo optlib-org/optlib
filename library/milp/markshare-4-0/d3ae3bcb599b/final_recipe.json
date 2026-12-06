@@ -1,0 +1,164 @@
+{
+  "problem": {
+    "title": "Market sharing (market split) problem",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance markshare_4_0 (Market sharing (market split) problem). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "markshare_4_0"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Binary market split with one-sided product shortfalls",
+    "title": "Market sharing with indivisible customer accounts",
+    "formulation_summary": "Split customer accounts between two distributors. Each account carries its entire basket of product sales to one distributor. The designated distributor has a target for each product and may receive at most that target. Minimize its total shortfall across products. A single account decision therefore affects every product that account buys.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "j"
+        ],
+        "type": "binary",
+        "description": "Equals 1 when account j goes to the designated distributor and 0 when it goes to the other distributor. Its objective coefficient is zero."
+      },
+      {
+        "name": "s",
+        "indices": [
+          "i"
+        ],
+        "type": "continuous",
+        "description": "Shortfall in units of product i. Its lower bound is zero. The product balance implies s_i <= target_i without an explicit upper bound."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_i s_i"
+    },
+    "constraints": [
+      {
+        "name": "balance",
+        "indices": [
+          "i"
+        ],
+        "expression": "sum_j sales[j][i] * x_j + s_i = target[i], for every product i.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "indexing": "Accounts j and products i use zero-based integer indices in the data, solution and model names.",
+      "data_fields": {
+        "n_accounts": "Number of indivisible customer accounts.",
+        "n_products": "Number of products sold across those accounts.",
+        "sales": "sales[j][i] is the integer number of units of product i purchased by account j during the allocation period. Zero denotes no purchase.",
+        "target": "target[i] is the designated distributor's target in units of product i."
+      },
+      "feasibility_witness": "A flat dictionary with x_j = 0 for every account and s_i = target[i] for every product, using the actual indexed variable names.",
+      "solution_fields": {
+        "selected_accounts": "List of distinct account indices assigned to the designated distributor, in ascending order. Its complement goes to the other distributor."
+      },
+      "solution_mapping": "Decode the indices with x_j > 0.5. Encode a selection by setting every x_j to its membership indicator and every s_i to the target less selected sales. The selection is feasible exactly when all these residuals are nonnegative. Their sum is its objective."
+    },
+    "parameter_schema": [
+      {
+        "name": "n_accounts",
+        "type": "integer",
+        "default": 30,
+        "minimum": 4,
+        "maximum": 240,
+        "role": "size",
+        "description": "Number of customer baskets that can be assigned independently."
+      },
+      {
+        "name": "n_products",
+        "type": "integer",
+        "default": 4,
+        "minimum": 1,
+        "maximum": 32,
+        "role": "size",
+        "description": "Number of product targets that the same account allocation must satisfy."
+      }
+    ],
+    "data_recipe": [
+      "1. Create n_accounts accounts and n_products products. Start with the feasible assignment of all accounts to the other distributor. [parameter: n_accounts, n_products]",
+      "2. Generate product market volumes. In successive blocks of up to four products, take a fresh random permutation of the four reference targets 649, 759, 786 and 888 and use its entries in order. For a product assigned reference value b, set its total sales T_i to 2 * floor(b * n_accounts / 30 + 0.5) plus a uniformly drawn integer in {0,1}. This scales market volume with the number of accounts and gives exactly the four observed targets at default size after halving. [fitted: the four integral right-hand sides at 30 accounts, with either parity of total sales compatible with the same rounded-down half]",
+      "3. Generate the account assortments. Randomly permute products and accounts independently. At product position k, starting at zero, omit that product from the next floor((k+1)*n_accounts/120) - floor(k*n_accounts/120) accounts in the cyclic account permutation, continuing from the previous position. Those accounts buy zero units of that product. All other accounts buy it. [fitted: 119 positive purchases among 120 account-product pairs, giving one account with three products and one product with 29 buyers at default size]",
+      "4. For each product, divide T_i as evenly as possible among its buyers in random order, using positive integer quantities. Randomize those quantities with eight sweeps. In each sweep, shuffle the buyers and take consecutive disjoint pairs. For a pair holding h units in total, draw the first buyer's quantity uniformly from the integers max(1,h-99) through min(99,h-1) and give the remainder to the second. An unpaired buyer keeps its quantity. Store the final purchases by account and product. [fitted: positive integral sales, a matrix maximum of 99 and broadly spread central quantiles of 26, 53 and 75]",
+      "5. Set target[i] = floor(sum_j sales[j][i] / 2). Complete the initial assignment's witness with s_i = target[i]. Each product balance then holds, including for odd market volumes. [assumed: an equal market split rounded down to whole units interprets the targets and gives a feasible starting allocation for every seed]"
+    ],
+    "boundary_conditions": [
+      "This is a single-period allocation. Initial and terminal inventory or assignment conditions do not apply.",
+      "For each product, designated sales plus the other distributor's sales equal total customer purchases. The complementary assignment enforces this conservation without another variable or row.",
+      "The construction fits the purchase bounds throughout the profile range. With n accounts a product has at least n - ceil(n/120) buyers. Even the largest generated volume fits 99 units per buyer, and the smallest volume covers one unit per buyer. Each pair redistribution preserves these bounds and the product total.",
+      "At the defaults there are 30 binary assignments, four continuous shortfalls and four equalities. The 119 positive account purchases and four unit shortfall coefficients give 123 nonzeros."
+    ],
+    "assumptions": {
+      "source_supported": [
+        "MIPLIB identifies markshare_4_0 as a market sharing problem and reports 30 binary variables, four continuous variables, four mixed-binary rows, 123 nonzeros and a best known objective of 1.",
+        "Louveaux and Wolsey describe a related banker's portfolio problem. Their Section 4.2 computational instances allocate share supplies to client portfolios under the formulation in Section 4.1."
+      ],
+      "user_specified": [
+        "The supplied structural problem definition determines the two variable families, equality sense, positive coefficients, single shortfall per row and unit shortfall objective. Synthetic data are permitted."
+      ],
+      "synthetic_data": [
+        "Account baskets, product volumes and omitted purchases are generated. The balanced distribution of rare zero purchases, uniform parity choice and eight redistribution sweeps are sampling choices. Eight sweeps give a bounded generation cost."
+      ],
+      "inferred_model": [
+        "Accounts represent indivisible sales baskets, rows represent products and the complementary account sets represent two distributors. Product targets are rounded-down half-volumes. A unit of shortfall carries the same penalty for every product."
+      ]
+    },
+    "evidence_links": [
+      "https://miplib.zib.de/instance_details_markshare_4_0.html",
+      "https://orbi.uliege.be/bitstream/2268/441/1/CombiningProblemStructure.pdf"
+    ],
+    "limitations": [
+      "The MIPLIB entry gives no bibliographic reference. The supplied excerpts establish the related portfolio experiment but do not establish the historical generation procedure for markshare_4_0.",
+      "The synthetic recipe preserves the default dimensions, nonzero count and target values. Individual sales and the optimum vary by instance. The witness establishes feasibility algebraically. SCIP runtime at the defaults is unmeasured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "n_accounts",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of customer baskets that can be assigned independently.",
+      "default": 30,
+      "minimum": 4,
+      "maximum": 240,
+      "adjustable": true
+    },
+    {
+      "name": "n_products",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of product targets that the same account allocation must satisfy.",
+      "default": 4,
+      "minimum": 1,
+      "maximum": 32,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "d3ae3bcb599bdf4e2420e247e77a0e29e01ad17eea19936d7f151412d3a70f5f",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/markshare-4-0/d3ae3bcb599b/config.json --generator library/milp/markshare-4-0/d3ae3bcb599b/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

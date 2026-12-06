@@ -1,0 +1,110 @@
+{
+  "generator_sha256": "54684c2b76a6f9732affa64ad843ec1cbe238ea8bd7947faa4fb3afcbc53ee00",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-26T16:55:23+00:00",
+  "title": "Exam seating and variant assignment",
+  "summary": "Binary decisions $x_{d,v}$ assign each desk $d \\in I$ exactly one option $v \\in O$, either an exam variant $v \\in V$ or the empty option $v=0$, with exactly $N$ desks occupied. The objective minimizes the total penalty over occupied desk pairs $(i,j) \\in E$, weighting the similarity $S_{a,b}$ of the assigned variants by the desks\u2019 proximity $w_{i,j}$.",
+  "formulation_summary": "Each desk has one binary variable for each exam variant and one for the empty option. One equality per desk selects exactly one option, and a classroom-wide equality fixes the number of empty desks. The quadratic objective counts each nearby pair of occupied desks once, multiplying desk proximity by the similarity of the assigned variants. Neighboring students may receive the same variant, which incurs the full proximity weight.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{(i,j) in E} sum_{a in V} sum_{b in V} w[i,j] * S[a,b] * x[i,a] * x[j,b]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "d",
+        "v"
+      ],
+      "type": "binary",
+      "description": "For desk d in I and option v in O, x[d,v] is 1 if desk d receives option v and 0 otherwise. Option 0 leaves the desk empty. Each variant in V seats one student."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "choice",
+      "indices": [
+        "d"
+      ],
+      "expression": "sum_{v in O} x[d,v] = 1 for each d in I",
+      "optional": false
+    },
+    {
+      "name": "attendance",
+      "indices": [],
+      "expression": "sum_{d in I} x[d,0] = D - N",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set D = num_desks, an integer from 4 to 632 with default 79, and k = num_variants, an integer from 1 to 24 with default 3. The desk set is I = {1,...,D}, the real variant set is V = {1,...,k}, and the option set is O = {0,...,k}. These sets index the assignment variables, and V indexes the variant pairs in the objective. 2. 2. Set num_students to N = floor(D * attendance_fraction + 0.5). The fraction ranges from 0 to 1 with default 1.0. The attendance equality therefore requires exactly D - N empty desks, with all desks occupied by default. 3. 3. Construct a synthetic classroom with B = max(1, floor(13 * D / 79 + 0.5)) desks in a side section and M = D - B in the main section. Use row widths ceil(sqrt(M)) and min(13,B) in the main and side sections, respectively. Fill rows from left to right, shortening the last row as needed. Number desks consecutively, starting with the main section. 4. 4. In each section, number rows r and columns c from zero. Use the supplied seed to draw one horizontal offset u per row, independently choosing 0 or 0.5 with equal probability. Place each desk at (c + 0.5 * floor(c / 4) + u, 1.8 * r). Translate the side section horizontally so its leftmost desk is three units to the right of the rightmost main desk. Store the resulting coordinates in desk_positions. 5. 5. Form E, stored as desk_edges, from all pairs (i,j) with i < j whose squared Euclidean distance is at most 4.24. Include each pair once in lexicographic order. The cutoff is inclusive and is evaluated in integer tenths of a grid unit by comparing the sum of squared coordinate differences with 424. 6. 6. For each edge (i,j) in E, compute its proximity weight w[i,j] by linear interpolation in Euclidean distance through the distance-score pairs (1,1), (1.5,0.85), (1.8,0.8), (2,0.5), and (sqrt(4.24),0.3). Store the scores in edge order in proximity_weights. They range from 0.3 to 1 and multiply variant similarity in the objective. 7. 7. Construct three synthetic question identifiers for each variant v in V. Set m = v - 2 if v is divisible by 3, and m = v otherwise. Store (1, 2 * m, 2 * v + 1) in variant_questions for v. All variants share the first question, the third variant in each complete group of three reuses the first variant's middle question, and every final question is private to its variant. 8. 8. For each ordered pair (a,b) in V, count its shared question identifiers h and set S[a,b] = floor(100 * h / 3) / 100 in variant_similarities. The score is 1 for identical variants, 0.66 for distinct variants sharing a middle question, and 0.33 for all other distinct pairs. Each objective coefficient is the product of this score and the corresponding desk proximity weight.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{(i,j) \\in E} \\sum_{a \\in V} \\sum_{b \\in V} w_{i,j} S_{a,b} x_{i,a} x_{j,b}",
+    "variables": {
+      "x": {
+        "symbol": "x_{d,v}",
+        "domain": "x_{d,v} \\in \\{0,1\\}",
+        "forall": "d \\in I,\\ v \\in O"
+      }
+    },
+    "constraints": {
+      "choice": {
+        "rows": [
+          "\\sum_{v \\in O} x_{d,v} = 1"
+        ],
+        "forall": "d \\in I",
+        "condition": ""
+      },
+      "attendance": {
+        "rows": [
+          "\\sum_{d \\in I} x_{d,0} = D - N"
+        ],
+        "forall": "",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "E",
+        "meaning": "Nearby desk pairs, each listed once with the smaller index first",
+        "field": "desk_edges"
+      },
+      {
+        "symbol": "V",
+        "meaning": "Exam variant indices from 1 through num_variants",
+        "field": ""
+      },
+      {
+        "symbol": "w_{i,j}",
+        "meaning": "Proximity weight for desks i and j",
+        "field": "proximity_weights"
+      },
+      {
+        "symbol": "S_{a,b}",
+        "meaning": "Similarity of exam variants a and b",
+        "field": "variant_similarities"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Desk indices from 1 through num_desks",
+        "field": ""
+      },
+      {
+        "symbol": "O",
+        "meaning": "Exam variant indices in V together with the empty option 0",
+        "field": ""
+      },
+      {
+        "symbol": "D",
+        "meaning": "Number of desks",
+        "field": "num_desks"
+      },
+      {
+        "symbol": "N",
+        "meaning": "Number of students",
+        "field": "num_students"
+      }
+    ]
+  }
+}

@@ -1,0 +1,106 @@
+{
+  "semantic_checks": [
+    "Every feasible model assignment decodes to a legal jump sequence reaching the prescribed finish. Conversely, replaying any legal sequence between the endpoints satisfies every model row.",
+    "The horizon equals the required number of jumps whenever the finish is reachable. Each selected jump removes two pegs and adds one.",
+    "L0105–L0108 decode the unique selected jump in chronological order. L0112–L0120 encode every jump choice and every occupancy, including the state after the last jump."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Include every directed horizontal and vertical jump over three consecutive playable holes.",
+      "executable_code": "L0039–L0044 enumerate every departure and each direction in [(1, 0), (0, 1), (-1, 0), (0, -1)], then execute jumps.append([a, holes.index(middle), holes.index(landing)]) when both coordinates are playable.",
+      "reason": "The middle and landing lie one and two unit steps from the departure in the same direction. Traversing all departures and directions includes the reverse of every jump. L0078 and L0092 use the full resulting list on every turn."
+    },
+    {
+      "requirement": "Fix each initially occupied hole to one peg and each initially empty hole to zero.",
+      "executable_code": "L0088–L0089: for h in holes:\n        model.addCons(p[0][h] == data['start_occupancy'][h], name=f'start_{h}')",
+      "reason": "The equality fixes both possible input values at state zero for every playable hole."
+    },
+    {
+      "requirement": "Allow at most one peg per hole, including at both endpoints.",
+      "executable_code": "L0081–L0082: p = [[model.addVar(name=f'p_{h}_{t}', vtype='B', lb=0, ub=1) for h in holes]\n         for t in range(horizon + 1)]",
+      "reason": "Every hole has a binary occupancy variable at every state from zero through the horizon, inclusive."
+    },
+    {
+      "requirement": "Select exactly one jump per turn.",
+      "executable_code": "L0091–L0094 create binary x variables for every jump in each t in range(horizon) and impose model.addCons(pyscipopt.quicksum(x) == 1, name=f'turn_{t}') when x is nonempty.",
+      "reason": "The equality requires one selected jump and excludes simultaneous jumps. If the jump list is empty, L0098–L0100 preserve every occupancy, so distinct endpoints remain infeasible."
+    },
+    {
+      "requirement": "The departure and jumped-over holes must be occupied and the landing empty immediately before a selected jump.",
+      "executable_code": "L0096: model.addCons(p[t][a] + p[t][b] - p[t][c] - 3 * x[j] >= -1, name=f'legal_{j}_{t}')",
+      "reason": "For x[j] = 1, the occupancy expression must reach its maximum of 2, attained only at (1, 1, 0). For x[j] = 0, its minimum of −1 satisfies the row for every binary triple."
+    },
+    {
+      "requirement": "Remove both source pegs, place one at the landing, and preserve every other hole.",
+      "executable_code": "L0085–L0087 append [j, -1] at a and b and [j, 1] at c. L0098–L0100 sum sign * x[j] for each hole and impose model.addCons(p[t + 1][h] - p[t][h] == change, name=f'balance_{h}_{t}').",
+      "reason": "Only the selected jump contributes. Its triple changes from (1, 1, 0) to (0, 0, 1). Every other hole has zero net change, including holes with empty incidence lists."
+    },
+    {
+      "requirement": "Fix every required occupied and empty hole at the finish.",
+      "executable_code": "L0090, inside L0088's loop over all holes: model.addCons(p[horizon][h] == data['finish_occupancy'][h], name=f'finish_{h}')",
+      "reason": "The terminal equality fixes each occupied target to one and each empty target to zero. The sequence can end there even if another legal jump is available."
+    },
+    {
+      "requirement": "Find any feasible sequence of the length implied by the endpoints.",
+      "executable_code": "L0028: return max(0, sum(data['start_occupancy']) - sum(data['finish_occupancy']))\nL0101: model.setObjective(0, 'minimize')",
+      "reason": "Each turn reduces the total peg count by exactly one, so the horizon admits every feasible sequence length. All feasible sequences have objective zero."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic puzzles and requires an exact finishing configuration.",
+    "The scalable arms, seeded vacancy placement, four-corner opening and bounded random continuation are documented synthetic choices. The planted sequence determines the finish. The model permits any legal sequence reaching it.",
+    "The combined legality inequality is a documented formulation choice. Its coefficient 3 follows from the binary expression's range of −1 to 2."
+  ],
+  "notes": "At horizon zero, both endpoint equalities act on the same state. Identical endpoints admit the empty sequence. Distinct endpoints of equal peg count, and endpoints with a larger finishing count, conflict on at least one hole.",
+  "source_alignment": "Kiyomi and Matsui, §§1–2, define reachability between specified configurations and derive sequence length from peg-count loss. Jefferson et al., §2.1, give the one-move-per-turn rule and the three move preconditions. CSPLib supplies the default French board geometry. The retrieved MIPLIB page serves as a structural reference and does not identify the a3 endpoint coordinates.",
+  "harness_checked_notes": [
+    "This review inspected the supplied executable code. No harness run or SCIP timing was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Peg solitaire asks whether a sequence of horizontal or vertical jumps can transform the specified start into the specified finish, with each jump changing three consecutive holes from (1,1,0) to (0,0,1) and preserving every other hole.",
+    "checks": [
+      {
+        "requirement": "Generate every directed geometric jump on the board.",
+        "executable_code": "L0062–L0066 construct the synthetic board as integer [column, row] pairs in row-major order. L0068–L0073 visit every departure hole and each of the four cardinal unit directions. They append the three hole indices exactly when the positions one and two spacings away both exist. Visiting the opposite endpoint with the opposite direction includes the reverse jump independently of occupancy.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Use the generated start and finish as the endpoints and allow every solution between them.",
+        "executable_code": "L0032–L0048 generate binary board states by playing legal jumps. L0078–L0092 choose two states from one trajectory and record the intervening sequence as a witness. L0098–L0114 build decisions from the full jump list and the endpoint data. The witness and trajectory scores do not enter any model row.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce one peg at most per hole and match both configurations hole by hole.",
+        "executable_code": "L0099–L0102 create a binary occupancy variable for every hole at every time from 0 through the horizon inclusive. L0108–L0110 fix each hole's first and last values to its respective start and finish entries, including every specified zero.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Use exactly the necessary number of turns and choose one jump per turn.",
+        "executable_code": "L0027–L0028 compute the horizon as the peg-count decrease, floored at zero. Each generated jump removes two pegs and adds one, so this decrease equals the sampled segment length and is the only possible length of any solution between those endpoints. For every turn, L0111–L0114 create one binary per directed jump and set their sum to one. Every generated board contains the central 3-by-3 square, so the jump list is nonempty and the sum row is always built.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "A jump may be selected exactly when its departure and middle are occupied and its landing is empty, subject to the one-jump choice.",
+        "executable_code": "For every turn and triple, L0115–L0116 require a+b−c ≥ 3x−1, where a, b and c are pre-jump occupancies. With x=1 the threshold is 2, attained by (1,1,0). A missing departure peg (0,1,0), a missing middle peg (1,0,0), or an occupied landing (1,1,1) gives 1. Failing further conditions only lowers the value. With x=0 the threshold is −1, the minimum over all eight occupancy patterns, so a legal jump can remain unselected.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Apply the selected jump's effects to all and only its three holes.",
+        "executable_code": "L0103–L0107 assign coefficients −1 to the departure and middle holes and +1 to the landing. For every turn and hole, L0117–L0120 equate next occupancy minus current occupancy to the signed sum of incident jump choices. The unique selected jump therefore forces (1,1,0) to become (0,0,1). Every other hole has zero change, and each unselected jump contributes zero.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Represent the solution as an ordered jump sequence and give every feasible sequence equal objective value.",
+        "executable_code": "L0125–L0128 extract the unique selected jump index in chronological order. Conversely, for any legal sequence reaching the finish, L0132–L0140 assign one selected index per turn and replay its board states, satisfying the endpoint and transition rows. L0121 minimizes the literal constant zero, as required for feasibility.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

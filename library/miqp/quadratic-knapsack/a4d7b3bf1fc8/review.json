@@ -1,0 +1,77 @@
+{
+  "semantic_checks": [
+    "The feasible selections are exactly the binary vectors whose total selected weight is at most capacity. The empty selection and selections that leave unused capacity are permitted.",
+    "For every feasible selection, the objective equals the sum of its individual profits plus the full profit of each selected unordered pair, counted once. The model maximizes this quantity.",
+    "The quadratic objective is bounded and indefinite. Every item variable lies in [0, 1]. For any positive pair coefficient p, the Hessian restricted to those two coordinates has zero diagonal and off-diagonal entries p, giving eigenvalues +p and -p. Even the smallest permitted profile has at least seven positive pairs.",
+    "Initial conditions: none. Final conditions: none. The problem is a static subset selection with no state transitions, flows, or big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each item can be selected at most once.",
+      "executable_code": "L0071: x = [model.addVar(name=f'x_{i}', vtype='B', lb=0, ub=1)\nL0072:      for i in range(1, n + 1)]",
+      "reason": "The loop creates one binary decision for every item identifier from 1 through n, including both endpoints."
+    },
+    {
+      "requirement": "The selected items must fit in the single knapsack.",
+      "executable_code": "L0073: weight = quicksum(w * var for w, var in zip(data['weights'], x))\nL0074: model.addCons(weight <= data['capacity'], name='capacity')",
+      "reason": "The generated weight vector and decision vector both have length n and use the same item order. The inequality admits a selection at exact capacity and excludes every overweight selection."
+    },
+    {
+      "requirement": "Maximize individual profits and award each pair profit exactly when both items are selected.",
+      "executable_code": "L0076: individual = quicksum(p * var for p, var in zip(data['linear_profits'], x))\nL0077: pairs = quicksum(p * x[i] * x[j]\nL0078:                  for i, row in enumerate(data['pair_profits'])\nL0079:                  for j, p in enumerate(row, start=i + 1) if p != 0)\nL0080: set_nonlinear_objective(model, individual + pairs, 'maximize')",
+      "reason": "L0050–L0055 give zero-based row i exactly n-i-1 entries. Starting j at i+1 therefore visits each later item through n-1 exactly once. The binary product activates the full stored coefficient only when both endpoints are selected."
+    },
+    {
+      "requirement": "The solution consists of the selected vector in ascending item order.",
+      "executable_code": "L0085: return {'selected': [round(float(values[f'x_{i}']))\nL0086:                      for i in range(1, data['num_items'] + 1)]}\nL0090: return {f'x_{i}': solution['selected'][i - 1]\nL0091:         for i in range(1, data['num_items'] + 1)}",
+      "reason": "Both mappings associate position i-1 with variable x_i. They are inverses on binary selections, including the last item."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic instances and specifies the positive-profit maximization convention.",
+    "The placement of weights 2 and 50, uniform draws for remaining weights and profits, uniform choice of profitable pairs, and capacity scaling with a 50-unit floor are documented synthetic choices. The reference capacity of 1,555 belongs to QPLIB_0067.",
+    "The mathematical formulation requires no additional inferred constraints. Indefiniteness follows from the pair terms in the executable objective."
+  ],
+  "notes": "pair_density describes generation. Once pair_profits is populated, those coefficients fully determine which interactions earn profit.",
+  "source_alignment": "Furini and Traversi §3.2.2 supports the binary domain, single capacity inequality, individual profits, and upper-triangular pair coefficients 2Qij. The Billionnet–Soutif format excerpt confirms the triangular layout. The QPLIB_0067 excerpt reports 80 binaries, one linear constraint, 2,844 quadratic terms, zero square terms, and minimization. The default reproduces those item, row, and pair counts. The task supplies the interpretation of the benchmark objective as negated profit.",
+  "harness_checked_notes": [
+    "L0034 assigns zero to every item variable using the names created at L0071–L0072. Its selected weight is zero and L0060 sets capacity to at least 50.",
+    "This was a static review. Solver runtime, QPS roundtrip, and incumbent validation were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The 0–1 quadratic knapsack problem selects a subset of items whose total weight is at most one knapsack capacity and maximizes the sum of the selected items’ individual profits and the additional profit of each unordered pair selected together.",
+    "checks": [
+      {
+        "requirement": "Generate one weight and one individual profit per item, with a capacity in the stated range.",
+        "executable_code": "L0036–L0043 assign weights 2 and 50 to two distinct items, draw each remaining weight from 2 through 50, and draw n individual profits from 1 through 100. L0060 sets C to max(50, floor(fraction × total weight)). The two designated items alone weigh 52, and the allowed fraction is at most 0.9, so 50 ≤ C < total weight. Fixing the two weight extremes and computing capacity from a fraction are synthetic generation choices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate one full coefficient per unordered pair at the requested pair-profit density.",
+        "executable_code": "L0033 and L0045–L0055 sample distinct positions among all N = n(n−1)/2 pairs. The rows have lengths n−1 through 1 and together visit every position once. Sampled positions receive integers from 1 through 100 and all others receive zero. L0063 reports the target density, and the realized count is the nearest integer to N times that target. The four cited test-set densities are available. The additional 90% class gives exactly 2,844 of 3,160 pairs at the L0009–L0010 defaults, matching the task’s QPLIB_0067 benchmark.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent every item selection and enforce the single knapsack capacity.",
+        "executable_code": "L0070–L0072 create one binary variable for each item from 1 through n. L0073–L0074 multiply each of the n weights by its corresponding variable, sum all n products, and impose sum ≤ C. Thus a selection is feasible exactly when its selected weights fit, including at equality. L0084–L0091 preserve the same item order in both solution mappings.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize individual profit plus the full profit of each jointly selected pair, counted once.",
+        "executable_code": "L0076 sums p_i × x_i over all items. L0077–L0079 start row i at column i+1, so its last entry belongs to column n−1 in zero-based indexing. Each nonzero coefficient appears once as p × x[i] × x[j]. For inputs (0,0), (0,1), (1,0), and (1,1), the contributions are respectively 0, 0, 0, and p. Skipping a zero coefficient preserves all four values. L0080 maximizes the sum of the individual and pair expressions. The products are direct, with no pair-linking variables or derived product bounds.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "The objective must vary across feasible selections and allow the optimal selection to depend on the generated data.",
+        "executable_code": "L0036–L0043 and L0060 make every singleton feasible with strictly positive profit, while the empty selection earns zero. For a concrete data-dependent optimum, L0033–L0060 permit eight items with seven weights of 2, one weight of 50, a capacity fraction of 0.25, full pair density, and every profit equal to 1. Capacity is 50. The seven light items together earn 28, while the heavy item alone earns 1. The seven light items are the unique optimum, and changing which index receives weight 50 changes that optimum.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

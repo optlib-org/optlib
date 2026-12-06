@@ -1,0 +1,313 @@
+{
+  "problem": {
+    "title": "Fuel break treatment prioritization against simulated wildfires (Nguyen et al.)",
+    "description": "A landscape has a network of fuel breaks (line segments) and a large set of simulated wildfires, each with an ignition point and a footprint. Treating fuel break i costs C_i and lets suppression hold a fire along it: a fire j whose ignition point lies in a polygon enclosed by fuel breaks (its ignition polygon, bounded by the set S_j of M_j breaks) is contained there when every break of S_j is treated and its flame length along those breaks stays below an escape threshold, and then the value V_j of its footprint outside the polygon (area, or Wildland Urban Interface area) is protected. Nguyen, Wei, Belval, Thompson, Gannon, Young, O'Connor and Calkin (An optimization model to prioritize fuel treatments within a landscape fuel break network, PLOS ONE 2024, Section 2.2) formulate the mixed integer program maximize sum_j V_j y_j subject to sum_i C_i x_i <= B (the budget) and y_j <= (1/M_j) sum_{i in S_j} x_i for every fire with a nonempty S_j, x_i and y_j binary; a fire whose flame length exceeds the threshold along a break of its ignition polygon, or whose footprint the network does not split, has S_j empty and cannot be contained. Data: Their test cases: four national forests in Southern California (about 3.4 million hectares) with an existing network of 2,341 fuel break segments (5,021 km); 259,654 fires simulated by FSIM in 5000 replicates of the fire season, of which the 53,906 that intersect the network are kept; escape flame length thresholds of 2, 4 or 8 feet; ten budgets of 10% to 100% of the network's total length (C_i the segment length); objectives of total protected area or Wildland Urban Interface area. Synthetic stand-in: a planar network of fuel break segments dividing a landscape into polygons (a perturbed grid or a Voronoi diagram), fires with random ignition points and elliptical footprints of heavy-tailed size, a random maximum flame length per fire along each break, V_j the footprint area outside the ignition polygon; hundreds to thousands of breaks and thousands to tens of thousands of fires.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0313591&type=printable"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Budgeted fuel break network treatment",
+    "title": "Fuel break treatment prioritization against simulated wildfires (Nguyen et al.)",
+    "formulation_summary": "Choose one treatment portfolio for the landscape. Each modeled fire has its own containment credit, determined by its footprint, ignition point, boundary flame lengths and the shared treatment decisions. The computational benchmark uses segment length as investment cost. Each instance maximizes one area metric across one fire sample.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i"
+        ],
+        "type": "binary",
+        "description": "1 selects candidate segment i for treatment."
+      },
+      {
+        "name": "y",
+        "indices": [
+          "j"
+        ],
+        "type": "binary",
+        "description": "1 claims containment credit for modeled fire j. Set its upper bound to 0 when required_break_counts[j] is zero, otherwise to 1."
+      }
+    ],
+    "objective": {
+      "sense": "maximize",
+      "expression": "sum_j protected_values[j] * y[j]"
+    },
+    "constraints": [
+      {
+        "name": "budget",
+        "indices": [],
+        "expression": "sum_i treatment_costs[i] * x[i] <= treatment_budget",
+        "optional": false
+      },
+      {
+        "name": "containment",
+        "indices": [
+          "j"
+        ],
+        "expression": "M_j * y[j] <= sum_{i in S_j} x[i] for each j with M_j > 0, where S_j = required_breaks[j] and M_j = |S_j|. This family is empty if every selected fire is ineligible.",
+        "optional": true
+      }
+    ],
+    "data_schema": {
+      "num_breaks": "Number of candidate segments indexed by i.",
+      "num_simulated_fires": "Number of simulated fires before filtering, indexed by k.",
+      "num_fires": "Number of selected fires indexed by j.",
+      "fuel_breaks": "List by i of two endpoint pairs [x,y] in projected metres.",
+      "fire_footprints": "List by k of simple polygon exterior rings in projected metres. Rings list vertices counterclockwise with implicit closure.",
+      "ignition_points": "List by k of ignition coordinates [x,y] in the same projection.",
+      "fire_flame_lengths": "List by k of sparse dictionaries keyed by decimal segment index. Each value is the maximum flame length in feet on the portion of that segment encountered by the footprint.",
+      "wui_area_grid": "Georeferenced 30 m raster with origin [0,0], columns increasing east and rows north. Store nonzero cells as row runs [row,first_column,last_column,hectares_per_cell], endpoints inclusive. Unlisted cells have zero WUI area.",
+      "fire_sample_mode": "Either all_fires or no_large_fires.",
+      "sample_fire_ids": "List mapping j to original fire index k, in increasing k order.",
+      "escape_flame_length": "Maximum qualifying flame length in feet, or JSON null for unlimited.",
+      "ignition_polygons": "List by j of ignition-containing polygon rings in projected metres, or null for an unsplit footprint.",
+      "ignition_polygon_breaks": "List by j of sorted distinct segment indices defining the ignition polygon. Empty for an unsplit footprint.",
+      "required_breaks": "List by j of qualifying containment sets S_j as sorted segment indices.",
+      "required_break_counts": "List by j of cardinalities M_j.",
+      "treatment_costs": "List by i of segment lengths in kilometres.",
+      "budget_fraction": "Available fraction of total candidate network length.",
+      "treatment_budget": "Available treatment length in kilometres.",
+      "objective_metric": "Either AFB for avoided footprint hectares or AWB for avoided WUI hectares.",
+      "protected_values": "List by j of hectares credited under the selected metric. Zero for ineligible fires.",
+      "feasibility_witness": "Flat mapping giving zero for every x_i and y_j, using model names such as x_0 and y_0."
+    },
+    "parameter_schema": [
+      {
+        "name": "budget_tenths",
+        "type": "integer",
+        "role": "difficulty",
+        "description": "Available treatment budget in tenths of total network length.",
+        "default": 3,
+        "minimum": 1,
+        "maximum": 10,
+        "adjustable": true
+      },
+      {
+        "name": "exclude_large",
+        "type": "boolean",
+        "role": "data",
+        "description": "Select the sample excluding the largest fifth of encountered fires.",
+        "default": false,
+        "adjustable": true
+      },
+      {
+        "name": "flame_case",
+        "type": "integer",
+        "role": "difficulty",
+        "description": "Indices 0, 1 and 2 select escape flame lengths of 4 feet, 8 feet and unlimited, respectively.",
+        "default": 1,
+        "minimum": 0,
+        "maximum": 2,
+        "adjustable": true
+      },
+      {
+        "name": "num_breaks",
+        "type": "integer",
+        "role": "size",
+        "description": "Exact number of candidate treatment segments.",
+        "default": 800,
+        "minimum": 13,
+        "maximum": 6400,
+        "adjustable": true
+      },
+      {
+        "name": "num_simulated_fires",
+        "type": "integer",
+        "role": "size",
+        "description": "Number of wildfire events generated before spatial filtering.",
+        "default": 20000,
+        "minimum": 50,
+        "maximum": 260000,
+        "adjustable": true
+      },
+      {
+        "name": "use_wui",
+        "type": "boolean",
+        "role": "data",
+        "description": "Value containment by avoided WUI hectares when true and by avoided footprint hectares otherwise.",
+        "default": false,
+        "adjustable": true
+      }
+    ],
+    "data_recipe": [
+      "1. Build a rectilinear network with the largest square mesh of q by q parcels satisfying 2q(q+1)+1 <= num_breaks. Vary row and column spacings independently between 0.8 and 1.2 relative units. Extend one exterior junction outward by one spacing as a dead-end break. Reach the exact segment count by bisecting longest mesh segments, retaining each resulting segment as a separate decision unit. Keep the original parcel sides for geometric clipping. [assumed: irregular parcel widths represent connected corridors, and a peripheral dead end permits a fire to encounter a break without splitting]",
+      "2. Rescale all coordinates uniformly to a mean segment length of 5021/2341 km. [fitted: the published network totals 5,021 km across 2,341 segments]",
+      "3. Generate num_simulated_fires events. Randomly allocate round(num_simulated_fires * 53906/259654) to the network vicinity and place the remainder in outlying wildland, farther from the network than their footprint radius. Within the vicinity allocate approximately 88% to interior corridors and the remainder to the dead-end tip. [fitted: 53,906 of 259,654 fires encountered breaks, and 87–89% of tested fires were containable with full treatment and unlimited flame length]",
+      "4. Represent each footprint by a randomly oriented 24-vertex ellipse polygon centered at ignition. In units of mean segment length, draw a truncated Pareto major semiaxis on [0.25,5] with exponent 1.5 and a minor-to-major ratio on [0.4,0.9]. For corridor events choose an interior parcel side and place ignition near its middle, strictly inside the adjacent parcel and within one tenth of the smaller of its width and the minor semiaxis from the side. For tip events scale the ellipse to fit within one third of the spur length around its tip and offset its center by less than one tenth of the minor semiaxis from the tip. Keep ignition off break lines. [assumed: bounded heavy-tailed spread and clustered ignitions implement the requested synthetic alternative]",
+      "5. On a 270 m grid assign each event a spatial flame field. For example, draw event intensity uniformly on [1,7] feet and wind direction uniformly around the circle. Multiply intensity by a factor rising linearly from 0.8 to 1.3 along the wind projection across the footprint, capped at those endpoints. Evaluate at cell centers. Store the maximum over cells touching each clipped encountered segment. [assumed: a spatially coherent intensity surrogate supplies the permitted segment maxima for the published input described as “flame lengths (raster with 270-meter cell size)”]",
+      "6. Intersect every footprint with candidate segments, counting touches. Retain encountered fires. If exclude_large, sort these by increasing polygon area, breaking ties by k, and keep the first floor(0.8 times their count). Set fire_sample_mode, sample_fire_ids and num_fires accordingly. [source: “Two methods of selecting fire samples for modeling: ‘all fires’, and ‘no large fires’ where 20% fires of the largest sizes were excluded.” https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0313591&type=printable]",
+      "7. For an interior ignition, intersect its footprint with its closed mesh parcel. This is the ignition-containing piece if the remaining footprint has positive area. Collect every distinct original decision segment sharing positive boundary length with that piece along a cut, including subdivisions. A tip event intersects a dangling segment ending inside the footprint, leaving a single piece. Record null and an empty list for unsplit fires. [source: “when a fire can be split by a set of fuel breaks into multiple polygons, the smallest polygon enclosing the fire’s ignition point (also called the ‘ignition polygon’) is identified.” https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0313591&type=printable]",
+      "8. Decode flame_case. Copy all defining breaks into S_j exactly when a split exists and the largest of their flame maxima is at most the threshold, treating unlimited as always passing. Otherwise store an empty set. Count distinct members. [source: “If this highest flame length value does not exceed FL, the fire is qualified for containment” https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0313591&type=printable]",
+      "9. Create settlement clusters along the mesh perimeter, one per q parcels of perimeter. Give each cluster concentric settled zones of radii 300, 600 and 900 m, recording 0.07, 0.04 and 0.01 WUI hectares per 30 m cell by center location, taking the maximum in overlaps. [assumed: compact settlement gradients reflect the reported concentration of WUI near forest boundaries]",
+      "10. Select AFB or AWB using use_wui. For eligible fires compute AFB by polygon area difference divided by 10,000. Compute AWB by summing WUI cell values whose centers fall in the footprint outside the ignition polygon. Set ineligible values to zero. [source: “we overlayed the AFB with the WUI map to identify which cells fall within the AFB ... and sum their raster values to calculate the WUI area protected from burning” https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0313591&type=printable]",
+      "11. Calculate C_i from endpoint distance in metres divided by 1,000. Set budget_fraction to budget_tenths/10 and B to that fraction times total length. [source: “the treatment cost for each break ... is equal to the length of that break” and “Ten different budgets (B): 10–100% of the total FBN’s length.” https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0313591&type=printable]"
+    ],
+    "boundary_conditions": [
+      "This is a single investment decision shared across fires. There are no initial or final states, flows or interperiod conservation equations.",
+      "Each treated segment consumes its length once regardless of how many fires it helps contain. Protected hectares count separately for each simulated fire, including geographic overlaps.",
+      "A threshold tie qualifies. Full treatment of an eligible boundary permits either binary credit value. Positive V_j makes claiming credit optimal for a fixed portfolio, while zero V_j leaves the choice indifferent.",
+      "The solution fields are exactly treat_break, the ordered x vector, and contain_fire, the ordered y vector. Both mappings preserve the actual credit decision. The all-zero witness uses zero budget and satisfies every containment inequality."
+    ],
+    "assumptions": {
+      "source_supported": "Section 2.2 gives the averaged binary containment constraint. Section 3 specializes cost to segment length and crosses two metrics, two samples, ten budgets and thresholds of 4 feet, 8 feet and unlimited.",
+      "user_specified": "Synthetic geometry and flame maxima are permitted. The additional 2-foot scenario requested in the task also appears in Section 2.2.",
+      "synthetic_data": "Mesh geometry, individual fire events, flame fields and settlement patterns are synthetic. The network length scale and spatial sampling proportions use published aggregates.",
+      "inferred_model": "Fixing ineligible credit to zero implements the stated escape rule. Polygon discretization, cell-center WUI inclusion and the rounding and tie conventions specify reproducible spatial preprocessing."
+    },
+    "evidence_links": [
+      "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0313591&type=printable"
+    ],
+    "limitations": [
+      "The synthetic instances reproduce the formulation and scenario rules. Actual FSIM realizations, candidate geometries and WUI raster values were not retrieved. SCIP timing at the proposed defaults is unmeasured."
+    ],
+    "amendments": [
+      {
+        "attempt": 1,
+        "reason": "source_conflict",
+        "parameter_schema": [
+          {
+            "name": "budget_tenths",
+            "type": "integer",
+            "role": "difficulty",
+            "description": "Available treatment budget in tenths of total network length.",
+            "default": 3,
+            "minimum": 1,
+            "maximum": 10,
+            "adjustable": true
+          },
+          {
+            "name": "exclude_large",
+            "type": "boolean",
+            "role": "data",
+            "description": "Select the sample excluding the largest fifth of encountered fires.",
+            "default": false,
+            "adjustable": true
+          },
+          {
+            "name": "flame_case",
+            "type": "integer",
+            "role": "difficulty",
+            "description": "Indices 0, 1 and 2 select escape flame lengths of 4 feet, 8 feet and unlimited, respectively.",
+            "default": 1,
+            "minimum": 0,
+            "maximum": 2,
+            "adjustable": true
+          },
+          {
+            "name": "num_breaks",
+            "type": "integer",
+            "role": "size",
+            "description": "Exact number of candidate treatment segments.",
+            "default": 800,
+            "minimum": 13,
+            "maximum": 6400,
+            "adjustable": true
+          },
+          {
+            "name": "num_simulated_fires",
+            "type": "integer",
+            "role": "size",
+            "description": "Number of wildfire events generated before spatial filtering.",
+            "default": 20000,
+            "minimum": 50,
+            "maximum": 260000,
+            "adjustable": true
+          },
+          {
+            "name": "use_wui",
+            "type": "boolean",
+            "role": "data",
+            "description": "Value containment by avoided WUI hectares when true and by avoided footprint hectares otherwise.",
+            "default": false,
+            "adjustable": true
+          }
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "budget_tenths",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Available treatment budget in tenths of total network length.",
+      "default": 3,
+      "minimum": 1,
+      "maximum": 10,
+      "adjustable": true
+    },
+    {
+      "name": "exclude_large",
+      "type": "boolean",
+      "role": "data",
+      "description": "Select the sample excluding the largest fifth of encountered fires.",
+      "default": false,
+      "adjustable": true
+    },
+    {
+      "name": "flame_case",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Indices 0, 1 and 2 select escape flame lengths of 4 feet, 8 feet and unlimited, respectively.",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 2,
+      "adjustable": true
+    },
+    {
+      "name": "num_breaks",
+      "type": "integer",
+      "role": "size",
+      "description": "Exact number of candidate treatment segments.",
+      "default": 800,
+      "minimum": 13,
+      "maximum": 6400,
+      "adjustable": true
+    },
+    {
+      "name": "num_simulated_fires",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of wildfire events generated before spatial filtering.",
+      "default": 20000,
+      "minimum": 50,
+      "maximum": 260000,
+      "adjustable": true
+    },
+    {
+      "name": "use_wui",
+      "type": "boolean",
+      "role": "data",
+      "description": "Value containment by avoided WUI hectares when true and by avoided footprint hectares otherwise.",
+      "default": false,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "853df9f9d3ee35084e9aa9dabe43f6e0d0b024828e0117513813815c3fbde6f3",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/fuel-break-treatment-prioritization/853df9f9d3ee/config.json --generator library/milp/fuel-break-treatment-prioritization/853df9f9d3ee/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

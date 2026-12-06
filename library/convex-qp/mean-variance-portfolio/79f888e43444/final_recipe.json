@@ -1,0 +1,149 @@
+{
+  "problem": {
+    "title": "Mean-variance portfolio optimization with a factor risk model",
+    "description": "Long-only Markowitz mean-variance portfolio selection: choose the fraction of the budget invested in each asset, fully invested and without short sales, to minimize the variance of the portfolio's return minus its expected return scaled by a risk-aversion parameter. The covariance of the asset returns follows a factor model: the assets' exposures to a few common factors plus each asset's own idiosyncratic variance.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://arxiv.org/abs/1711.08013"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Convex mean-variance portfolio QP with factor risk",
+    "title": "Mean-variance portfolio optimization with a factor risk model",
+    "formulation_summary": "Use Appendix A.4, equation (37). Allocate one unit of capital across n assets. The auxiliary vector y = Fᵀx records the portfolio's exposure to each of k common factors. Since D = diag(d) with d ≥ 0, the objective has positive semidefinite Hessian 2 diag(d₁, …, dₙ, 1, …, 1). The sole solution field is asset_weights, the list of x values in asset order. Given asset_weights, recover every model variable by copying x and computing y = Fᵀx.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i"
+        ],
+        "type": "continuous",
+        "description": "Fraction of initial capital invested in asset i, for i = 1, …, n. Bounds are 0 ≤ x_i ≤ 1."
+      },
+      {
+        "name": "y",
+        "indices": [
+          "j"
+        ],
+        "type": "continuous",
+        "description": "Portfolio return exposure to one standardized unit of factor j, for j = 1, …, k. Its bounds are min_i F[i,j] ≤ y_j ≤ max_i F[i,j], since y_j is a weighted average of the column. Exposure can be negative."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "Σ_i d[i] x_i² + Σ_j y_j² − (Σ_i μ[i] x_i)/γ"
+    },
+    "constraints": [
+      {
+        "name": "budget",
+        "indices": [],
+        "expression": "Σ_i x_i = 1",
+        "optional": false
+      },
+      {
+        "name": "exposure",
+        "indices": [
+          "j"
+        ],
+        "expression": "y_j = Σ_i F[i,j] x_i for each j = 1, …, k. An all-zero column gives the row y_j = 0.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "num_assets": "Integer n counting investable assets.",
+      "num_factors": "Integer k counting standardized common risk factors, with 1 ≤ k < n.",
+      "expected_returns": "Length-n list μ in asset order. Each entry is the expected fractional return over the investment period.",
+      "factor_loadings": "List of n rows of k numbers, in asset-by-factor order. F[i,j] is the fractional return exposure of asset i to one standardized unit of factor j. Zero denotes no exposure.",
+      "asset_specific_risk": "Length-n list d in asset order. Each entry is an asset-specific variance in squared fractional-return units.",
+      "risk_aversion": "Positive scalar γ in inverse fractional-return units. Generated instances use γ = 1.",
+      "feasibility_witness": "Flat mapping from model variable names to numeric values for a fully invested portfolio and its derived factor exposures."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_factors",
+        "type": "integer",
+        "default": 32,
+        "minimum": 1,
+        "maximum": 256,
+        "role": "size",
+        "description": "Number k of common risk factors. Each increment adds one factor and 100 investable assets. The proposed default gives 3,200 assets and 51,200 nonzero loadings."
+      }
+    ],
+    "data_recipe": [
+      "1. Read k from num_factors and create k indexed common factors. [parameter: num_factors]",
+      "2. Create n = 100k indexed assets. [source: \"We generated portfolio problems for increasing number of factors k and number of assets n = 100k.\" https://arxiv.org/pdf/1711.08013]",
+      "3. Choose exactly nk/2 distinct asset-factor positions uniformly without replacement. One bounded-memory method visits positions in asset-by-factor order, selecting each with probability equal to the remaining required count divided by the remaining position count. [assumed: uniform placement treats the asset and factor labels symmetrically while enforcing the specified density for every seed]",
+      "4. Give each selected exposure a standard normal loading and set every other loading to zero. [source: \"The elements of matrix F were chosen as Fij∼N (0, 1) with 50% nonzero elements.\" https://arxiv.org/pdf/1711.08013]",
+      "5. Draw each asset-specific variance d[i] uniformly on [0, √k]. Store the draw directly as a variance. [source: \"The diagonal matrix D is chosen as Dii∼U [0, √k].\" https://arxiv.org/pdf/1711.08013]",
+      "6. Draw each asset's expected fractional return μ[i] from the standard normal distribution and set γ = 1. [source: \"The mean return was generated as µi∼N (0, 1). We set γ = 1.\" https://arxiv.org/pdf/1711.08013]",
+      "7. Record a feasibility witness investing the unit budget in the first asset. Set its factor exposures to the first row of the stored loading matrix. This satisfies the budget and every exposure equality for every draw. [assumed: the first asset gives a deterministic feasibility certificate without conditioning any benchmark data on the witness]"
+    ],
+    "boundary_conditions": [
+      "Initial capital is normalized to one. The budget equality conserves this capital at allocation, and nonnegative weights enforce long-only holdings.",
+      "The decision covers one investment period. There is no terminal holdings requirement or interperiod state transition.",
+      "All decision and auxiliary variables are continuous. The zero pattern of F is observed exposure data and has no decision indicators."
+    ],
+    "assumptions": {
+      "source_supported": [
+        "Appendix A.4 uses Σ = FFᵀ + D and solves the factor-exposure formulation with the full objective scaling shown in equation (37).",
+        "The Appendix A.4 instance recipe uses n = 100k. Section 8.4 describes a separate sequence of back-test QPs with n = 10k and daily or monthly updates."
+      ],
+      "user_specified": [
+        "Generate a synthetic, single-period instance under the Appendix A.4 generation rules. Expose scenario size as a profile parameter and target a default solve time above a few seconds."
+      ],
+      "synthetic_data": [
+        "Use a local generator seeded by the supplied seed. Conditional on the chosen support, draw the nonzero loadings, specific variances, and expected returns independently."
+      ],
+      "inferred_model": [
+        "The explicit upper bounds on weights and column-extremum bounds on exposures follow from the budget and long-only constraints, so they preserve every feasible portfolio.",
+        "Use one-based asset and factor indices in model names, such as x_1 and y_1. The first position in each JSON list corresponds to index 1."
+      ]
+    },
+    "evidence_links": [
+      "https://arxiv.org/pdf/1711.08013",
+      "https://osqp.org/docs/examples/portfolio.html"
+    ],
+    "limitations": [
+      "The default of 32 factors is a proposed calibration point. Its solve time in the target harness has not been measured.",
+      "The generator reproduces the benchmark's distributions and dimensions. Exact asset-level draws and random seeds for the historical instances were unavailable in the supplied evidence."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_factors",
+      "type": "integer",
+      "role": "size",
+      "description": "Number k of common risk factors. Each increment adds one factor and 100 investable assets. The proposed default gives 3,200 assets and 51,200 nonzero loadings.",
+      "default": 224,
+      "minimum": 1,
+      "maximum": 256,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "79f888e434441d567ff420ddc83f9154f4f8d8ec6ab77aa074f845bebda05928",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/convex-qp/mean-variance-portfolio/79f888e43444/config.json --generator library/convex-qp/mean-variance-portfolio/79f888e43444/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

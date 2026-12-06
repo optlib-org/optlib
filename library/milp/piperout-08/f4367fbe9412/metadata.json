@@ -1,0 +1,159 @@
+{
+  "id": "piperout-08/f4367fbe9412",
+  "family_id": "piperout-08",
+  "version": "f4367fbe9412",
+  "collection": "milp",
+  "title": "Pipe routing with flexibility constraints",
+  "miplib_instance": "piperout-08",
+  "description": "Generate new instances of the optimization problem behind MIPLIB instance piperout-08 (Pipe routing with flexibility constraints). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+  "formulation_summary": "A binary routing variable x[k,v,w] indicates that pipe k traverses directed edge (v,w). Flow conservation at each vertex for each pipe ensures a path from start to goal. Vertex capacity constraints limit at most one pipe per vertex. Objective minimizes total path length.",
+  "problem_class": "engineering",
+  "tags": [],
+  "created_utc": "2026-11-22T00:53:32.156484+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "f4367fbe94123a8bbf9193a24ba5ecf974726bdd28c7bffcbb597fc4494eff86",
+  "model": null,
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "grid_size",
+      "type": "integer",
+      "role": "size",
+      "description": "Length of one side of the cubic grid in cells; grid has grid_size^3 vertices.",
+      "default": 7,
+      "minimum": 4,
+      "maximum": 200,
+      "adjustable": true
+    },
+    {
+      "name": "num_pipes",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of pipes to route.",
+      "default": 7,
+      "minimum": 1,
+      "maximum": 200,
+      "adjustable": true
+    },
+    {
+      "name": "obstacle_density",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Fraction of grid cells randomly marked as blocked obstacles.",
+      "default": 0.1,
+      "minimum": 0.0,
+      "maximum": 0.4,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "grid_size": 7,
+      "num_pipes": 7,
+      "obstacle_density": 0.1
+    },
+    "usefulness": "flagged",
+    "tiers": {
+      "trivial": 2
+    },
+    "diversity": "ok",
+    "fidelity": {
+      "structure_score": 0.76,
+      "label": "similar"
+    },
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 12159,
+        "constraints": 22464,
+        "nonzeros": 62139,
+        "integer_variables": 12159
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "revises": "piperout-08/c7ff5c0e914b",
+  "data_rules": [
+    {
+      "field": "grid_size",
+      "rule": "N = int(profile['grid_size']); a positive integer copied directly from the parameter grid_size.",
+      "basis": "parameter",
+      "evidence": "grid_size is a parameter; used as N inside generate_data (N = int(profile[\"grid_size\"]))."
+    },
+    {
+      "field": "blocked",
+      "rule": "blocked_count = int(obs_density * total), where total = N^3 and obs_density = profile['obstacle_density']; blocked_count is clamped to [0, total]; blocked = set(rng.sample(range(total), blocked_count)) using the seeded RNG. Later, connectivity repair may unblock some cells: open_mask starts with True for all cells; after sampling blocked cells open_mask is set False. Then a BFS from the largest open component traverses the full grid (including blocked cells) and, for each newly discovered open component, unblocks all blocked cells on the BFS path back to the component, updating open_mask to True. Finally, blocked = set(i for i in range(total) if not open_mask[i]). If requested_K exceeds the number of currently open vertices, additional random blocked cells are unblocked (shuffled blocked_list, setting open_mask=True) until enough open vertices exist, and blocked is recomputed. The returned field is sorted(list(blocked)).",
+      "basis": "assumed",
+      "evidence": "The distribution of obstacle cells is random with density parameter; no source specifies the exact sampling or connectivity repair. The obstacle_density parameter defines the proportion of blocked cells but the sampling/repair procedure is assumed to make instances solvable."
+    },
+    {
+      "field": "pipes",
+      "rule": "actual_K = min(requested_K, len(open_vertices)), then adjusted upward to at least 1 if zero. If actual_K > len(open_vertices)//2, then pipes are zero-length: selected = rng.sample(open_vertices, actual_K) (or all open_vertices if not enough distinct), and each pipe is [v, v]; occupied adds each selected v; path_edges_list gets empty lists. Otherwise, for each of actual_K iterations: avail = open vertices not in occupied; if len(avail) < 2 then a zero-length pipe [s,s] is added using a random available vertex (or break if none). Otherwise, perim_avail = avail vertices on the boundary (x==0 or x==N-1 or y==0 or y==N-1 or z==0 or z==N-1); candidates = perim_avail if len(perim_avail)>=2 else avail. Up to 5 attempts: sample two distinct vertices s,g from candidates using rng.sample(candidates,2), call _shortest_path(s,g,open_mask,occupied,N); if path is not None set chosen_pair=(s,g) and break. If path found: append [s,g] to pipes, add all vertices of path to occupied, store path in path_edges_list. If no path found after attempts: choose a single vertex from candidates (or avail) and add zero-length pipe [s,s], occupied.add(s), empty path. Finally actual_K = len(pipes).",
+      "basis": "assumed",
+      "evidence": "Start and goal vertices are chosen randomly from open vertices with a preference for boundary vertices and feasibility check via shortest path; no source specifies the pairing distribution. The zero-length fallback is a repair to maintain feasibility."
+    },
+    {
+      "field": "edges",
+      "rule": "For every open vertex v (open_mask[v] True), for each neighbor w via _neighbor_indices(v,N) with w>v and open_mask[w], add undirected edge [v,w]. Finally sort the list of edges lexicographically by [e[0], e[1]].",
+      "basis": "parameter",
+      "evidence": "Derived from grid_size and the open_mask (which depends on blocked/obstacle_density and connectivity repair). Edges are between adjacent open cells in the 6-neighbor grid, with unit cost per edge."
+    },
+    {
+      "field": "K",
+      "rule": "K = len(pipes) after all pipe generation and fallbacks; integer equal to the number of pipe start/goal pairs actually produced.",
+      "basis": "parameter",
+      "evidence": "Computed from pipes; pipes generation uses num_pipes parameter and open vertex availability."
+    },
+    {
+      "field": "feasibility_witness (solution field for verification)",
+      "rule": "For k=0..K-1: if path_edges_list[k] is non-empty, set witness x_{k}_{u}_{v}=1 for each directed edge (u,v) in path, y_{k}_{u}=1 and y_{k}_{v}=1 for each endpoint; if path is empty (zero-length pipe), set y_{k}_{start}=1 where start==goal. All other x and y variables are set to 0. This witness encodes the vertex-disjoint paths found during generation, used for initial solution guidance (not a formal part of the instance but returned).",
+      "basis": "assumed",
+      "evidence": "The witness is generated from the paths produced during pipe generation using BFS shortest path under vertex occupation; it is a constructed feasible solution, not a source-stated rule."
+    }
+  ],
+  "data_fidelity": {
+    "objective": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.0,
+      "decades": 0.0
+    },
+    "matrix": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.0119,
+      "decades": 0.6197
+    },
+    "rhs": {
+      "zero": 0.5322,
+      "integral": 0.0,
+      "negative": 0.3904,
+      "decades": 1.4451
+    },
+    "upper_bounds": null
+  },
+  "level": {
+    "level": 2,
+    "reason": "A given share of the cells of a three-dimensional grid, chosen at random, is blocked, and a repair step unblocks cells until the open cells form one connected graph, with an edge between each pair of neighboring open cells. Pipes join randomly chosen open boundary vertices along vertex-disjoint paths, and every edge costs one."
+  },
+  "definition": {
+    "url": "https://arxiv.org/pdf/1905.08412",
+    "relation": "same_authors",
+    "title": "Position Paper: From Multi-Agent Pathfinding to Pipe Routing",
+    "authors": [
+      "Gleb Belov",
+      "Liron Cohen",
+      "Maria Garcia de la Banda",
+      "Daniel Harabor",
+      "Sven Koenig",
+      "Xinrui Wei"
+    ],
+    "year": 2019
+  },
+  "withdrawn": "SCIP solves the default instances at the root node, without branching. Withdrawn on 2026-12-06 under the triviality criteria of library/triviality.json, until a new version replaces it."
+}

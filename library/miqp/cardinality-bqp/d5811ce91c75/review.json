@@ -1,0 +1,78 @@
+{
+  "semantic_checks": [
+    "L0081–L0082 admit exactly the binary vectors with m ones. Every size-m subset gives a feasible assignment, and every feasible assignment identifies one such subset.",
+    "L0078–L0079 and L0084–L0092 minimize cᵀx + xᵀQx with zero constant. Each diagonal entry contributes once, and each distinct selected pair contributes the sum of its two directed entries.",
+    "The default selects 10 of 50 indices. Its 1,225 distinct cross products have positive coefficients and its diagonal is zero. For any pair with combined coefficient a, the corresponding principal Hessian block has eigenvalues +a and −a, establishing indefiniteness.",
+    "L0097 and L0101 map x_1 through x_n to positions 0 through n−1 of the sole solution field, selected. The maps are inverses on binary assignments.",
+    "The problem is static. It has no initial or terminal state, flow balance, capacity, indicator, or big-M requirement."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Create one binary decision with finite bounds for each index from 1 through n.",
+      "executable_code": "L0081: x = [model.addVar(name=f'x_{i}', vtype='B', lb=0, ub=1) for i in range(1, n + 1)]",
+      "reason": "The loop includes both endpoints. List position i−1 holds the binary variable named x_i."
+    },
+    {
+      "requirement": "Select exactly m indices, including the boundary cases m = 0 and m = n.",
+      "executable_code": "L0082: model.addCons(quicksum(x) == data['m'], name='cardinality')",
+      "reason": "The equality counts every decision once. With the bounds at L0081, m = 0 forces every decision to zero and gives objective zero. At m = n it forces every decision to one and gives the sum of all linear and matrix entries."
+    },
+    {
+      "requirement": "Count each selected index's linear and diagonal costs once.",
+      "executable_code": "L0084: terms = [c[i] * x[i] for i in range(n) if c[i] != 0]\nL0085: for i in range(n):\nL0086:     if q[i][i] != 0:\nL0087:         terms.append(q[i][i] * x[i] * x[i])",
+      "reason": "Both index ranges cover all n positions. A selected index has x[i] = x[i]² = 1, so it contributes c[i] + q[i][i]."
+    },
+    {
+      "requirement": "Include both ordered costs for each distinct selected pair and minimize the complete expression.",
+      "executable_code": "L0088:         for j in range(i + 1, n):\nL0089:             cost = q[i][j] + q[j][i]\nL0090:             if cost != 0:\nL0091:                 terms.append(cost * x[i] * x[j])\nL0092:     set_nonlinear_objective(model, quicksum(terms), 'minimize')",
+      "reason": "Each i < j occurs once. For indices 1 and 2 in the MINLPLib excerpt, the coefficient is 85.11033726 + 67.805094795 = 152.915432055. Opposite directed entries that cancel contribute zero, as required."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic coefficients and specifies the default as a dense (0,100) family member selecting 10 of 50 indices.",
+    "The specification sets synthetic linear costs and diagonals to zero, interprets density as an exact rounded count of ordered off-diagonal positions, and uses independent uniform midpoint draws for their costs.",
+    "The specification rounds n times the selection fraction to the nearest count with ties upward. Choosing the first m indices for the witness imposes no restriction on the model."
+  ],
+  "notes": "L0060–L0068 generate the 16 families with five replicates each and designate one matrix as matrix_q. L0079 uses that active matrix for the instance. The published objective value 3760.715066 belongs to the original benchmark coefficients.",
+  "source_alignment": "The formulation matches P1 in the supplied Lima–Grossmann problem statement. The MINLPLib excerpt confirms the two directed contributions for a selected pair. The default matches QPLIB_3834's reported 50 binary decisions, one linear constraint, 1,225 cross products, zero square terms, and indefinite objective. The CBQP experiment page supports the four bound pairs, four densities, and five replicates per family.",
+  "harness_checked_notes": [
+    "L0056 assigns every named binary variable and gives exactly m of them value one. This follows from the code by inspection.",
+    "This was a static semantic review. Solver execution, QPS roundtrip, and default solve time were unmeasured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The cardinality-constrained Boolean quadratic program selects exactly m of n indices to minimize cᵀx + xᵀQx, with one binary decision per index and Q allowed to be indefinite.",
+    "checks": [
+      {
+        "requirement": "Generate five matrices for each of the 16 specified combinations of coefficient bounds and density.",
+        "executable_code": "L0007–L0009 and L0058–L0062 cross all four bound pairs with all four densities and draw five matrices per combination, yielding 80 matrices. L0034–L0047 choose the nearest integer to SD·n(n−1) distinct ordered off-diagonal positions. The divmod operation and column shift cover each eligible position exactly once at full density. Each occupied position receives a uniform draw on an equal-width midpoint grid between LB and UB. L0068 selects the requested family and replicate.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Supply n, a valid selection count m, a length-n vector c and an n-by-n matrix Q.",
+        "executable_code": "L0012–L0015 and L0052–L0055 give m = floor(n·selection_fraction + 0.5), which ranges from 0 through n. The defaults give n = 50, m = 10 and the dense (0,100) family. L0040–L0047 and L0065–L0068 supply a synthetic zero vector c and an n-by-n Q with zero diagonal. The generation rule specifies the distribution of Q and leaves c unspecified.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Admit every binary selection of exactly m indices.",
+        "executable_code": "L0081 creates one binary variable for each index from 1 through n. L0082 sums the entire variable list with coefficient one and sets the sum equal to m. Thus every m-element subset satisfies the row, and every other subset violates it. L0056 and L0072 store a witness, but L0077–L0093 impose no witness values on the decisions.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Count each selected index’s linear and diagonal coefficients once, and count both directed coefficients for every selected pair.",
+        "executable_code": "L0084–L0087 contribute c[i]·x[i] and Q[i,i]·x[i]². At x[i] = 0 both vanish, and at x[i] = 1 their sum is c[i] + Q[i,i]. L0088–L0091 visit every i < j once and multiply Q[i,j] + Q[j,i] by x[i]·x[j]. The contribution is zero for (0,0), (0,1) and (1,0), and is the full coefficient sum for (1,1). Skipping a zero coefficient or a cancelling pair preserves its value. The code uses the products directly, so no product-linking constraints or big-M bounds are needed.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the stated data-dependent objective and return the selection in index order.",
+        "executable_code": "L0092 passes the sum of all terms to the nonlinear objective helper with sense 'minimize', without a sign or curvature restriction. For example, at m = 2 the generated costs of selecting {1,2} and {1,3} are Q[1,2] + Q[2,1] and Q[1,3] + Q[3,1] in one-based notation. These depend on distinct matrix entries and can differ. At m = 1 all selections tie as required by the generated zero linear and diagonal coefficients. L0096–L0101 map each binary variable x_i to and from vector position i−1.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "semantic_checks": [
+    "The model is a bounded linear MILP. It creates one binary start and one continuous batch size per eligible pair and grid point, and one continuous stock per state and grid point.",
+    "The same pair-specific duration governs unit occupancy, material release and the latest permitted start. A completion frees the unit and supplies downstream tasks at the same grid point.",
+    "Every recipe consumes and produces one material unit per unit of batch. The balances account for all eligible units, including the S6 recycle from T5.",
+    "Execution counts are free. The objective maximizes terminal product value and deducts the fixed cost of each actual start once.",
+    "Both solution mappings preserve eligible-pair order, state order and every time point, including terminal stocks (L0159–L0179)."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Positive discrete durations and an inclusive grid from zero through H.",
+      "executable_code": "L0077 `durations.append((minutes + 60 * step - 1) // (60 * step))`; L0084 `'num_time_points': horizon + 1,`; L0115–L0116 `times = range(data['num_time_points'])` and `horizon = len(times) - 1`.",
+      "reason": "Integer ceiling division converts positive processing minutes to intervals and preserves integral quotients. All time loops include H."
+    },
+    {
+      "requirement": "Only eligible units may start a task. Every start must finish by H, with zero terminal work in process.",
+      "executable_code": "L0120 `for e, (i, j) in enumerate(pairs):`; L0124 `for t in times:`; L0126 `start = model.addVar(name='x' + suffix, vtype='B', lb=0, ub=int(t + duration[e] <= horizon))`.",
+      "reason": "The binary upper bound permits a finish exactly at H and fixes every later-finishing start to zero. Positive durations also force every start at H to zero."
+    },
+    {
+      "requirement": "A started batch must respect both load bounds. An inactive start must carry zero material.",
+      "executable_code": "L0122 `low, high = data['min_batch_sizes'][e], data['max_batch_sizes'][e]`; L0127 `batch = model.addVar(name='b' + suffix, vtype='C', lb=0, ub=high)`; L0128–L0129 `model.addCons(batch >= low * start, name='minload' + suffix)` and `model.addCons(batch <= high * start, name='maxload' + suffix)`.",
+      "reason": "A start of one enforces the pair's minimum and maximum. A start of zero forces zero load, including at prohibited late starts."
+    },
+    {
+      "requirement": "Units begin idle and may run at most one batch at a time.",
+      "executable_code": "L0121 `per_unit[j].append(e)`; L0136 `running = [x[e][u] for e in eligible for u in range(max(0, t - duration[e] + 1), t + 1)]`; L0138 `model.addCons(total(running) <= 1, name=f'occupancy_{j}_{t}')`.",
+      "reason": "Each unit row counts exactly its starts satisfying 0 ≤ u ≤ t < u + duration. There are no pre-zero starts, and a finishing batch leaves the row at its completion point."
+    },
+    {
+      "requirement": "Opening stock equals initial stock less time-zero consumption, with no opening work in process.",
+      "executable_code": "L0144 `previous = data['initial_stocks'][k]`; L0147 `terms = [stock]`; L0148 `terms.extend(f * b[e][t] for e, f in inputs[k])`; L0149 `terms.extend(-f * b[e][t - duration[e]] for e, f in outputs[k] if duration[e] <= t)`; L0151 `model.addCons(total(terms) == previous, name=name)`.",
+      "reason": "At t = 0 every positive duration fails the completion test, so opening stock plus starting consumption equals the specified initial quantity."
+    },
+    {
+      "requirement": "Conserve each state after all events at every later point, including H, and enforce storage bounds at both endpoints.",
+      "executable_code": "L0104–L0107 expand each task-state arc to every matching eligible pair. L0143 `for k in range(len(data['states'])):`; L0145 `for t in times:`; L0146 `stock = model.addVar(name=f's_{k}_{t}', vtype='C', lb=data['min_stocks'][k], ub=data['max_stocks'][k])`; L0147–L0151 assemble the balance above; L0152 `previous = stock`.",
+      "reason": "Each row sets current stock to prior stock plus completions minus starts. Same-point transfers are possible. The final iteration explicitly balances and bounds terminal stock, including output from batches finishing at H."
+    },
+    {
+      "requirement": "Maximize terminal stock value minus fixed costs for actual starts, with execution counts chosen by the schedule.",
+      "executable_code": "L0153 `terminal_value.append(data['product_values'][k] * previous)`; L0154 `charges = total(data['execution_costs'][e] * x[e][t] for e in range(len(pairs)) for t in times)`; L0155 `model.setObjective(total(terminal_value) - charges, 'maximize')`.",
+      "reason": "After the time loop, previous is the stock at H. The charge covers every pair and time once. The constraints at L0128–L0151 impose no fixed execution count."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user requires free execution counts and a fixed charge per actual start.",
+    "The seeded choice among grids 16–19 and changes to the reference two-reactor fleet are specified generator choices. Added reactor capacities and interpolated operating data are synthetic, with shared tanks and unchanged recipes."
+  ],
+  "notes": "A boundary case can be checked by hand on grid 2, where H = 2. Start T1 with 20 units and T2 on U2 with 30 units at zero. At point 1 both finish, and T3 can immediately reuse U2 and consume all 20 units of S4 and 30 units of S5. Its 50-unit batch finishes exactly at H, yielding 30 units of S6 and 20 units of S8. The terminal balance credits both outputs, and profit is 3 × 20 − (10 + 15 + 5) = 30.",
+  "source_alignment": "The model implements equations (4)–(9) on page 2 of the supplied article excerpt. Page 8 supports removing the fixed-count constraint (11), and the problem definition specifies the per-start interpretation of objective (26). The two-reactor reference data agree with Appendix B, equations (B.1)–(B.4) and Tables B1–B6.",
+  "harness_checked_notes": [
+    "L0098 supplies zero for every start. Algebraically, zero loads and constant initial stocks complete the idle witness within all storage bounds.",
+    "This was a static semantic audit. Solver timing, MPS roundtrip and harness execution were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Kondili state-task network scheduling problem chooses task starts, eligible units, and batch sizes to maximize final product value minus per-start costs, subject to unit availability, batch capacities, material balances, storage limits, and completion by the horizon.",
+    "checks": [
+      {
+        "requirement": "Generate the Kondili equipment assignments and material arcs specified in Appendix B.",
+        "executable_code": "L0054–L0066 and L0071–L0087 assign T1 to U1, T2 through T4 to every generated reactor, and T5 to U4. The default two-reactor instance has all eight published pairs. L0089–L0095 generate five tasks, nine states, and all eight input and seven output arcs with the Table B1 fractions, including the 0.1 return from T5 to S6. For larger reactor counts, L0062–L0064 and L0079–L0082 generate synthetic capacities from 50 through 80 and interpolate durations and costs between the published reactor values.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use the Table B6 grids and compute discrete durations by rounding physical duration divided by step size upward.",
+        "executable_code": "L0036 and L0039–L0053 select a published interval-count and step-size pair. L0092 adds one to the interval count to include both endpoints. L0084–L0085 store hours as minutes divided by 60 and compute (minutes + 60 × step − 1) // (60 × step). For every generated positive integer duration in minutes and step in hours, this is the required ceiling, including when the quotient is an integer.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Allow free execution counts and enforce completion by the final grid point, as in equation (9).",
+        "executable_code": "L0122–L0141 create a binary start for every eligible pair at every point from 0 through N−1. Its upper bound is 1 when t + duration ≤ N−1 and 0 otherwise. Thus a batch can finish exactly at N−1. The constraints in L0136–L0159 impose no prescribed total number of starts.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the batch-size bounds for both values of each start indicator, as in equation (5).",
+        "executable_code": "L0130–L0137 impose low × start ≤ batch ≤ high × start on a nonnegative continuous batch. When start is 0, both bounds are 0. When start is 1, the batch can take any value from 10 through that pair's generated capacity, subject to the material balances. The variable upper bound equals the same capacity.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Prevent overlapping batches on each unit and allow immediate reuse at completion, as in equation (4).",
+        "executable_code": "L0127–L0129 group every eligible pair by its unit. For every unit and point t, L0142–L0146 sum starts at u from max(0, t−duration[e]+1) through t. A selected start contributes exactly when u ≤ t < u+duration[e]. Two active starts violate the upper bound of 1. A finishing batch contributes zero at its completion point, so another can start there.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Debit all inputs at start and credit all outputs at completion, including material used immediately at that same point, as in equations (6) and (7).",
+        "executable_code": "L0110–L0116 expand each state arc to every eligible pair for its task. For every state and time, L0148–L0160 impose stock + current input consumption − output from starts at t−duration = previous. At zero, previous is initial stock and positive durations exclude all completions. At later points, previous is the preceding stock variable. Completions and starts therefore enter the same balance.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply each state's storage bounds after events at every point, as in equation (8).",
+        "executable_code": "L0101–L0103 give S1 through S3 initial stocks of 4000, all other states initial stocks of zero, and the nine Table B3 storage bounds. L0151–L0154 apply the corresponding lower and upper bounds to each stock variable, including at zero and N−1.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize terminal product value minus the fixed cost of each actual start, with an objective that can favor production.",
+        "executable_code": "After the time loop, previous is the final stock of state k. L0104 and L0160–L0163 therefore maximize 3 × final S8 + 4 × final S9 minus the sum of cost[e] × x[e,t] over all pairs and points. Each start incurs its cost once, independent of batch size. On grid 16 with two reactors, start T1/U1 at size 20 and T2/U2 at size 30 at time 0. Both finish at time 1, when T3/U2 can consume their outputs in a size-50 batch. It yields 20 units of S8 at time 2, giving profit 60 − 10 − 15 − 5 = 30. Idling gives 0. On grid 1, only one interval is available and no product can be reached from the initial feeds, so idling is optimal there.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent starts, batch sizes, and post-event stocks over the full specified index sets.",
+        "executable_code": "L0167–L0174 return starts and batch sizes for every eligible pair and point, and stocks for every state and point. L0177–L0187 map those entries back to the same model variables using the same pair order and time indices.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

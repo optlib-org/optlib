@@ -1,0 +1,99 @@
+{
+  "ready": true,
+  "family": "Weighted quadratic coloring with a convex binary quadratic formulation",
+  "title": "Test assignment of exam variants to classroom desks",
+  "formulation_summary": "Assign one labeled variant to each desk. Two desks may receive the same variant, in which case their unordered pair incurs its proximity weight once. The default synthetic classroom has 60 desks and 5 available variants, giving 300 binary decisions and 60 assignment equalities. The convex objective below agrees exactly with the classroom penalty on every binary assignment.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "v"
+      ],
+      "type": "binary",
+      "description": "For desk i from 0 through num_desks − 1 and variant v from 0 through num_variants − 1, x[i,v] equals 1 exactly when desk i receives variant v. Its bounds are 0 and 1."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "Minimize Σ_v Σ_{i<j} (w[i,j]/2) ((x[i,v] + x[j,v])² − x[i,v] − x[j,v]), where w[i,j] is the stored proximity weight in points. On binary inputs the bracket equals 2 x[i,v] x[j,v]. Each square has a nonnegative coefficient, so the objective is also convex on the continuous relaxation. Terms with zero weight may be skipped."
+  },
+  "constraints": [
+    {
+      "name": "assign",
+      "indices": [
+        "i"
+      ],
+      "expression": "Σ_v x[i,v] = 1 for every desk i.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_desks": "Integer count of classroom desks, indexed from 0.",
+    "num_variants": "Integer count of available exam variants, indexed from 0.",
+    "desk_positions": "desk_positions[i] is the center of desk i as [horizontal position, front-to-back position] in meters.",
+    "proximity_weights": "Upper-triangular list of rows in desk order. For every i < j, proximity_weights[i][j−i−1] is the same-variant penalty for desks i and j in points. Row i has num_desks−i−1 entries, including zero weights. The final row is empty.",
+    "feasibility_witness": "Flat dictionary with a numeric value for every model variable x_i_v, where i and v are replaced by their decimal indices."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_desks",
+      "type": "integer",
+      "default": 60,
+      "minimum": 6,
+      "maximum": 480,
+      "role": "size",
+      "description": "Number of physical desks to place and assign in one classroom."
+    },
+    {
+      "name": "num_variants",
+      "type": "integer",
+      "default": 5,
+      "minimum": 2,
+      "maximum": 8,
+      "role": "difficulty",
+      "description": "Number of labeled variants available at every desk. Fewer variants restrict the choices for avoiding nearby matches. Variants may go unused."
+    }
+  ],
+  "data_recipe": [
+    "1. Take the desk count n directly from the profile. [parameter: num_desks]",
+    "2. Take the variant count k directly from the profile. [parameter: num_variants]",
+    "3. Construct the feasibility witness first. Assign variant 0 to every desk, setting x_i_0 to 1 and every other x_i_v to 0. Every desk row sums to one for any subsequent layout. [assumed: this feasible assignment requires no knowledge of distances and gives no advantage from separating nearby desks]",
+    "4. Arrange desks in front-facing rows with C = ceil(sqrt(n)) desk columns. Fill rows from front to back and columns from left to right, stopping after n desks. For zero-based row r and column c, use nominal center [1 + 1.05c + 0.90 floor(c/4), 1 + 1.25r] meters. The extra gap after each four-column bank leaves a longitudinal aisle. [assumed: regular rows and access aisles represent a classroom of individual desks]",
+    "5. For each desk, sample each actual coordinate independently and uniformly within 0.08 m of its nominal coordinate using the supplied seed. Store the sampled coordinates as desk_positions. [assumed: small placement differences vary the instance while preserving rows, aisles and physical separation]",
+    "6. Use desk separation to determine the penalty for sharing a variant. [source: \"We consider the problem of assigning the test variants of a written exam to the desks of a classroom in such a way that desks that are close-by receive different variants.\" https://research.utwente.nl/en/publications/2eb62275-3cbd-4d64-b2dd-c50cd17e41cd]",
+    "7. For every i < j, compute Euclidean distance d in meters from the stored centers and set w[i,j] = 4 max(0, 1 − d/5)² points. Store one value for every pair. [assumed: a five-meter cutoff and quadratic decay give close neighbors the largest penalties and allow several neighboring rows to interact]"
+  ],
+  "boundary_conditions": [
+    "The classroom is static. Initial states, final states and interperiod conservation laws do not apply.",
+    "Each desk carries exactly one assignment. Summing the desk equalities gives n assignments in total. Every variant is available at every desk, with unrestricted reuse.",
+    "Only distinct desks form a pair. The product x[i,v] x[j,v] indicates that both desks received v. At most one variant can contribute to a given pair."
+  ],
+  "assumptions": {
+    "source_supported": [
+      "Duives, Lodi and Malaguti describe classroom test assignment as a binary quadratic coloring problem and discuss exact methods based on convex reformulation.",
+      "MINLPLib identifies color_lab2_4x0 with QPLIB_3913. QPLIB reports 300 binary variables, 61 linear constraints, 360 constraint-matrix nonzeros and a convex objective with 45,150 quadratic terms including 300 squares.",
+      "Mittelmann lists instance 3913 in the Convex Discrete QPLIB Benchmark and reports a timeout for every listed solver at the two-hour limit."
+    ],
+    "user_specified": [
+      "Assign exactly one variant per desk and minimize the sum of weights for same-variant unordered pairs. Synthetic layouts and explicitly documented weight assumptions are permitted.",
+      "The sole solution field is desk_variant_assignment, a desk-by-variant binary list of lists. Extraction reads x_i_v into entry [i][v], rounding integral solver values to the nearest integer. The inverse mapping sets each x_i_v from that same entry."
+    ],
+    "synthetic_data": [
+      "The 60-by-5 default is a synthetic factorization chosen to match the published binary-variable count. The classroom coordinates, aisle spacing, placement variation and distance-to-points rule are synthetic."
+    ],
+    "inferred_model": [
+      "The weighted square expression is an exact convex reformulation of the requested pair penalty. It uses only desk assignment variables and permits every labeling admitted by the problem definition."
+    ]
+  },
+  "evidence_links": [
+    "https://research.utwente.nl/en/publications/2eb62275-3cbd-4d64-b2dd-c50cd17e41cd",
+    "https://www.minlplib.org/color_lab2_4x0.html",
+    "https://qplib.zib.de/QPLIB_3913.html",
+    "https://plato.asu.edu/ftp/convex.html"
+  ],
+  "limitations": [
+    "The retrieved publication abstract and benchmark excerpt do not establish the original coordinates, physical weight rule, desk-to-variable mapping or meaning of the 61st row. The published dense objective coefficients belong to the convex benchmark formulation and do not directly identify physical pair penalties. This specification recovers the stated assignment problem, with one equality per desk.",
+    "The default targets the published decision count. Solver runtime for the synthetic default remains unmeasured."
+  ]
+}

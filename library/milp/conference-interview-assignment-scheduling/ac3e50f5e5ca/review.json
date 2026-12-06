@@ -1,0 +1,97 @@
+{
+  "semantic_checks": [
+    "L0143–L0165 create binary assignments for every company, including those rated 4 or 5, in exactly the student's available sessions. The quota counts ratings at most 3, caps the count at three, and requires equality. A student with only 4s and 5s therefore receives zero interviews. The regret baseline is the sum of the best k ratings, including zero for k = 0.",
+    "L0154–L0159 and L0164–L0165 enforce distinct companies across the week and at most one company per student per session. L0174–L0181 enforce both weekly bounds for every company and its own parallel limit in every occupied session.",
+    "L0183–L0200 enforce both attendance endpoints independently of the objective. The day ranges cover sessions 1 through 20 exactly once. All assignment, rental, endpoint-selector and day variables have finite bounds and the specified integrality.",
+    "L0166–L0172 and L0207–L0215 give an exact formulation for identical suites. Every feasible model assignment decodes to a schedule using every rented suite, and every valid suite schedule can be encoded with its actual used identifiers.",
+    "L0157, L0161–L0163 and L0201–L0202 minimize the assigned preference points, each company's daily rate times its inclusive attendance span, and one weekly charge per used suite."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Schedule exactly the required interviews and keep each student's regret at most one.",
+      "executable_code": "L0145 `k = min(3, sum(p <= 3 for p in ratings))`; L0157 `weighted.append(p * x)`; L0160 `model.addCons(quicksum(student) == k, name=f'quota_{i}')`; L0162 `model.addCons(score <= sum(sorted(ratings)[:k]) + 1, name=f'regret_{i}')`",
+      "reason": "Equality enforces both quota bounds. Sorting the full rating row gives the correct best possible sum for that student's quota."
+    },
+    {
+      "requirement": "Use available sessions only, with no repeated student-company pair or simultaneous student appointments.",
+      "executable_code": "L0150–L0156 iterate over `enumerate(ratings)` and `enumerate(slots)` to create `x` and populate `pair` and `by_slot[a]`. L0158 imposes `quicksum(pair) <= 1`. L0164–L0165 impose `quicksum(terms) <= 1` for each student slot.",
+      "reason": "Unavailable triples have no variable. The pair sum spans all available sessions, and each slot sum spans all companies."
+    },
+    {
+      "requirement": "Respect weekly company minima and maxima and per-session parallel capacities.",
+      "executable_code": "L0156 `at[j][t].append(x)`; L0175–L0178 aggregate every session for company j and enforce `weekly >= data['company_lower_bounds'][j]` and `weekly <= data['company_upper_bounds'][j]`. L0181 imposes `quicksum(sessions[t]) <= limit`.",
+      "reason": "Each assignment enters exactly one company-session bucket. An empty bucket has zero load. The first five planted students collectively visit every company, so L0088 gives each generated company a positive minimum."
+    },
+    {
+      "requirement": "Each rented suite must host an interview, with at most one interview per suite per session.",
+      "executable_code": "L0146 accumulates `total += k`. L0166 creates one binary per available suite. L0168 imposes `rented <= total`, and L0172 imposes `quicksum(terms) <= rented`. L0208 sorts by session, and L0214 assigns `ids[a % len(ids)]`.",
+      "reason": "For R rented suites, each session occupies a consecutive block of at most R positions in the cyclic assignment, so no identifier repeats within it. The quotas give at least R appointments over the week, so every rented identifier is used. Conversely, any valid allocation satisfies both inequalities."
+    },
+    {
+      "requirement": "The first and last days must be the actual earliest and latest occupied days, including at the calendar boundaries.",
+      "executable_code": "L0184 groups sessions using `range((d - 1) * per_day + 1, d * per_day + 1)`. L0188 bounds each date by `lb=1, ub=days`. L0191–L0192 select exactly one day per endpoint and equate the date to it. L0196 and L0198 require endpoint support. L0199 uses `window = ends[:d] if b == 0 else ends[d - 1:]`, and L0200 bounds `count <= per_day * limit * quicksum(window)`.",
+      "reason": "The first endpoint must be occupied and no later than every occupied day. The last must be occupied and no earlier than every occupied day. The loop includes Monday and Friday, so a Friday interview forces the last day to Friday. Four times the per-session limit bounds every possible daily count. No interweek state is needed."
+    },
+    {
+      "requirement": "Minimize all three costs, charging for idle days inside an attendance span and charging once per suite per week.",
+      "executable_code": "L0201 `attendance_cost.append(data['company_daily_rates'][j] * (dates[1] - dates[0] + 1))`; L0202 `model.setObjective(quicksum(preference_cost) + quicksum(attendance_cost) + data['suite_weekly_rate'] * rented, 'minimize')`",
+      "reason": "A single occupied day costs one daily rate. Interviews on Tuesday and Friday cost four daily rates even if neither intervening day has an interview. Reusing a suite across sessions adds no rental charge."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task permits synthetic student records. Cohorts, planted interviews, popularity-skewed ratings and availability completion are documented generation choices.",
+    "The specification uses 50 students as the synthetic regime boundary. L0127–L0128 use two parallel interviews per company and 12 suites through that size. Above it, generated parallel limits cover planted peaks and the suite limit equals the retained interview count.",
+    "Suites are interchangeable. Encoding and decoding preserve appointments, used suite identifiers, attendance endpoints and cost. A decoded appointment may receive a different valid suite identifier."
+  ],
+  "notes": "L0038–L0055 and L0221–L0222 encode a valid schedule from its appointments and actual suite identifiers, deriving both endpoints from session numbers. L0207–L0217 return exactly the five specified solution fields. No model counterexample was found.",
+  "source_alignment": "The formulation matches the supplied CSPLib Day 3 and Day 4 excerpts on hard company bounds, regret, availability, parallel capacity, inclusive attendance and weekly suite rental. The 50-student company values agree with Table 5. The data-index excerpt identifies the CSV files. Individual student records and the larger-instance scaling rules are not evidenced by that index and are explicitly treated as synthetic.",
+  "harness_checked_notes": [
+    "This was a static semantic audit. Witness acceptance, MPS roundtrip, generated model size and time to a SCIP incumbent were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "CSPLib 062 assigns each student the required number of interviews with distinct companies in available sessions, subject to student, company, suite and regret limits, while minimizing preference points, company attendance costs and weekly suite rental.",
+    "checks": [
+      {
+        "requirement": "Generate aligned preference records, five distinct available sessions per student, and company data for the five-day conference.",
+        "executable_code": "L0061–L0067 and L0122–L0128 define 15 companies, sessions 1 through 20, five days, four sessions per day and the Table 5 daily rates. L0073–L0087 take three distinct session times for each initial student record. L0090–L0099 can remove visits. L0105–L0117 generate each student's ratings and availability together, filling the retained times to five by sampling without replacement from their complement. Ratings are integers from 1 to 5. For students retaining three visits, the lower endpoint for a nonplanted rating is 1, 2 or 3 according to the company's size class, giving larger companies more favorable ratings. L0088–L0089 scale weekly bounds with student count and adjust them around the synthetic visit counts. L0127 uses two parallel interviews through 50 students and supplies a per-company limit for larger instances.",
+        "verdict": "Pass. The synthetic records have the specified quantities, ranges and indexing. The size threshold and larger-instance parallel limits are generator choices."
+      },
+      {
+        "requirement": "Give each student exactly the required number of interviews, with distinct companies, in distinct available sessions.",
+        "executable_code": "L0143–L0165 create a binary variable for every company at every one of the student's five available sessions. The sum over those five variables for each company is at most one. The sum over companies for each available session is at most one. The sum over all of the student's variables equals min(3, number of ratings at most 3). Unavailable sessions have no variable. When the quota is zero, the equality forces every assignment for that student to zero.",
+        "verdict": "Pass. The loops cover every eligible assignment, including companies outside the synthetic witness."
+      },
+      {
+        "requirement": "Limit each student's preference regret to one.",
+        "executable_code": "L0150–L0163 multiply each assignment binary by that company's rating. A zero contributes zero and a one contributes the rating. L0162 bounds the resulting sum by one plus the sum of the student's k smallest ratings. For k equal to zero, the sorted slice is empty and its sum is zero.",
+        "verdict": "Pass. The baseline uses exactly the number of interviews the student must receive."
+      },
+      {
+        "requirement": "Enforce both weekly bounds for every company and its parallel limit in every session.",
+        "executable_code": "L0152–L0157 place each assignment in its company-session bucket. L0174–L0181 sum all buckets for each company and impose both supplied weekly bounds, then bound each nonempty session bucket by that company's parallel limit. An empty bucket has load zero. Every generated company lower bound is positive: at the minimum supported size of five or larger, the first five students in the shuffled order collectively visit all five companies in each of the three classes at L0064–L0088. L0097–L0099 preserve the lower bounds when removing visits.",
+        "verdict": "Pass. Every company must receive interviews, so its first and last interview days exist on every feasible schedule."
+      },
+      {
+        "requirement": "Give each interview one suite, prevent simultaneous reuse, and charge once per suite actually used.",
+        "executable_code": "L0166–L0172 make the sum R of the suite binaries at least the interview load in every session and at most the total interview quota. L0207–L0215 sort interviews by session and cycle through precisely the R suite identifiers whose binaries are one. Each session occupies a consecutive block of at most R interviews, so no identifier repeats within that session. If a suite binary is zero, its identifier is absent. If it is one, the cycle reaches it because the total number of interviews is at least R. If R is zero, all session loads are zero and the output list is empty. Conversely, any valid suite assignment satisfies both aggregate bounds. L0128 supplies 12 suites for the smaller version and one per witness interview for the larger version. L0105–L0119 make the witness length equal to the total quota: a full record has three planted ratings at most 3, and a shortened record has only its retained ratings at most 3. Thus the larger suite limit accommodates even a distinct suite for every interview.",
+        "verdict": "Pass. The aggregate constraints and decoding realize the suite-use flags exactly, including feasible schedules that use more suites than the peak session load."
+      },
+      {
+        "requirement": "Identify each company's actual first and last interview days and charge for the entire inclusive interval.",
+        "executable_code": "L0182–L0185 sum assignments in sessions 4(d−1)+1 through 4d for each day d. L0187–L0198 select exactly one day for each endpoint and equate its integer date to that day. A selected endpoint requires a positive interview count there. A day with zero interviews cannot be selected. At L0199–L0200, the first-endpoint window is one exactly when the selected first day is on or before d. The last-endpoint window is one exactly when the selected last day is on or after d. If either window is zero, the day count must be zero. If both are one, the count may reach four times the company parallel limit, already an upper bound from the four session rows. An active day therefore lies between the endpoints, and both endpoints must themselves be active. L0201 charges the daily rate times last minus first plus one.",
+        "verdict": "Pass. The endpoints are exact, the derived daily bound excludes no valid schedule, and an idle day between two interview days is charged."
+      },
+      {
+        "requirement": "Minimize assigned preference points plus attendance and weekly rental costs.",
+        "executable_code": "L0157–L0163 accumulate the assigned preference points once per interview. L0201–L0202 add every company's inclusive attendance cost and 200 times the number of selected suites, using the rate from L0128, and minimize the sum. The objective can vary on generated data. For example, at five students the initial 15 visits give each company exactly one visit and none can be removed. All five students share three planted sessions. The resulting schedule can use either five or six suites under L0166–L0172, changing rental cost by 200 with the same interviews and attendance days.",
+        "verdict": "Pass. All three objective terms have the required units and coefficients, and the objective is nonconstant."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

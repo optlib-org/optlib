@@ -1,0 +1,77 @@
+{
+  "semantic_checks": [
+    "The feasible set is exactly the continuous box [0, C] for each coefficient intersected with the single equality yᵀα = 0. The two classes must receive equal total weight, and the common total is free.",
+    "Both kernels use the scaled attributes in training row order. The linear Hessian is ZZᵀ with Zᵢ = yᵢxᵢ. For RBF, the positive gamma gives a Gaussian Gram matrix K, and Q = diag(y) K diag(y) preserves positive semidefiniteness.",
+    "The objective minimizes ½αᵀQα − Σᵢαᵢ with zero constant. Each diagonal receives half weight, and each distinct pair receives its full signed coefficient exactly once.",
+    "The sole solution field is alpha. L0033, L0099 and L0103 map list position i to variable alpha_{i+1} in both directions, including the first and last examples.",
+    "Initial and final conditions are inapplicable. This is a static QP. The last example has the same coefficient bounds and participates in the same balance equality as every other example."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "One continuous coefficient per example with inclusive bounds 0 ≤ αᵢ ≤ C.",
+      "executable_code": "L0089–L0090: alpha = [model.addVar(name=_alpha_name(i), vtype='C', lb=0.0, ub=data['penalty_c'])\n             for i in range(data['num_examples'])]",
+      "reason": "The loop creates exactly one continuous variable for every training row. Both bounds apply directly to each variable. L0040 and L0066 supply the shared positive C."
+    },
+    {
+      "requirement": "The signed sum of all coefficients equals zero.",
+      "executable_code": "L0091–L0092: balance = quicksum(sign * a for sign, a in zip(data['class_labels'], alpha))\n    model.addCons(balance == 0.0, name='balance')",
+      "reason": "L0045–L0047 generate exactly one sign per example and include both signs for every supported count. The equality therefore includes every coefficient with its own label."
+    },
+    {
+      "requirement": "Use the selected kernel on every example pair and minimize the specified quadratic dual.",
+      "executable_code": "L0076–L0080 compute the RBF or linear similarities for features[i:]. L0081: yield 0.5 * float(similarities[0]) * alpha[i] * alpha[i]\nL0082–L0084: for j in range(i + 1, len(alpha)):\n            coefficient = labels[i] * labels[j] * float(similarities[j - i])\n            yield coefficient * alpha[i] * alpha[j]\nL0093–L0094: objective = quicksum(_quadratic_terms(data, alpha)) - quicksum(alpha)\n    set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "Offset j − i selects row j from the suffix beginning at i. The diagonal label factor is one because yᵢ² = 1. Symmetry combines the two half-weighted off-diagonal entries into the single term emitted for i < j."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic overlapping classes. The specification chooses shuffled class counts differing by at most one, identity Gaussian covariance and a mean of 0.65yᵢ in the first feature only. L0044–L0049 implement those choices.",
+    "The specification chooses featurewise scaling to [−1, 1] and assigns zero to a constant column. L0050–L0056 implement both conventions. The model uses the scaled coordinates and retains the raw measurements as a generation record."
+  ],
+  "notes": "An opposite-label pair provides a direct check of feasibility and objective signs. Assigning both examples weight t in [0, C] and all others zero satisfies the balance row. For either kernel, the emitted objective reduces to ½t²(Kᵢᵢ + Kⱼⱼ − 2Kᵢⱼ) − 2t, exactly the required value, including at t = C.",
+  "source_alignment": "The retrieved LIBSVM §4.1 equation (13) gives the general quadratic minimization, signed equality and common box bounds. The problem definition fixes the C-SVC specialization Δ = 0 and pᵢ = −1. The retrieved practical guide supports the RBF formula and parameter grids, and the LIBSVM binary collection documents featurewise scaling. The Gaussian sampling parameters are documented synthetic choices.",
+  "harness_checked_notes": [
+    "L0042 assigns zero to every indexed coefficient. This witness satisfies the bounds and the balance equality algebraically.",
+    "This was a static semantic review. Solver timing, numerical eigenvalue checks and QPS roundtrip were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The soft-margin C-SVC dual minimizes ½αᵀQα − Σᵢαᵢ over one real coefficient per training example, subject to yᵀα = 0 and 0 ≤ αᵢ ≤ C, with Qᵢⱼ = yᵢyⱼK(xᵢ,xⱼ).",
+    "checks": [
+      {
+        "requirement": "Generate two-class training vectors and scale each feature to an allowed interval.",
+        "executable_code": "L0037–L0038 and L0044–L0049 create floor(l/2) positive labels and l − floor(l/2) negative labels, shuffle them, and draw n Gaussian coordinates per label. Both signs occur because l ≥ 2. The synthetic classes have unit variance and first-coordinate means +0.65 and −0.65, with zero means elsewhere. L0050–L0056 scale each nonconstant column by its own minimum and maximum to [−1, 1] and map a constant column to zero. L0059–L0063 retain row alignment.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Fix the kernel and choose positive parameters from the specified grids.",
+        "executable_code": "L0011–L0013 and L0039–L0041 select linear or RBF and compute C = 2^(−5 + 2k) for k = 0,…,10 and γ = 2^(−15 + 2h) for h = 0,…,9. L0075–L0080 use γ only in the RBF branch.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Allow exactly the balanced, box-bounded coefficient vectors in training-row order.",
+        "executable_code": "L0089–L0090 create l continuous variables, each with lower bound zero and upper bound C. L0091–L0092 equate the sum of sign times coefficient to zero. The generated label and variable lists both have length l, so the sum includes every example and equates the two class totals. L0032–L0033 and L0098–L0103 map the coefficients in both directions using the same row index.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Compute the specified positive semidefinite kernel matrix from the scaled training vectors.",
+        "executable_code": "For each row i, L0072–L0080 compute similarities to every row j ≥ i. The linear branch sums xᵢₖxⱼₖ over all features k. The RBF branch sums (xⱼₖ − xᵢₖ)² over k and applies exp(−γ times that sum). Both give positive semidefinite Gram matrices. Multiplication by the row and column signs preserves positive semidefiniteness and gives Q = ZZᵀ in the linear case, with Zᵢ = yᵢxᵢ.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the full dual objective with the correct diagonal, cross terms and linear term.",
+        "executable_code": "L0081 contributes ½K(xᵢ,xᵢ)αᵢ² for every i, which includes the diagonal label factor because yᵢ² = 1. L0082–L0084 contribute yᵢyⱼK(xᵢ,xⱼ)αᵢαⱼ once for every i < j, combining the two symmetric half-weighted terms. L0093–L0094 sum these products, subtract each coefficient once, and minimize the result. The products are directly quadratic and involve no binary linearizations.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Preserve a nonconstant objective whose optimizer can vary across generated instances.",
+        "executable_code": "For the allowed two-example, one-feature linear profile, L0045–L0056 give opposite labels and scale distinct raw values to −1 and +1. L0089–L0094 then give α₁ = α₂ = t in [0,C] and objective 2t² − 2t. Its unique minimizer is t = 1/32 at grid index 0 and t = 1/2 at grid index 2. The zero vector recorded at L0042 is feasible and is never imposed on the model.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

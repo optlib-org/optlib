@@ -1,0 +1,121 @@
+{
+  "ready": true,
+  "family": "minimum_weight_vertex_cover_qubo",
+  "title": "Minimum-weight vertex cover as a QUBO",
+  "formulation_summary": "Use one binary decision per vertex. The product (1 − x_i)(1 − x_j) equals 1 exactly when edge [i,j] is uncovered. If an unselected vertex i touches k ≥ 1 uncovered edges, selecting it changes the objective by w_i − kP < 0. Every optimum therefore covers every edge. On every cover the penalty vanishes, so the QUBO and minimum-weight vertex cover have the same optimal selections and value.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i"
+      ],
+      "type": "binary",
+      "description": "For each vertex i from 0 through n−1, x_i is 1 if i is selected and 0 otherwise. The model variable name is x_<i>."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "F(x) = Σ_i w_i x_i + P Σ_[i,j]∈E (1 − x_i − x_j + x_i x_j). In expanded form the constant is P|E|, the linear coefficient of x_i is w_i − P deg(i), and each edge contributes one product with coefficient P. Retain the constant so F(x) equals the selected weight on every cover."
+  },
+  "constraints": [],
+  "data_schema": {
+    "DATA_FIELDS": {
+      "num_vertices": "Number n of vertices, including isolates. Vertex identifiers are the integers 0 through n−1.",
+      "edges": "List of undirected edges in lexicographic order. Each entry [i,j] contains two vertex identifiers with i < j. Each edge occurs once, and the list length is m.",
+      "vertex_weights": "Array of length n. Entry i is the cost w_i of selecting vertex i, in weight units.",
+      "penalty": "Scalar P in weight units per uncovered edge, strictly greater than every vertex weight.",
+      "vertex_positions": "Geometric instances only. Entry i gives vertex i's [x,y] coordinates in unit-square length units. Omit this field for G(n,p)."
+    },
+    "SOLUTION_FIELDS": {
+      "selected_vertices": "Binary array of length n in vertex identifier order. Entry i is 1 when vertex i belongs to the selected subset and 0 otherwise."
+    },
+    "solution_mapping": "Decode each integral model value x_<i> into selected_vertices[i]. Encode each entry back into the corresponding x_<i>. Preserve the selection exactly in both directions.",
+    "feasibility_witness": "Flat mapping assigning 1 to every x_<i>. This selects all vertices and covers every generated edge."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_vertices",
+      "type": "integer",
+      "default": 160,
+      "minimum": 1,
+      "maximum": 1280,
+      "role": "size",
+      "description": "Number of vertices in the graph."
+    },
+    {
+      "name": "geometric",
+      "type": "boolean",
+      "default": false,
+      "minimum": false,
+      "maximum": true,
+      "role": "data",
+      "description": "True selects a random geometric graph in the unit square. False selects G(n,p)."
+    },
+    {
+      "name": "edge_probability",
+      "type": "number",
+      "default": 0.1,
+      "minimum": 0.01,
+      "maximum": 0.5,
+      "role": "difficulty",
+      "description": "Probability of including each unordered vertex pair in G(n,p). Increasing it raises the expected number of edges to cover. Applies only when geometric is false."
+    },
+    {
+      "name": "radius",
+      "type": "number",
+      "default": 0.18,
+      "minimum": 0.02,
+      "maximum": 0.5,
+      "role": "difficulty",
+      "description": "Maximum Euclidean distance for a geometric edge, in unit-square length units. Increasing it adds coverage requirements for a fixed point set. Applies only when geometric is true."
+    },
+    {
+      "name": "weight_max",
+      "type": "integer",
+      "default": 1,
+      "minimum": 1,
+      "maximum": 100,
+      "role": "data",
+      "description": "Inclusive upper bound on the discrete uniform vertex weight. A value of 1 gives unit weights."
+    }
+  ],
+  "data_recipe": [
+    "1. Create n vertices with identifiers 0 through n−1. [parameter: num_vertices]",
+    "2. Select the requested graph family. Use a local generator initialized from the supplied seed for all random draws. [parameter: geometric]",
+    "3. For G(n,p), visit each pair i < j in lexicographic order and include [i,j] independently with probability p = edge_probability. Keep the realized graph, including isolated vertices and a possible empty edge list. [parameter: edge_probability]",
+    "4. For a geometric graph, draw and store two independent uniform coordinates on [0,1) for each vertex, independently across vertices. [assumed: uniform planar locations specify the requested random geometric graph in the unit square]",
+    "5. For each geometric pair i < j in lexicographic order, include [i,j] exactly when its squared Euclidean distance is at most radius². Use ordinary planar distance across the square. [parameter: radius]",
+    "6. Assign each vertex an independent integer weight drawn uniformly from 1 through weight_max inclusive, independently of the graph. [parameter: weight_max]",
+    "7. Set P = 1 + max_i w_i. [assumed: one weight unit is the smallest positive integer margin satisfying the required strict inequality]",
+    "8. Record the all-vertices cover as feasibility_witness using the exact variable names. [assumed: this cover supplies a witness for every graph without influencing its edges or weights]"
+  ],
+  "boundary_conditions": [
+    "The graph is static. Initial states, final states and conservation laws do not apply.",
+    "An isolated vertex retains its decision variable. Its positive selection cost makes 0 optimal.",
+    "An edgeless graph has the empty cover as its unique optimum, with value 0. To retain quadratic objective syntax in this case, write the selection cost as Σ_i w_i x_i², which equals Σ_i w_i x_i for every binary selection."
+  ],
+  "assumptions": {
+    "source_supported": [
+      "The supplied problem definition identifies the cover condition as incidence of each edge to at least one selected vertex. The Glover–Kochenberger–Du excerpt describes exact QUBO penalties that vanish on feasible selections.",
+      "The Lucas excerpt lists Vertex Cover in Section 4.3 and gives the binary-to-spin relation s_i = 2x_i − 1."
+    ],
+    "user_specified": [
+      "Use the stated weighted objective with P greater than every vertex weight. Represent edge coverage through its objective penalty.",
+      "Support G(n,p) and random geometric graphs, with unit weights or uniformly drawn integer weights."
+    ],
+    "synthetic_data": [
+      "The graph, geometric coordinates when applicable, and vertex weights are synthetic. The default is a unit-weight G(160,0.1) graph with 1,272 expected edges."
+    ],
+    "inferred_model": [
+      "The objective and decision meanings are specified by the task. Generator choices are independent uniform planar locations, ordinary Euclidean distance with an inclusive threshold, positive integer weights starting at 1, and a one-unit penalty margin."
+    ]
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/1811.11538",
+    "https://arxiv.org/pdf/1302.5843"
+  ],
+  "limitations": [
+    "The supplied excerpts give general QUBO conventions and identify the vertex-cover topic. The task and supplied problem definition provide the explicit weighted objective. The excerpts do not establish a vertex-cover benchmark size, graph sampling parameters or weight range.",
+    "The default targets a nontrivial exact solve. Its runtime has not been measured and depends on the sampled graph and solver configuration."
+  ]
+}

@@ -1,0 +1,177 @@
+{
+  "ready": true,
+  "family": "Shared-protection network design",
+  "title": "Minimum-cost network design with fixed working and backup paths for single-link failures",
+  "formulation_summary": "Choose physical links, bidirectional capacity modules, and two link-disjoint directed paths for each demand. Reserve the full nominal working load on each arc plus the largest backup load activated there by any one other link failure. Let n be the node count. Link e=[i,j] induces arcs 2e=(i,j) and 2e+1=(j,i). Write E(a) for the physical link of arc a. Route index r=0 denotes working and r=1 denotes backup. For demand q=(s_q,t_q,d_q), let h[q,v] equal 1 at s_q, −1 at t_q, and 0 elsewhere.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "e"
+      ],
+      "type": "binary",
+      "description": "One if physical link e is installed."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "e"
+      ],
+      "type": "integer",
+      "description": "Installed modules on link e, from 0 through M_e. For e=[i,j], M_e=max(sum_{q:t_q!=i} d_q, sum_{q:t_q!=j} d_q), as in the paper's installation bound."
+    },
+    {
+      "name": "p",
+      "indices": [
+        "r",
+        "q",
+        "a"
+      ],
+      "type": "binary",
+      "description": "One if the fixed path of role r for demand q traverses oriented arc a."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "r",
+        "q",
+        "v"
+      ],
+      "type": "continuous",
+      "description": "Path-order potential at node v in [0,n−1]. It increases along selected arcs."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "q",
+        "a",
+        "f"
+      ],
+      "type": "continuous",
+      "description": "Backup traffic allowance in [0,d_q] on arc a for failure of physical link f, defined for f!=E(a). Its smallest feasible value is the activated backup traffic."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_e (deployment_costs[e] x[e] + capacity_costs[e] y[e])"
+  },
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "r",
+        "q",
+        "v"
+      ],
+      "expression": "sum_{a leaving v} p[r,q,a] − sum_{a entering v} p[r,q,a] = h[q,v].",
+      "optional": false
+    },
+    {
+      "name": "order",
+      "indices": [
+        "r",
+        "q",
+        "a"
+      ],
+      "expression": "u[r,q,j] − u[r,q,i] >= 1 − n(1−p[r,q,a]) for a=(i,j).",
+      "optional": false
+    },
+    {
+      "name": "disjoint",
+      "indices": [
+        "q",
+        "e"
+      ],
+      "expression": "sum_r (p[r,q,2e]+p[r,q,2e+1]) <= x[e].",
+      "optional": false
+    },
+    {
+      "name": "install",
+      "indices": [
+        "e"
+      ],
+      "expression": "y[e] <= M_e x[e].",
+      "optional": false
+    },
+    {
+      "name": "activation",
+      "indices": [
+        "q",
+        "a",
+        "f"
+      ],
+      "expression": "z[q,a,f] >= d_q (p[1,q,a]+p[0,q,2f]+p[0,q,2f+1]−1) for f!=E(a).",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "a",
+        "f"
+      ],
+      "expression": "sum_q (d_q p[0,q,a]+z[q,a,f]) <= traffic_per_capacity_unit y[E(a)] for f!=E(a).",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_nodes": "Number of network nodes, identified by integers 0 through num_nodes−1.",
+    "num_edges": "Number of candidate physical links, equal to the length of edges.",
+    "num_demands": "Number of directed commodities, equal to the length of traffic_matrix.",
+    "edges": "List indexed by link e. Entry [i,j], with i<j, identifies the endpoints of one undirected physical link. Use lexicographic link order.",
+    "deployment_costs": "Fixed deployment cost in cost units per installed link, indexed by e.",
+    "capacity_costs": "Cost units per installed bidirectional module, indexed by e.",
+    "traffic_matrix": "List indexed by q. Entry [origin,destination,volume] uses node identifiers and a positive integer volume in traffic units.",
+    "traffic_per_capacity_unit": "Scalar λ in traffic units per module in each direction.",
+    "feasibility_witness": "Flat mapping from every x_e, y_e and p_r_q_a variable name to its planted integer value, including zeros.",
+    "solution_fields": {
+      "link_installed": "Binary list in physical link order, equal to x.",
+      "installed_capacity_units": "Integer module counts in physical link order, equal to y.",
+      "working_path": "Binary array indexed by [q][a], equal to p[0,q,a].",
+      "backup_path": "Binary array indexed by [q][a], equal to p[1,q,a]."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "num_demands",
+      "type": "integer",
+      "default": 12,
+      "minimum": 1,
+      "maximum": 96,
+      "role": "size",
+      "description": "Number of directed traffic demands. The service area also gains backbone sites as demand count grows. The default has 9 nodes, 18 links, 8,460 variables and 9,270 rows."
+    }
+  ],
+  "data_recipe": [
+    "1. Take Q, the number of directed demands, from the profile. [parameter: num_demands]",
+    "2. Use n=5+ceil(log2 Q) switching sites in cyclic geographic order. The cyclic distance between sites is the shorter number of perimeter spans between them. Across the declared range there are at least Q distinct ordered origin-destination pairs. [assumed: this synthetic service area grows by adding sites while traffic between existing sites becomes denser]",
+    "3. Build a biconnected backbone of average degree four. [source: \"30 instances have been created with 15 to 30 nodes and 8 to 858 traffic demands, and average nodal degree of 4.\" https://web.archive.org/web/20041030211742/http://www.elet.polimi.it:80/upload/belotti/papers/thesis.pdf]",
+    "4. Install candidate corridors around the entire perimeter and initially add all distance-two chords. Make n random chord-switch attempts. Each selects two distinct chords and one of their two alternate endpoint pairings uniformly. Apply the switch only for four distinct endpoints and two new simple links absent from the topology. Keep the perimeter throughout. Sort the final edges and derive num_edges. [assumed: the perimeter provides two independent routes, while chord switches vary cross-region connections and preserve nodal degree]",
+    "5. Draw Q distinct ordered pairs of different sites by successive weighted sampling without replacement. Give site v weight H_v equal to the sum of cyclic distances of its incident links. Give pair (s,t) weight H_s H_t. [assumed: sites serving longer backbone corridors aggregate more traffic]",
+    "6. Draw each demand's volume from 1, 2, 3 traffic units with probabilities 8/23, 7/23, 8/23. [fitted: the reference's repeated traffic-sized continuous upper bounds have counts 4352, 3808, 4352]",
+    "7. Set λ=8. [source: \"For all instances we have set λ to 8.\" https://web.archive.org/web/20041030211742/http://www.elet.polimi.it:80/upload/belotti/papers/thesis.pdf]",
+    "8. Set the module price to 1. Rank corridors by increasing cyclic distance, breaking ties by edge index. Assign fixed deployment cost 10 to the first round(12 num_edges/22) corridors and 20 to the rest. [fitted: positive integral objective magnitudes 1, 10, 20 and relative counts 12:10 for the two larger prices; assigning those prices to civil deployment and charging more for longer spans is inferred]",
+    "9. For each demand, choose the longer perimeter route as working and the complementary route as backup, breaking equal-length ties clockwise. Set x to one exactly on used links. For each direction compute nominal load and, for every other failed link, the sum of volumes activated on that direction's backup routes. Set y to the ceiling of the larger directional requirement divided by λ, taking the failure maximum separately in each direction. Record every discrete decision in feasibility_witness. [assumed: complementary perimeter routes give a feasible, deliberately circuitous design without restricting the optimizer's routes]"
+  ],
+  "boundary_conditions": [
+    "The static design has one nominal condition and one scenario for each single physical link failure. Failure disables both orientations. Backup traffic is zero nominally. Demand q switches its entire volume to its preselected backup exactly when its working path uses the failed link.",
+    "Unit balance and increasing path order give exactly one simple origin-to-destination path for each role. Working and backup may share nodes. They cannot share a physical link.",
+    "The same y[e] supplies λ y[e] separately in each direction. Every generated arc has another physical link that can fail, so its scenario rows also cover nominal operation.",
+    "For the witness, a demand can contribute at most once to a directional requirement because of physical-link disjointness. A simple path leaving node i cannot end at i. Thus the load on i→j is at most the total volume not ending at i, and the rounded module requirement respects M_e.",
+    "The solution conversions copy x, y and the two p slices in the declared index order. Reverse conversion fixes all discrete decisions. Path positions complete u, and the actual activated volumes complete z."
+  ],
+  "assumptions": {
+    "source_supported": "The shared-protection paper, equations (3)–(9), gives unit route balances, installation and disjointness links, single-failure activation, directional capacity and deployment-plus-module cost. Its computational section evaluates a Lagrangian relaxation of the coupled model.",
+    "user_specified": "Generate new instances of the application behind net12. Use the supplied physical-link data and four solution fields. Synthetic data and documented inferences are permitted.",
+    "synthetic_data": "Site layout, chord switches, origin-destination weights and perimeter witness are constructed. The price assignment and traffic-volume distribution use net12 statistics. The synthetic topology follows the thesis's biconnected test-set design.",
+    "inferred_model": "Path-order potentials enforce simple paths in every returned solution. The activation variable rescales the paper's continuous allowance by d_q. Its lower bound forces full traffic when both route indicators hold. In every other case zero is feasible and minimizes capacity consumption, making the linearization exact after projection onto the four solution fields."
+  },
+  "evidence_links": [
+    "https://miplib.zib.de/instance_details_net12.html",
+    "https://web.archive.org/web/20041030214425/http://www.elet.polimi.it:80/upload/belotti/papers/belotti_shared_protection.pdf",
+    "https://web.archive.org/web/20041030211742/http://www.elet.polimi.it:80/upload/belotti/papers/thesis.pdf"
+  ],
+  "limitations": [
+    "The retrieved excerpts establish the application and computational methods. They do not identify net12's complete topology, traffic matrix, cost assignment or the encoding behind its all-binary discrete variables. The thesis's λ=8 applies to its reported tests. Its applicability to the archived net12 file is unverified.",
+    "Default dimensions are calculated from the declared families. The witness establishes incumbent feasibility algebraically. SCIP time to find an incumbent independently under the configured limit remains unmeasured."
+  ]
+}

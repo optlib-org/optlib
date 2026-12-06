@@ -1,0 +1,97 @@
+{
+  "generator_sha256": "ed3f8995827b31b8332f2460fa8cb4fa87dc7b9f3012e0b79aa90086e1b07af1",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T02:06:22+00:00",
+  "title": "Ion placement on a periodic lattice for crystal structure prediction",
+  "summary": "Each site $p \\in P$ in a cubic unit cell receives exactly one label $\\ell \\in L$, representing an ion or a vacancy, with $x_{p,\\ell}=1$ marking the chosen label. The placement minimizes total electrostatic and Buckingham interaction energy, including interactions with periodic images, while assigning exactly $c_t$ ions of each element $t \\in T$ to the cell.",
+  "formulation_summary": "A binary variable selects an element or a void at each site of a fixed cubic cell. Each site receives exactly one label, each element has a prescribed count, and no crystal symmetry constraints restrict the allocation. The objective adds a linear energy for each ion's interaction with its periodic images and a quadratic energy for each pair of occupied sites, combining Ewald electrostatics with a synthetic Buckingham potential.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{p in P} sum_{t in T} alpha[p,p,t,t] * x[p,t] + sum_{p,q in P with p < q} sum_{t,u in T} (alpha[p,q,t,u] + alpha[q,p,u,t]) * x[p,t] * x[q,u]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "p",
+        "l"
+      ],
+      "type": "binary",
+      "description": "For site p in P and label l in L, x[p,l] is 1 if p receives label l and 0 otherwise. Label k denotes a void."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "occupancy",
+      "indices": [
+        "p"
+      ],
+      "expression": "sum_{l in L} x[p,l] = 1 for every p in P",
+      "optional": false
+    },
+    {
+      "name": "stoichiometry",
+      "indices": [
+        "t"
+      ],
+      "expression": "sum_{p in P} x[p,t] = c[t] for every t in T",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the integer parameter site_budget, ranging from 8 to 512 with default 64. Set the grid resolution g to the largest integer with g^3 <= site_budget. The site set is P = {0, ..., g^3 - 1}. For integer coordinates 0 <= i,j,h < g, site p = (i*g + j)*g + h has fractional position (i/g, j/g, h/g). 2. 2. Start with the benchmark reference cells, given as (formula, formula units Z, cubic edge a in angstroms). The entries are (SrTiO3, 1, 3.9), (SrTiO3, 8, 7.8), (SrTiO3, 27, 11.7), (Y2O3, 16, 10.7), (Y2Ti2O7, 8, 10.2), (MgAl2O4, 8, 8.2) and (Ca3Al2Si3O12, 8, 11.9). For each of the last four formulas, add a synthetic single-formula-unit cell with edge a/Z^(1/3), preserving volume per formula unit. 3. 3. Read elements in formula order. Let f[t] be the subscript of element t, taking an omitted subscript as 1. Retain cells with Z * sum_t f[t] <= g^3 and, when g < 8, at most 40 ions. Use the supplied seed to shuffle the eligible entries and take the first, giving each eligible cell equal probability. For the selected cell, k is the number of distinct elements, T = {0, ..., k - 1}, L = {0, ..., k}, and the required count is c[t] = Z * f[t]. 4. 4. Assign fixed formal charges z[t] in elementary-charge units. Sr, Mg and Ca have charge +2, Y and Al have +3, Ti and Si have +4, and O has -2. For every unordered element pair, use a fixed synthetic Buckingham triple (A, rho, C), in eV, angstroms and eV times angstroms to the sixth power, respectively. The triples are O\u2013O (22764, 0.149, 27.88), Sr\u2013O (1952, 0.337, 0), Ti\u2013O (754, 0.387, 0), Y\u2013O (1345, 0.349, 0), Mg\u2013O (1429, 0.295, 0), Al\u2013O (1460, 0.299, 0), Ca\u2013O (2152, 0.309, 0) and Si\u2013O (1284, 0.321, 10.66). Every cation\u2013cation pair uses (0, 1, 0). 5. 5. For sites p and q, take the absolute difference s of their integer grid coordinates on each axis. The corresponding component of the Cartesian displacement d is a * min(s, g - s) / g. Set V = a^3 and eta = 5/a. For integer triples m and h, define the image distance R_m = |d + a*m| and the reciprocal vector K_h = 2*pi*h/a. Compute G(d) = sum_{m with 0 < R_m <= 8/eta} erfc(eta*R_m)/R_m + (4*pi/V) * sum_{h with 0 < |K_h| <= 16*eta} exp(-|K_h|^2/(4*eta^2)) * cos(K_h dot d)/|K_h|^2 - pi/(V*eta^2). At d = 0, subtract a further 2*eta/sqrt(pi) for the Ewald self correction. 6. 6. For elements t and u, use their pair parameters to compute B(d,t,u) = sum_{m with 0 < R_m <= 12 angstroms} (A * exp(-R_m/rho) - C/R_m^6). Set alpha[p,q,t,u] = (14.39964548 * z[t] * z[u] * G(d) + B(d,t,u))/2 in eV, with alpha[p,p,t,u] = 0 for t != u. Reuse each displacement's coefficients across translations and axis reflections to form the ordered tensor over P, P, T and T. The objective uses each same-site coefficient once and adds the two ordered coefficients for each distinct site pair. Voids contribute zero energy.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{p \\in P} \\sum_{t \\in T} \\alpha_{p,p,t,t} x_{p,t} + \\sum_{\\substack{p,q \\in P \\\\ p < q}} \\sum_{t \\in T} \\sum_{u \\in T} \\left(\\alpha_{p,q,t,u} + \\alpha_{q,p,u,t}\\right) x_{p,t} x_{q,u}",
+    "variables": {
+      "x": {
+        "symbol": "x_{p,\\ell}",
+        "domain": "x_{p,\\ell} \\in \\{0,1\\}",
+        "forall": "p \\in P,\\ \\ell \\in L"
+      }
+    },
+    "constraints": {
+      "occupancy": {
+        "rows": [
+          "\\sum_{\\ell \\in L} x_{p,\\ell} = 1"
+        ],
+        "forall": "p \\in P",
+        "condition": ""
+      },
+      "stoichiometry": {
+        "rows": [
+          "\\sum_{p \\in P} x_{p,t} = c_{t}"
+        ],
+        "forall": "t \\in T",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "P",
+        "meaning": "Site indices in the fractional position list",
+        "field": "fractional_positions"
+      },
+      {
+        "symbol": "T",
+        "meaning": "Element indices in formula order",
+        "field": "elements"
+      },
+      {
+        "symbol": "\\alpha_{p,q,t,u}",
+        "meaning": "Ordered Ewald and Buckingham energy coefficient in eV",
+        "field": "pair_energy_coefficients"
+      },
+      {
+        "symbol": "L",
+        "meaning": "Label set formed by adding a void label to the element indices",
+        "field": ""
+      },
+      {
+        "symbol": "c_{t}",
+        "meaning": "Required number of ions of element t in the cell",
+        "field": "stoichiometry"
+      }
+    ]
+  }
+}

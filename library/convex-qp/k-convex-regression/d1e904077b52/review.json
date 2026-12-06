@@ -1,0 +1,71 @@
+{
+  "semantic_checks": [
+    "The model creates exactly n+k unrestricted continuous fitted values. Both solution mappings pair x_i with fitted_values[i−1] for every sample, including both endpoints (L0042–L0043, L0053–L0061).",
+    "Every complete window has one linear inequality. For k=1 the row is x_(j+1) − x_j ≥ 0. For k=2 it is x_j − 2x_(j+1) + x_(j+2) ≥ 0. The rightmost coefficient is +1 for every supported k.",
+    "The objective includes all n+k observations, minimizes half the squared error, and retains the constant term. Its identity Hessian and lower bound of zero give a bounded minimum with unrestricted variables.",
+    "The problem has no capacity, flow, indicator, integrality, or big-M requirements."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "The first coordinate is 0, the last is 1, and the observations use the one-based sample index in radians.",
+      "executable_code": "L0026: m = n + k\nL0027: ti = [p / (m - 1) for p in range(m)]\nL0028: ci = [math.sqrt(t) + 0.1 * math.sin(i) for i, t in enumerate(ti, start=1)]",
+      "reason": "The first numerator is 0 and the last is m−1. Since m≥2, the spacing is well defined even at n=k=1. The sine argument runs from 1 through m."
+    },
+    {
+      "requirement": "Both endpoint fits are free, with no prescribed endpoint value or derivative.",
+      "executable_code": "L0042: x = [model.addVar(name=f'x_{i}', vtype='C', lb=None, ub=None)\nL0043:      for i in range(1, n + k + 1)]",
+      "reason": "The same unrestricted continuous domain applies to x_1 and x_(n+k). The only shape rows added at L0045–L0047 are the consecutive difference inequalities. For example, setting every fit to −1 satisfies every row and gives negative values at both endpoints."
+    },
+    {
+      "requirement": "Enforce a nonnegative k-th forward difference for every start j from 1 through n, including the final window.",
+      "executable_code": "L0044: coefficients = [(-1) ** (k - r) * math.comb(k, r) for r in range(k + 1)]\nL0045: for j in range(1, n + 1):\nL0046:     difference = quicksum(a * x[j - 1 + r] for r, a in enumerate(coefficients))\nL0047:     model.addCons(difference >= 0, name=f'convexity_{j}')",
+      "reason": "List position j−1+r holds x_(j+r). The first row covers samples 1 through k+1, and the last covers n through n+k without wrapping. Setting only the final fit to −1 and all others to zero gives −1 in the final row, so the model rejects that terminal violation for every supported order."
+    },
+    {
+      "requirement": "Minimize one half of the sum of squared residuals over the full fitted sequence.",
+      "executable_code": "L0048: objective = 0.5 * quicksum((fit - obs) ** 2 for fit, obs in zip(x, data['ci']))\nL0049: set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "L0026–L0028 and L0042–L0043 give both inputs to zip the same length and sample order. Each x_i therefore contributes exactly 0.5(x_i−c_i)²."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification extends the documented formulas to every permitted combination of n and k. The implementation uses those formulas directly and introduces no synthetic observations."
+  ],
+  "notes": "The grid coordinates determine ci during generation. Once ci is available, the specified objective and forward differences need only the observations and their sample order.",
+  "source_alignment": "The supplied LISWET1.SIF excerpt supports the free fits, deterministic square-root-plus-sine observations, forward differences, and least-squares objective. The default n=10000 and k=2 gives 10002 fits, 10000 shape rows, and 30000 nonzero row coefficients, matching the supplied Maros–Mészáros table.",
+  "harness_checked_notes": [
+    "L0034 assigns zero to every fitted variable by its exact model name. Substitution gives zero in every homogeneous difference row.",
+    "This was a static semantic review. No solver run, runtime measurement, or QPS roundtrip was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "LISWET1 k-convex regression minimizes half the sum of squared errors over n+k unrestricted real fitted values, subject to a nonnegative k-th forward difference on every consecutive window of k+1 values.",
+    "checks": [
+      {
+        "requirement": "Generate the ordered grid and deterministic LISWET1 observations.",
+        "executable_code": "L0024–L0033 set m=n+k and generate ti[p]=p/(m−1) for p=0 through m−1. The endpoints are 0 and 1. enumerate(ti, start=1) pairs each coordinate with its one-based index i, so ci[i−1]=sqrt(ti[i−1])+0.1*sin(i) in radians. Neither array depends on seed.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Use one unrestricted real fitted value per sample and preserve sample order.",
+        "executable_code": "L0042–L0043 create continuous variables x_1 through x_(n+k) with both bounds unrestricted. L0053–L0061 map x_i to fitted_values[i−1] and back. The zeros returned at L0034 are witness data and impose no restriction in build_model.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce the k-th forward difference on all n windows.",
+        "executable_code": "L0044–L0047 use offsets r=0 through k with coefficient (−1)^(k−r)*comb(k,r). For each j=1 through n, x[j−1+r] is the variable named x_(j+r), so the row enforces the required sum ≥ 0. The first window spans x_1 through x_(k+1), and the last spans x_n through x_(n+k). At the L0007–L0008 defaults, this gives 10,000 second-difference rows over 10,002 fitted values.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize half the squared error over every observation.",
+        "executable_code": "At L0048, x and ci both have length n+k, so zip pairs every fitted value with its corresponding observation exactly once. L0049 minimizes the resulting expression through the nonlinear-objective recipe. For each fit, the smallest feasible objective auxiliary equals 0.5 times the sum of its squared residuals. The objective varies even among constant fits x_i=a, which satisfy every difference row. The squares are direct quadratic terms and involve no binary or logical linearization.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

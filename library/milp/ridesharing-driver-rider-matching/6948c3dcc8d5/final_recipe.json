@@ -1,0 +1,362 @@
+{
+  "problem": {
+    "title": "Ridesharing: matching riders to drivers' trips with seats, routes and time windows (CSPLib 060)",
+    "description": "Match riders to drivers so that as many riders as possible travel (CSPLib problem 060, proposed by Vincent Armant). A driver's trip offer is a route from start to finish on a road map, a time window from earliest departure to latest arrival, and a number of seats; a rider's request has a start, a destination and a time window. Shifters are flexible drivers who state both an offer and a request: a shifter travels in any case, drives when not assigned as a passenger, and when assigned as a passenger does not drive and takes no riders; a rider assigned to a shifter's trip makes the shifter a driver. Every driver with at least one rider gets a departure and arrival time at each point of the route with gaps at least the travel times; a rider can be assigned to a driver only if the rider's start and destination lie on the route in this order and the driver's times at them meet the rider's time window; the passengers between any two consecutive route locations may not exceed the seats. Maximize the number of riders served (rider requests carry a reward). An integer program with binary rider-driver assignments, shifter role variables, time variables along each route, and seat constraints per route segment. Data: The CSPLib data format: a map of arcs (source, destination, distance, time, cost), driver offers (user, departure, arrival, earliest start, latest arrival, car capacity), rider requests (user, departure, arrival, earliest start, latest arrival, reward), with small examples on the page. Instances: road grids of 50 to 400 nodes, 20 to 150 drivers with shortest-path routes and 2 to 4 seats, 50 to 400 riders with origin-destination pairs near the routes, time windows of 15 to 60 minutes, and 10% to 30% shifters.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://www.csplib.org/Problems/prob060/"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Fixed-route ridesharing with shifter roles, time windows and segment capacities",
+    "title": "CSPLib 060 — Ridesharing",
+    "formulation_summary": "An assignment selects a rider, a driver and two ordered stop occurrences. This identifies exactly which seats the rider occupies, even when a route revisits a location. All passengers on an offer share one timetable. Let C contain (r,d,p,q) whenever the users differ, p<q, and stops p,q on route d equal request r's origin and destination. Derive C from the input. Write E,L for earliest start and latest arrival, K for passenger capacity, t[d,k] for leg travel time, and f[d] for the final stop position. Let B and H be the minimum and maximum of all input window endpoints.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "r",
+          "d",
+          "p",
+          "q"
+        ],
+        "type": "binary",
+        "description": "For each member of C, one assigns request r to offer d with pickup at position p and drop-off at q."
+      },
+      {
+        "name": "y",
+        "indices": [
+          "u"
+        ],
+        "type": "binary",
+        "description": "One when shifter user u drives, zero when u rides."
+      },
+      {
+        "name": "z",
+        "indices": [
+          "d"
+        ],
+        "type": "binary",
+        "description": "One exactly when offer d carries passengers. Upper bound zero if C contains no assignment to d."
+      },
+      {
+        "name": "a",
+        "indices": [
+          "d",
+          "k"
+        ],
+        "type": "continuous",
+        "description": "Arrival time at stop position k in minutes, bounded by [B,H]."
+      },
+      {
+        "name": "b",
+        "indices": [
+          "d",
+          "k"
+        ],
+        "type": "continuous",
+        "description": "Departure time at stop position k in minutes, bounded by [B,H]."
+      }
+    ],
+    "objective": {
+      "sense": "maximize",
+      "expression": "sum_{(r,d,p,q) in C} x[r,d,p,q]"
+    },
+    "constraints": [
+      {
+        "name": "serve",
+        "indices": [
+          "r"
+        ],
+        "expression": "For each ordinary rider with candidates, sum of x over its candidates <= 1. The recipe guarantees such a rider.",
+        "optional": false
+      },
+      {
+        "name": "role",
+        "indices": [
+          "u"
+        ],
+        "expression": "y[u] + sum of x for shifter u's request = 1. With no candidate, y[u] = 1.",
+        "optional": false
+      },
+      {
+        "name": "availability",
+        "indices": [
+          "u"
+        ],
+        "expression": "z[d(u)] <= y[u], where d(u) is shifter u's offer.",
+        "optional": false
+      },
+      {
+        "name": "occupancy",
+        "indices": [
+          "d"
+        ],
+        "expression": "For each offer with candidates, z[d] <= sum of x for that offer. The recipe guarantees an offer with candidates.",
+        "optional": false
+      },
+      {
+        "name": "capacity",
+        "indices": [
+          "d",
+          "k"
+        ],
+        "expression": "sum_{(r,d,p,q) in C: p<=k<q} x[r,d,p,q] <= K[d] z[d] for each leg with candidate passengers. At least one such leg exists.",
+        "optional": false
+      },
+      {
+        "name": "dwell",
+        "indices": [
+          "d",
+          "k"
+        ],
+        "expression": "a[d,k] <= b[d,k] at every stop.",
+        "optional": false
+      },
+      {
+        "name": "travel",
+        "indices": [
+          "d",
+          "k"
+        ],
+        "expression": "a[d,k+1] >= b[d,k] + t[d,k] z[d] on each leg.",
+        "optional": false
+      },
+      {
+        "name": "start",
+        "indices": [
+          "d"
+        ],
+        "expression": "b[d,0] >= B + (E[d]-B) z[d], using the offer window.",
+        "optional": false
+      },
+      {
+        "name": "finish",
+        "indices": [
+          "d"
+        ],
+        "expression": "a[d,f[d]] <= H - (H-L[d]) z[d], using the offer window.",
+        "optional": false
+      },
+      {
+        "name": "pickup",
+        "indices": [
+          "r",
+          "d",
+          "p",
+          "q"
+        ],
+        "expression": "b[d,p] >= B + (E[r]-B) x[r,d,p,q] for each candidate, using the request window.",
+        "optional": false
+      },
+      {
+        "name": "dropoff",
+        "indices": [
+          "r",
+          "d",
+          "p",
+          "q"
+        ],
+        "expression": "a[d,q] <= H - (H-L[r]) x[r,d,p,q] for each candidate, using the request window.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "representation": "Dense JSON lists use zero-based indices. Records below are lists in the stated field order.",
+      "num_locations": "Number of grid nodes. Node IDs index road endpoints and trip locations.",
+      "num_driver_offers": "Number of offers, including shifters, equal to the lengths of driver_offers and driver_routes.",
+      "num_rider_requests": "Number of requests, including shifters, equal to the length of rider_requests.",
+      "map_arcs": "By arc ID, [source, destination, distance, time, cost]. Endpoints are node IDs, time is in minutes, and distance and cost use synthetic units.",
+      "driver_offers": "By offer ID, [user_id, departure_node, arrival_node, earliest_start, latest_arrival, car_capacity]. Times are minutes from midnight and capacity counts passenger seats.",
+      "driver_routes": "By offer ID, the list of arc IDs in travel order. Stop zero is the first arc's source. Each subsequent stop is the preceding arc's destination.",
+      "rider_requests": "By request ID, [user_id, departure_node, arrival_node, earliest_start, latest_arrival, reward]. Times use the offer clock. Reward has unspecified units.",
+      "feasibility_witness": "Flat values for all discrete variables, with x and z zero and y one.",
+      "solution_fields": {
+        "rider_driver_assignments": "Binary matrix indexed by request then offer, obtained by summing x over that pair's stop choices.",
+        "shifter_drives": "Binary role by shifter user ID, using string keys.",
+        "rider_stop_positions": "By request, [pickup,dropoff] for an assignment and null otherwise. The selected offer and these positions identify x uniquely.",
+        "arrival_times": "By offer, list of arrival minutes in stop order for an occupied trip and an empty list otherwise.",
+        "departure_times": "By offer, list of departure minutes in stop order for an occupied trip and an empty list otherwise."
+      },
+      "solution_mapping": "Recover y from roles and z from assignments. On import, set every x from the assignment and stop positions, and use the supplied occupied-trip times. Unused timetables can take B throughout."
+    },
+    "parameter_schema": [
+      {
+        "name": "locations",
+        "type": "integer",
+        "default": 50,
+        "minimum": 50,
+        "maximum": 400,
+        "role": "size",
+        "description": "Number of nodes in the road grid."
+      },
+      {
+        "name": "drivers",
+        "type": "integer",
+        "default": 20,
+        "minimum": 20,
+        "maximum": 150,
+        "role": "size",
+        "description": "Number of offered routes, including shifter offers."
+      },
+      {
+        "name": "riders",
+        "type": "integer",
+        "default": 50,
+        "minimum": 50,
+        "maximum": 400,
+        "role": "size",
+        "description": "Total request count, including shifter requests."
+      },
+      {
+        "name": "rider_window",
+        "type": "integer",
+        "default": 30,
+        "minimum": 15,
+        "maximum": 60,
+        "role": "difficulty",
+        "description": "Ordinary rider window width in minutes. Increasing it permits more schedule flexibility for a given trip."
+      }
+    ],
+    "data_recipe": [
+      "1. Read the number of locations from locations. [parameter: locations]",
+      "2. Create drivers offers with distinct user IDs from zero through drivers minus one. [parameter: drivers]",
+      "3. Create exactly riders requests, including the shifter requests. [parameter: riders]",
+      "4. Place the nodes row-major on a grid of width ceil(sqrt(locations)), truncating the last row. Join horizontal and vertical neighbors in both directions. Draw each street length uniformly from 1 through 3 and use the length as its cost. Each traversal takes one junction minute plus one minute per length unit on every third row or column starting at zero, or two minutes per unit elsewhere. Use the same attributes in both directions. [assumed: synthetic grid with faster main streets]",
+      "5. Store each directed arc as source, destination, distance, travel time and cost. [source: CSPLib 060 map record definition supplied in the task]",
+      "6. Choose one bounding-box corner uniformly. Use the nearest existing node in squared Euclidean distance as the employment terminal, breaking ties by node ID. Among nodes within 44 travel minutes of the terminal, find the greatest shortest travel time. Choose a residential anchor uniformly among those nodes attaining at least 90 percent of that time. Its shortest-time route to the terminal is the corridor. For every shortest route, take the lowest-ID outgoing arc preserving the remaining shortest travel time. [user requirement: shortest-path routes; assumed: morning employment corridor with time for side-street access and departure flexibility]",
+      "7. Draw the shifter count uniformly from ceil(0.10 drivers) through floor(0.30 drivers). Shuffle the offer IDs and designate the first such IDs as shifters. [user requirement: 10 to 30 percent shifters; assumed: the percentage refers to offer holders]",
+      "8. Let F be the corridor length in legs and R=floor(F/4). Choose independent offsets inward from its two ends. For an ordinary offer, each offset is the smaller of two independent uniform integers from zero through R. For a shifter each is uniform from ceil(R/2) through R. With probability one quarter for an ordinary offer, pick one endpoint with equal probability and move it to a uniformly chosen adjacent off-corridor node if one exists. Route the resulting endpoints by shortest travel time. [assumed: overlapping home and work districts with side-street access, and shifters boarding farther inside the corridor]",
+      "9. Draw passenger capacity uniformly from the list [2, 2, 2, 3, 3, 4]. Draw a departure allowance uniformly from 10 through 24 minutes for a four-seat offer and from 24 through 38 minutes otherwise. For route duration T, set offer width W to T plus the allowance, bounded to [15,60]. Set target arrival to minute 480 plus corridor travel time from the anchor to the selected workplace corridor stop plus an integer uniform from -14 through 14. Subtract T for target departure. Of the S=W-T spare minutes, place an integer uniform from floor(S/3) through S-floor(S/3) before target departure and the rest after target arrival. [user requirement: 2 to 4 passenger seats and 15 to 60 minute windows; assumed: smaller carpools are more common and larger carpools have more regular departure times]",
+      "10. Give each shifter one request with the same user ID, endpoints and window as their offer. Give each ordinary request a fresh user ID. [source: shifters state both an offer and a request in the supplied CSPLib 060 definition; assumed: these records describe the same commute]",
+      "11. For each ordinary rider, draw a reference offer with probability proportional to squared route duration. Consider its ordered stop pairs whose travel time fits rider_window. With probability one eighth, draw a local journey uniformly from all such pairs. Otherwise use the pairs with both stops on the employment corridor, using all admissible pairs if that set is empty. Draw desired commute duration uniformly from ceil(4 rider_window/5) through rider_window minutes. Find the smallest absolute difference from that duration among the eligible pairs and choose uniformly among pairs within two minutes of that smallest difference. [parameter: rider_window; assumed: longer routes have larger passenger catchments, with local journeys and commuters who use most of their time budget between corridor stops]",
+      "12. Draw three independent integer no-wait departure times uniformly from the reference offer's feasible departure interval. Draw a margin uniformly from zero through the smaller of two minutes and the rider window width minus trip travel time. With equal probability, set the rider's latest arrival to the drop-off time from the earliest draw plus the margin, or set the rider's earliest start to the pickup time from the latest draw minus the margin. Set the other endpoint to give exactly rider_window minutes. [parameter: rider_window; assumed: workplace deadlines favor earlier trips and household commitments favor later pickups]",
+      "13. Draw reward 1 with probability two thirds and reward 3 otherwise. Count each assigned passenger once in the objective. [assumed: synthetic reward frequencies using the supplied example values; source: served-passenger objective in the supplied problem definition]",
+      "14. Record the all-driving witness with zero for every assignment and occupancy variable and one for every shifter role variable. [source: unmatched shifters drive and empty offers require no passenger timetable under the supplied CSPLib 060 definition]"
+    ],
+    "boundary_conditions": "Trips start and finish empty. A passenger boards once and leaves once on the same offer. The half-open interval [p,q) conserves occupancy and releases the seat at q. Waiting is allowed. Positive leg times and dwell inequalities propagate travel lower bounds between all ordered stops. First arrival may equal first departure, and final departure may equal final arrival. No terminal time is fixed to zero. Ordinary drivers and driving shifters travel even with z=0. Only occupied trips require reported times.",
+    "assumptions": {
+      "source_supported": "Fixed offers, distinct shifter roles, shared timetables, ordered endpoints, segment capacities and the served-rider count follow CSPLib 060.",
+      "user_specified": "Use shortest-path grid routes, the requested entity counts, 2–4 seats, 15–60 minute windows and 10–30% shifters. Each served request contributes one regardless of reward.",
+      "synthetic_data": "Street lengths, commute centers, peak timing, window placement, role sampling and request sampling follow the stated recipe.",
+      "inferred_model": "Use one offer or request per user per role. Interpret travel gaps as cumulative offered-route travel. The finite clock bounds preserve feasible decisions since occupied trips fit inside their offer windows and the two exterior endpoint times can equal their adjacent events."
+    },
+    "evidence_links": [
+      "https://www.csplib.org/Problems/prob060/"
+    ],
+    "limitations": [
+      "The retrieved example shows three values per map arc despite the five-field map header. Synthetic arcs populate all five fields.",
+      "The example illustrates the format at a smaller scale than the requested grid scenarios. Defaults use the lower ends of the requested ranges. Solver runtime at those defaults is unmeasured."
+    ],
+    "amendments": [
+      {
+        "attempt": 1,
+        "reason": "trivial",
+        "data_recipe": [
+          "1. Read the number of locations from locations. [parameter: locations]",
+          "2. Create drivers offers with distinct integer user IDs from zero through drivers minus one. [parameter: drivers]",
+          "3. Create exactly riders requests, counting both ordinary riders and shifters. [parameter: riders]",
+          "4. Place locations row-major on a grid of width ceil(sqrt(locations)), truncating the last row. Join horizontal and vertical neighbors in both directions. Draw each street length uniformly from 1 to 3 and use length as cost. Travel takes one minute to traverse a junction plus one minute per length unit on every third row or column, starting with zero, or two minutes per unit elsewhere. Both directions have the same attributes. [assumed: synthetic urban travel times include junction traversal and faster main streets]",
+          "5. Store directed arcs in CSPLib field order as source, destination, distance, time and cost. [source: map record definition supplied for CSPLib 060, https://www.csplib.org/Problems/prob060/]",
+          "6. Choose one bounding-box corner uniformly and use its nearest existing node as an employment terminal, breaking ties by node ID. Find the greatest shortest travel time to that terminal among nodes within 48 minutes. Choose a residential anchor uniformly among nodes within 48 minutes attaining at least 90 percent of that time. Connect the anchor to the terminal by a shortest-time route. For every shortest route in this recipe, take the lowest-ID outgoing arc that preserves shortest travel time at each step. [assumed: one morning employment corridor with a residential end and a workplace end]",
+          "7. Draw the shifter count uniformly from ceil(0.10 drivers) through floor(0.30 drivers). Shuffle the offer IDs and designate the first such IDs as shifters. [user requirement: 10 to 30 percent shifters; assumed: the percentage refers to offer holders]",
+          "8. Let F be the corridor length in legs and R=floor(2F/5). Choose separate offsets from the residential and workplace ends. For an ordinary driver each offset is the smaller of two independent uniform integers from 0 through R, concentrating origins and workplaces toward their respective ends. For a shifter draw each offset uniformly from ceil(R/2) through R, representing commuters using the inner boarding neighborhoods. For one quarter of ordinary offers in expectation, choose one endpoint with equal probability and move it to a uniformly chosen adjacent off-corridor node if one exists. Route each actual origin-destination pair by shortest travel time. [assumed: flexible commuters use corridor stops and some ordinary drivers reach the corridor from side streets]",
+          "9. Set the target arrival to minute 480 plus the corridor travel time to the selected workplace stop plus a uniform integer offset from -16 through 16. Subtract the actual route duration T to obtain the target departure. Draw the offer width uniformly from max(15,T) through min(60,max(15,T+32)). Split the spare minutes uniformly before and after the target trip. Draw passenger capacity uniformly from 2 through 4. [user requirement: shortest routes, 2 to 4 seats and 15 to 60 minute windows; assumed: overlapping morning work shifts]",
+          "10. Give each shifter one request with the user ID, endpoints and time window of their offer. Give every ordinary request a fresh user ID. [source: shifters state both an offer and a request in the supplied CSPLib 060 definition; assumed: both describe the same commute]",
+          "11. For each ordinary request, draw a reference offer with probability proportional to squared route duration, giving longer commutes a larger passenger catchment. Consider its ordered stop pairs with travel time at most rider_window. With probability one quarter sample uniformly among these pairs for a local trip. Otherwise sample with weight equal to squared pair travel time for a longer commute. [parameter: rider_window; assumed: a mix of local trips and longer trips along the corridor]",
+          "12. Draw two independent no-wait departure times uniformly from the reference offer's feasible integer departure interval. Choose an arrival-deadline rider or pickup-limited rider with equal probability. For a deadline use the earlier departure and put a random margin after the resulting drop-off. For a pickup limit use the later departure and put the margin before pickup. Draw the margin uniformly from zero through the smaller of three minutes and the rider's spare time. Place all remaining spare time at the other end. The request width is exactly rider_window. [assumed: work deadlines favor earlier journeys and household commitments favor later pickups]",
+          "13. Give each request reward 1 with probability two thirds and reward 3 otherwise. Each served passenger contributes one to the objective. [fitted: reward frequencies from the example values in the supplied specification; source: served-passenger objective in the supplied problem definition]",
+          "14. Record the all-driving, empty-passenger witness with every assignment and occupancy zero and every shifter driving. [source: an unmatched shifter drives under the supplied CSPLib 060 definition, https://www.csplib.org/Problems/prob060/]"
+        ]
+      },
+      {
+        "attempt": 2,
+        "reason": "trivial",
+        "data_recipe": [
+          "1. Read the number of locations from locations. [parameter: locations]",
+          "2. Create drivers offers with distinct user IDs from zero through drivers minus one. [parameter: drivers]",
+          "3. Create exactly riders requests, including the shifter requests. [parameter: riders]",
+          "4. Place the nodes row-major on a grid of width ceil(sqrt(locations)), truncating the last row. Join horizontal and vertical neighbors in both directions. Draw each street length uniformly from 1 through 3 and use the length as its cost. Each traversal takes one junction minute plus one minute per length unit on every third row or column starting at zero, or two minutes per unit elsewhere. Use the same attributes in both directions. [assumed: synthetic grid with faster main streets]",
+          "5. Store each directed arc as source, destination, distance, travel time and cost. [source: CSPLib 060 map record definition supplied in the task]",
+          "6. Choose one bounding-box corner uniformly. Use the nearest existing node in squared Euclidean distance as the employment terminal, breaking ties by node ID. Among nodes within 44 travel minutes of the terminal, find the greatest shortest travel time. Choose a residential anchor uniformly among those nodes attaining at least 90 percent of that time. Its shortest-time route to the terminal is the corridor. For every shortest route, take the lowest-ID outgoing arc preserving the remaining shortest travel time. [user requirement: shortest-path routes; assumed: morning employment corridor with time for side-street access and departure flexibility]",
+          "7. Draw the shifter count uniformly from ceil(0.10 drivers) through floor(0.30 drivers). Shuffle the offer IDs and designate the first such IDs as shifters. [user requirement: 10 to 30 percent shifters; assumed: the percentage refers to offer holders]",
+          "8. Let F be the corridor length in legs and R=floor(F/4). Choose independent offsets inward from its two ends. For an ordinary offer, each offset is the smaller of two independent uniform integers from zero through R. For a shifter each is uniform from ceil(R/2) through R. With probability one quarter for an ordinary offer, pick one endpoint with equal probability and move it to a uniformly chosen adjacent off-corridor node if one exists. Route the resulting endpoints by shortest travel time. [assumed: overlapping home and work districts with side-street access, and shifters boarding farther inside the corridor]",
+          "9. Draw passenger capacity uniformly from the list [2, 2, 2, 3, 3, 4]. Draw a departure allowance uniformly from 10 through 24 minutes for a four-seat offer and from 24 through 38 minutes otherwise. For route duration T, set offer width W to T plus the allowance, bounded to [15,60]. Set target arrival to minute 480 plus corridor travel time from the anchor to the selected workplace corridor stop plus an integer uniform from -14 through 14. Subtract T for target departure. Of the S=W-T spare minutes, place an integer uniform from floor(S/3) through S-floor(S/3) before target departure and the rest after target arrival. [user requirement: 2 to 4 passenger seats and 15 to 60 minute windows; assumed: smaller carpools are more common and larger carpools have more regular departure times]",
+          "10. Give each shifter one request with the same user ID, endpoints and window as their offer. Give each ordinary request a fresh user ID. [source: shifters state both an offer and a request in the supplied CSPLib 060 definition; assumed: these records describe the same commute]",
+          "11. For each ordinary rider, draw a reference offer with probability proportional to squared route duration. Consider its ordered stop pairs whose travel time fits rider_window. With probability one eighth, draw a local journey uniformly from all such pairs. Otherwise use the pairs with both stops on the employment corridor, using all admissible pairs if that set is empty. Draw desired commute duration uniformly from ceil(4 rider_window/5) through rider_window minutes. Find the smallest absolute difference from that duration among the eligible pairs and choose uniformly among pairs within two minutes of that smallest difference. [parameter: rider_window; assumed: longer routes have larger passenger catchments, with local journeys and commuters who use most of their time budget between corridor stops]",
+          "12. Draw three independent integer no-wait departure times uniformly from the reference offer's feasible departure interval. Draw a margin uniformly from zero through the smaller of two minutes and the rider window width minus trip travel time. With equal probability, set the rider's latest arrival to the drop-off time from the earliest draw plus the margin, or set the rider's earliest start to the pickup time from the latest draw minus the margin. Set the other endpoint to give exactly rider_window minutes. [parameter: rider_window; assumed: workplace deadlines favor earlier trips and household commitments favor later pickups]",
+          "13. Draw reward 1 with probability two thirds and reward 3 otherwise. Count each assigned passenger once in the objective. [assumed: synthetic reward frequencies using the supplied example values; source: served-passenger objective in the supplied problem definition]",
+          "14. Record the all-driving witness with zero for every assignment and occupancy variable and one for every shifter role variable. [source: unmatched shifters drive and empty offers require no passenger timetable under the supplied CSPLib 060 definition]"
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "drivers",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of offered routes, including shifter offers.",
+      "default": 20,
+      "minimum": 20,
+      "maximum": 150,
+      "adjustable": true
+    },
+    {
+      "name": "locations",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of nodes in the road grid.",
+      "default": 50,
+      "minimum": 50,
+      "maximum": 400,
+      "adjustable": true
+    },
+    {
+      "name": "rider_window",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Ordinary rider window width in minutes. Increasing it permits more schedule flexibility for a given trip.",
+      "default": 30,
+      "minimum": 15,
+      "maximum": 60,
+      "adjustable": true
+    },
+    {
+      "name": "riders",
+      "type": "integer",
+      "role": "size",
+      "description": "Total request count, including shifter requests.",
+      "default": 50,
+      "minimum": 50,
+      "maximum": 400,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "6948c3dcc8d5dde1638ab3c9424f405f42aff0e7296014410b59ee2c7bc7678b",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/ridesharing-driver-rider-matching/6948c3dcc8d5/config.json --generator library/milp/ridesharing-driver-rider-matching/6948c3dcc8d5/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

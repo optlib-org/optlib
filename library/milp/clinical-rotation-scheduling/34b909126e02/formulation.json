@@ -1,0 +1,416 @@
+{
+  "generator_sha256": "34b909126e02a1cac63a950c103907b403471e02b70fb41808c247447e3abbf1",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T03:51:13+00:00",
+  "title": "Clinical rotation assignment and scheduling for medical students",
+  "summary": "A medical school chooses eligible hospital placements and start weeks $x_{i,j,k,t}$ and annual contracts $z_{k,u}$ to minimize total contract fees $c_k$ and placement fees $b_{j,k}$. Each student completes every rotation once without overlap, subject to weekly start capacities $C_{j,k,t}$, at most $G$ idle weeks between rotations, and limits on regional moves. A student placed at a fixed-cost hospital $k \\in F$ must complete all rotations in $J_k$ there.",
+  "formulation_summary": "A time-indexed mixed-integer model selects one eligible start for each student and rotation. Weekly occupancy prevents overlaps, and each rotation except the last must have a successor within the allowed gap. A fixed-cost hospital admits students only under a contract covering the start week and requires each student to take all or none of its offerings there. The objective sums placement and annual contract fees, with at least three quarters of students staying in one region and the others allowed one move.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{k in F, u=1,...,Y[k]} annual[k] * z[k,u] + sum_{(i,j,k,t) in S} fee[j,k] * x[i,j,k,t]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j",
+        "k",
+        "t"
+      ],
+      "type": "binary",
+      "description": "One if student i starts rotation j at hospital k in week t. Created only for candidate starts in S."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "k",
+        "u"
+      ],
+      "type": "binary",
+      "description": "One if contract year u is purchased at fixed-cost hospital k. Each year from 1 through Y[k] can be purchased independently."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Final-rotation weight in [0,1]. In a feasible integer schedule it equals one for the last rotation taken by student i and zero for every other rotation."
+    },
+    {
+      "name": "p",
+      "indices": [
+        "i",
+        "r",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Regional presence value in [0,1] for each student, region and week. A selected start forces it to one in that region. It can stay positive between starts."
+    },
+    {
+      "name": "d",
+      "indices": [
+        "i",
+        "r",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Regional entry value in [0,1] for each student, region and week. It bounds the positive increase in regional presence from the previous week."
+    },
+    {
+      "name": "m",
+      "indices": [
+        "i"
+      ],
+      "type": "binary",
+      "description": "One permits student i to change regions. A student who stays in one region can use zero."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "completion",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "sum_{t in W} A[i,j,t] = 1 for each student and rotation with a candidate start. If the pair has no candidate start, the row is f[i,j] <= -1.",
+      "optional": false
+    },
+    {
+      "name": "occupancy",
+      "indices": [
+        "i",
+        "w"
+      ],
+      "expression": "sum_{(j,k,t) with (i,j,k,t) in S and t <= w < t+L[j]} x[i,j,k,t] <= 1 for each week w covered by a candidate start for i.",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "j",
+        "k",
+        "t"
+      ],
+      "expression": "sum_{i with (i,j,k,t) in S} x[i,j,k,t] <= C[j,k,t] * z[k,U[k,t]] if k is in F, and <= C[j,k,t] otherwise. A row is created for each slot with at least one candidate student.",
+      "optional": false
+    },
+    {
+      "name": "final",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{j in J} f[i,j] = 1 for each i in I.",
+      "optional": false
+    },
+    {
+      "name": "successor",
+      "indices": [
+        "i",
+        "j",
+        "t"
+      ],
+      "expression": "A[i,j,t] <= f[i,j] + sum_{h in J with h != j, s in W with t+L[j] <= s <= t+L[j]+G} A[i,h,s] for each (i,j,t) with a candidate start.",
+      "optional": false
+    },
+    {
+      "name": "presence",
+      "indices": [
+        "i",
+        "r",
+        "t"
+      ],
+      "expression": "B[i,r,t] <= p[i,r,t] for each student, region and week with a candidate start in that region.",
+      "optional": false
+    },
+    {
+      "name": "location",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "sum_{r in R} p[i,r,t] <= 1 for each i in I and t in W.",
+      "optional": false
+    },
+    {
+      "name": "entry",
+      "indices": [
+        "i",
+        "r",
+        "t"
+      ],
+      "expression": "d[i,r,t] >= p[i,r,t] - p[i,r,t-1] for each i in I, r in R and t in W, taking p[i,r,0] = 0.",
+      "optional": false
+    },
+    {
+      "name": "noreturn",
+      "indices": [
+        "i",
+        "r"
+      ],
+      "expression": "sum_{t in W} d[i,r,t] <= 1 for each i in I and r in R.",
+      "optional": false
+    },
+    {
+      "name": "relocations",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{r in R, t in W} d[i,r,t] <= 1 + M * m[i] for each i in I.",
+      "optional": false
+    },
+    {
+      "name": "cohort",
+      "indices": [],
+      "expression": "sum_{i in I} m[i] <= N - ceil(N * Q / 100).",
+      "optional": false
+    },
+    {
+      "name": "bundle",
+      "indices": [
+        "i",
+        "k",
+        "j"
+      ],
+      "expression": "H[i,j,k] = H[i,a,k] for k in F, a the lowest rotation ID in J[k], and each other j in J[k], whenever either side has a candidate start for i. The family is empty if no such comparison exists, for example when every fixed hospital offers only one rotation.",
+      "optional": true
+    }
+  ],
+  "data_recipe": "1. 1. Set N = num_students (2 through 350, default 10) and K = num_hospitals (5 through 40, default 5). Student IDs I and hospital IDs run from 1 through their respective counts. Weeks W run from 1 through 52. Decode study_cell (0 through 53, default 1) as a zero-based lexicographic index over rotation count {3,5}, singleton-region percentage {20,40,60}, fixed-cost hospital percentage {25,50,75} and maximum idle weeks G in {3,5,7}, with G varying fastest. Rotation IDs J run from 1 through the selected count. These factor levels come from the supplied study description. The following draws produce synthetic data using the supplied seed. All uniform integer ranges include both endpoints. 2. 2. Independently draw each rotation duration L[j] uniformly from {3,5,7} weeks. Set D = 53 - sum_{j in J} L[j], the latest start week of a complete gap-free curriculum. Set the individual move limit M to one and the minimum single-region percentage Q to 75. 3. 3. Multiply K by each selected hospital percentage and divide by 100, rounding to the nearest integer with halves rounded up. Choose the resulting number of fixed-cost hospitals F uniformly without replacement. Independently shuffle all hospitals. In shuffled order, put each of the first designated singleton hospitals in its own region, then form pairs, using a final triple if three hospitals remain. Number the regions R in formation order and denote hospital k\u2019s region by r[k]. 4. 4. In each region, draw a uniform permutation of J and two independent orientation weeks, one uniform from 1 through floor(D/2) and the other from floor(D/2)+1 through D. For each orientation, the regional intake date for rotation j is the orientation week plus the total duration of rotations preceding j in the permutation. Assign successive hospitals in the region successive lead specialties from the same permutation, cycling if needed. 5. 5. To generate eligibility dates and initial seat counts, select full-service sites. Sample min(N, K - |F|) variable-cost hospitals uniformly without replacement in random order. If fewer than ceil(N/(4D)) sites have been selected, append just enough uniformly sampled distinct fixed-cost hospitals to reach that number. Randomly permute student IDs and divide students evenly across the sites, giving one extra student to each of the first sites until the remainder is exhausted. 6. 6. Give each selected site its own uniform permutation of J. For a site assigned n students, set V = min(D, max(18, ceil(n/4))). Sample n distinct tickets uniformly without replacement from four tickets per week in weeks 1 through V, assigning one to each student. A ticket in week b contributes one initial seat for each rotation at that site, on the start week obtained by following the site\u2019s permutation from b without gaps. With e = min(13,b), draw that student\u2019s eligibility week E[i] uniformly from max(1,e-4) through e. 7. 7. Each selected full-service site and each singleton-region hospital offers all rotations. Independently, each remaining hospital offers all rotations with probability one quarter and otherwise omits one uniformly chosen non-lead rotation. Denote the resulting offering set by J[k] and the number of hospitals offering rotation j by P[j]. 8. 8. Build start capacities C[j,k,t] for each offered department. Its regular intake size is q = 1 + min(3, floor(N/(6 * P[j]))). Begin with the initial seats from step 6, then add q seats on each of the two regional intake dates for j, capping each date at four. Draw an integer b uniformly from 190 through 260 and set the department\u2019s seat target to ceil(N * b / (100 * P[j])). Draw a cadence c uniformly from {3,4,5,6} weeks and a phase uniformly from 0 through c-1. Eligible supplemental dates have zero seats so far and occur every c weeks starting at week 1+phase, through week 53-L[j]. If the current seat total is v, sample min(number of eligible dates, max(2, ceil((target-v)/q))) distinct eligible dates uniformly and give each q seats. All unlisted capacities are zero. 9. 9. Draw each hospital\u2019s weekly teaching rate uniformly from 190 through 270 dollars. For each offered department draw an integer percentage uniformly from 55 through 75 for the lead specialty or 95 through 130 otherwise. Multiply the weekly rate by this percentage, divide by 100, round to the nearest dollar with halves rounded up, then multiply by L[j] to get the standard placement price. At variable-cost hospitals, fee[j,k] is the standard price. Each fixed-cost hospital draws one fraction g uniformly from {0.3,0.4,0.5} and charges fee[j,k] equal to g times the standard price for every offered rotation. 10. 10. For each fixed-cost hospital, sum its standard placement prices to obtain its bundle price. Draw an integer v uniformly from 65 through 105 and set volume = max(1, N * v / (100 * K)). Its fee annual[k] per purchased contract year is the bundle price times (1-g) times volume, rounded to the nearest dollar with ties to even. Draw a fiscal offset o uniformly from 0 through 51. A start in week t falls in contract year U[k,t] = 1 + floor((t-1+o)/52), and the number of purchasable years is Y[k] = U[k,52]. 11. 11. The candidate set S contains exactly the starts (i,j,k,t) with j in J[k], C[j,k,t] > 0 and E[i] <= t <= 53-L[j]. In the row expressions, A[i,j,t] sums candidate x[i,j,k,t] over hospitals, B[i,r,t] sums them over all rotations and hospitals in region r at week t, and H[i,j,k] sums them over weeks. Empty sums are zero.",
+  "changes": [
+    "For a student and rotation with no candidate start, the code emits f[i,j] <= -1 as the completion row. This has the same infeasibility effect as the specified empty sum equaling one. Generated instances provide a candidate start for every student and rotation."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{k \\in F}\\sum_{u=1}^{Y_{k}} c_{k} z_{k,u} + \\sum_{(i,j,k,t) \\in S} b_{j,k} x_{i,j,k,t}",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,j,k,t}",
+        "domain": "x_{i,j,k,t} \\in \\{0,1\\}",
+        "forall": "(i,j,k,t) \\in S"
+      },
+      "z": {
+        "symbol": "z_{k,u}",
+        "domain": "z_{k,u} \\in \\{0,1\\}",
+        "forall": "k \\in F,\\ u \\in \\{1,\\ldots,Y_{k}\\}"
+      },
+      "f": {
+        "symbol": "f_{i,j}",
+        "domain": "0 \\le f_{i,j} \\le 1",
+        "forall": "i \\in I,\\ j \\in J"
+      },
+      "p": {
+        "symbol": "p_{i,r,t}",
+        "domain": "0 \\le p_{i,r,t} \\le 1",
+        "forall": "i \\in I,\\ r \\in R,\\ t \\in W"
+      },
+      "d": {
+        "symbol": "d_{i,r,t}",
+        "domain": "0 \\le d_{i,r,t} \\le 1",
+        "forall": "i \\in I,\\ r \\in R,\\ t \\in W"
+      },
+      "m": {
+        "symbol": "m_{i}",
+        "domain": "m_{i} \\in \\{0,1\\}",
+        "forall": "i \\in I"
+      }
+    },
+    "constraints": {
+      "completion": {
+        "rows": [
+          "\\sum_{(k,t) \\in D_{i,j}} x_{i,j,k,t} = 1 \\qquad (D_{i,j} \\ne \\varnothing)",
+          "f_{i,j} \\le -1 \\qquad (D_{i,j} = \\varnothing)"
+        ],
+        "forall": "i \\in I,\\ j \\in J",
+        "condition": ""
+      },
+      "occupancy": {
+        "rows": [
+          "\\sum_{j \\in J}\\sum_{\\substack{(k,t) \\in D_{i,j} \\\\ t \\le w < t+\\ell_{j}}} x_{i,j,k,t} \\le 1"
+        ],
+        "forall": "i \\in I,\\ w \\in W \\text{ with } \\exists j \\in J,\\ (k,t) \\in D_{i,j} \\text{ such that } t \\le w < t+\\ell_{j}",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "\\sum_{\\substack{i \\in I \\\\ (i,j,k,t) \\in S}} x_{i,j,k,t} \\le C_{j,k,t} z_{k,U_{k,t}} \\qquad (k \\in F)",
+          "\\sum_{\\substack{i \\in I \\\\ (i,j,k,t) \\in S}} x_{i,j,k,t} \\le C_{j,k,t} \\qquad (k \\notin F)"
+        ],
+        "forall": "j \\in J,\\ k \\in K,\\ t \\in W \\text{ with } \\exists i \\in I \\text{ such that } (i,j,k,t) \\in S",
+        "condition": ""
+      },
+      "final": {
+        "rows": [
+          "\\sum_{j \\in J} f_{i,j} = 1"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "successor": {
+        "rows": [
+          "\\sum_{\\substack{k \\in K \\\\ (i,j,k,t) \\in S}} x_{i,j,k,t} \\le f_{i,j} + \\sum_{h \\in J \\setminus \\{j\\}}\\sum_{\\substack{(k,s) \\in D_{i,h} \\\\ t+\\ell_{j} \\le s \\le t+\\ell_{j}+G}} x_{i,h,k,s}"
+        ],
+        "forall": "i \\in I,\\ j \\in J,\\ t \\in W \\text{ with } \\exists k \\in K \\text{ such that } (i,j,k,t) \\in S",
+        "condition": ""
+      },
+      "presence": {
+        "rows": [
+          "\\sum_{\\substack{(j,k) \\in J \\times K \\\\ (i,j,k,t) \\in S \\\\ \\rho_{k}=r}} x_{i,j,k,t} \\le p_{i,r,t}"
+        ],
+        "forall": "i \\in I,\\ r \\in R,\\ t \\in W \\text{ with } \\exists (j,k) \\in J \\times K \\text{ such that } (i,j,k,t) \\in S \\land \\rho_{k}=r",
+        "condition": ""
+      },
+      "location": {
+        "rows": [
+          "\\sum_{r \\in R} p_{i,r,t} \\le 1"
+        ],
+        "forall": "i \\in I,\\ t \\in W",
+        "condition": ""
+      },
+      "entry": {
+        "rows": [
+          "d_{i,r,t} \\ge p_{i,r,t} - p_{i,r,t-1}"
+        ],
+        "forall": "i \\in I,\\ r \\in R,\\ t \\in W",
+        "condition": "where $p_{i,r,0}=0$ for every student and region"
+      },
+      "noreturn": {
+        "rows": [
+          "\\sum_{t \\in W} d_{i,r,t} \\le 1"
+        ],
+        "forall": "i \\in I,\\ r \\in R",
+        "condition": ""
+      },
+      "relocations": {
+        "rows": [
+          "\\sum_{r \\in R}\\sum_{t \\in W} d_{i,r,t} \\le 1 + M m_{i}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "cohort": {
+        "rows": [
+          "\\sum_{i \\in I} m_{i} \\le N - \\left\\lceil \\frac{N Q}{100} \\right\\rceil"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "bundle": {
+        "rows": [
+          "\\sum_{\\substack{t \\in W \\\\ (i,j,k,t) \\in S}} x_{i,j,k,t} = \\sum_{\\substack{t \\in W \\\\ (i,a_{k},k,t) \\in S}} x_{i,a_{k},k,t}"
+        ],
+        "forall": "i \\in I,\\ k \\in F,\\ j \\in J_{k} \\setminus \\{a_{k}\\} \\text{ with } \\exists t \\in W \\text{ such that } (i,j,k,t) \\in S \\lor (i,a_{k},k,t) \\in S",
+        "condition": "where $a_{k}=\\min J_{k}$ is the lowest rotation ID offered at hospital $k$. The family is empty when no comparison qualifies."
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "F",
+        "meaning": "Fixed-cost hospitals",
+        "field": "fixed_cost_hospitals"
+      },
+      {
+        "symbol": "Y_{k}",
+        "meaning": "Number of purchasable contract years at hospital k",
+        "field": "max_contract_years"
+      },
+      {
+        "symbol": "c_{k}",
+        "meaning": "Annual contract fee at hospital k",
+        "field": "annual_contract_fees"
+      },
+      {
+        "symbol": "S",
+        "meaning": "Candidate starts for offered rotations with positive start capacity, starting on or after the student's eligibility week and ending within the scheduling horizon",
+        "field": ""
+      },
+      {
+        "symbol": "b_{j,k}",
+        "meaning": "Per-student fee for rotation j at hospital k",
+        "field": "per_student_fees"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Student IDs from one through the student count",
+        "field": "num_students"
+      },
+      {
+        "symbol": "J",
+        "meaning": "Rotation IDs from one through the rotation count",
+        "field": "num_rotations"
+      },
+      {
+        "symbol": "R",
+        "meaning": "Distinct region IDs assigned to hospitals",
+        "field": "hospital_regions"
+      },
+      {
+        "symbol": "W",
+        "meaning": "Weeks from one through the scheduling horizon",
+        "field": "num_weeks"
+      },
+      {
+        "symbol": "D_{i,j}",
+        "meaning": "Hospital and start-week pairs in S for student i and rotation j",
+        "field": ""
+      },
+      {
+        "symbol": "\\ell_{j}",
+        "meaning": "Duration of rotation j in weeks",
+        "field": "rotation_lengths"
+      },
+      {
+        "symbol": "C_{j,k,t}",
+        "meaning": "Start capacity for rotation j at hospital k in week t",
+        "field": "start_capacities"
+      },
+      {
+        "symbol": "U_{k,t}",
+        "meaning": "Contract year covering week t at hospital k",
+        "field": "contract_year_by_week"
+      },
+      {
+        "symbol": "K",
+        "meaning": "Hospital IDs from one through the hospital count",
+        "field": "num_hospitals"
+      },
+      {
+        "symbol": "G",
+        "meaning": "Maximum idle weeks between consecutive rotations",
+        "field": "max_idle_weeks"
+      },
+      {
+        "symbol": "\\rho_{k}",
+        "meaning": "Region of hospital k",
+        "field": "hospital_regions"
+      },
+      {
+        "symbol": "M",
+        "meaning": "Maximum region changes per student permitted to relocate",
+        "field": "max_region_relocations"
+      },
+      {
+        "symbol": "N",
+        "meaning": "Number of students",
+        "field": "num_students"
+      },
+      {
+        "symbol": "Q",
+        "meaning": "Minimum percentage of students staying in one region",
+        "field": "min_single_region_percent"
+      },
+      {
+        "symbol": "a_{k}",
+        "meaning": "Lowest rotation ID among hospital k's offerings",
+        "field": ""
+      },
+      {
+        "symbol": "J_{k}",
+        "meaning": "Rotation IDs offered at hospital k",
+        "field": "hospital_rotations"
+      }
+    ]
+  }
+}

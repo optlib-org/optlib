@@ -1,0 +1,81 @@
+{
+  "semantic_checks": [
+    "K is a single continuous symmetric PSD matrix of order N. Its rank is free, so the eight input coordinates do not impose an eight-dimensional limit on the embedding.",
+    "The objective maximizes the unscaled trace with zero constant. The centering equality counts every ordered matrix entry, and each distance equality uses the squared Euclidean distance in all eight input coordinates.",
+    "Every point serves as a clique center. The index ranges include the last point, exclude the center from its own neighbor selection, and retain pairs between two neighbors of the same center.",
+    "There are no initial or terminal states. The static embedding has zero centroid and free orientation. The problem has no integrality, capacity, flow, indicator, or big-M requirements.",
+    "For a connected neighborhood graph, fixed edge lengths bound the distance between any two embedded points by the length of a connecting path. Centering then bounds trace(K), which equals the sum of all unordered squared pairwise distances divided by N."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use one PSD Gram matrix of order num_points.",
+      "executable_code": "L0124: n = data['num_points']\nL0136: return {'sense': 'maximize', 'matrices': [{'name': 'K', 'size': n}], 'scalars': [],",
+      "reason": "The SDP schema gives the matrix declaration its symmetric PSD domain. Every feasible K therefore represents inner products of real embedded points."
+    },
+    {
+      "requirement": "Form the union of complete cliques on each point and its k nearest other points.",
+      "executable_code": "L0044: for i, point in enumerate(coords):\nL0045:     delta = coords - point\nL0046:     squared = np.sum(delta * delta, axis=1)\nL0047:     squared[i] = math.inf\nL0049:     nearest = np.argsort(squared, kind='mergesort')[:k].tolist()\nL0050:     for a, b in itertools.combinations(sorted([i] + nearest), 2):\nL0051:         upper[a].add(b)\nL0052: pairs = [[i, j] for i, row in enumerate(upper) for j in sorted(row)]",
+      "reason": "Each row sum uses all coordinates. The infinite self-distance and stable sort select k other points with ties resolved by index. Combinations include every neighbor-to-neighbor pair. Sorting the clique puts the smaller index first, and the sets remove duplicates across centers."
+    },
+    {
+      "requirement": "Center the embedded points at the origin.",
+      "executable_code": "L0128–L0129: center = [[['K', i, j], 1.0 if i == j else 2.0]\n              for i in range(n) for j in range(i, n)]\nL0130: constraints = [{'name': 'center', 'terms': center, 'lower': 0.0, 'upper': 0.0}]",
+      "reason": "The upper-triangle sum counts each diagonal once and each off-diagonal twice. For a Gram matrix this equals the squared norm of the sum of the embedded points. Setting both sides to zero forces their centroid to zero."
+    },
+    {
+      "requirement": "Preserve the input squared distance on every distinct clique edge.",
+      "executable_code": "L0054: delta = coords[endpoints[:, 0]] - coords[endpoints[:, 1]]\nL0055: distances = np.sum(delta * delta, axis=1).tolist()\nL0125: pairs, distances = _neighborhood(data['points'], data['num_neighbors'])\nL0126: if pairs != data['edge_pairs'] or distances != data['edge_squared_distances']:\nL0127:     raise ValueError('Stored neighborhood edges or distances disagree with the point cloud.')\nL0131: for (i, j), squared in zip(pairs, distances):\nL0132:     terms = [[['K', i, i], 1.0], [['K', i, j], -2.0], [['K', j, j], 1.0]]\nL0133–L0134:     constraints.append({'name': f'dist_{i}_{j}', 'terms': terms,\n                            'lower': squared, 'upper': squared})",
+      "reason": "One squared distance is computed per endpoint pair in the same order. The builder checks both derived lists against the stored data, then fixes each embedded squared distance to its corresponding input value on both sides."
+    },
+    {
+      "requirement": "Maximize trace(K) with unit diagonal coefficients and zero constant.",
+      "executable_code": "L0135: trace = [[['K', i, i], 1.0] for i in range(n)]\nL0136–L0137: return {'sense': 'maximize', 'matrices': [{'name': 'K', 'size': n}], 'scalars': [],\n            'objective': {'constant': 0.0, 'terms': trace}, 'constraints': constraints}",
+      "reason": "The objective sums the squared norms of all N embedded points. The centering row makes these their squared distances from the centroid."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The synthetic recipe specifies independent uniform angle and height draws, noise standard deviation 0.01, finite-precision Box–Muller sampling, and a grid fallback that retains the noise coordinates when the first graph is disconnected.",
+    "Increasing point index resolves distance ties. Lexicographic edge order aligns each pair with its distance. Both conventions are documented in the specification."
+  ],
+  "notes": "The feasible assignments agree in both directions. Factoring any feasible K gives a centered embedding that preserves every required distance. Conversely, the Gram matrix of any such embedding satisfies the PSD declaration and every emitted equality. Rotating or reflecting the embedding preserves K.",
+  "source_alignment": "The retrieved SDE article describes centered maximum-variance embedding with preserved neighborhood-edge distances and reports 800 Swiss roll points with three spatial and five low-variance Gaussian coordinates. The software excerpt supports squared Euclidean distances, local angle preservation, and disabled slack by default. The benchmark README identifies swissroll as an sde.m instance. The reference values k=4, 3379 edges, and agreement to 1e-13 come from the user’s reconstruction and apply to that reference cloud.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Solver timing, SDPA roundtrip, and numerical residuals were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Maximum variance unfolding finds a centered positive semidefinite Gram matrix of maximum trace while preserving every squared distance within each clique formed by a point and its k nearest neighbors.",
+    "checks": [
+      {
+        "requirement": "Generate the Swiss roll with three spatial coordinates and five low-variance Gaussian coordinates.",
+        "executable_code": "L0032–L0033 and L0108–L0114 form (t cos t, h, t sin t) with t in [3π/2, 9π/2] and h in [0, 22], append five Box–Muller draws scaled by 0.01 (L0026–L0029), and subtract each coordinate's sample mean (L0036–L0038). If the first graph is disconnected, L0078–L0101 and L0115–L0118 replace the spatial samples with a grid on the same roll, retain the five noise coordinates, recenter, and recompute the graph. The eight-coordinate structure follows the supplied definition. The noise scale, uniform sampling, and fallback grid are synthetic choices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Build the complete union of the local cliques and compute each edge's squared Euclidean distance.",
+        "executable_code": "For every point i, L0044–L0049 sum squared differences across all coordinates to every point, set the self-distance to infinity, and take the first k indices in stable increasing-distance order. L0050–L0052 enumerate every two-element combination of the sorted k+1 indices and use sets to store each pair once with its smaller index first. L0053–L0056 sum squared coordinate differences for those exact endpoints in the emitted order.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use an order-N positive semidefinite Gram matrix and center the embedding.",
+        "executable_code": "L0124 and L0136 declare one order-N semidefinite matrix block K. L0128–L0130 visit every upper-triangular entry, weight each diagonal entry once and each off-diagonal entry twice, and set both bounds to zero. By symmetry this sum is 1ᵀK1. For K = YYᵀ it equals the squared norm of the sum of the embedded point vectors, so the equality holds exactly when their centroid is zero.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve the distance of every edge, including pairs between two neighbors of the same center.",
+        "executable_code": "L0125–L0127 recompute the clique union and its distances from the returned coordinates and verify both stored lists. L0131–L0134 visit every recomputed pair (i,j) and set both bounds on K[i,i] + K[j,j] − 2K[i,j] to its corresponding squared distance. For a Gram matrix, that expression is the squared distance between embedded points i and j.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize trace(K) with exactly the hard-distance formulation.",
+        "executable_code": "L0135–L0137 maximize the sum of K[i,i] over all N indices with unit coefficients and zero constant. This is the sum of squared norms of the centered embedded points. L0128–L0137 return only the centering and edge equalities, with no scalar variables, slack penalties, rank cap, derived bounds, or binary products. The generated edge distances enter as equality bounds, so a positive edge distance rules out the zero matrix.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

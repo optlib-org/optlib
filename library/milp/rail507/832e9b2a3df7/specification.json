@@ -1,0 +1,131 @@
+{
+  "ready": true,
+  "family": "railway_crew_duty_set_covering",
+  "title": "Minimum-cost railway crew scheduling over a supplied duty pool",
+  "formulation_summary": "Let K be the scheduled tasks, J the supplied feasible duties, and T_j the ordered task list of duty j. Select duties of minimum total cost so that every task is covered. Duty legality is established when constructing J. The master MILP has one binary per duty, one row per task, and sum_j |T_j| nonzeros. Its only coupling between duties is task coverage.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "j"
+      ],
+      "type": "binary",
+      "description": "For j in J, x_j is 1 exactly when duty j is selected and 0 otherwise."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{j in J} column_costs[j] * x_j"
+  },
+  "constraints": [
+    {
+      "name": "cover",
+      "indices": [
+        "k"
+      ],
+      "expression": "sum_{j in J : k in T_j} x_j >= 1 for every k in K",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "stations": "List indexed by station ID. Each record gives class (large or small) and grid coordinates x,y in travel-minute distance units.",
+    "tracks": "List of undirected infrastructure segments, each represented by its two station IDs in physical track order after inserting intermediate stops.",
+    "crew_bases": "List of distinct eligible station IDs.",
+    "services": "List of hourly service patterns. Each record gives the ordered station IDs, departure phase in minutes past the hour in both directions, and running time in minutes including intermediate stops.",
+    "tasks": "List indexed by task ID. Each record gives origin, destination, departure, arrival, rolling_stock_unit and service ID. Times are minutes after midnight.",
+    "connections": "List indexed by directed connection ID. Tagged records identify source(base,task), transfer(previous_task,next_task), or sink(task,base).",
+    "break_arcs": "Sparse records keyed by the string form of an eligible transfer connection ID. Each gives break start and end in minutes after midnight.",
+    "max_duty_minutes": "Maximum elapsed minutes from first departure to last arrival.",
+    "meal_break_minutes": "Required uninterrupted meal-break duration in minutes.",
+    "max_without_break_minutes": "Maximum elapsed minutes on either side of the same qualifying break.",
+    "duties": "List indexed by duty ID. Each record gives the base station ID and ordered task IDs.",
+    "column_costs": "Selection cost in objective units, indexed by duty ID.",
+    "column_task_counts": "Number of distinct scheduled tasks, indexed by duty ID.",
+    "num_stations": "Number of station records, including intermediate stops.",
+    "num_tasks": "Number of scheduled tasks and coverage rows.",
+    "num_duties": "Number of distinct supplied duties and selection variables.",
+    "feasibility_witness": "Flat map from every x_j variable name to its planted binary value.",
+    "solution_fields": {
+      "selected_duties": "The sole solution field. Binary list in duty ID order. Decode x_j to entry j and encode entry j directly as x_j."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "corridors",
+      "type": "integer",
+      "default": 4,
+      "minimum": 1,
+      "maximum": 32,
+      "role": "size",
+      "description": "Number of operated interstation corridors. Each adds a large station to the initial station and 128 scheduled tasks."
+    },
+    {
+      "name": "duties_per_task",
+      "type": "integer",
+      "default": 48,
+      "minimum": 2,
+      "maximum": 60,
+      "role": "difficulty",
+      "description": "Distinct four-task alternatives sampled per anchor task before global deduplication. Also sets the number of wider-network path draws per anchor. Increasing it expands scheduling choice."
+    }
+  ],
+  "data_recipe": [
+    "1. Generate corridors + 1 large stations on the 500 by 500 integer grid. Draw the first uniformly and each subsequent one uniformly from unoccupied cells 10–50 travel-minute units from at least one prior large station. Direct conditional sampling implements the supplied placement rule.",
+    "2. Construct a Euclidean minimum spanning tree and operate its corridors. Add noncrossing infrastructure shortcuts in order of greatest current total pairwise travel-time savings, recomputing distances after each addition. Resolve ties by station ID and exclude shortcuts passing through another large station.",
+    "3. Target one small station per operated corridor in aggregate, a synthetic size choice. Project grid coordinates onto their nearest original track, breaking distance ties by track endpoints in station-ID order. Sample uniformly among coordinates whose projection is 5–15 units from the nearest existing station, preserving projection multiplicities. Update separations after each placement and stop at the target or exhaustion. Eligibility depends on separation regardless of how many stops already lie on the track.",
+    "4. Designate a highest-degree large station in the full infrastructure as the single depot, breaking ties by lowest station ID. Retain this depot for the initial task postprocessing. Open all large stations as bases only after that postprocessing.",
+    "5. Create four synthetic paired hourly stopping services per operated tree corridor. Draw one departure phase uniformly in each successive quarter-hour and use the same phase in both directions. Running time is the ceiling of the physical length plus one minute per intermediate stop. A tree corridor is at most 50 units long, and 5-unit separation permits at most nine interior stops on such a corridor.",
+    "6. Expand each paired service into both directions in the 16 hourly slots beginning at 06:00 through 21:00. Assign stock greedily within the service, starting with one unit at each endpoint, reusing the earliest available unit with five minutes of turnaround, and adding stock when a departure requires it. Each trip supplies one raw task between its consecutive large stations. Each corridor supplies 128 raw tasks before pruning.",
+    "7. Construct the single-depot task network. Depot endpoints require a matching task origin or destination. Include every same-station transfer with gap from 0 to 120 minutes, requiring at least 10 minutes when stock changes.",
+    "8. Mark every transfer of at least 40 minutes as meal-eligible. Use the inferred earliest meal placement, five minutes after arrival, for the uninterrupted 30-minute break. This leaves at least five minutes before departure.",
+    "9. Use 570 minutes for maximum elapsed duty time and 330 minutes for each side of the same qualifying break. Apply the 12-task column bound.",
+    "10. Determine single-depot coverability over the full transfer network. For each task and task-count budget, compute the latest reachable depot start and earliest reachable depot finish. Across a qualifying break, propagate the minimum required start for a feasible return. Apply the same calculation in reverse time so an anchor on either side of a break can be certified. Retain exactly the tasks on legal duties, then remove isolated tasks to a fixed point counting the single depot's source and sink connections. Reindex the survivors, inherit their transfers and break intervals, and create source and sink connections for every large station in the multi-depot counterpart. Plant the surviving two-hour reverse pairs from the original four-hour blocks. Complete their coverage with recovered single-depot duties for any remaining tasks.",
+    "11. For each surviving anchor, consider the 64 triples of reverse-service choices on its corridor. Extend forward for an anchor in the first eight hourly slots and backward otherwise. Each extension uses the closest trip of the chosen service giving at least 40 minutes of transfer. Sample duties_per_task distinct surviving four-task alternatives uniformly when available, or use all surviving alternatives when fewer exist.",
+    "12. Make duties_per_task additional bidirectional path draws per surviving anchor on the counterpart transfer network. Bound each path by 12 tasks and 570 minutes. Sample among its legal same-base subpaths that contain the anchor and a qualifying break. A draw with no such subpath adds no duty. Deduplicate all duties by their chronological task IDs, which also determine the base.",
+    "13. Derive each column's task count from its distinct task IDs. Use the supplied Italian rail-family cost classes of 1 and 2 objective units.",
+    "14. Apply the inferred productivity discount to duties of at least four tasks. Rank them by increasing non-driving minutes per task, breaking ties by duty ID. Give cost 1 to the first round(num_duties × 3593 / 63009) eligible duties, up to the eligible count, and cost 2 to the others. Record one binary witness value per column, selecting the planted cover."
+  ],
+  "boundary_conditions": [
+    "Each duty begins and ends at its recorded base. At every internal task boundary the arrival station equals the next departure station and the transfer must exist.",
+    "For first departure s and last arrival e, require e−s <= 570. At least one used break arc with interval [b,b+30] must satisfy b−s <= 330 and e−(b+30) <= 330.",
+    "Station continuity conserves the crew along each duty. Rolling-stock movements are fixed timetable data. Coverage may exceed one. There is no interday crew inventory or terminal-state variable."
+  ],
+  "assumptions": {
+    "source_supported": "The paper supplies the coverage master, depot closure, connection rules and experimental labour limits. OR-Library documents the Italian rail column costs, task cap and original pool dimensions.",
+    "user_specified": "Optimize over the supplied candidate duties using their supplied costs. Synthetic instances and documented inferred details are permitted.",
+    "synthetic_data": "Coordinates, stopping services, timetable phases, rolling-stock assignments and candidate duties are generated. The corridor timetable is a constructive substitute for the paper's upstream demand, line-planning and periodic-timetabling optimizations.",
+    "inferred_model": "Earliest meal placement and the productivity ranking determine synthetic break intervals and the allocation of the two Italian cost classes. The paper's separate experimental tariff uses elapsed seconds plus an eight-hour activation charge."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/2606.10081",
+    "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/scpinfo.html",
+    "https://miplib.zib.de/instance_details_rail507.html"
+  ],
+  "limitations": [
+    "The retrieved evidence identifies the Italian pool dimensions but does not establish its underlying timetable or the operational rule assigning each individual cost.",
+    "The default gives 512 coverage rows. The four-task sampler alone yields at least 12,288 distinct columns and 49,152 nonzeros because a sampled path can be anchored only at its two endpoints. Exact pool size depends on the seed. The witness certifies feasibility by construction. SCIP incumbent timing has not been measured.",
+    "The MIPLIB encoding includes ten continuous variables. The specified application master follows the supplied-duty problem definition and the OR-Library column format."
+  ],
+  "amendments": [
+    {
+      "attempt": 1,
+      "reason": "generation_rule",
+      "data_recipe": [
+        "1. Generate corridors + 1 large stations on the 500 by 500 integer grid. Draw the first uniformly and each subsequent one uniformly from unoccupied cells 10–50 travel-minute units from at least one prior large station. Direct conditional sampling implements the supplied placement rule.",
+        "2. Construct a Euclidean minimum spanning tree and operate its corridors. Add noncrossing infrastructure shortcuts in order of greatest current total pairwise travel-time savings, recomputing distances after each addition. Resolve ties by station ID and exclude shortcuts passing through another large station.",
+        "3. Target one small station per operated corridor in aggregate, a synthetic size choice. Project grid coordinates onto their nearest original track, breaking distance ties by track endpoints in station-ID order. Sample uniformly among coordinates whose projection is 5–15 units from the nearest existing station, preserving projection multiplicities. Update separations after each placement and stop at the target or exhaustion. Eligibility depends on separation regardless of how many stops already lie on the track.",
+        "4. Designate a highest-degree large station in the full infrastructure as the single depot, breaking ties by lowest station ID. Retain this depot for the initial task postprocessing. Open all large stations as bases only after that postprocessing.",
+        "5. Create four synthetic paired hourly stopping services per operated tree corridor. Draw one departure phase uniformly in each successive quarter-hour and use the same phase in both directions. Running time is the ceiling of the physical length plus one minute per intermediate stop. A tree corridor is at most 50 units long, and 5-unit separation permits at most nine interior stops on such a corridor.",
+        "6. Expand each paired service into both directions in the 16 hourly slots beginning at 06:00 through 21:00. Assign stock greedily within the service, starting with one unit at each endpoint, reusing the earliest available unit with five minutes of turnaround, and adding stock when a departure requires it. Each trip supplies one raw task between its consecutive large stations. Each corridor supplies 128 raw tasks before pruning.",
+        "7. Construct the single-depot task network. Depot endpoints require a matching task origin or destination. Include every same-station transfer with gap from 0 to 120 minutes, requiring at least 10 minutes when stock changes.",
+        "8. Mark every transfer of at least 40 minutes as meal-eligible. Use the inferred earliest meal placement, five minutes after arrival, for the uninterrupted 30-minute break. This leaves at least five minutes before departure.",
+        "9. Use 570 minutes for maximum elapsed duty time and 330 minutes for each side of the same qualifying break. Apply the 12-task column bound.",
+        "10. Determine single-depot coverability over the full transfer network. For each task and task-count budget, compute the latest reachable depot start and earliest reachable depot finish. Across a qualifying break, propagate the minimum required start for a feasible return. Apply the same calculation in reverse time so an anchor on either side of a break can be certified. Retain exactly the tasks on legal duties, then remove isolated tasks to a fixed point counting the single depot's source and sink connections. Reindex the survivors, inherit their transfers and break intervals, and create source and sink connections for every large station in the multi-depot counterpart. Plant the surviving two-hour reverse pairs from the original four-hour blocks. Complete their coverage with recovered single-depot duties for any remaining tasks.",
+        "11. For each surviving anchor, consider the 64 triples of reverse-service choices on its corridor. Extend forward for an anchor in the first eight hourly slots and backward otherwise. Each extension uses the closest trip of the chosen service giving at least 40 minutes of transfer. Sample duties_per_task distinct surviving four-task alternatives uniformly when available, or use all surviving alternatives when fewer exist.",
+        "12. Make duties_per_task additional bidirectional path draws per surviving anchor on the counterpart transfer network. Bound each path by 12 tasks and 570 minutes. Sample among its legal same-base subpaths that contain the anchor and a qualifying break. A draw with no such subpath adds no duty. Deduplicate all duties by their chronological task IDs, which also determine the base.",
+        "13. Derive each column's task count from its distinct task IDs. Use the supplied Italian rail-family cost classes of 1 and 2 objective units.",
+        "14. Apply the inferred productivity discount to duties of at least four tasks. Rank them by increasing non-driving minutes per task, breaking ties by duty ID. Give cost 1 to the first round(num_duties × 3593 / 63009) eligible duties, up to the eligible count, and cost 2 to the others. Record one binary witness value per column, selecting the planted cover."
+      ]
+    }
+  ]
+}

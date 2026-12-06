@@ -1,0 +1,149 @@
+{
+  "generator_sha256": "acfe1fe1b685e583ee3326b9e4d1783b7c5a28cfcffe52376753d9d56761c1c5",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T03:09:40+00:00",
+  "title": "Hydropower scheduling with storage-dependent head",
+  "summary": "Choose hourly turbine releases $x_{t}$ to maximize total electricity revenue $\\sum_{t \\in H} w_{t} x_{t} y_{t}$, where end-of-hour hydraulic head $y_{t}$ depends on reservoir storage $s_{t}$ through $y_{t}=a+k s_{t}$. Starting from initial storage $B$, inflows $I_{t}$ replenish the reservoir and releases $x_{t}$ draw it down, subject to the operating limits $\\underline{x}_{t}\\le x_{t}\\le\\bar{x}_{t}$ and $\\underline{y}_{t}\\le y_{t}\\le\\bar{y}_{t}$.",
+  "formulation_summary": "Each hour has three continuous variables for turbine release, end-of-hour storage and end-of-hour hydraulic head. Two linear equalities per hour enforce water balance across hours and relate head to storage. Maximizing the sum of hourly release times end-of-hour head times a price-dependent coefficient gives a nonconvex quadratic objective.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{t in H} w_t * x_t * y_t"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Turbine release volume during hour t, in cubic metres, bounded by min_releases[t] and max_releases[t]."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Hydraulic head at the end of hour t, in metres, bounded by min_heads[t] and max_heads[t]."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Reservoir storage at the end of hour t, in cubic metres, with explicit lower bound (min_heads[t] - h0) / k and upper bound (max_heads[t] - h0) / k."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "t"
+      ],
+      "expression": "s_t - s_{t-1} = I_t - x_t for t in H, with s_0 = initial_storage given.",
+      "optional": false
+    },
+    {
+      "name": "head",
+      "indices": [
+        "t"
+      ],
+      "expression": "y_t = h0 + k * s_t for t in H.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Generate one synthetic reservoir instance per seed. Set T = num_periods (integer from 4 to 768, default 96) and N = num_tributaries (integer from 1 to 24, default 3). The hours H = {1, ..., T} index all decisions and rows. The tributaries J = {1, ..., N} supply the flow data. 2. 2. For each j in J, independently draw its reference discharge q_j = reference_flows[j] uniformly from 2 to 8 cubic metres per second. Set V = 3600 * sum_{j in J} q_j, the reference volume entering in one hour. In every hour set min_releases[t] = 0.1 * V and max_releases[t] = 2 * V. 3. 3. Assume a constant reservoir surface area A = 16 * V / 8 square metres, so an eight-metre change in depth holds sixteen hours of reference inflow. Set h0 = head_intercept = 12 metres and k = head_slope = 1 / A. Operating storage ranges from L = 2 * A to U = 10 * A cubic metres. In every hour set min_heads[t] = h0 + k * L and max_heads[t] = h0 + k * U, giving heads from 14 to 22 metres. Draw initial_storage uniformly from L + 0.25 * (U - L) to L + 0.75 * (U - L). 4. 4. For hour t, set elapsed hours u = t - 1 and the seasonal factor m_t = 1 + 0.15 * sin(2 * pi * u / 8760). Generate each tributary\u2019s series in chronological order, starting its previous discharge ratio r at 1. Set c = 0.75 * r + 0.25 * m_t and draw discharge f_{j,t} = tributary_flows[j,t] uniformly from q_j * (c - 0.04) to q_j * (c + 0.04) cubic metres per second. Carry r = f_{j,t} / q_j into the next hour. Set the inflow volume I_t = inflows[t] = 3600 * sum_{j in J} f_{j,t}. 5. 5. Start the price calendar at Monday midnight. Set the base price level to 34 currency units per megawatt-hour. Add 30 during hours of day 7 through 9, subtract 22 during hours 11 through 15, and add 65 during hours 17 through 20, with endpoints included. Multiply the resulting level by 0.85 on Saturdays and Sundays. Draw each p_t = electricity_prices[t] uniformly from four units below to four units above its hourly level. 6. 6. Set the revenue coefficient w_t = market_values[t] = p_t * 1000 * 9.81 * 0.90 / 3.6e9, using a water density of 1000 kilograms per cubic metre, gravitational acceleration of 9.81 metres per second squared, constant turbine efficiency of 0.90 and 3.6e9 joules per megawatt-hour.",
+  "changes": [
+    "The model sets storage bounds explicitly from the head bounds. The specification described the same bounds as implied by the head equation."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{t \\in H} w_{t} x_{t} y_{t}",
+    "variables": {
+      "x": {
+        "symbol": "x_{t}",
+        "domain": "\\underline{x}_{t} \\le x_{t} \\le \\bar{x}_{t}",
+        "forall": "t \\in H"
+      },
+      "y": {
+        "symbol": "y_{t}",
+        "domain": "\\underline{y}_{t} \\le y_{t} \\le \\bar{y}_{t}",
+        "forall": "t \\in H"
+      },
+      "s": {
+        "symbol": "s_{t}",
+        "domain": "\\frac{\\underline{y}_{t} - a}{k} \\le s_{t} \\le \\frac{\\bar{y}_{t} - a}{k}",
+        "forall": "t \\in H"
+      }
+    },
+    "constraints": {
+      "balance": {
+        "rows": [
+          "s_{t} = I_{t} - x_{t} + \\begin{cases} B & t = 1 \\\\ s_{t-1} & t > 1 \\end{cases}"
+        ],
+        "forall": "t \\in H",
+        "condition": ""
+      },
+      "head": {
+        "rows": [
+          "y_{t} = a + k s_{t}"
+        ],
+        "forall": "t \\in H",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "H",
+        "meaning": "Hours from one through the number of periods",
+        "field": "num_periods"
+      },
+      {
+        "symbol": "w_{t}",
+        "meaning": "Hourly revenue per unit of release volume and head",
+        "field": "market_values"
+      },
+      {
+        "symbol": "\\underline{x}_{t}",
+        "meaning": "Minimum hourly turbine release volume",
+        "field": "min_releases"
+      },
+      {
+        "symbol": "\\bar{x}_{t}",
+        "meaning": "Maximum hourly turbine release volume",
+        "field": "max_releases"
+      },
+      {
+        "symbol": "\\underline{y}_{t}",
+        "meaning": "Minimum end-of-hour hydraulic head",
+        "field": "min_heads"
+      },
+      {
+        "symbol": "\\bar{y}_{t}",
+        "meaning": "Maximum end-of-hour hydraulic head",
+        "field": "max_heads"
+      },
+      {
+        "symbol": "a",
+        "meaning": "Hydraulic head at zero storage",
+        "field": "head_intercept"
+      },
+      {
+        "symbol": "k",
+        "meaning": "Head increase per unit of storage",
+        "field": "head_slope"
+      },
+      {
+        "symbol": "I_{t}",
+        "meaning": "Hourly reservoir inflow volume",
+        "field": "inflows"
+      },
+      {
+        "symbol": "B",
+        "meaning": "Reservoir storage before the first hour",
+        "field": "initial_storage"
+      }
+    ]
+  }
+}

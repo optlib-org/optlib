@@ -1,0 +1,76 @@
+{
+  "semantic_checks": [
+    "The feasible binary vectors are exactly the incidence vectors of stable sets. Every selected adjacent pair violates its own edge row, and every stable set satisfies every row. The empty set and every singleton are feasible.",
+    "The pair index starts at zero for (0, 1) and ends at n(n−1)/2 − 1 for (n−2, n−1). L0025, L0028 and L0036–L0046 produce exactly one cost per pair. L0059–L0062 consume those costs in the specified lexicographic order.",
+    "Every objective variable has finite bounds. Each pair coefficient c has magnitude at least one, and its two-vertex Hessian principal submatrix has zero diagonal and eigenvalues +|c| and −|c|. The quadratic objective is indefinite for every generated instance.",
+    "Initial conditions and terminal conditions are both inapplicable. The decisions have only a vertex index. The definition requires no flow balance, resource capacity, or temporal linking constraint."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Make one binary selection decision per vertex, with vertex identifiers equal to vector positions.",
+      "executable_code": "L0025: vertices = list(range(n))\nL0053:     vertices = data['vertices']\nL0054:     x = [model.addVar(name=f'x_{i}', vtype='B', lb=0, ub=1) for i in vertices]",
+      "reason": "Each vertex receives one binary variable bounded from zero to one. Its position in x is its identifier."
+    },
+    {
+      "requirement": "Select at most one endpoint of every edge.",
+      "executable_code": "L0055:     for i, j in data['edges']:\nL0056:         model.addCons(x[i] + x[j] <= 1, name=f'conflict_{i}_{j}')",
+      "reason": "Selecting both endpoints gives a left-hand side of two. Every other binary choice for those endpoints satisfies the row. Iteration over the edge list leaves nonadjacent pairs eligible for joint selection."
+    },
+    {
+      "requirement": "Minimize the signed vertex costs plus the full interaction cost of each unordered selected pair, charged once.",
+      "executable_code": "L0058:     linear = quicksum(data['linear_costs'][i] * x[i] for i in vertices)\nL0059:     quadratic = quicksum(\nL0060:         cost * x[i] * x[j]\nL0061:         for cost, (i, j) in zip(data['quadratic_costs'], combinations(vertices, 2))\nL0062:     )\nL0063:     set_nonlinear_objective(model, linear + quadratic, 'minimize')",
+      "reason": "For a two-vertex stable set {i,j}, the expression gives the two vertex costs plus exactly one pair cost. For any larger stable set, the same product test charges exactly its selected pairs. Edge products vanish on every feasible assignment."
+    },
+    {
+      "requirement": "Expose selected_vertices as the sole solution field and preserve each decision in both mapping directions.",
+      "executable_code": "L0068:     return {'selected_vertices': [int(values[f'x_{i}'] > 0.5) for i in data['vertices']]}\nL0072:     selected = solution['selected_vertices']\nL0073:     return {f'x_{i}': selected[i] for i in data['vertices']}",
+      "reason": "For each binary decision, decoding and encoding recover the same value at the same vertex index."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic instances. The specification chooses uniform fixed-count edge sampling and independent uniform integer cost magnitudes. It pools vertex and pair costs for sign flips and rounds the requested negative count to the nearest integer, with half counts rounded up.",
+    "The specification chooses 75% negative costs for its default synthetic minimization instance. The approximately 24% negative share in the native maximization instance comes from the task description."
+  ],
+  "notes": "This is a static review of the supplied executable code. The synthetic default matches the catalogued benchmark dimensions. Its edge list, coefficient values, and optimum are instance-specific.",
+  "source_alignment": "Furini and Traversi’s Hybrid LP/SDP Bounding Procedure, §2, gives binary minimization with one endpoint exclusion per edge. Section 6.1 supports the edge-count formula, cost magnitudes from 1 through 100, and sign changes. Their later preprint, §2, explains how diagonal costs fold into binary linear terms and gives 2Qij as the full unordered-pair coefficient for symmetric Q. L0060 therefore uses each stored full cost once. The retrieved QPLIB_5944 entry reports maximization, 100 binary variables, 2,475 linear rows, 4,950 quadratic terms, and zero square terms. L0063 follows the problem definition’s explicit minimization sense.",
+  "harness_checked_notes": [
+    "L0026 assigns zero to every binary variable under the name used at L0054. This witness gives zero on every edge left-hand side and zero objective cost.",
+    "The default counts implied by the code are 100 selection variables, 2,475 edge inequalities, and 4,950 pair terms. No harness execution, QPS roundtrip, or solve-time measurement was performed for this review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The quadratic stable set problem selects vertices of an undirected graph, with at most one endpoint selected per edge, to minimize the sum of selected vertex costs and the interaction cost of each unordered pair of selected vertices.",
+    "checks": [
+      {
+        "requirement": "Generate a simple random graph with the prescribed edge count.",
+        "executable_code": "L0021–L0034 create vertices 0 through n−1 and sample floor(edge_density_percent × n(n−1)/200) distinct positions from the enumeration of all pairs i < j. Each sampled position becomes one edge. At n = 100 and 50% density, this gives 2,475 edges among 4,950 possible pairs.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate signed vertex and pair costs with uniform integer magnitudes from 1 through 100.",
+        "executable_code": "L0036–L0046 draw n + n(n−1)/2 magnitudes with randint(1, 100), then negate a uniformly sampled set of distinct positions across the combined cost vector. The first n entries become vertex costs and the rest become pair costs. L0038 rounds the requested negative count to the nearest integer, with half counts rounded up.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Admit exactly the stable sets as vertex selections.",
+        "executable_code": "L0053–L0056 create one binary x[i] per vertex and impose x[i] + x[j] <= 1 for every generated edge. The endpoint assignments (0,0), (1,0), and (0,1) satisfy the row, while (1,1) violates it. Every stable set therefore satisfies every row, and every selection containing an edge violates that edge's row.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the signed vertex costs plus each selected pair's full interaction cost exactly once.",
+        "executable_code": "L0058 charges linear_costs[i] when x[i] = 1 and zero when x[i] = 0. L0059–L0062 pair the n(n−1)/2 generated coefficients with the equally long lexicographic enumeration of vertex pairs. For each pair, cost * x[i] * x[j] contributes zero for (0,0), (1,0), and (0,1), and the full signed cost for (1,1). Edge rows exclude that last case on edges. L0063 passes the sum to set_nonlinear_objective with sense 'minimize', as the problem definition requires.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve data-dependent optimization and the vertex-ordered solution vector.",
+        "executable_code": "L0026 and L0047 return an all-zero witness. L0053–L0063 leave each vertex selectable. The empty set has cost zero, and every singleton is feasible with its nonzero generated vertex cost, so the objective varies over feasible selections. A negative vertex cost makes its singleton strictly better than the witness. L0067–L0073 read and reconstruct binary selections in vertex order.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

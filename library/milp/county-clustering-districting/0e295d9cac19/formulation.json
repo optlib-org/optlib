@@ -1,0 +1,241 @@
+{
+  "generator_sha256": "0e295d9cac197030511423adb54d5ed737310ce9345a8ccaed510a0f3e10886a",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-03T19:29:32+00:00",
+  "title": "Maximum county clustering for political districting",
+  "summary": "Assign each county $i \\in C$ to exactly one cluster using $x_{i,j}$ to maximize the number of connected clusters, $\\sum_{j \\in C} x_{j,j}$. Allocate the $k$ districts among the clusters so that each selected cluster rooted at $j$ receives a positive integer number of districts $y_{j}$ and has a total population between $L y_{j}$ and $U y_{j}$.",
+  "formulation_summary": "The mixed integer model represents each cluster by its earliest county in the county order and maximizes the number of selected representatives. Binary assignments partition the counties, and integer district allocations scale the lower and upper population limits for each cluster. A separate flow for each candidate representative enforces contiguity. Only assigned counties can send that flow, and each assigned county other than the representative must receive one net unit.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{j in C} x[j,j]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "Defined for i and j in C with j <= i. A value of one assigns county i to the cluster rooted at j. A diagonal value of one selects county j as a root."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "j"
+      ],
+      "type": "integer",
+      "description": "Number of districts allocated to the cluster rooted at j, for j in C. Its bounds are 0 and k inclusive."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "u",
+        "v",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Flow from county u to county v for root j, defined for j in C and (u,v) in A[j]. Its bounds are 0 and M[j] inclusive."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "assign",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{j in C, j <= i} x[i,j] = 1 for each i in C",
+      "optional": false
+    },
+    {
+      "name": "districts",
+      "indices": [],
+      "expression": "sum_{j in C} y[j] = k",
+      "optional": false
+    },
+    {
+      "name": "membership",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "x[i,j] <= x[j,j] for each i,j in C with i > j",
+      "optional": false
+    },
+    {
+      "name": "minimum",
+      "indices": [
+        "j"
+      ],
+      "expression": "y[j] >= x[j,j] for each j in C",
+      "optional": false
+    },
+    {
+      "name": "activation",
+      "indices": [
+        "j"
+      ],
+      "expression": "y[j] <= k * x[j,j] for each j in C",
+      "optional": false
+    },
+    {
+      "name": "lowerpop",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_{i in C, i >= j} p[i] * x[i,j] >= L * y[j] for each j in C",
+      "optional": false
+    },
+    {
+      "name": "upperpop",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_{i in C, i >= j} p[i] * x[i,j] <= U * y[j] for each j in C",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "sum_{u with (u,i) in A[j]} f[u,i,j] - sum_{v with (i,v) in A[j]} f[i,v,j] = x[i,j] for each i,j in C with i > j. When i has no incident arc in A[j], the row is x[i,j] = 0.",
+      "optional": false
+    },
+    {
+      "name": "dispatch",
+      "indices": [
+        "u",
+        "j"
+      ],
+      "expression": "sum_{v with (u,v) in A[j]} f[u,v,j] <= M[j] * x[u,j] for each j in C and each u with an outgoing arc in A[j]",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set n = county_count, an integer from 2 through 254 with default 30. The ordered county set is C = {0, ..., n-1}. The seed controls the random draws for synthetic geography and population. 2. 2. Use case_id to select a reference case, its district count k, and a reference population pair (a,b). Case 0, the default, is Oregon congressional with k = 6 and (702679, 709740). Case 1 is Oregon State House with k = 60 and (67090, 74151). Case 2 is Texas State House with k = 150 and (184589, 204018). Set the synthetic statewide population P = floor((k * (a + b) + 1) / 2), the district count times the reference midpoint rounded to the nearest person with halves rounded up. 3. 3. Lay out 16 * n unit-square tracts in row-major order with width ceil(sqrt(16 * n)) and a possibly shorter last row. Draw n distinct seed tracts uniformly without replacement, giving them county identifiers in draw order. Grow all counties by breadth-first expansion across shared sides. Each tract belongs to its nearest seed by side-adjacent path length, with ties going to the earlier seed. 4. 4. Create one undirected county edge for each pair of distinct owners whose tracts share a side. Store each pair in increasing identifier order and sort the edge list. For each candidate root j, A[j] contains both directions of every edge whose endpoints are both at least j. Set its flow capacity M[j] = n - 1 - j. 5. 5. Draw ceil(n / 30) distinct urban center tracts uniformly without replacement from the full grid of occupied tracts. Independently draw an integer rural weight uniformly from 1 through 4 for each tract. Its total weight is its rural weight plus 100 / (1 + d\u00b2)\u00b2 for each urban center, where d\u00b2 is the squared Euclidean distance between their grid coordinates. 6. 6. Give each tract a population quota equal to P times its share of total tract weight. Compute the shares with exact integer scaling, assign the floor of each quota, and distribute the remaining persons one per tract in decreasing order of fractional remainder. Break ties by earlier row-major position. Sum the resulting tract populations within each county i to obtain p[i]. 7. 7. Set b = deviation_bp, an integer from 50 through 500 with default 50, measured in basis points on each side of the ideal district population. The percentage bounds are L = ceil((10000 - b) * P / (10000 * k)) and U = floor((10000 + b) * P / (10000 * k)). When case_id is 0 and one_person is true, use L = floor(P / k) and U = ceil(P / k). The default for one_person is false, and both State House cases always use the percentage bounds.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{j \\in C} x_{j,j}",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,j}",
+        "domain": "x_{i,j} \\in \\{0,1\\}",
+        "forall": "i,j \\in C \\text{ with } j \\le i"
+      },
+      "y": {
+        "symbol": "y_{j}",
+        "domain": "y_{j} \\in \\{0,\\ldots,k\\}",
+        "forall": "j \\in C"
+      },
+      "f": {
+        "symbol": "f_{u,v,j}",
+        "domain": "0 \\le f_{u,v,j} \\le M_{j}",
+        "forall": "j \\in C,\\ (u,v) \\in A_{j}"
+      }
+    },
+    "constraints": {
+      "assign": {
+        "rows": [
+          "\\sum_{\\substack{j \\in C \\\\ j \\le i}} x_{i,j} = 1"
+        ],
+        "forall": "i \\in C",
+        "condition": ""
+      },
+      "districts": {
+        "rows": [
+          "\\sum_{j \\in C} y_{j} = k"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "membership": {
+        "rows": [
+          "x_{i,j} \\le x_{j,j}"
+        ],
+        "forall": "i,j \\in C \\text{ with } i > j",
+        "condition": ""
+      },
+      "minimum": {
+        "rows": [
+          "y_{j} \\ge x_{j,j}"
+        ],
+        "forall": "j \\in C",
+        "condition": ""
+      },
+      "activation": {
+        "rows": [
+          "y_{j} \\le k x_{j,j}"
+        ],
+        "forall": "j \\in C",
+        "condition": ""
+      },
+      "lowerpop": {
+        "rows": [
+          "\\sum_{\\substack{i \\in C \\\\ i \\ge j}} p_{i} x_{i,j} \\ge L y_{j}"
+        ],
+        "forall": "j \\in C",
+        "condition": ""
+      },
+      "upperpop": {
+        "rows": [
+          "\\sum_{\\substack{i \\in C \\\\ i \\ge j}} p_{i} x_{i,j} \\le U y_{j}"
+        ],
+        "forall": "j \\in C",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "\\sum_{\\substack{u \\in C \\\\ (u,i) \\in A_{j}}} f_{u,i,j} - \\sum_{\\substack{v \\in C \\\\ (i,v) \\in A_{j}}} f_{i,v,j} = x_{i,j}"
+        ],
+        "forall": "i,j \\in C \\text{ with } i > j",
+        "condition": ""
+      },
+      "dispatch": {
+        "rows": [
+          "\\sum_{\\substack{v \\in C \\\\ (u,v) \\in A_{j}}} f_{u,v,j} \\le M_{j} x_{u,j}"
+        ],
+        "forall": "j,u \\in C \\text{ with } (u,v) \\in A_{j} \\text{ for some } v \\in C",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "C",
+        "meaning": "Ordered set of counties",
+        "field": "counties"
+      },
+      {
+        "symbol": "k",
+        "meaning": "Total number of districts",
+        "field": "district_count"
+      },
+      {
+        "symbol": "M_{j}",
+        "meaning": "Flow capacity equal to the number of counties ordered after county j",
+        "field": ""
+      },
+      {
+        "symbol": "A_{j}",
+        "meaning": "Both directions of each county edge whose endpoints are each indexed at least j",
+        "field": ""
+      },
+      {
+        "symbol": "p_{i}",
+        "meaning": "Population of county i",
+        "field": "county_populations"
+      },
+      {
+        "symbol": "L",
+        "meaning": "Minimum population per district",
+        "field": "min_district_population"
+      },
+      {
+        "symbol": "U",
+        "meaning": "Maximum population per district",
+        "field": "max_district_population"
+      }
+    ]
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "semantic_checks": [
+    "Every feasible model point selects exactly p open facilities. Conversely, every set of p facilities has a unique feasible extension to the continuous prefix variables.",
+    "For every feasible opening set, the objective equals the sum of the cheapest open-facility costs over all clients, including the column-minimum constants. Each client contributes one unit of demand, and any number of clients can use the same facility.",
+    "The model is a bounded MILP. All variables have explicit bounds of zero and one. The prefix constraints are linear, and each objective coefficient is a difference of input costs. The generator's rank jumps are service costs and impose no big-M feasibility bound."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Exactly p facilities open, with binary value one denoting closure.",
+      "executable_code": "L0192: h = n - data['p']\nL0195: y = [model.addVar(name=f'y_{i}', vtype='B', lb=0, ub=1) for i in range(n)]\nL0196: model.addCons(pyscipopt.quicksum(y) == h, name='cardinality')",
+      "reason": "Exactly n-p entries equal one, leaving exactly p zero entries for open facilities."
+    },
+    {
+      "requirement": "Rank facilities within each client column. Initialize the empty prefix to one and the singleton prefix to the first site's closure value.",
+      "executable_code": "L0187: return sorted(range(len(costs)), key=lambda i: (costs[i][j], i))\nL0198: for j in range(n):\nL0199: order = _client_order(costs, j)\nL0200: objective.append(costs[order[0]][j])\nL0201: prefix = y[order[0]]",
+      "reason": "Sorting uses facility rows at fixed client j and breaks cost ties by facility index. Adding the minimum once implements its empty-prefix multiplier of one. The singleton uses the binary variable directly."
+    },
+    {
+      "requirement": "For every rank from 2 through h inclusive, enforce that the prefix is closed exactly when both the preceding prefix and the current site are closed.",
+      "executable_code": "L0202: for k in range(1, h + 1):\nL0203: i = order[k - 1]\nL0204: if k >= 2:\nL0205: z = model.addVar(name=f'z_{j}_{k}', vtype='C', lb=0, ub=1)\nL0206: model.addCons(prefix + y[i] - z <= 1, name=f'closure_{j}_{k}')\nL0207: model.addCons(z <= prefix, name=f'prefix_{j}_{k}')\nL0208: model.addCons(z <= y[i], name=f'site_{j}_{k}')\nL0209: prefix = z",
+      "reason": "Either input at zero forces z to zero by an upper link and its lower bound. Two inputs at one force z to one by the closure row and its upper bound. Induction from the singleton determines every retained prefix, including rank h, even for a zero objective coefficient."
+    },
+    {
+      "requirement": "Minimize the cost of serving every client from its cheapest open facility, retaining the final possible cost increment.",
+      "executable_code": "L0200: objective.append(costs[order[0]][j])\nL0202: for k in range(1, h + 1):\nL0210: objective.append((costs[order[k]][j] - costs[i][j]) * prefix)\nL0211: model.setObjective(pyscipopt.quicksum(objective), 'minimize')",
+      "reason": "If the first open facility is at one-based rank r, exactly the prefixes of lengths 1 through r-1 contribute increments. The sum telescopes to the cost at rank r. Cardinality forces r ≤ h+1. When r=h+1, the k=h iteration includes the increment to that rank. Every longer prefix contains an open site and has product zero. There is no temporal initial or terminal state."
+    },
+    {
+      "requirement": "Represent the solution by the open_facilities vector and recover the same model values when encoding it.",
+      "executable_code": "L0216: return {'open_facilities': [1 - round(values[f'y_{i}']) for i in range(data['matrix_order'])]}\nL0222: closed = [1 - int(value) for value in solution['open_facilities']]\nL0223: values = {f'y_{i}': closed[i] for i in range(n)}\nL0225: order = _client_order(data['service_costs'], j)\nL0226: prefix = closed[order[0]]\nL0227: for k in range(2, h + 1):\nL0228: prefix = prefix * closed[order[k - 1]]\nL0229: values[f'z_{j}_{k}'] = prefix",
+      "reason": "The mappings complement each binary decision in facility order. The encoder reconstructs every auxiliary with the same column ordering, rank limits and product enforced by the model."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task specifies square service-cost matrices and open_facilities as the sole solution field. The paper supplies the unit-demand, uncapacitated p-median definition.",
+    "The minimum generated budget of two, seeded rankings and cost adjustments are documented synthetic choices. The model itself takes p directly from the input data.",
+    "The two upper linking rows are the specification's documented strengthening of the paper's embedded lower link. They make prefix values exact at every feasible model point."
+  ],
+  "notes": "The boundary budgets also satisfy the formulation. At p=n, cardinality forces every site open and the empty increment loop leaves the sum of column minima. At p=1, the loop reaches k=n-1, so it can charge the last-ranked site when that site is the sole opening. Equal adjacent costs give a zero increment without changing the decoded service cost.",
+  "source_alignment": "Goldengorin and Krushinsky's equations (3)–(4) define the objective and opening cardinality. Equations (6)–(10), Section 4.1 and equation (20) support the ordered differences, closure convention, degree truncation and recursive lower link. The submitter identifies the square-matrix benchmark and its resistance to size reduction. The paper reports unit differences for its timing comparison. The specification separately documents the synthetic cost adjustments used here. The published MIPLIB row count and objective describe the reference instance.",
+  "harness_checked_notes": [
+    "L0178–L0179 encode one closure value per facility for the planted opening. L0191–L0211 build the model from matrix_order, p and service_costs independently of that witness.",
+    "The review used the supplied executable lines. Solver timing, incumbent discovery and MPS roundtrip were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The square-cost p-median problem opens exactly p facilities and minimizes the sum of the costs of serving each client's unit demand from its cheapest open facility, with unlimited capacity at each facility.",
+    "checks": [
+      {
+        "requirement": "Generate a square matrix of finite nonnegative service costs and a valid opening count.",
+        "executable_code": "L0172–L0183 compute p as max(2, ceil(n × open_percent / 100)), which lies between 2 and n−1 throughout the declared parameter ranges. L0093–L0110 fill every column at every facility using a permutation of the sites, positive rank slopes, nonnegative cumulative increments and a nonnegative adjustment. In the fallback, L0121–L0144 concatenate the h sites outside each designated opening set with the p sites inside it, filling all n ranks once. L0162–L0166 add a nonnegative amount to every entry above the cheapest rank. Both branches return finite integer costs with strictly increasing costs within each ranked column.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Select costs that resist equal-cost elimination, merging of identical nonconstant monomials and client aggregation, as described in Sections 4.1–4.2 of the supplied paper.",
+        "executable_code": "In the cyclic branch, L0023–L0039, L0048–L0052 and L0078–L0092 ensure that every proper prefix of the facility order has n distinct cyclic translates. The prefix of length h is covered separately because its complement is a translate of the opening set tested at L0078. In the fallback, L0113–L0144 give distinct prefixes through length h: the columns omitting one member of the left ring have distinct cyclic intervals, and each remaining column starts with its own facility outside that ring. Reading from the expensive end gives the corresponding property for suffixes of length at most p. Thus equal-length proper prefixes differ across clients in both branches. Strict cost increases give each prefix a positive coefficient. In particular, the n distinct singleton prefixes survive p-truncation and require n inclusion chains, so the paper's column aggregation cannot remove a client.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Keep surviving closure terms attainable at optimal solutions so the submitter's preprocessing cannot fix them to zero.",
+        "executable_code": "L0056–L0079 score weighted client coverage over all p-sets containing site zero. Rotation preserves the score, and the count and period tests select a single maximizing orbit. L0099–L0109 scale each coverage-score increment by peak+1 and equalize the remaining cost of those translates to peak. Every other set loses at least peak+1 on coverage. In the fallback, L0147–L0166 equalize the cost of the base and its listed swaps: each facility is cheapest in exactly one column, so the final adjustment adds a common constant minus the sum of shifts on open facilities. For an unlisted set, let q count removed base sites other than a plus added outside sites other than b. Then q ≥ 2. Relative to the base, the jump contribution after adjustment is (q−1) × jump, while the rank contributions can offset it by at most (q+2)n², since each unadjusted sum of ranks is at most n². L0131 makes the difference strictly positive. In both branches, the p most expensive facilities of each column form one of the minimizing sets. Opening that set closes every prefix through length h for that client.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent every choice of exactly p facilities and serve every client without a facility capacity limit.",
+        "executable_code": "L0191–L0196 create one binary y per facility and require their sum to be n−p. L0215–L0216 decode facility i as open exactly when y[i] is zero. Thus every p-element opening set satisfies the cardinality row. L0198–L0210 process all n clients independently against the same opening set, allowing the same open facility to serve any number of clients.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Force each auxiliary variable to equal the product of the closure indicators in its prefix.",
+        "executable_code": "L0201–L0209 start with the first closure bit. For each extension, writing u for the previous prefix and v for the next bit, the rows impose z ≥ u+v−1, z ≤ u and z ≤ v, with 0 ≤ z ≤ 1. Inputs (1,1) force z=1. Inputs (0,1), (1,0) and (0,0) each force z=0. Induction therefore fixes every continuous auxiliary to its required binary value for every feasible opening set. L0223–L0229 reconstruct these same products.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the sum of the cheapest open-facility costs for all clients, as in equation (3).",
+        "executable_code": "L0186–L0187 sort each client's facilities by cost. L0198–L0211 add the cheapest cost once, then add the increase from rank k to rank k+1 exactly when the first k facilities are all closed. If the first open facility has rank r, the increases for k=1 through r−1 telescope to its cost when added to the initial term. Exactly h facilities are closed, so r ≤ h+1 and the loop through k=h includes every increase that can contribute. The model minimizes the sum of these values over all clients. Both generators have opening sets outside their minimizing families with strictly higher cost, and L0176–L0177 randomize facility labels.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,114 @@
+{
+  "approved": true,
+  "primary_review": {
+    "semantic_checks": [
+      "Variables x[p][r] are binary per data rows; y[r] are binary per MODEL specification.",
+      "Assignment constraint enforces exactly one roll per piece, matching specification.",
+      "Capacity constraint uses actual stock_length, not the FFD planning capacity, as required by build_model.",
+      "Objective minimizes sum of y[r], matching roll-open minimization.",
+      "Symmetry constraint y[r] >= y[r+1] is optional per specification but included; it is valid and does not change the feasible set for a first-fit-decreasing witness.",
+      "Witness is generated from the same FFD assignment and includes all binary variables x and y.",
+      "Number of rolls R is the FFD upper bound; the model cannot use more rolls than R, which is appropriate for the compact assignment formulation.",
+      "Data recipe: item lengths sampled uniformly after clamping; demands sampled uniformly after ordering low/high.",
+      "Random generator uses random.Random(seed) and does not read seed from profile.",
+      "No mutable profile or data structures; returned data uses lists and string keys in witness."
+    ],
+    "constraint_evidence": [
+      {
+        "requirement": "Each demanded piece must be assigned to exactly one roll.",
+        "executable_code": "for p in range(P):\n        terms = [x[p][r] for r in range(R)]\n        if terms:\n            model.addCons(quicksum(terms) == 1, name=f'assign_{p}')",
+        "reason": "Enforces sum_r x[p][r] == 1 for each piece p."
+      },
+      {
+        "requirement": "Capacity of each roll: sum of lengths assigned must not exceed stock_length if roll is open.",
+        "executable_code": "for r in range(R):\n        terms = [piece_lengths[p] * x[p][r] for p in range(P)]\n        if terms:\n            model.addCons(quicksum(terms) <= stock * y[r], name=f'capacity_{r}')",
+        "reason": "Uses the actual stock variable, not the FFD planning capacity, enforcing the correct cutting stock constraint."
+      },
+      {
+        "requirement": "Symmetry breaking (optional): open rolls form a prefix.",
+        "executable_code": "for r in range(R - 1):\n        model.addCons(y[r] >= y[r + 1], name=f'symmetry_{r}')",
+        "reason": "Standard symmetry constraint, does not affect feasibility of the witness."
+      },
+      {
+        "requirement": "Objective: minimize number of opened rolls.",
+        "executable_code": "model.setObjective(quicksum(y), 'minimize')",
+        "reason": "Directly minimizes sum of y variables."
+      },
+      {
+        "requirement": "Feasibility witness must satisfy all constraints under the model's stock_length.",
+        "executable_code": "witness generation: loads[r] built with ff_capacity, but witness only sets x and y to 0/1; capacity rows use actual stock which is >= ff_capacity.",
+        "reason": "Witness is feasible because every FFD roll load <= ff_capacity <= stock, and assignment satisfies exactly one roll per piece."
+      },
+      {
+        "requirement": "FFD yields num_rolls = number of opened rolls used as model roll count.",
+        "executable_code": "R = len(loads) and data['num_rolls'] = R.",
+        "reason": "Model creates x variables for p in range(P), r in range(R); uses this R."
+      }
+    ],
+    "counterexamples": [],
+    "assumptions": [
+      "Uniform integer lengths over clamped profile range are a synthetic-data assumption.",
+      "Uniform integer demands over ordered profile range are a synthetic-data assumption.",
+      "First-fit-decreasing roll assignment is used both as a feasible witness and as the roll-count upper bound.",
+      "When stock_length - roll_slack is insufficient, FFD planning capacity reverts to stock_length; witness remains feasible.",
+      "Symmetry constraints are included; they are optional but valid."
+    ],
+    "notes": "The implementation closely follows the specification. The only notable point is that the FFD planning capacity may be smaller than stock_length (to leave slack), but the model uses the actual stock_length and the witness is still feasible because FFD loads only need to be <= ff_capacity <= stock. This is safe. The data recipe does not enforce that item lengths are <= stock_length if stock_length < max_item_length, but clamping hi_len to stock handles that, and lo_len is clamped accordingly.",
+    "source_alignment": "Retrieved sources (Wikipedia, MIPLIB pages) support the one-dimensional cutting stock problem and an integer programming formulation; they do not contradict the chosen assignment formulation. The specification explicitly allows the compact assignment formulation and synthetic data.",
+    "harness_checked_notes": [
+      "Feasibility witness format and values will be checked by the harness; the witness includes x_{p}_{r} for all p,r and y_{r} for all r.",
+      "generate_data uses random.Random(seed) and does not rely on rejection sampling; it should succeed for all seed/profile combinations within ranges.",
+      "build_model contains no random sampling; all randomness is confined to generate_data."
+    ],
+    "issues": [],
+    "approved": true
+  },
+  "adversarial_review": {
+    "semantic_checks": [
+      "Objective minimizes sum of y[r] (roll-open indicators), matching the SPECIFICATION objective to minimize number of rolls used.",
+      "Assignment constraints ensure each piece p is assigned to exactly one roll: sum_r x[p,r] == 1.",
+      "Capacity constraints enforce sum_p len[p]*x[p,r] <= stock_length*y[r], linking piece assignment to roll opening and total length capacity.",
+      "Symmetry constraints y[r] >= y[r+1] break permutations of identical rolls; this is valid because rolls are indistinguishable and does not affect feasibility or optimality.",
+      "Variable domains are binary for both x[p,r] and y[r], as specified.",
+      "Number of rolls R is taken from the data['num_rolls'] generated by FFD; model does not create rolls beyond this bound, so the model searches only among R rolls, which is sufficient because the witness uses exactly R rolls and no feasible solution can use more than R rolls (since R is the FFD count, though optimal may use fewer).",
+      "FFD assignment ensures a feasible witness exists: all placements satisfy ff_capacity <= stock_length, so witness satisfies capacity constraints with y=1 for all R rolls.",
+      "The feasible witness is complete for all binary variables x and y, as required."
+    ],
+    "constraint_evidence": [
+      {
+        "requirement": "Each demanded piece p must be assigned to exactly one roll.",
+        "executable_code": "for p in range(P):\n    terms = [x[p][r] for r in range(R)]\n    if terms:\n        model.addCons(quicksum(terms) == 1, name=f'assign_{p}')",
+        "reason": "Enforces sum_r x_{p,r} = 1 for every piece p; empty sum is not added, but P>0 always because data construction ensures at least one piece if demand positive."
+      },
+      {
+        "requirement": "Total length assigned to a roll must not exceed stock length when roll is opened, and must be zero if not opened.",
+        "executable_code": "for r in range(R):\n    terms = [piece_lengths[p] * x[p][r] for p in range(P)]\n    if terms:\n        model.addCons(quicksum(terms) <= stock * y[r], name=f'capacity_{r}')",
+        "reason": "For each roll r, sum_p len[p]*x_{p,r} <= stock_length*y_r; if y=0 the sum is forced to zero, if y=1 the sum is bounded by stock_length."
+      },
+      {
+        "requirement": "Symmetry breaking: rolls are opened in nonincreasing order.",
+        "executable_code": "for r in range(R - 1):\n    model.addCons(y[r] >= y[r + 1], name=f'symmetry_{r}')",
+        "reason": "For r=0..R-2, y_r >= y_{r+1} forces all used rolls to be the first k rolls for some k, eliminating equivalent permutations."
+      }
+    ],
+    "counterexamples": [],
+    "assumptions": [
+      "Uniform integer item lengths within the clamped range are a documented synthetic-data assumption, not attested by any retrieved source.",
+      "Uniform integer demands within the profile range are a documented synthetic-data assumption.",
+      "The use of FFD and its roll_slack capacity formula is an inferred but documented construction rule from the SPECIFICATION, not from a retrieved source.",
+      "The model uses the assignment formulation with a fixed upper bound R on rolls instead of pattern enumeration, as described in the SPECIFICATION and supported by the task's allowance of inferred details."
+    ],
+    "notes": "The code follows the specification exactly: data generation respects profile ranges, clamps lengths appropriately, uses FFD with slack capacity, and constructs a complete feasibility witness. The build_model creates binary variables and linear constraints with the correct semantics. No evidence of model bugs; all indices are within bounds; no missing constraints. The use of 'num_rolls' as R means the model cannot open more rolls than the FFD bound, but this is the intended compact assignment formulation and does not exclude the optimal solution because any solution using more rolls would have a higher or equal objective (since rolls are identical and capacity is uniform, one can always consolidate; the FFD bound is an upper bound on the optimal). The symmetry constraints are valid and do not restrict the feasible set in terms of objective value. The witness satisfies all model constraints by construction, as the FFD load never exceeds ff_capacity <= stock_length. The feasibility_witness is a flat dict with exact variable names and integer values for all binaries, as required.",
+    "source_alignment": "The task and specification describe the one-dimensional cutting stock problem with a compact assignment formulation using individual pieces and rolls. The retrieved Wikipedia source provides the standard pattern-based formulation but also describes the bin packing variant with equality constraints when minimizing number of rolls; however, the SPECIFICATION explicitly prescribes the assignment formulation with binary piece-to-roll variables, which is a valid alternative. The MIPLIB sources do not contain a specific cutting stock model and are only background. The implementation aligns with the SPECIFICATION's chosen formulation and assumptions.",
+    "harness_checked_notes": [
+      "The feasibility witness includes every binary variable (x_{p}_{r} for all p,r and y_{r} for all r) with integer values 0 or 1, satisfying the requirement.",
+      "The data generated is finite JSON with lists for item_lengths and demand, and int for stock_length and num_rolls; feasibility_witness is a dict with string keys.",
+      "No runtime errors expected; all loop bounds use int(profile[...]) and data values are within declared ranges.",
+      "The model size at default parameters (10 item types, demands up to 5, roll count from FFD) is moderate and should be solvable by SCIP within limits."
+    ],
+    "issues": [],
+    "approved": true
+  },
+  "issues": [],
+  "source_alignment": "agent_reviewed"
+}

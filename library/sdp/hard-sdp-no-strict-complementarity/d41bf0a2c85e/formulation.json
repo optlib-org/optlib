@@ -1,0 +1,100 @@
+{
+  "generator_sha256": "d41bf0a2c85e3380ac98305e973e870dcbf14e69a4d123a324d3d228911631e7",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-26T20:02:33+00:00",
+  "title": "Semidefinite programming without strict complementarity",
+  "summary": "Choose a symmetric positive semidefinite matrix with entries $X_{j,k}$ to minimize its trace inner product with the cost matrix $(C_{j,k})$. Each equality $i \\in I$ fixes the trace inner product with the dense coefficient matrix $(A_{i,j,k})$ at $b_i$. In the planted optimal pair, the primal matrix and dual slack share a nullspace of dimension half the matrix order.",
+  "formulation_summary": "The model minimizes the trace inner product of a cost matrix with one symmetric positive semidefinite matrix. Each equality fixes the trace inner product with a dense symmetric coefficient matrix. The formulation uses the upper triangle and doubles off-diagonal coefficients. The first equality has target zero, and some later equalities are multiplied on both sides by a power of two.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{j in J} C[j,j] * X[j,j] + 2 * sum_{j,k in J, j < k} C[j,k] * X[j,k]"
+  },
+  "variables": [
+    {
+      "name": "X",
+      "indices": [
+        "j",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "A real symmetric positive semidefinite matrix of order n, with rows and columns indexed by J. The model references its upper-triangular entries."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "eq",
+      "indices": [
+        "i"
+      ],
+      "expression": "s[i] * (sum_{j in J} A[i,j,j] * X[j,j] + 2 * sum_{j,k in J, j < k} A[i,j,k] * X[j,k]) = s[i] * b[i] for each i in I",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Choose the largest integer r for which 4*r^2*(4*r+1) <= constraint_entry_budget. Set the matrix order n = 4*r and the equality count m = 2*r. The budget counts m*n*(n+1)/2 upper-triangular equality coefficients. Matrix indices are J = {0,...,n-1} and equality indices are I = {0,...,m-1}. The minimum, default and maximum budgets of 468, 1900000 and 16040000 give (n,m) equal to (12,6), (196,98) and (400,200), respectively. 2. 2. Use the seed for all synthetic random draws. Draw an n by n matrix with independent uniform entries on [0,1) and take its full matrix of left singular vectors. Make the largest-magnitude entry of each column positive, using the first row in a tie. Split the columns in order into P, G and D of respective widths r, 2*r and r. 3. 3. Draw two length-r vectors dx and dz independently, with each entry equal to 0.1 + 100*u for an independent uniform draw u on [0,1). Form Xstar = P*diag(dx)*P^T to construct the targets and Zstar = D*diag(dz)*D^T to construct the cost. Both matrices have rank r, and the columns of G span their common nullspace. For computed symmetric matrices, copy the upper triangle to the lower triangle. 4. 4. Let p and d be the first columns of P and D. Set A[0] = G*G^T + p*d^T + d*p^T and b[0] = 0 exactly. This choice gives the first equality an identity block on the common nullspace and couples one primal direction to one dual slack direction. 5. 5. Generate A[i] in order for i from 1 through m-1. When dual_has_interior_flag is 1 and i = 1, draw an n by n matrix M with independent uniform entries on [0,1) and set A[1] = (M*M^T + I_n)/n, where I_n is the identity matrix. This positive definite coefficient matrix guarantees a strictly feasible dual point. For every other draw, including A[1] at the default flag of 0, sample independent uniform entries on [-10000,10000) in the upper triangle and reflect them. 6. 6. For each i >= 1, pack the upper triangle of P^T*A[i]*P in row order, multiplying off-diagonal entries by sqrt(2) to preserve the Frobenius inner product. Project off the previously accepted packed directions twice. For an ordinary draw, replace A[i] if the residual norm is at most n*2^(-52)*||A[i]||_F, where ||.||_F is the Frobenius norm. To replace it, choose the first packed coordinate with the smallest sum of squared components across previous normalized directions. Project its unit vector off those directions twice, normalize it, and unpack it as a symmetric matrix H, undoing the off-diagonal weighting. Set A[i] = 10000*P*H*P^T and recompute the packed residual. Append the normalized residual for every accepted matrix, including the flag-selected positive definite matrix. 7. 7. For each i >= 1, set b[i] to the sum over j,k in J of A[i,j,k]*Xstar[j,k]. Draw m independent multipliers y[i] uniformly on [-10000,10000) and set C = Zstar + sum_{i in I} y[i]*A[i]. Accumulate the targets and cost in extended precision, then store them in double precision and mirror the cost's upper triangle. 8. 8. Build the rows from A and b. Set s[0] = 1. Let E(v) = floor(log2(v)) + 1 for v > 0 and E(0) = 0, and let B = max_{i in I}|b[i]|. For i >= 1, let h[i] be the largest absolute value among b[i], the diagonal entries of A[i], and twice its strictly upper-triangular entries. Set s[i] = 2^max(0,E(B)-E(h[i])). Apply s[i] to both sides of equality i. The objective uses C directly.",
+  "changes": [
+    "The built model scales selected equalities after the first by a power of two. The specification used the original coefficients and targets directly.",
+    "The independence test uses a size- and norm-dependent numerical tolerance, so a nearly dependent ordinary draw can also trigger the specified repair."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{j \\in J} C_{j,j} X_{j,j} + 2 \\sum_{\\substack{j,k \\in J \\\\ j < k}} C_{j,k} X_{j,k}",
+    "variables": {
+      "X": {
+        "symbol": "X_{j,k}",
+        "domain": "X \\succeq 0",
+        "forall": "j \\in J,\\ k \\in J"
+      }
+    },
+    "constraints": {
+      "eq": {
+        "rows": [
+          "s_{i} \\left(\\sum_{j \\in J} A_{i,j,j} X_{j,j} + 2 \\sum_{\\substack{j,k \\in J \\\\ j < k}} A_{i,j,k} X_{j,k}\\right) = s_{i} b_{i}"
+        ],
+        "forall": "i \\in I",
+        "condition": "The row scale is $s_{0}=1$ and $s_{i}=2^{\\max\\{0,\\beta-\\eta_{i}\\}}$ for $i\\ge 1$. Here $\\beta$ is the binary exponent of $\\max_{i\\in I}\\lvert b_{i}\\rvert$. For row $i$, $\\eta_{i}$ is the binary exponent of the largest magnitude among the right-hand side $b_{i}$, the diagonal coefficients $A_{i,j,j}$ and the doubled off-diagonal coefficients $2A_{i,j,k}$ with $j<k$. The binary exponent of a positive magnitude $v$ is $\\lfloor\\log_{2}v\\rfloor+1$, and the exponent of zero is zero."
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "J",
+        "meaning": "Zero-based row and column indices of the matrix",
+        "field": "n"
+      },
+      {
+        "symbol": "C_{j,k}",
+        "meaning": "Entry of the symmetric cost matrix",
+        "field": "cost_matrix"
+      },
+      {
+        "symbol": "s_{i}",
+        "meaning": "Row scale derived from the constraint matrices and right-hand sides",
+        "field": ""
+      },
+      {
+        "symbol": "A_{i,j,k}",
+        "meaning": "Entry of the symmetric coefficient matrix for equality i",
+        "field": "constraint_matrices"
+      },
+      {
+        "symbol": "b_{i}",
+        "meaning": "Right-hand side of equality i, with the first target equal to zero",
+        "field": "right_hand_sides"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Zero-based equality indices",
+        "field": "m"
+      },
+      {
+        "symbol": "\\beta",
+        "meaning": "Binary exponent of the largest absolute right-hand side",
+        "field": ""
+      },
+      {
+        "symbol": "\\eta_{i}",
+        "meaning": "Binary exponent of the largest magnitude among the unscaled row coefficients and right-hand side",
+        "field": ""
+      }
+    ]
+  }
+}

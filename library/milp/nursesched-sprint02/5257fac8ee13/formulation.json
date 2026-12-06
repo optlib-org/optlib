@@ -1,0 +1,441 @@
+{
+  "generator_sha256": "5257fac8ee13281eef7a8d53a0a3093d1c4753f621d63c92a1da0311b24933b0",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T03:45:17+00:00",
+  "title": "Nurse rostering with contract rules and shift requests",
+  "summary": "Choose whether nurse $n\\in N$ works shift $s\\in S$ on day $d\\in D$ using assignments $x_{n,d,s}$ over four weeks. Meet staffing demand $\\delta_{d,s}$ exactly with at most one shift per nurse per day. Minimize weighted penalties for assignment totals outside contract limits, stretches of work or rest, weekend schedules, insufficient recovery after nights, unwanted shift patterns and unmet requests $r\\in R^{\\mathrm{on}}\\cup R^{\\mathrm{off}}$.",
+  "formulation_summary": "Binary assignments enforce exact coverage and the daily shift limit. Each nurse's schedule is partitioned into alternating intervals of work and time off, so even the first and last intervals are scored at their observed lengths. Count selectors score assignment and weekend totals, while conjunction indicators identify weekend events, night recovery violations and pattern occurrences. The objective adds these contract and pattern penalties to the cost of unmet day and shift requests.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_n (sum_{b,i,j: i<=j} F(c_n,r_b,j-i+1) * run[n,b,i,j] + sum_{k=0..27+1} F(c_n,assignment,k) * count[n,0,k] + w[c_n,four] * sum_{k=0..4} max(0,k-2) * count[n,1,k] + w[c_n,consecutive] * sum_{q=0..1} T[n,q] + sum_{q=0..3} (w[c_n,complete] * (W[n,q] * B[n,q] - sum_{d in J[n,q]} A[n,d]) + w[c_n,identical] * sum_{s in S} (W[n,q] * U[n,q,s] - sum_{d in J[n,q]} x[n,d,s])) + w[c_n,recovery] * sum_{d=0..26} V[n,d] + p0 * sum_{d=0..25} P[n,d] + p1 * sum_{d in Fridays} Q[n,d]) + sum_{r in R_on} v[r] * (1-e[r]) + sum_{r in R_off} v[r] * e[r]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "n",
+        "d",
+        "s"
+      ],
+      "type": "binary",
+      "description": "One if nurse n works shift s on day d. The upper bound is zero when demand for that shift and day is zero, and one otherwise."
+    },
+    {
+      "name": "run",
+      "indices": [
+        "n",
+        "b",
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "One if the inclusive interval from i through j is a maximal free interval for nurse n when b=0, or a maximal working interval when b=1. Both types exist for every 0 <= i <= j <= 27."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "n",
+        "g"
+      ],
+      "type": "continuous",
+      "description": "Indicator in [0,1] for conjunction g of nurse n. It equals one exactly when every input literal equals one. Conjunctions are numbered from zero in construction order within each nurse."
+    },
+    {
+      "name": "count",
+      "indices": [
+        "n",
+        "h",
+        "k"
+      ],
+      "type": "binary",
+      "description": "One if nurse n has exactly k events in group h. Group 0 counts assigned days with k from 0 to 28. Group 1 counts worked contract weekends with k from 0 to 4."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "cover",
+      "indices": [
+        "d",
+        "s"
+      ],
+      "expression": "sum_n x[n,d,s] = demand[d,s]",
+      "optional": false
+    },
+    {
+      "name": "daily",
+      "indices": [
+        "n",
+        "d"
+      ],
+      "expression": "A[n,d] <= 1",
+      "optional": false
+    },
+    {
+      "name": "start",
+      "indices": [
+        "n"
+      ],
+      "expression": "sum_{b in {0,1}} sum_{j=0..27} run[n,b,0,j] = 1",
+      "optional": false
+    },
+    {
+      "name": "finish",
+      "indices": [
+        "n"
+      ],
+      "expression": "sum_{b in {0,1}} sum_{i=0..27} run[n,b,i,27] = 1",
+      "optional": false
+    },
+    {
+      "name": "alternate",
+      "indices": [
+        "n",
+        "b",
+        "d"
+      ],
+      "expression": "sum_{j=d..27} run[n,b,d,j] = sum_{i=0..d-1} run[n,1-b,i,d-1] for d=1..27",
+      "optional": false
+    },
+    {
+      "name": "work",
+      "indices": [
+        "n",
+        "d"
+      ],
+      "expression": "A[n,d] = sum_{i=0..d} sum_{j=d..27} run[n,1,i,j]",
+      "optional": false
+    },
+    {
+      "name": "literal",
+      "indices": [
+        "n",
+        "g",
+        "l"
+      ],
+      "expression": "z[n,g] <= a[n,g,l] for every input position l of conjunction g",
+      "optional": false
+    },
+    {
+      "name": "match",
+      "indices": [
+        "n",
+        "g"
+      ],
+      "expression": "z[n,g] >= 1 - sum_l (1-a[n,g,l])",
+      "optional": false
+    },
+    {
+      "name": "select",
+      "indices": [
+        "n",
+        "h"
+      ],
+      "expression": "sum_{k in K[h]} count[n,h,k] = 1",
+      "optional": false
+    },
+    {
+      "name": "measure",
+      "indices": [
+        "n",
+        "h"
+      ],
+      "expression": "sum_{k in K[h]} k * count[n,h,k] = M[n,h]",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use seed for all random draws. The integer parameter nurses sets the number of nurses, from 2 to 80 with default 10. Index nurses by n in roster order and label them N0 onward. Use a synthetic calendar of 28 consecutive days indexed d=0..27, from Monday 4 January through Sunday 31 January 2010. Fridays is the set of its four Friday indices. 2. 2. Use the ordered shift set S consisting of early E, late L, night N and daytime D. Their start and end times in minutes after midnight are respectively (390,870), (870,1350), (1350,390) and (510,990). A shift starting at midnight or ending earlier than it starts is classified as night, which selects only N. Every nurse holds the single skill Nurse, the required skill for all four shifts. Write A[n,d] = sum_{s in S} x[n,d,s] for working that day and H[n,d] = x[n,d,N] for working the night. 3. 3. Uniformly shuffle the nurses and alternately assign synthetic contracts C0 and C1, starting with C0. Write c_n for nurse n's contract. For C0 and C1 respectively, the inclusive soft assignment bands are [12,20] and [8,16], working interval bands are [2,5] and [2,4], and free interval bands are [2,4] and [2,6]. Both contracts have a target of at most two consecutive worked weekends and at most two worked weekends in four. Both enable complete weekends, identical weekend shifts and two days of night recovery. 4. 4. Construct exact shift demand separately for each date. On Monday through Friday draw a staffing fraction uniformly from [0.62,0.75] and use shift proportions 3:2:2:1 in shift order. On Saturday and Sunday draw uniformly from [0.48,0.62] and use 2:2:2:0. Multiply the fraction by nurses and round to the nearest integer, with ties to even. Allocate that total proportionally by taking floors, then giving the remaining slots to the largest fractional remainders, breaking ties by a uniform shuffle of the shifts. Shuffle the nurses each day, allocate successive groups to those slots in shift order, and tally the assignments as demand[d,s]. Friday uses weekday staffing under both contracts. 5. 5. Give both contracts the same two unwanted patterns. The first is late, early, late on three successive dates with any starting weekday. The second is a Friday night followed by any Saturday shift. Draw their respective weights p0 and p1 separately, once for the catalog. Independently draw w[c,rule] for each contract and each of the eleven rules assignment_lower, assignment_upper, work_lower, work_upper, free_lower, free_upper, consecutive, four, complete, identical and recovery. Every pattern, rule and request weight takes values 1, 2 and 3 with probabilities 0.70, 0.20 and 0.10. For rule r equal to assignment, work or free, with contract band [L,U], define F(c,r,t) = w[c,r_lower] * max(0,L-t) + w[c,r_upper] * max(0,t-U). Use r_0 = free and r_1 = work for interval costs. 6. 6. Form the four complete contract weekends J[n,q] in chronological order, q=0..3. Each runs Saturday through Sunday for C0 and Friday through Sunday for C1. Let W[n,q] be its number of days. In the following definitions AND denotes the z variable created for that conjunction, with a[n,g,l] its input literal at position l. For weekend J = J[n,q], define Y[n,q] = 1 - AND(1-A[n,d] for d in J), indicating any work. The number B[n,q] of work blocks inside J equals A[n,first day of J] + sum_{successive days u,v in J} AND(1-A[n,u], A[n,v]). For each shift define U[n,q,s] = 1 - AND(1-x[n,d,s] for d in J), indicating any use of that shift. Each block and each used shift is scored against the full width of that weekend. 7. 7. For q=0,1 define T[n,q] = AND(Y[n,q], Y[n,q+1], Y[n,q+2]). Thus four successive worked weekends incur two consecutive-weekend charges. Group 0 has K[0] = {0,...,28} and M[n,0] = sum_d A[n,d]. The rolling four-weekend rule yields one window on this calendar, so K[1] = {0,...,4} and M[n,1] = sum_q Y[n,q]. 8. 8. For each day d=0..26 define G[n,d] = AND(1-A[n,t]+H[n,t] for t=d+1..min(27,d+2)) and V[n,d] = AND(H[n,d],1-G[n,d]). A night incurs one recovery charge if any available day in that window has a non-night shift. For each start d=0..25 define P[n,d] = AND(x[n,d,L],x[n,d+1,E],x[n,d+2,L]). For each Friday d define Q[n,d] = AND(H[n,d],A[n,d+1]). Each matching start incurs its pattern weight, including overlapping matches. 9. 9. The integer parameter request_days sets the number of distinct day-request dates per nurse, from 1 to 10 with default 3. Sample these dates uniformly without replacement. For each nurse also choose one shift-request date uniformly from all 28 dates and one shift uniformly from all four types, allowing its date to coincide with a day request. Each request independently asks for off with probability 0.70 and on otherwise, and receives a fresh weight v[r] from step 5. R_on and R_off collect requests by direction. For the named nurse and date use e[r] = A[n,d] for a day request and e[r] = x[n,d,s] for a shift request.",
+  "changes": [
+    "The model adds an explicit finish row for each nurse requiring exactly one selected interval to end on the last day."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{n\\in N}\\Biggl(\\sum_{b\\in B}\\sum_{i\\in D}\\sum_{\\substack{j\\in D\\\\j\\ge i}}\\Bigl(\\omega^{\\mathrm{lo}}_{n,b}\\max\\{0,\\underline{\\tau}_{n,b}-(j-i+1)\\}+\\omega^{\\mathrm{hi}}_{n,b}\\max\\{0,(j-i+1)-\\bar{\\tau}_{n,b}\\}\\Bigr)u_{n,b,i,j}+\\sum_{k\\in K_{0}}\\Bigl(\\omega^{\\mathrm{lo}}_{n,2}\\max\\{0,\\underline{\\tau}_{n,2}-k\\}+\\omega^{\\mathrm{hi}}_{n,2}\\max\\{0,k-\\bar{\\tau}_{n,2}\\}\\Bigr)y_{n,0,k}+\\omega^{\\mathrm{four}}_{n}\\sum_{k\\in K_{1}}\\max\\{0,k-2\\}y_{n,1,k}+\\omega^{\\mathrm{seq}}_{n}\\sum_{\\substack{q\\in Q\\\\q\\le 1}}z_{n,\\gamma^{\\mathrm{seq}}_{n,q}}+\\sum_{q\\in Q}\\Biggl[\\omega^{\\mathrm{comp}}_{n}\\Biggl(\\lvert J_{n,q}\\rvert\\Bigl(a_{n,\\min J_{n,q}}+\\sum_{d\\in J_{n,q}\\setminus\\{\\min J_{n,q}\\}}z_{n,\\gamma^{\\mathrm{block}}_{n,q,d}}\\Bigr)-\\sum_{d\\in J_{n,q}}a_{n,d}\\Biggr)+\\omega^{\\mathrm{ident}}_{n}\\sum_{s\\in S}\\Biggl(\\lvert J_{n,q}\\rvert\\bigl(1-z_{n,\\gamma^{\\mathrm{abs}}_{n,q,s}}\\bigr)-\\sum_{d\\in J_{n,q}}x_{n,d,s}\\Biggr)\\Biggr]+\\omega^{\\mathrm{rec}}_{n}\\sum_{\\substack{d\\in D\\\\d\\le 26}}z_{n,\\gamma^{\\mathrm{viol}}_{n,d}}+p_{0}\\sum_{\\substack{d\\in D\\\\d\\le 25}}z_{n,\\gamma^{\\mathrm{lel}}_{n,d}}+p_{1}\\sum_{d\\in F}z_{n,\\gamma^{\\mathrm{fri}}_{n,d}}\\Biggr)+\\sum_{r\\in R^{\\mathrm{on}}}v_{r}\\Bigl(1-\\sum_{(n,d,s)\\in E_{r}}x_{n,d,s}\\Bigr)+\\sum_{r\\in R^{\\mathrm{off}}}v_{r}\\sum_{(n,d,s)\\in E_{r}}x_{n,d,s}",
+    "variables": {
+      "x": {
+        "symbol": "x_{n,d,s}",
+        "domain": "x_{n,d,s}\\in\\{0,1\\},\\quad x_{n,d,s}\\le\\min\\{1,\\delta_{d,s}\\}",
+        "forall": "n\\in N,\\ d\\in D,\\ s\\in S"
+      },
+      "run": {
+        "symbol": "u_{n,b,i,j}",
+        "domain": "u_{n,b,i,j}\\in\\{0,1\\}",
+        "forall": "n\\in N,\\ b\\in B,\\ i,j\\in D\\text{ with }i\\le j"
+      },
+      "z": {
+        "symbol": "z_{n,g}",
+        "domain": "0\\le z_{n,g}\\le 1",
+        "forall": "n\\in N,\\ g\\in G_{n}"
+      },
+      "count": {
+        "symbol": "y_{n,h,k}",
+        "domain": "y_{n,h,k}\\in\\{0,1\\}",
+        "forall": "n\\in N,\\ h\\in\\{0,1\\},\\ k\\in K_{h}"
+      }
+    },
+    "constraints": {
+      "cover": {
+        "rows": [
+          "\\sum_{n\\in N}x_{n,d,s}=\\delta_{d,s}"
+        ],
+        "forall": "d\\in D,\\ s\\in S",
+        "condition": ""
+      },
+      "daily": {
+        "rows": [
+          "a_{n,d}\\le 1"
+        ],
+        "forall": "n\\in N,\\ d\\in D",
+        "condition": "where $a_{n,d}=\\sum_{s\\in S}x_{n,d,s}$"
+      },
+      "start": {
+        "rows": [
+          "\\sum_{b\\in B}\\sum_{j\\in D}u_{n,b,0,j}=1"
+        ],
+        "forall": "n\\in N",
+        "condition": ""
+      },
+      "finish": {
+        "rows": [
+          "\\sum_{b\\in B}\\sum_{i\\in D}u_{n,b,i,27}=1"
+        ],
+        "forall": "n\\in N",
+        "condition": ""
+      },
+      "alternate": {
+        "rows": [
+          "\\sum_{\\substack{j\\in D\\\\j\\ge d}}u_{n,b,d,j}=\\sum_{\\substack{i\\in D\\\\i<d}}u_{n,1-b,i,d-1}"
+        ],
+        "forall": "n\\in N,\\ b\\in B,\\ d\\in D\\text{ with }d\\ge 1",
+        "condition": ""
+      },
+      "work": {
+        "rows": [
+          "a_{n,d}=\\sum_{\\substack{i\\in D\\\\i\\le d}}\\sum_{\\substack{j\\in D\\\\j\\ge d}}u_{n,1,i,j}"
+        ],
+        "forall": "n\\in N,\\ d\\in D",
+        "condition": ""
+      },
+      "literal": {
+        "rows": [
+          "z_{n,g}\\le\\lambda_{n,g,l}"
+        ],
+        "forall": "n\\in N,\\ g\\in G_{n},\\ l\\in L_{n,g}",
+        "condition": "where $\\lambda_{n,g,l}$ is entry $l$ of the input list for $g$, with indexed entries in chronological order. For $g=\\gamma^{\\mathrm{off}}_{n,q}$ the list is $(1-a_{n,t})_{t\\in J_{n,q}}$. For $g=\\gamma^{\\mathrm{block}}_{n,q,d}$ it is $(1-a_{n,d-1},a_{n,d})$. For $g=\\gamma^{\\mathrm{abs}}_{n,q,s}$ it is $(1-x_{n,t,s})_{t\\in J_{n,q}}$. For $g=\\gamma^{\\mathrm{seq}}_{n,q}$ it is $(1-z_{n,\\gamma^{\\mathrm{off}}_{n,t}})_{t=q}^{q+2}$. For $g=\\gamma^{\\mathrm{rest}}_{n,d}$ it is $(1-a_{n,t}+x_{n,t,\\sigma^{\\mathrm{N}}})_{t=d+1}^{\\min\\{27,d+2\\}}$. For $g=\\gamma^{\\mathrm{viol}}_{n,d}$ it is $(x_{n,d,\\sigma^{\\mathrm{N}}},1-z_{n,\\gamma^{\\mathrm{rest}}_{n,d}})$. For $g=\\gamma^{\\mathrm{lel}}_{n,d}$ it is $(x_{n,d,\\sigma^{\\mathrm{L}}},x_{n,d+1,\\sigma^{\\mathrm{E}}},x_{n,d+2,\\sigma^{\\mathrm{L}}})$. For $g=\\gamma^{\\mathrm{fri}}_{n,d}$ it is $(x_{n,d,\\sigma^{\\mathrm{N}}},a_{n,d+1})$."
+      },
+      "match": {
+        "rows": [
+          "z_{n,g}\\ge 1-\\sum_{l\\in L_{n,g}}(1-\\lambda_{n,g,l})"
+        ],
+        "forall": "n\\in N,\\ g\\in G_{n}",
+        "condition": ""
+      },
+      "select": {
+        "rows": [
+          "\\sum_{k\\in K_{h}}y_{n,h,k}=1"
+        ],
+        "forall": "n\\in N,\\ h\\in\\{0,1\\}",
+        "condition": ""
+      },
+      "measure": {
+        "rows": [
+          "\\sum_{k\\in K_{0}}k y_{n,0,k}=\\sum_{d\\in D}a_{n,d}",
+          "\\sum_{k\\in K_{1}}k y_{n,1,k}=\\sum_{q\\in Q}\\bigl(1-z_{n,\\gamma^{\\mathrm{off}}_{n,q}}\\bigr)"
+        ],
+        "forall": "n\\in N",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "N",
+        "meaning": "Nurses in roster order",
+        "field": "nurse_ids"
+      },
+      {
+        "symbol": "B",
+        "meaning": "Interval types from the run construction, 0 for free and 1 for working",
+        "field": ""
+      },
+      {
+        "symbol": "D",
+        "meaning": "Calendar days indexed from 0 through 27",
+        "field": "dates"
+      },
+      {
+        "symbol": "\\omega^{\\mathrm{lo}}_{n,b}",
+        "meaning": "Nurse contract weight for falling below the free-run, work-run or assignment band, indexed by 0, 1 or 2 respectively",
+        "field": "contract_penalty_weights"
+      },
+      {
+        "symbol": "\\underline{\\tau}_{n,b}",
+        "meaning": "Contract lower bound selected by nurse_contract from free_day_run_bounds, working_day_run_bounds or assignment_bounds for index 0, 1 or 2 respectively",
+        "field": ""
+      },
+      {
+        "symbol": "\\omega^{\\mathrm{hi}}_{n,b}",
+        "meaning": "Nurse contract weight for exceeding the free-run, work-run or assignment band, indexed by 0, 1 or 2 respectively",
+        "field": "contract_penalty_weights"
+      },
+      {
+        "symbol": "\\bar{\\tau}_{n,b}",
+        "meaning": "Contract upper bound selected by nurse_contract from free_day_run_bounds, working_day_run_bounds or assignment_bounds for index 0, 1 or 2 respectively",
+        "field": ""
+      },
+      {
+        "symbol": "K_{h}",
+        "meaning": "Counts from zero through the number of calendar days for group 0 or the number of contract weekends for group 1",
+        "field": ""
+      },
+      {
+        "symbol": "\\omega^{\\mathrm{four}}_{n}",
+        "meaning": "Nurse contract weight for excess worked weekends in four weeks",
+        "field": "contract_penalty_weights"
+      },
+      {
+        "symbol": "\\omega^{\\mathrm{seq}}_{n}",
+        "meaning": "Nurse contract weight for three successive worked weekends",
+        "field": "contract_penalty_weights"
+      },
+      {
+        "symbol": "Q",
+        "meaning": "Four weekends indexed chronologically from 0 through 3 using the calendar dates",
+        "field": ""
+      },
+      {
+        "symbol": "\\gamma^{\\mathrm{seq}}_{n,q}",
+        "meaning": "Conjunction index for three successive worked contract weekends starting at weekend q, derived from the weekend inputs",
+        "field": ""
+      },
+      {
+        "symbol": "\\omega^{\\mathrm{comp}}_{n}",
+        "meaning": "Nurse contract weight for incomplete weekends",
+        "field": "contract_penalty_weights"
+      },
+      {
+        "symbol": "J_{n,q}",
+        "meaning": "Days of the nurse's contract weekend, derived from dates, nurse_contract and weekend_weekdays",
+        "field": ""
+      },
+      {
+        "symbol": "a_{n,d}",
+        "meaning": "Daily work indicator obtained by summing shift assignments",
+        "field": ""
+      },
+      {
+        "symbol": "\\gamma^{\\mathrm{block}}_{n,q,d}",
+        "meaning": "Conjunction index for a free-to-work transition into day d within the contract weekend, derived from adjacent weekend days",
+        "field": ""
+      },
+      {
+        "symbol": "\\omega^{\\mathrm{ident}}_{n}",
+        "meaning": "Nurse contract weight for identical weekend shifts",
+        "field": "contract_penalty_weights"
+      },
+      {
+        "symbol": "S",
+        "meaning": "Shift types",
+        "field": "shift_types"
+      },
+      {
+        "symbol": "\\gamma^{\\mathrm{abs}}_{n,q,s}",
+        "meaning": "Conjunction index for absence of a shift throughout a weekend, derived from contract weekend days and shift types",
+        "field": ""
+      },
+      {
+        "symbol": "\\omega^{\\mathrm{rec}}_{n}",
+        "meaning": "Nurse contract weight for a night recovery violation",
+        "field": "contract_penalty_weights"
+      },
+      {
+        "symbol": "\\gamma^{\\mathrm{viol}}_{n,d}",
+        "meaning": "Conjunction index for a night followed by a recovery violation, derived from the night shift and recovery window",
+        "field": ""
+      },
+      {
+        "symbol": "p_{k}",
+        "meaning": "Catalog pattern weight, indexed by 0 for late\u2013early\u2013late and 1 for Friday night followed by Saturday work",
+        "field": "unwanted_patterns"
+      },
+      {
+        "symbol": "\\gamma^{\\mathrm{lel}}_{n,d}",
+        "meaning": "Conjunction index for a late\u2013early\u2013late occurrence, derived from the first pattern and its start date",
+        "field": ""
+      },
+      {
+        "symbol": "F",
+        "meaning": "Friday indices selected from the calendar dates",
+        "field": ""
+      },
+      {
+        "symbol": "\\gamma^{\\mathrm{fri}}_{n,d}",
+        "meaning": "Conjunction index for Friday night followed by Saturday work, derived from the second pattern and its start date",
+        "field": ""
+      },
+      {
+        "symbol": "R^{\\mathrm{on}}",
+        "meaning": "On requests selected from day_requests and shift_requests",
+        "field": ""
+      },
+      {
+        "symbol": "v_{r}",
+        "meaning": "Request weight taken from the corresponding day_requests or shift_requests entry",
+        "field": ""
+      },
+      {
+        "symbol": "E_{r}",
+        "meaning": "Assignment triples for the requested nurse and date, using every shift for a day request or the named shift for a shift request, derived from day_requests, shift_requests and shift_types",
+        "field": ""
+      },
+      {
+        "symbol": "R^{\\mathrm{off}}",
+        "meaning": "Off requests selected from day_requests and shift_requests",
+        "field": ""
+      },
+      {
+        "symbol": "\\delta_{d,s}",
+        "meaning": "Required staffing for the day and shift",
+        "field": "shift_demand"
+      },
+      {
+        "symbol": "G_{n}",
+        "meaning": "Conjunction indices numbered from zero in construction order for the nurse's weekends, recovery windows and pattern starts",
+        "field": ""
+      },
+      {
+        "symbol": "\\lambda_{n,g,l}",
+        "meaning": "Input expression at position l in the conjunction's ordered input list",
+        "field": ""
+      },
+      {
+        "symbol": "L_{n,g}",
+        "meaning": "Input positions derived from the conjunction's ordered input list",
+        "field": ""
+      },
+      {
+        "symbol": "\\gamma^{\\mathrm{off}}_{n,q}",
+        "meaning": "Conjunction index for an entirely free weekend, derived from the contract weekend days",
+        "field": ""
+      },
+      {
+        "symbol": "\\gamma^{\\mathrm{rest}}_{n,d}",
+        "meaning": "Conjunction index for having only free days or night shifts in the recovery window, derived from dates and night_recovery_days",
+        "field": ""
+      },
+      {
+        "symbol": "\\sigma^{\\mathrm{N}}",
+        "meaning": "Night shift",
+        "field": "shift_types"
+      },
+      {
+        "symbol": "\\sigma^{\\mathrm{L}}",
+        "meaning": "Late shift",
+        "field": "shift_types"
+      },
+      {
+        "symbol": "\\sigma^{\\mathrm{E}}",
+        "meaning": "Early shift",
+        "field": "shift_types"
+      }
+    ]
+  }
+}

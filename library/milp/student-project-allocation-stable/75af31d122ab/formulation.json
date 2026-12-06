@@ -1,0 +1,342 @@
+{
+  "generator_sha256": "75af31d122ab8893dfab467d6b7ea0158d73af2882bee64e85fb7073f8096c8b",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T10:50:24+00:00",
+  "title": "Maximum stable student-project allocation with project preferences",
+  "summary": "Setting $x_{i,j}=1$ assigns student $i$ to an acceptable project $j \\in A_{i}$. The goal is to match as many students as possible, giving each at most one project within project capacities $c_{j}$ and lecturer capacities $d_{k}$. Stability rules out blocking pairs under the students\u2019 and lecturers\u2019 project rankings and cycles in which every student prefers the next student\u2019s project to their own.",
+  "formulation_summary": "A binary decision for each acceptable student\u2013project pair records the assignment. The model maximizes the number of assigned students, gives each student at most one project, and enforces project and lecturer capacities. Three families of inequalities rule out blocking pairs involving a transfer within a lecturer\u2019s portfolio, admission by a lecturer with spare capacity, or replacement under a lecturer\u2019s project ranking. Integer labels must increase from an assigned student to any student whose project they prefer, ruling out cycles of mutually improving exchanges.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{i in I} sum_{j in A_i} x[i,j]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For i in I and j in A_i, equals 1 exactly when student i receives project j."
+    },
+    {
+      "name": "alpha",
+      "indices": [
+        "j"
+      ],
+      "type": "binary",
+      "description": "For j in J, forced to 1 when project j has a vacancy. A full project permits 0."
+    },
+    {
+      "name": "delta",
+      "indices": [
+        "k"
+      ],
+      "type": "binary",
+      "description": "For k in K, forced to 1 when lecturer k has spare supervision capacity. A full lecturer permits 0."
+    },
+    {
+      "name": "eta",
+      "indices": [
+        "j",
+        "k"
+      ],
+      "type": "binary",
+      "description": "For k in K and j in P_k, forced to 1 when fewer than d_k students occupy projects that k ranks at least as highly as j. Reaching d_k on those projects permits 0."
+    },
+    {
+      "name": "e",
+      "indices": [
+        "i",
+        "h"
+      ],
+      "type": "binary",
+      "description": "For each possible envy arc (i,h) in E, forced to 1 when i and h are assigned and i strictly prefers h\u2019s project to their own. In the absence of envy the arc permits 0."
+    },
+    {
+      "name": "v",
+      "indices": [
+        "i"
+      ],
+      "type": "integer",
+      "description": "For i in I, a label from 1 through n inclusive. Labels increase along active envy arcs."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "assignment",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{j in A_i} x[i,j] <= 1 for i in I with nonempty A_i",
+      "optional": false
+    },
+    {
+      "name": "project_capacity",
+      "indices": [
+        "j"
+      ],
+      "expression": "L_j <= c_j for j in J with nonempty U_j",
+      "optional": false
+    },
+    {
+      "name": "lecturer_capacity",
+      "indices": [
+        "k"
+      ],
+      "expression": "H_k <= d_k for k in K with nonempty U_j for at least one j in P_k",
+      "optional": false
+    },
+    {
+      "name": "project_vacancy",
+      "indices": [
+        "j"
+      ],
+      "expression": "c_j * alpha[j] >= c_j - L_j for j in J",
+      "optional": false
+    },
+    {
+      "name": "lecturer_vacancy",
+      "indices": [
+        "k"
+      ],
+      "expression": "d_k * delta[k] >= d_k - H_k for k in K",
+      "optional": false
+    },
+    {
+      "name": "ranked_capacity",
+      "indices": [
+        "j",
+        "k"
+      ],
+      "expression": "d_k * eta[j,k] >= d_k - B_jk for k in K and j in P_k",
+      "optional": false
+    },
+    {
+      "name": "internal_transfer",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "theta_ij + alpha[j] + gamma_ijk <= 2 for i in I, j in A_i and k = k(j)",
+      "optional": false
+    },
+    {
+      "name": "external_admission",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "theta_ij + alpha[j] + 1 - beta_ik + delta[k] <= 3 for i in I, j in A_i and k = k(j)",
+      "optional": false
+    },
+    {
+      "name": "external_replacement",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "theta_ij + alpha[j] + 1 - beta_ik + eta[j,k] <= 3 for i in I, j in A_i and k = k(j)",
+      "optional": false
+    },
+    {
+      "name": "envy",
+      "indices": [
+        "i",
+        "h",
+        "a",
+        "b"
+      ],
+      "expression": "e[i,h] + 1 >= x[i,a] + x[h,b] for distinct i,h in I, a in A_i and b in A_i intersect A_h with r_i(b) < r_i(a)",
+      "optional": false
+    },
+    {
+      "name": "precedence",
+      "indices": [
+        "i",
+        "h"
+      ],
+      "expression": "v[i] + 1 <= v[h] + n * (1 - e[i,h]) for (i,h) in E",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the seed for all random draws. Set t = student_tens, an integer from 2 to 250 with default 10. Create zero-based sets I of n = 10 * t students, J of m = 5 * t projects and K of 2 * t lecturers. The set sizes and total project capacity of 11 * t follow the benchmark proportions given in the task. 2. 2. Uniformly shuffle J and give its first 2 * t projects, one each in order, to the lecturers in K. Assign each remaining project independently to a uniformly chosen lecturer. This synthetic sampling rule gives every lecturer a nonempty portfolio and every project j a unique owner k(j). 3. 3. Give each project one place. Allocate each of the remaining 6 * t places independently to a uniformly chosen project. The resulting project capacities c_j range from 1 to 1 + 6 * t and sum to 11 * t. For each lecturer k, draw d_k uniformly from the integers between the largest c_j in their portfolio and the sum of those capacities, inclusive. The total and lecturer bounds come from the benchmark description. The place allocation and uniform integer sampling are generator choices. 4. 4. Build each student\u2019s ordered list A_i of acceptable projects. With list_setting = 1, the default, draw each list length independently and uniformly from 2 through 5. With integer list_setting from 2 through 10, use that exact length for every student. These length settings follow the experiments described in the task. 5. 5. Draw each student\u2019s first project uniformly from J. At each subsequent position, if the first project\u2019s lecturer has unlisted projects, choose uniformly from those projects with probability one half and uniformly from all unlisted projects otherwise. If that lecturer has no unlisted project, choose uniformly from all unlisted projects. This synthetic rule yields a strict ranking in draw order. Write r_i(j) for the zero-based position of j in A_i, with the best project first. 6. 6. Let U_j be the set of students listing j. Its size, from 0 to n, is the applicant count for j. Independently shuffle each lecturer\u2019s portfolio uniformly. With lecturer_order = 0, the default, use that order directly. With lecturer_order = 1, sort by increasing applicant count. With lecturer_order = 2, sort by decreasing applicant count. Both sorts preserve the shuffled order within ties. The resulting list P_k gives lecturer k\u2019s strict ranking, with zero-based position r_k(j) and the best project first. Changing lecturer_order alone preserves the cohort, capacities and student lists. 7. 7. Derive the possible envy arcs E from the lists. Include (i,h) exactly when i and h are distinct and share a project b that i ranks above some a in A_i. Each such arc receives one precedence row and one envy row for every qualifying pair a,b. 8. 8. Form the load expressions L_j = sum_{i in U_j} x[i,j], H_k = sum_{q in P_k} L_q and B_jk = sum_{q in P_k with r_k(q) <= r_k(j)} L_q. For each j in A_i with k = k(j), use theta_ij = 1 - sum_{q in A_i with r_i(q) <= r_i(j)} x[i,q], beta_ik = sum_{q in A_i intersect P_k} x[i,q] and gamma_ijk = sum_{q in A_i intersect P_k with r_k(q) > r_k(j)} x[i,q]. Empty sums equal zero.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in I} \\sum_{j \\in A_{i}} x_{i,j}",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,j}",
+        "domain": "x_{i,j} \\in \\{0,1\\}",
+        "forall": "i \\in I,\\ j \\in A_{i}"
+      },
+      "alpha": {
+        "symbol": "\\alpha_{j}",
+        "domain": "\\alpha_{j} \\in \\{0,1\\}",
+        "forall": "j \\in J"
+      },
+      "delta": {
+        "symbol": "\\delta_{k}",
+        "domain": "\\delta_{k} \\in \\{0,1\\}",
+        "forall": "k \\in K"
+      },
+      "eta": {
+        "symbol": "\\eta_{j,k}",
+        "domain": "\\eta_{j,k} \\in \\{0,1\\}",
+        "forall": "k \\in K,\\ j \\in P_{k}"
+      },
+      "e": {
+        "symbol": "e_{i,h}",
+        "domain": "e_{i,h} \\in \\{0,1\\}",
+        "forall": "(i,h) \\in E"
+      },
+      "v": {
+        "symbol": "v_{i}",
+        "domain": "v_{i} \\in \\{1,\\ldots,n\\}",
+        "forall": "i \\in I"
+      }
+    },
+    "constraints": {
+      "assignment": {
+        "rows": [
+          "\\sum_{j \\in A_{i}} x_{i,j} \\le 1"
+        ],
+        "forall": "i \\in I \\text{ with } A_{i} \\ne \\varnothing",
+        "condition": ""
+      },
+      "project_capacity": {
+        "rows": [
+          "\\sum_{i \\in U_{j}} x_{i,j} \\le c_{j}"
+        ],
+        "forall": "j \\in J \\text{ with } U_{j} \\ne \\varnothing",
+        "condition": ""
+      },
+      "lecturer_capacity": {
+        "rows": [
+          "\\sum_{q \\in P_{k}} \\sum_{i \\in U_{q}} x_{i,q} \\le d_{k}"
+        ],
+        "forall": "k \\in K \\text{ with } \\bigcup_{q \\in P_{k}} U_{q} \\ne \\varnothing",
+        "condition": ""
+      },
+      "project_vacancy": {
+        "rows": [
+          "c_{j}\\alpha_{j} \\ge c_{j} - \\sum_{i \\in U_{j}} x_{i,j}"
+        ],
+        "forall": "j \\in J",
+        "condition": ""
+      },
+      "lecturer_vacancy": {
+        "rows": [
+          "d_{k}\\delta_{k} \\ge d_{k} - \\sum_{q \\in P_{k}} \\sum_{i \\in U_{q}} x_{i,q}"
+        ],
+        "forall": "k \\in K",
+        "condition": ""
+      },
+      "ranked_capacity": {
+        "rows": [
+          "d_{k}\\eta_{j,k} \\ge d_{k} - \\sum_{\\substack{q \\in P_{k} \\\\ s_{k,q} \\le s_{k,j}}} \\sum_{i \\in U_{q}} x_{i,q}"
+        ],
+        "forall": "k \\in K,\\ j \\in P_{k}",
+        "condition": ""
+      },
+      "internal_transfer": {
+        "rows": [
+          "1 - \\sum_{\\substack{q \\in A_{i} \\\\ r_{i,q} \\le r_{i,j}}} x_{i,q} + \\alpha_{j} + \\sum_{\\substack{q \\in A_{i} \\cap P_{k} \\\\ s_{k,q} > s_{k,j}}} x_{i,q} \\le 2"
+        ],
+        "forall": "i \\in I,\\ k \\in K,\\ j \\in A_{i} \\cap P_{k}",
+        "condition": ""
+      },
+      "external_admission": {
+        "rows": [
+          "\\left(1 - \\sum_{\\substack{q \\in A_{i} \\\\ r_{i,q} \\le r_{i,j}}} x_{i,q}\\right) + \\alpha_{j} + \\left(1 - \\sum_{q \\in A_{i} \\cap P_{k}} x_{i,q}\\right) + \\delta_{k} \\le 3"
+        ],
+        "forall": "i \\in I,\\ k \\in K,\\ j \\in A_{i} \\cap P_{k}",
+        "condition": ""
+      },
+      "external_replacement": {
+        "rows": [
+          "\\left(1 - \\sum_{\\substack{q \\in A_{i} \\\\ r_{i,q} \\le r_{i,j}}} x_{i,q}\\right) + \\alpha_{j} + \\left(1 - \\sum_{q \\in A_{i} \\cap P_{k}} x_{i,q}\\right) + \\eta_{j,k} \\le 3"
+        ],
+        "forall": "i \\in I,\\ k \\in K,\\ j \\in A_{i} \\cap P_{k}",
+        "condition": ""
+      },
+      "envy": {
+        "rows": [
+          "e_{i,h} + 1 \\ge x_{i,a} + x_{h,b}"
+        ],
+        "forall": "i,h \\in I,\\ a \\in A_{i},\\ b \\in A_{i} \\cap A_{h} \\text{ with } i \\ne h \\text{ and } r_{i,b} < r_{i,a}",
+        "condition": ""
+      },
+      "precedence": {
+        "rows": [
+          "v_{i} + 1 \\le v_{h} + n\\left(1 - e_{i,h}\\right)"
+        ],
+        "forall": "(i,h) \\in E",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Set of students",
+        "field": "num_students"
+      },
+      {
+        "symbol": "A_{i}",
+        "meaning": "Projects listed by student i",
+        "field": "student_preferences"
+      },
+      {
+        "symbol": "J",
+        "meaning": "Set of projects",
+        "field": "num_projects"
+      },
+      {
+        "symbol": "K",
+        "meaning": "Set of lecturers",
+        "field": "num_lecturers"
+      },
+      {
+        "symbol": "P_{k}",
+        "meaning": "Projects in lecturer k's ranked portfolio",
+        "field": "lecturer_preferences"
+      },
+      {
+        "symbol": "E",
+        "meaning": "Ordered pairs of distinct students (i,h) whose preference lists share a project that i ranks above another project on i's list",
+        "field": ""
+      },
+      {
+        "symbol": "n",
+        "meaning": "Number of students",
+        "field": "num_students"
+      },
+      {
+        "symbol": "U_{j}",
+        "meaning": "Students whose preference lists include project j",
+        "field": ""
+      },
+      {
+        "symbol": "c_{j}",
+        "meaning": "Capacity of project j",
+        "field": "project_capacities"
+      },
+      {
+        "symbol": "d_{k}",
+        "meaning": "Supervision capacity of lecturer k",
+        "field": "lecturer_capacities"
+      },
+      {
+        "symbol": "s_{k,j}",
+        "meaning": "Zero-based position of project j in lecturer k's preference list, best first",
+        "field": ""
+      },
+      {
+        "symbol": "r_{i,j}",
+        "meaning": "Zero-based position of project j in student i's preference list, best first",
+        "field": ""
+      }
+    ]
+  }
+}

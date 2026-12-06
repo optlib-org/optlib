@@ -1,0 +1,116 @@
+{
+  "ready": true,
+  "family": "Minimum vertex coloring of an undirected graph",
+  "title": "Graph vertex coloring",
+  "formulation_summary": "Let V = {0,...,n−1}, E be the undirected edges, and C = {1,...,n} be the available labels. Assign one label to each vertex and count exactly the labels used. To express edge conflicts compactly, build_model derives a deterministic list Q of cliques covering every edge and vertex. Start with every edge uncovered. Take the lexicographically first uncovered edge as a clique, then scan the remaining vertices in identifier order, adding a vertex whenever it is adjacent in E to every current member. Record the clique and mark all its internal edges covered. Repeat until all edges are covered, then append one singleton for each isolated vertex in identifier order. Each iteration covers its starting edge. A clique can use each label at most once, and every adjacent pair occurs together in a clique. Thus these rows enforce exactly the required pairwise conflicts.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "v",
+        "c"
+      ],
+      "type": "binary",
+      "description": "For v in V and c in C, equals 1 exactly when vertex v receives label c."
+    },
+    {
+      "name": "used",
+      "indices": [
+        "c"
+      ],
+      "type": "binary",
+      "description": "For c in C, equals 1 exactly when at least one vertex receives label c."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{c in C} used[c]"
+  },
+  "constraints": [
+    {
+      "name": "assign",
+      "indices": [
+        "v"
+      ],
+      "expression": "sum_{c in C} x[v,c] = 1 for every v in V.",
+      "optional": false
+    },
+    {
+      "name": "conflict",
+      "indices": [
+        "q",
+        "c"
+      ],
+      "expression": "sum_{v in Q[q]} x[v,c] <= used[c] for every zero-based clique index q and every c in C.",
+      "optional": false
+    },
+    {
+      "name": "occupancy",
+      "indices": [
+        "c"
+      ],
+      "expression": "used[c] <= sum_{v in V} x[v,c] for every c in C.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "DATA_FIELDS": {
+      "num_vertices": "Number n of vertices, including isolated vertices. Vertex identifiers run from 0 through n−1.",
+      "edges": "List of undirected edges in lexicographic order. Each entry [u,v] contains two vertex identifiers with u < v and occurs once.",
+      "coordinates": "coordinates[v] is [horizontal coordinate, vertical coordinate] for vertex v, measured in unit-square side lengths.",
+      "radius": "Inclusive Euclidean distance threshold for an edge, measured in unit-square side lengths."
+    },
+    "feasibility_witness": "Flat dictionary containing every x_v_c and used_c value for the coloring that gives vertex v label v+1.",
+    "SOLUTION_FIELDS": {
+      "vertex_color": "vertex_color[v] is the integer label in 1 through num_vertices assigned to vertex v. Equal labels identify one color class."
+    },
+    "solution_from_model": "For each vertex, return the unique label c with x[v,c] greater than 0.5.",
+    "model_from_solution": "Set x[v,c] to 1 exactly when vertex_color[v] equals c, and used[c] to 1 exactly when c occurs in vertex_color. Set every other entry to 0. Preserve the supplied labels, including gaps."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_vertices",
+      "type": "integer",
+      "default": 60,
+      "minimum": 1,
+      "maximum": 500,
+      "role": "size",
+      "description": "Number of vertices placed in the unit square. The upper bound includes the 500-vertex geometric benchmark."
+    },
+    {
+      "name": "radius",
+      "type": "number",
+      "default": 0.5,
+      "minimum": 0.1,
+      "maximum": 0.5,
+      "role": "difficulty",
+      "description": "Distance threshold d. For fixed coordinates, increasing d retains every existing conflict and can introduce additional conflicts. The endpoints are the two direct geometric radii studied in Section 2.4.5."
+    }
+  ],
+  "data_recipe": [
+    "1. Create num_vertices vertices in identifier order, retaining all identifiers even if their final degree is zero. [parameter: num_vertices]",
+    "2. Store radius as the geometric threshold d. [parameter: radius]",
+    "3. Draw and store two independent uniform open-unit-interval coordinates per vertex from the seed-local generator. A finite-precision implementation can use independent 52-bit integers b and the interior grid midpoints (b+0.5)/2^52. [source: \"First, pick 2n independent numbers uniformly from the interval (0, 1), and view these as the coordinates of n points in the unit square.\" https://faculty.washington.edu/aragon/pubs/annealing-pt2.pdf]",
+    "4. Visit each pair u < v in lexicographic order. Include [u,v] exactly when its squared coordinate distance is at most d squared. Use ordinary unit-square distance, including at the boundary. [source: \"These points represent vertices, and we place an edge between two vertices if and only if their (Euclidean) distance is d or less.\" https://faculty.washington.edu/aragon/pubs/annealing-pt2.pdf]",
+    "5. Record the feasibility witness with x_v_c equal to 1 exactly for c=v+1 and with every used_c equal to 1. Each vertex then has one label, each clique contains at most one vertex of any label, and every label occurs once. [assumed: singleton color classes certify feasibility for every graph generated by the distance rule]"
+  ],
+  "boundary_conditions": [
+    "The model is static. Its conservation requirement is one assignment per vertex, giving n assignments in total. There are no initial or terminal states.",
+    "An isolated vertex must receive a label and can share it with any other vertex. For an edgeless graph with n≥1 the optimum is 1. For a complete graph it is n.",
+    "Every vertex belongs to a covering clique, so assigning label c forces used[c]=1. The occupancy row forces used[c]=0 for an empty class. The objective therefore equals the distinct-label count for every feasible solution."
+  ],
+  "assumptions": {
+    "source_supported": "Johnson et al. define the chromatic number by a partition into the minimum number of classes with no adjacent pair in a class. Section 2.4.5 studies 500-vertex direct geometric graphs at radii 0.1 and 0.5 and also studies a complemented graph. The supplied generation rule selects the direct geometric cases.",
+    "user_specified": "Use a bounded linear integer formulation, preserve isolated vertices, expose one integer label per vertex, and allow synthetic instances with a configurable vertex count.",
+    "synthetic_data": "Each seed supplies fresh point coordinates. The coordinates determine every edge. The 60-vertex default is a smaller instance for incumbent testing, and intermediate radii interpolate between the published settings.",
+    "inferred_model": "The binary assignment formulation, deterministic clique cover, exact occupancy rows, finite-precision coordinate grid and singleton witness are implementation choices. The graph's edge list determines the feasible colorings."
+  },
+  "evidence_links": [
+    "https://faculty.washington.edu/aragon/pubs/annealing-pt2.pdf",
+    "https://mat.tepper.cmu.edu/COLOR/instances.html"
+  ],
+  "limitations": [
+    "The recipe reproduces the documented graph distribution. Reproducing a particular published edge list would require that instance's coordinates or edges.",
+    "Time to the first SCIP incumbent at the proposed default has not been measured. The witness supplies a feasible coloring at every supported size."
+  ]
+}

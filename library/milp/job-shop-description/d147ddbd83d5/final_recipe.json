@@ -1,0 +1,204 @@
+{
+  "problem": {
+    "title": "Job shop scheduling with makespan objective",
+    "description": "Job shop scheduling: each job is a fixed sequence of operations, each on a given machine with a processing time; a machine processes one operation at a time. Minimize the makespan using a disjunctive big-M MILP formulation.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Disjunctive job shop scheduling",
+    "title": "Job shop scheduling with makespan objective",
+    "formulation_summary": "Let p[a] be the processing time of operation a and H = sum_a p[a]. Operation a occupies its designated machine throughout [s[a], s[a] + p[a]). Derive P from the operation records and job lists: it contains each pair a < b on the same machine belonging to different jobs. One binary per pair selects its processing order. Job precedence already orders every pair within a job, including repeated visits to a machine.",
+    "variables": [
+      {
+        "name": "s",
+        "indices": [
+          "a"
+        ],
+        "type": "continuous",
+        "description": "Start time of operation a in common time units, with 0 <= s[a] <= H - p[a]."
+      },
+      {
+        "name": "y",
+        "indices": [
+          "a",
+          "b"
+        ],
+        "type": "binary",
+        "description": "For (a,b) in P, 1 means a finishes by the start of b. A value of 0 means b finishes by the start of a."
+      },
+      {
+        "name": "C",
+        "indices": [],
+        "type": "continuous",
+        "description": "Makespan upper bound in common time units, with 0 <= C <= H."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "C"
+    },
+    "constraints": [
+      {
+        "name": "precedence",
+        "indices": [
+          "j",
+          "k"
+        ],
+        "expression": "s[b] >= s[a] + p[a], where a = jobs[j][k] and b = jobs[j][k+1], for each consecutive pair in job j.",
+        "optional": false
+      },
+      {
+        "name": "forward",
+        "indices": [
+          "a",
+          "b"
+        ],
+        "expression": "s[b] >= s[a] + p[a] - H*(1 - y[a,b]) for each (a,b) in P.",
+        "optional": false
+      },
+      {
+        "name": "reverse",
+        "indices": [
+          "a",
+          "b"
+        ],
+        "expression": "s[a] >= s[b] + p[b] - H*y[a,b] for each (a,b) in P.",
+        "optional": false
+      },
+      {
+        "name": "completion",
+        "indices": [
+          "j"
+        ],
+        "expression": "C >= s[a] + p[a], where a is the final operation in jobs[j], for every job j.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "DATA_FIELDS": {
+        "num_machines": "Number of machines in the shop. Machine IDs are dimensionless integers from 0 through num_machines minus one.",
+        "jobs": "jobs[j][k] is the operation ID at position k in job j. Both indices start at zero. Each job is nonempty, and every operation ID occurs exactly once across the job lists.",
+        "operations": "operations[a] is the record for zero-based operation ID a. Its machine_id is the designated machine ID and its processing_time is the positive duration in common time units."
+      },
+      "feasibility_witness": "Flat mapping from exact model variable names to numeric values for the serial schedule described in the recipe.",
+      "SOLUTION_FIELDS": {
+        "start_times": "List indexed by operation ID a giving s[a] in common time units.",
+        "precedes_on_machine": "List of binary decisions y[a,b] in lexicographic order of (a,b) in P. A value of 1 means a runs first, and 0 means b runs first.",
+        "makespan": "Value of C in common time units, bounding every final completion and equaling the latest completion at optimum."
+      },
+      "solution_mapping": "Read and write s_a, y_a_b and C directly from their respective solution fields, using the same sorted pair order in both directions. Preserve the supplied makespan, including for feasible schedules with a loose upper bound."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_jobs",
+        "type": "integer",
+        "default": 3,
+        "minimum": 2,
+        "maximum": 24,
+        "role": "size",
+        "description": "Number of jobs released to the shop."
+      },
+      {
+        "name": "num_machines",
+        "type": "integer",
+        "default": 3,
+        "minimum": 2,
+        "maximum": 24,
+        "role": "size",
+        "description": "Number of distinct processing stations in the shop."
+      }
+    ],
+    "data_recipe": [
+      "1. Read J from num_jobs and M from num_machines. Create J empty jobs in increasing ID order and M stations numbered from 0 through M-1. Reserve increasing job order for the serial witness before drawing any route or duration. Use a local random generator initialized with seed. [parameter: num_jobs and num_machines; user requirement: reproducibility and a feasible construction]",
+      "2. For each job j, begin with a preparation route consisting of an independently shuffled uniform permutation of stations 1 through M-1. Prepend station 0 when j modulo 3 is 0 or 1. [fitted: retains the supplied specification's two full preparation routes and one shorter route per group of three; assumed: the preparation sequence can differ by product]",
+      "3. For each preparation operation, independently draw its processing time in common time units, giving equal weight to each entry of the station's sample list. The lists for stations 0, 1 and 2 are [2, 3], [2, 4, 4] and [1, 2, 3]. For every station above 2 use [1, 2, 2, 3, 4, 4]. [fitted: the supplied specification gives the first three empirical lists; assumed: additional stations use the pooled downstream distribution]",
+      "4. After preparation, process six faces of the workpiece successively. For each face, independently draw a uniformly random ordered sample of min(3, M) distinct stations from all M stations. Append those visits in sampled order. Successive faces may revisit a station, including at a face boundary. Each visit is a distinct uninterrupted operation and the sampled route is fixed before scheduling. [assumed: synthetic six-face machining with up to three station-specific operations per face; specification: job precedence supports repeated visits to a machine]",
+      "5. Independently draw the duration of each face operation uniformly from the integers 1 through 20 in the same time units as preparation. [assumed: face features differ in machining effort; class knowledge: heterogeneous processing times for disjunctive scheduling]",
+      "6. Assign the next zero-based operation ID as each visit is generated, finishing one job before generating the next. Append that ID to the job and store its designated machine_id and processing_time at the corresponding position in operations. [user requirement: ordered job lists and operation records indexed by ID; assumed: job-major numbering]",
+      "7. Let H be the sum of the recorded durations. For the witness, start each operation at the sum of all lower-ID durations, set y_a_b to 1 for every cross-job same-machine pair a < b, and set C to H. Every interval ends by H and each operation finishes before any higher-ID operation starts or at its start. [specification: serial feasibility witness and sum-of-durations horizon]"
+    ],
+    "boundary_conditions": [
+      "Every job and machine is available at time zero. Jobs may wait between operations. Shifting a schedule with a positive earliest start back to zero preserves its orders and reduces its latest completion.",
+      "Each operation consumes exactly p[a] units of processing on one machine in one uninterrupted interval. A machine is available again at the interval's right endpoint. These fixed durations account for all required processing.",
+      "Each job ends when its final operation finishes. Final completion times can differ. At optimum C is their maximum.",
+      "The serial schedule attains H, so the horizon retains an optimum. Since every finish is at most H and every start is nonnegative, subtracting H makes the inactive machine inequality redundant for either binary value."
+    ],
+    "assumptions": {
+      "source_supported": "The retrieved guide specifies ordered job routes, fixed machines and durations, uninterrupted processing, machine exclusivity, and minimum makespan. Its executable example applies no-overlap per machine and takes the maximum of the final operation ends.",
+      "user_specified": "Use a bounded disjunctive big-M MILP. Expose start times, cross-job same-machine order decisions, and makespan. Synthetic instances and documented inferences are permitted.",
+      "synthetic_data": "The three-job, three-machine default matches the example's dimensions and eight-operation count. The routing and duration distributions in the recipe generate synthetic instances. Even at the minimum profile, the first two jobs share a machine and each has consecutive operations.",
+      "inferred_model": "Use continuous starts, substitute s[a] + p[a] for completion, and use H as the disjunction constant. The makespan inequalities implement the requested upper-bound solution field. Minimization yields the same optimal makespan as the source's maximum equality."
+    },
+    "evidence_links": [
+      "https://developers.google.com/optimization/scheduling/job_shop"
+    ],
+    "limitations": [
+      "The source reports an optimum of 11 for its specific eight-operation instance. Synthetic draws at the same dimensions can have different optima.",
+      "The default has seven order binaries and an explicit feasible schedule. SCIP time to first incumbent under the configured solve limit has not been measured."
+    ],
+    "amendments": [
+      {
+        "attempt": 2,
+        "reason": "trivial",
+        "data_recipe": [
+          "1. Read J from num_jobs and M from num_machines. Create J empty jobs in increasing ID order and M stations numbered from 0 through M-1. Reserve increasing job order for the serial witness before drawing any route or duration. Use a local random generator initialized with seed. [parameter: num_jobs and num_machines; user requirement: reproducibility and a feasible construction]",
+          "2. For each job j, begin with a preparation route consisting of an independently shuffled uniform permutation of stations 1 through M-1. Prepend station 0 when j modulo 3 is 0 or 1. [fitted: retains the supplied specification's two full preparation routes and one shorter route per group of three; assumed: the preparation sequence can differ by product]",
+          "3. For each preparation operation, independently draw its processing time in common time units, giving equal weight to each entry of the station's sample list. The lists for stations 0, 1 and 2 are [2, 3], [2, 4, 4] and [1, 2, 3]. For every station above 2 use [1, 2, 2, 3, 4, 4]. [fitted: the supplied specification gives the first three empirical lists; assumed: additional stations use the pooled downstream distribution]",
+          "4. After preparation, process six faces of the workpiece successively. For each face, independently draw a uniformly random ordered sample of min(3, M) distinct stations from all M stations. Append those visits in sampled order. Successive faces may revisit a station, including at a face boundary. Each visit is a distinct uninterrupted operation and the sampled route is fixed before scheduling. [assumed: synthetic six-face machining with up to three station-specific operations per face; specification: job precedence supports repeated visits to a machine]",
+          "5. Independently draw the duration of each face operation uniformly from the integers 1 through 20 in the same time units as preparation. [assumed: face features differ in machining effort; class knowledge: heterogeneous processing times for disjunctive scheduling]",
+          "6. Assign the next zero-based operation ID as each visit is generated, finishing one job before generating the next. Append that ID to the job and store its designated machine_id and processing_time at the corresponding position in operations. [user requirement: ordered job lists and operation records indexed by ID; assumed: job-major numbering]",
+          "7. Let H be the sum of the recorded durations. For the witness, start each operation at the sum of all lower-ID durations, set y_a_b to 1 for every cross-job same-machine pair a < b, and set C to H. Every interval ends by H and each operation finishes before any higher-ID operation starts or at its start. [specification: serial feasibility witness and sum-of-durations horizon]"
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_jobs",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of jobs released to the shop.",
+      "default": 3,
+      "minimum": 2,
+      "maximum": 24,
+      "adjustable": true
+    },
+    {
+      "name": "num_machines",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of distinct processing stations in the shop.",
+      "default": 3,
+      "minimum": 2,
+      "maximum": 24,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "d147ddbd83d5062676dad02eeaf93983fcbc8c5415b46a38bc72170e157b5ffc",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/job-shop-description/d147ddbd83d5/config.json --generator library/milp/job-shop-description/d147ddbd83d5/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

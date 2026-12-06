@@ -1,0 +1,116 @@
+{
+  "problem": {
+    "title": "Nearest correlation matrix as a semidefinite program (Higham)",
+    "description": "Given a symmetric matrix A, find the nearest correlation matrix X, a symmetric positive semidefinite matrix with unit diagonal, in a weighted Frobenius norm ||A - X||_W = ||W^(1/2) (A - X) W^(1/2)||_F (W symmetric positive definite, most naturally diagonal). Higham (Computing the nearest correlation matrix - a problem from finance, 2002, MIMS EPrint 2006.70) explains the finance origin: sample correlations of pairs of stocks computed only from the days on which both stocks have data give an approximate correlation matrix that is not positive semidefinite. Section 3 writes the problem as a semidefinite program: with x = vec(X) and a = vec(A), minimize theta subject to [[I, x], [x^T, theta + 2 a^T x - a^T a]] positive semidefinite, X positive semidefinite and diag(X) = 1 (for W = I), and notes the equivalent second-order cone form, minimize alpha subject to ||vec(A - X)||_2 <= alpha; with weights, A - X is replaced by W^(1/2) (A - X) W^(1/2). Only the n(n-1)/2 off-diagonal entries of X are free, so the cone constraint can be stated on them as a linear matrix inequality of order n(n-1)/2 + 1. Data: The paper's examples: a small positive definite test matrix, a random 500 x 500 correlation matrix with geometrically distributed eigenvalues plus a random symmetric perturbation of Frobenius norm 1e-4, and a 1399 x 1399 approximate correlation matrix of stock data from a fund management company (unit diagonal, off-diagonal entries in [-1, 1], eigenvalues from -8.5 to 339). Synthetic, sized for an interior-point SDP solver: daily returns of n = 10 to 40 stocks from a factor model with missing days, pairwise-complete sample correlations as A, and a diagonal W of confidence weights.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://eprints.maths.manchester.ac.uk/232/1/paper3.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Weighted nearest correlation matrix",
+    "title": "Nearest correlation matrix from pairwise-complete stock returns",
+    "formulation_summary": "Given a symmetric target A and a symmetric positive definite weight W, find the correlation matrix X minimizing ‖W^(1/2)(A−X)W^(1/2)‖_F. Higham §3.3 gives an unweighted squared-distance SDP and a norm epigraph. Use the exact weighted norm epigraph below. Its largest PSD block has order 2n and it returns the distance itself. The synthetic finance instances use diagonal confidence weights. The formulation also accepts dense positive definite W and arbitrary symmetric A.",
+    "variables": {
+      "X": "Symmetric PSD matrix of order n. The solution field correlation_matrix is X in input stock order. With the diagonal fixed, its n(n−1)/2 distinct off-diagonal entries are free coordinates.",
+      "S": "Symmetric PSD matrix of order 2n. Write Z for its lower-right n by n principal block. Z is part of S.",
+      "t": "Nonnegative continuous scalar bounding the weighted Frobenius distance."
+    },
+    "objective": "Minimize t with coefficient 1 and constant 0.",
+    "constraints": [
+      "unit_i: X[i,i] = 1 for every stock i. The PSD domain of X enforces nonnegative eigenvalues.",
+      "cap_i_j: S[i,j] = t (W^−1)[i,j] for 0 ≤ i ≤ j < n. For generated diagonal weights, use their reciprocals on the diagonal and zero elsewhere.",
+      "res_i_j: S[i,n+j] + X[min(i,j),max(i,j)] = A[i,j] for every ordered pair 0 ≤ i,j < n. Both off-diagonal residual positions are needed since they are distinct entries of S.",
+      "budget: tr(WZ) ≤ t, where Z[i,j] = S[n+i,n+j]. In the entry-reference convention use W[i,i] on diagonal entries and 2W[i,j] on distinct upper off-diagonal entries.",
+      "For t > 0 the Schur complement gives Z ⪰ (A−X)W(A−X)/t. Taking the W-weighted trace gives ‖W^(1/2)(A−X)W^(1/2)‖_F² ≤ t². Conversely, setting Z equal to that Schur bound realizes every feasible norm epigraph point. At t = 0, positivity of S forces A−X = 0, and S = 0 realizes this case."
+    ],
+    "data_schema": {
+      "num_stocks": "Integer n, the common number of rows and columns of A, W and X.",
+      "target_matrix": "A[i][j], dimensionless pairwise-complete Pearson correlation between stocks i and j. Both axes use the same zero-based stock order.",
+      "weight_matrix": "W[i][j], dimensionless positive definite confidence weight in the same stock order. Generated W is diagonal.",
+      "stocks": "One record per stock in matrix order, with integer sector and first_day. first_day is the zero-based first day with an observed return.",
+      "market_returns": "Market factor return by trading day, in decimal daily return units.",
+      "sector_returns": "Sector-specific factor return by sector then trading day, in decimal daily return units.",
+      "stock_shocks": "Idiosyncratic return by stock then day since first_day, in decimal daily return units.",
+      "observed_returns": "Observed total return by stock then day since first_day, in decimal daily return units. Local element k belongs to calendar day first_day+k. Dates before first_day have no observation."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_stocks",
+        "type": "integer",
+        "default": 40,
+        "minimum": 10,
+        "maximum": 1399,
+        "role": "size",
+        "description": "Number of distinct stocks. The default is the upper end of the requested 10–40 stock working scale. The range extends to the published finance dimension."
+      }
+    ],
+    "data_recipe": [
+      "1. Create n stocks in a common matrix order. [parameter: num_stocks]",
+      "2. Set short history length H = 1 + max(4, round(30n/1399)) and full history length D = 1 + max(8, round(124n/1399)). Use D consecutive trading days. With two nested histories, A decomposes as the all-stock short-window correlation Gram matrix plus the established stocks’ full-window Gram matrix minus their short-window Gram matrix, both embedded in established-stock positions. At n = 1399 this permits at most 154 positive and 30 negative eigenvalues by rank bounds, leaving at least 1215 zero eigenvalues in exact arithmetic. [fitted: the published 1399-stock spectrum has 30 appreciably negative, 1215 near-zero and 154 appreciably positive eigenvalues]",
+      "3. Use K = min(8, floor(n/2)) sectors. Assign sectors cyclically to a random permutation of stocks. Independently choose floor(n/3) stocks uniformly without replacement as recent listings, with first_day = D−H. The remaining stocks have first_day = 0. Store the assignments. [assumed: balanced industries introduce sector dependence, and staggered coverage gives distinct observation sets with guaranteed overlap]",
+      "4. Use a common daily volatility scale of 0.02 in decimal return units. [assumed: a two-percent daily stock volatility supplies a financial scale for the underlying observations]",
+      "5. Independently draw centered Gaussian market, sector and observed stock-specific shocks with standard deviations 0.02 times √0.22, √0.16 and √0.62 respectively. Sum the three matching components on each observed stock-day. At eight balanced sectors the implied average population correlation is approximately 0.22 + 0.16/8 = 0.24. [fitted: the leading eigenvalue of the published finance matrix represents 339/1399 ≈ 0.242 of its trace; the split and Gaussian law are synthetic choices matching that broad market scale]",
+      "6. For each stock, check its returns on the first two common trading days. If they coincide in floating-point arithmetic, increase the second day's stock-specific shock by 0.0001 and recompute that return. Store the realized factors, shocks and observed returns. [assumed: a one-basis-point tie adjustment guarantees positive sample variance on every pair's overlap without resampling]",
+      "7. For i < j, intersect the two observed calendars, center each stock's returns by its own mean on that intersection, and divide the centered cross-product by the product of the two centered Euclidean norms. Limit floating-point overshoot to [−1,1], mirror the result, and set A[i,i] = 1. [source: \"compute the sample correlations of pairs of stocks using data drawn only from the days on which both stocks have data available.\" https://eprints.maths.manchester.ac.uk/232/1/paper3.pdf]",
+      "8. Set W[i,i] = (D−first_day[i])/D and W[i,j] = 0 for i ≠ j. Every weight is strictly positive. [assumed: relative observation count measures stock-level confidence and gives longer histories greater weight]"
+    ],
+    "boundary_conditions": {
+      "initial_and_final_state": "This is a static projection. Days 0 through D−1 index input observations. first_day and D−1 are both included in each stock's history. There are no state transitions or initial or terminal return constraints.",
+      "conservation_laws": "No flow or inventory conservation applies. The unit diagonal fixes tr(X) = n.",
+      "indicator_meanings": "There are no decision indicators. A return is available exactly when first_day[i] ≤ day < D.",
+      "feasibility": "For every draw, X = I is feasible for the correlation constraints. Choose t strictly above its weighted residual norm and choose Z at the Schur bound to extend it to an SDP feasible point. Generation requires no feasibility search."
+    },
+    "assumptions": {
+      "source_supported": "Higham §§1 and 3.3 specify the correlation constraints, the congruence-weighted norm, the pairwise-complete finance construction and the unweighted SDP and cone formulations. Section 4 uses the unweighted Frobenius norm and Algorithm 3.3 for the reported 1399-stock experiment.",
+      "user_specified": "Generate daily factor-model stock returns with missing observations and diagonal confidence weights. Preserve the weighted Frobenius objective and expose the correlation matrix as the solution.",
+      "synthetic_data": "The stock panel, sectors, listing cohorts, daily factors, shocks and confidence weights are synthetic. The fitted history lengths and market variance share use aggregate spectral statistics only.",
+      "inferred_model": "The order-2n Schur lift is an exact implementation choice. It uses two PSD blocks and n + n(n+1)/2 + n² equality rows plus one trace inequality. The two-history observation calendar and confidence formula are generator assumptions."
+    },
+    "evidence_links": [
+      "https://eprints.maths.manchester.ac.uk/232/1/paper3.pdf"
+    ],
+    "limitations": [
+      "The retrieved source reports the finance matrix's spectrum and aggregate properties. The original stock returns, observation calendars and matrix entries were unavailable here. Realized synthetic eigenvalues vary by seed.",
+      "The default of 40 stocks gives PSD blocks of orders 40 and 80, with 2461 affine rows including the trace inequality. Solver time was not measured for this specification. The 1399-stock endpoint matches the published dimension and entails 2937901 affine rows, making it expensive for a general interior-point solver."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_stocks",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of distinct stocks. The default is the upper end of the requested 10–40 stock working scale. The range extends to the published finance dimension.",
+      "default": 40,
+      "minimum": 10,
+      "maximum": 1399,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "336d9788acac2838cfa25294a5888269c8ef8ffdaaeade04ad40d4e85cd73663",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "not_provided",
+    "feasibility_witnesses_checked": 0,
+    "feasibility_witnesses_not_provided": 2,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/sdp/nearest-correlation-matrix/336d9788acac/config.json --generator library/sdp/nearest-correlation-matrix/336d9788acac/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

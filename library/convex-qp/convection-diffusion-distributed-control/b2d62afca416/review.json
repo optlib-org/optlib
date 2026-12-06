@@ -1,0 +1,78 @@
+{
+  "semantic_checks": [
+    "The model and the specified discrete problem have the same feasible state-control pairs. For every zero-perimeter state y, L0084–L0090 fix each interior control uniquely to u = A_h y − f. Conversely, every pair satisfying that equation satisfies every model row.",
+    "The model uses both convection components in the correct axis order. Positive components use the backward difference, negative components use the forward difference, and a zero component leaves only diffusion on that axis.",
+    "Both sampled fields match the analytic definitions. In L0045–L0060, layer[n − 2 − i] corresponds to coordinate 1 − i/(n − 1). Reflection reverses each first derivative and preserves each second derivative, so the positive convection term applied to the reflected derivative arrays gives the required −c·∇P in the target.",
+    "The state and control are continuous and unrestricted in sign and magnitude. The objective has Hessian h²I on these variables, is bounded below by zero, and has a unique minimizer on the nonempty affine feasible set.",
+    "The solution maps agree on all physical decisions. L0099–L0107 reconstruct the full state grid and interior control grid. L0114–L0121 check all four boundary edges and recover the same interior values and variable names."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Enforce the convection-diffusion equality at every interior node, with forcing and control at that same node.",
+      "executable_code": "L0071: `interior = range(1, n - 1)`. L0075–L0076: `lower = [diffusion + max(v, 0.0) / h for v in c]` and `upper = [diffusion - min(v, 0.0) / h for v in c]`. L0084–L0090 loop over both interior indices, form the four neighbor differences, and impose `model.addCons(operator == data['right_hand_side'][i-1][j-1] + u[i-1][j-1],`.",
+      "reason": "On each axis, the diffusion coefficients give ε(2y_k − y_lower − y_upper)/h². For negative velocity v, the upper-neighbor convection contribution is (−v)(y_k − y_upper)/h = v(y_upper − y_k)/h. The loops include grid indices 1 through N−2 on both axes."
+    },
+    {
+      "requirement": "Prescribe zero state on the left, right, bottom, and top edges, including the corners.",
+      "executable_code": "L0078: `y = [[0.0] * n for _ in range(n)]`. L0079–L0081 replace entries only `for i in interior:` and `for j in interior:`. L0087–L0088 read `y[i-1][j]`, `y[i+1][j]`, `y[i][j-1]`, and `y[i][j+1]` directly.",
+      "reason": "Every entry with either index equal to 0 or N−1 remains the literal zero. Rows adjacent to an edge therefore use its prescribed value. All four corners are fixed by the same initialization."
+    },
+    {
+      "requirement": "Use real-valued interior state and control decisions. The stationary problem has no initial or terminal condition.",
+      "executable_code": "L0081: `y[i][j] = model.addVar(name=f'y_{i}_{j}', vtype='C', lb=None, ub=None)`. L0082–L0083: `u = [[model.addVar(name=f'u_{i}_{j}', vtype='C', lb=None, ub=None)` followed by `for j in interior] for i in interior]`.",
+      "reason": "Each decision has two spatial indices and unrestricted continuous bounds. Index N−2 is the last interior spatial index and receives a balance row on the same basis as index 1. No temporal endpoint, capacity, indicator, or big-M bound applies."
+    },
+    {
+      "requirement": "Minimize the equally weighted discrete tracking error and control effort, retaining the tracking constant.",
+      "executable_code": "L0092–L0095: `objective = (h * h / 2.0) * quicksum(`, `(y[i][j] - target[i-1][j-1]) ** 2 + u[i-1][j-1] ** 2`, `for i in interior for j in interior)`, and `set_nonlinear_objective(model, objective, 'minimize')`.",
+      "reason": "Each interior node contributes both squares exactly once with weight h²/2. Squaring the full tracking difference includes the target-squared constant."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task permits uniform-grid upwind finite differences. The specification selects centered five-point diffusion, componentwise first-order upwinding, and interior quadrature with weight h².",
+    "The specification encodes the state on the full grid and the control on the interior grid. Both arrays use first-coordinate index followed by second-coordinate index.",
+    "The physical inputs are deterministic functions of the profile. No synthetic draws or fitted parameters are used."
+  ],
+  "notes": "The sampled continuous optimizer is a reference for discretization error. It need not solve the discrete balance exactly because the prescribed forcing uses continuous derivatives.",
+  "source_alignment": "The supplied OPTPDE excerpts support the stationary PDE, zero boundary trace, unrestricted control, equal objective weights, and analytic forcing and target. The source attributes SUPG to Collis and Heinkenschloss. The upwind scheme implemented here is explicitly authorized by the task and specified for this model.",
+  "harness_checked_notes": [
+    "L0061–L0062 set each witness state to zero and each control to the negative of the forcing at the same node. Substitution into L0089 gives zero on both sides.",
+    "This is a static semantic review. Solver runtime, QPS roundtrip, and numerical harness results were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "OPTPDE convdist1 minimizes the sum of squared state-tracking error and control effort over an unrestricted distributed control and a state satisfying the stationary convection–diffusion equation on the unit square with zero state on all four edges.",
+    "checks": [
+      {
+        "requirement": "Generate deterministic data on the prescribed uniform grid with positive diffusion and a constant convection vector.",
+        "executable_code": "L0007–L0009 declare N, ε and θ with defaults 32, 0.01 and 45 degrees, and ε ranges from 0.001 to 0.1. L0039–L0046 compute one vector (cos θ, sin θ) and evaluate the layer at i/(N−1) for every i from 1 through N−2. L0050–L0066 visit every ordered pair (i,j) in that range and return both sampled arrays in first-axis, second-axis order. No calculation uses the seed.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate f = −εΔY + c·∇Y − P and y_d = −εΔP − c·∇P + Y from the continuous layer functions.",
+        "executable_code": "At L0027–L0029 and L0043–L0044, writing E = exp((z−1)/ε) and D = 1−exp(−1/ε), the returned entries are η(z), 1−E/(εD) and −E/(ε²D). L0034–L0035 apply the two pure second derivatives and the two convection terms to a product. L0058 subtracts P from that operator applied to Y. At L0052 and L0057, index N−2−i selects the coordinate (N−1−i)/(N−1) = 1−x₁, and likewise for j. Each first derivative of P therefore gains a minus sign under reflection, while each pure second derivative keeps its sign. Thus the positive convection coefficients applied to the stored reflected derivatives at L0060 compute −c·∇P, and the final product adds Y.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Provide a free real state and control at every interior node and impose zero state along the entire boundary.",
+        "executable_code": "L0071 and L0078–L0083 initialize the full state grid to zero, replace exactly the (N−2)² interior entries with unbounded continuous variables, and create one unbounded continuous control for each of those entries. All four edges, including the corners, retain literal zero values. L0102–L0107 reconstruct the same grids, and L0114–L0121 check every boundary entry when converting a solution back to variable values.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the upwind finite-difference state equation at every interior node for every generated convection direction.",
+        "executable_code": "L0072–L0076 and L0084–L0090 give each axis a diffusion contribution ε(2y−y_lower−y_upper)/h², where h = 1/(N−1). For an axis velocity v > 0, the additional term is v(y−y_lower)/h. For v < 0 it is v(y_upper−y)/h, and for v = 0 it vanishes. Summing the two axes gives the discrete operator A_h. Both loops cover 1 through N−2, and each row sets A_h y at that node equal to its own f + u. Consequently every interior state determines the feasible control u = A_h y − f, including at nodes adjacent to an edge.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize both squared L² terms with weight one half and retain a nonconstant objective on the feasible set.",
+        "executable_code": "L0091–L0095 minimize (h²/2) times the sum of (y[i,j]−y_d[i,j])² + u[i,j]² over every interior pair. Each term receives the uniform-grid area weight h² and the required factor one half. For any interior unit vector e, the state y = t e and control u = t A_h e − f satisfy all balance rows. Along this feasible line the objective has strictly positive quadratic coefficient (h²/2)(1 + ||A_h e||²). The zero state and control −f stored at L0061–L0062 are never imposed by build_model. The squares are direct quadratic expressions and there are no binary products, logical links or derived bounds on the decisions.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

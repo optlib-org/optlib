@@ -1,0 +1,423 @@
+{
+  "generator_sha256": "3d8f21f9a6493f966afab38e8bede6887feec4fe510079ee64b3f8621ce74494",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T03:38:03+00:00",
+  "title": "Curriculum-based course timetabling",
+  "summary": "For each course $c \\in C$, the assignment $x_{c,d,s,r}$ schedules $L_c$ weekly lectures in distinct available periods $(d,s) \\in A_c$, each in one room $r \\in R$. Simultaneous lectures cannot share a room, teacher $\\tau_c$ or curriculum $u \\in U$. The timetable minimizes weighted penalties for seat shortages $\\delta_{c,r}$ per lecture, teaching-day shortfalls $m_{c,k}$, isolated curriculum lectures $z_{u,d,s}$ and extra rooms per course $\\sum_{r \\in R} v_{c,r}-1$.",
+  "formulation_summary": "A binary assignment selects a period and room for each lecture, treating lectures of the same course as interchangeable. Each course meets its weekly load, and lectures that share a room, teacher or curriculum cannot overlap. Each missing seat costs one point per lecture, each day below a course\u2019s target costs five, each isolated curriculum lecture costs two and each distinct room a course uses beyond its first costs one. A curriculum lecture is isolated when neither immediately adjacent slot on the same day contains a lecture from that curriculum.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{c in C, (d,s) in A[c], r in R} deficit[c,r] * x[c,d,s,r] + 5 * sum_{c in C, k in K[c]} miss[c,k] + 2 * sum_{u in U, d in D, s in S} isolated[u,d,s] + sum_{c in C, r in R} used[c,r] - num_courses"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "c",
+        "d",
+        "s",
+        "r"
+      ],
+      "type": "binary",
+      "description": "One if course c meets in room r on day d in slot s. Created for every available course-period and every room, including rooms with fewer seats than students."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "c",
+        "d",
+        "s"
+      ],
+      "type": "binary",
+      "description": "One if course c meets on day d in slot s. Created only for available course-periods."
+    },
+    {
+      "name": "day",
+      "indices": [
+        "c",
+        "d"
+      ],
+      "type": "binary",
+      "description": "One exactly when course c meets at least once on day d."
+    },
+    {
+      "name": "miss",
+      "indices": [
+        "c",
+        "k"
+      ],
+      "type": "binary",
+      "description": "One exactly when course c meets on fewer than k distinct days. There is one indicator for each threshold from one through the course\u2019s target."
+    },
+    {
+      "name": "isolated",
+      "indices": [
+        "u",
+        "d",
+        "s"
+      ],
+      "type": "binary",
+      "description": "One exactly when curriculum u has a lecture on day d in slot s and has none in the immediately adjacent slots of that day."
+    },
+    {
+      "name": "used",
+      "indices": [
+        "c",
+        "r"
+      ],
+      "type": "binary",
+      "description": "One exactly when course c uses room r at least once during the week."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "load",
+      "indices": [
+        "c"
+      ],
+      "expression": "sum_{(d,s) in A[c]} y[c,d,s] = L[c] for each c in C. If A[c] is empty, the row is sum_{d in D} day[c,d] = L[c].",
+      "optional": false
+    },
+    {
+      "name": "placement",
+      "indices": [
+        "c",
+        "d",
+        "s"
+      ],
+      "expression": "sum_{r in R} x[c,d,s,r] = y[c,d,s] for each c in C and (d,s) in A[c].",
+      "optional": false
+    },
+    {
+      "name": "occupancy",
+      "indices": [
+        "d",
+        "s",
+        "r"
+      ],
+      "expression": "sum_{c in P[d,s]} x[c,d,s,r] <= 1 for each r in R and each (d,s) with nonempty P[d,s].",
+      "optional": false
+    },
+    {
+      "name": "teaching",
+      "indices": [
+        "t",
+        "d",
+        "s"
+      ],
+      "expression": "sum_{c in P[d,s] with course_teacher[c] = t} y[c,d,s] <= 1 for each t in T and each (d,s) where the sum has at least one term.",
+      "optional": false
+    },
+    {
+      "name": "curriculum",
+      "indices": [
+        "u",
+        "d",
+        "s"
+      ],
+      "expression": "activity[u,d,s] <= 1 for each u in U and each (d,s) where at least one member of B[u] belongs to P[d,s].",
+      "optional": false
+    },
+    {
+      "name": "dayactive",
+      "indices": [
+        "c",
+        "d",
+        "s"
+      ],
+      "expression": "y[c,d,s] <= day[c,d] for each c in C and (d,s) in A[c].",
+      "optional": false
+    },
+    {
+      "name": "dayoccupied",
+      "indices": [
+        "c",
+        "d"
+      ],
+      "expression": "day[c,d] <= sum_{s in S with (d,s) in A[c]} y[c,d,s] for each c in C and d in D, with an empty sum equal to zero.",
+      "optional": false
+    },
+    {
+      "name": "thresholdlow",
+      "indices": [
+        "c",
+        "k"
+      ],
+      "expression": "sum_{d in D} day[c,d] >= k * (1 - miss[c,k]) for each c in C and k in K[c].",
+      "optional": false
+    },
+    {
+      "name": "thresholdhigh",
+      "indices": [
+        "c",
+        "k"
+      ],
+      "expression": "sum_{d in D} day[c,d] <= k - 1 + (num_days - k + 1) * (1 - miss[c,k]) for each c in C and k in K[c].",
+      "optional": false
+    },
+    {
+      "name": "isolation",
+      "indices": [
+        "u",
+        "d",
+        "s"
+      ],
+      "expression": "isolated[u,d,s] >= activity[u,d,s] - sum_{j in N[s]} activity[u,d,j] for each u in U, d in D and s in S.",
+      "optional": false
+    },
+    {
+      "name": "presence",
+      "indices": [
+        "u",
+        "d",
+        "s"
+      ],
+      "expression": "isolated[u,d,s] <= activity[u,d,s] for each u in U, d in D and s in S.",
+      "optional": false
+    },
+    {
+      "name": "adjacency",
+      "indices": [
+        "u",
+        "d",
+        "s",
+        "j"
+      ],
+      "expression": "isolated[u,d,s] <= 1 - activity[u,d,j] for each u in U, d in D, s in S and j in N[s].",
+      "optional": false
+    },
+    {
+      "name": "roomactive",
+      "indices": [
+        "c",
+        "d",
+        "s",
+        "r"
+      ],
+      "expression": "x[c,d,s,r] <= used[c,r] for each c in C, (d,s) in A[c] and r in R.",
+      "optional": false
+    },
+    {
+      "name": "roomvisited",
+      "indices": [
+        "c",
+        "r"
+      ],
+      "expression": "used[c,r] <= sum_{(d,s) in A[c]} x[c,d,s,r] for each c in C and r in R, with an empty sum equal to zero.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the seed for all synthetic draws. Let H be the integer size parameter cohorts, from 1 to 32 with default 4. Create H cohorts of six consecutively numbered courses and a shared pool of H rooms. The course set C and room set R are indexed from zero, with num_courses = 6 * H and num_rooms = H. Use num_days = 5 days D and slots_per_day = 5 consecutive one-hour slots S per day, both indexed from zero. The 25 periods are pairs (d,s). N[s] contains the slots in S one position before or after s, so the first and last slots each have just one neighbor. 2. 2. Draw a weekly load multiset for each cohort. Use (3,3,3,3,3,3) with probability 0.80, (1,2,3,3,3,6) with probability 0.10 and (1,2,3,3,4,5) with probability 0.10. Uniformly shuffle the six loads among the courses. L[c] = lectures_per_course[c] is the required weekly load. Every cohort contributes exactly 18 lectures, giving 72 at the default size. 3. 3. Within each cohort, uniformly shuffle the courses. Give the first remaining course to a new teacher. If any remaining course would keep that teacher\u2019s combined load at most six, add one uniformly chosen eligible course with probability one half. Repeat until all courses have a teacher. Number teachers from zero in creation order to form T, set num_teachers to its size and record each assignment in course_teacher[c]. 4. 4. Independently for each cohort, uniformly shuffle the 25 periods. In course identifier order, give each course c the next L[c] periods from the shuffle. These reference periods are distinct within a cohort and determine which courses can share a track curriculum and which periods can be blocked. 5. 5. Build curricula in cohort order. For each cohort, uniformly shuffle its courses and partition them in that order, starting a new core curriculum whenever the next course would raise the current load above nine. Then start a track with one uniformly chosen course from the cohort. Shuffle all courses and move those from the next cohort cyclically to the front, preserving the shuffled order within each part. Scan once, adding a course if its reference periods are disjoint from those already in the track and the combined load stays at most nine. Stop at three members or when candidates run out. Append the track only if its member set is absent from the curricula accumulated so far. Each B[u] = curriculum_courses[u] lists its members in increasing identifier order. U indexes the resulting curricula from zero and num_curricula is their count. 6. 6. Draw each room_capacity[r] independently from 30, 40, 50, 70 and 90 seats with respective probabilities 0.25, 0.30, 0.25, 0.15 and 0.05. For each course, draw a base enrollment from the same distribution, add an independent uniform draw from 0, 1, 2, 3, 5, 6 and 10, and cap the result at 90 to obtain course_students[c]. The per-lecture seat penalty deficit[c,r] = max(0, course_students[c] - room_capacity[r]) ranges from zero to 60. 7. 7. For each course c, let m = min(5, L[c]). Set M[c] = minimum_working_days[c] to m with probability 0.75 and to max(1, m - 1) otherwise. The thresholds K[c] are the integers from one through M[c]. 8. 8. For each teacher, uniformly shuffle the five days and independently shuffle the five slots within each day to obtain one shared period ordering. For each of that teacher\u2019s courses, remove its reference periods from this ordering and block the first floor(blocked_fraction * (25 - L[c])) remaining periods. The difficulty parameter blocked_fraction ranges from 0.05 to 0.40 with default 0.20. Store the blocked triples (c,d,s) in sorted order as unavailable_periods. A[c] contains all remaining periods for course c, and P[d,s] contains the courses available in period (d,s). In the formulation, activity[u,d,s] denotes the sum of y[c,d,s] over courses in both B[u] and P[d,s], with an empty sum equal to zero.",
+  "changes": [
+    "The load row uses the sum of day indicators if a course has no available periods. Generated instances always retain each course\u2019s reference periods, so this fallback does not affect them."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{c \\in C}\\sum_{(d,s) \\in A_{c}}\\sum_{r \\in R} \\delta_{c,r} x_{c,d,s,r} + 5\\sum_{c \\in C}\\sum_{k \\in K_{c}} m_{c,k} + 2\\sum_{u \\in U}\\sum_{d \\in D}\\sum_{s \\in S} z_{u,d,s} + \\sum_{c \\in C}\\sum_{r \\in R} v_{c,r} - \\lvert C \\rvert",
+    "variables": {
+      "x": {
+        "symbol": "x_{c,d,s,r}",
+        "domain": "x_{c,d,s,r} \\in \\{0,1\\}",
+        "forall": "c \\in C,\\ (d,s) \\in A_{c},\\ r \\in R"
+      },
+      "y": {
+        "symbol": "y_{c,d,s}",
+        "domain": "y_{c,d,s} \\in \\{0,1\\}",
+        "forall": "c \\in C,\\ (d,s) \\in A_{c}"
+      },
+      "day": {
+        "symbol": "w_{c,d}",
+        "domain": "w_{c,d} \\in \\{0,1\\}",
+        "forall": "c \\in C,\\ d \\in D"
+      },
+      "miss": {
+        "symbol": "m_{c,k}",
+        "domain": "m_{c,k} \\in \\{0,1\\}",
+        "forall": "c \\in C,\\ k \\in K_{c}"
+      },
+      "isolated": {
+        "symbol": "z_{u,d,s}",
+        "domain": "z_{u,d,s} \\in \\{0,1\\}",
+        "forall": "u \\in U,\\ d \\in D,\\ s \\in S"
+      },
+      "used": {
+        "symbol": "v_{c,r}",
+        "domain": "v_{c,r} \\in \\{0,1\\}",
+        "forall": "c \\in C,\\ r \\in R"
+      }
+    },
+    "constraints": {
+      "load": {
+        "rows": [
+          "\\sum_{(d,s) \\in A_{c}} y_{c,d,s} = L_{c} \\qquad \\text{if } A_{c} \\ne \\varnothing",
+          "\\sum_{d \\in D} w_{c,d} = L_{c} \\qquad \\text{if } A_{c} = \\varnothing"
+        ],
+        "forall": "c \\in C",
+        "condition": ""
+      },
+      "placement": {
+        "rows": [
+          "\\sum_{r \\in R} x_{c,d,s,r} = y_{c,d,s}"
+        ],
+        "forall": "c \\in C,\\ (d,s) \\in A_{c}",
+        "condition": ""
+      },
+      "occupancy": {
+        "rows": [
+          "\\sum_{c \\in P_{d,s}} x_{c,d,s,r} \\le 1"
+        ],
+        "forall": "r \\in R,\\ (d,s) \\in D \\times S \\text{ with } P_{d,s} \\ne \\varnothing",
+        "condition": ""
+      },
+      "teaching": {
+        "rows": [
+          "\\sum_{\\substack{c \\in P_{d,s} \\\\ \\tau_{c} = t}} y_{c,d,s} \\le 1"
+        ],
+        "forall": "t \\in T,\\ (d,s) \\in D \\times S \\text{ with } \\{c \\in P_{d,s} \\mid \\tau_{c} = t\\} \\ne \\varnothing",
+        "condition": ""
+      },
+      "curriculum": {
+        "rows": [
+          "\\sum_{c \\in B_{u} \\cap P_{d,s}} y_{c,d,s} \\le 1"
+        ],
+        "forall": "u \\in U,\\ (d,s) \\in D \\times S \\text{ with } B_{u} \\cap P_{d,s} \\ne \\varnothing",
+        "condition": ""
+      },
+      "dayactive": {
+        "rows": [
+          "y_{c,d,s} \\le w_{c,d}"
+        ],
+        "forall": "c \\in C,\\ (d,s) \\in A_{c}",
+        "condition": ""
+      },
+      "dayoccupied": {
+        "rows": [
+          "w_{c,d} \\le \\sum_{\\substack{s \\in S \\\\ (d,s) \\in A_{c}}} y_{c,d,s}"
+        ],
+        "forall": "c \\in C,\\ d \\in D",
+        "condition": ""
+      },
+      "thresholdlow": {
+        "rows": [
+          "\\sum_{d \\in D} w_{c,d} \\ge k(1-m_{c,k})"
+        ],
+        "forall": "c \\in C,\\ k \\in K_{c}",
+        "condition": ""
+      },
+      "thresholdhigh": {
+        "rows": [
+          "\\sum_{d \\in D} w_{c,d} \\le k-1+(\\lvert D \\rvert-k+1)(1-m_{c,k})"
+        ],
+        "forall": "c \\in C,\\ k \\in K_{c}",
+        "condition": ""
+      },
+      "isolation": {
+        "rows": [
+          "z_{u,d,s} \\ge \\sum_{c \\in B_{u} \\cap P_{d,s}} y_{c,d,s} - \\sum_{j \\in N_{s}}\\sum_{c \\in B_{u} \\cap P_{d,j}} y_{c,d,j}"
+        ],
+        "forall": "u \\in U,\\ d \\in D,\\ s \\in S",
+        "condition": ""
+      },
+      "presence": {
+        "rows": [
+          "z_{u,d,s} \\le \\sum_{c \\in B_{u} \\cap P_{d,s}} y_{c,d,s}"
+        ],
+        "forall": "u \\in U,\\ d \\in D,\\ s \\in S",
+        "condition": ""
+      },
+      "adjacency": {
+        "rows": [
+          "z_{u,d,s} \\le 1 - \\sum_{c \\in B_{u} \\cap P_{d,j}} y_{c,d,j}"
+        ],
+        "forall": "u \\in U,\\ d \\in D,\\ s \\in S,\\ j \\in N_{s}",
+        "condition": ""
+      },
+      "roomactive": {
+        "rows": [
+          "x_{c,d,s,r} \\le v_{c,r}"
+        ],
+        "forall": "c \\in C,\\ (d,s) \\in A_{c},\\ r \\in R",
+        "condition": ""
+      },
+      "roomvisited": {
+        "rows": [
+          "v_{c,r} \\le \\sum_{(d,s) \\in A_{c}} x_{c,d,s,r}"
+        ],
+        "forall": "c \\in C,\\ r \\in R",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "C",
+        "meaning": "Set of courses",
+        "field": "num_courses"
+      },
+      {
+        "symbol": "A_{c}",
+        "meaning": "All day-slot pairs except the periods blocked for course c",
+        "field": ""
+      },
+      {
+        "symbol": "R",
+        "meaning": "Set of rooms",
+        "field": "num_rooms"
+      },
+      {
+        "symbol": "\\delta_{c,r}",
+        "meaning": "Course c enrollment minus room r capacity, floored at zero",
+        "field": ""
+      },
+      {
+        "symbol": "K_{c}",
+        "meaning": "Integer thresholds from one through the minimum working days for course c",
+        "field": ""
+      },
+      {
+        "symbol": "U",
+        "meaning": "Set of curricula",
+        "field": "num_curricula"
+      },
+      {
+        "symbol": "D",
+        "meaning": "Set of teaching days",
+        "field": "num_days"
+      },
+      {
+        "symbol": "S",
+        "meaning": "Set of consecutive slots within a day",
+        "field": "slots_per_day"
+      },
+      {
+        "symbol": "L_{c}",
+        "meaning": "Required weekly lectures for course c",
+        "field": "lectures_per_course"
+      },
+      {
+        "symbol": "P_{d,s}",
+        "meaning": "Courses whose available periods include slot s on day d",
+        "field": ""
+      },
+      {
+        "symbol": "\\tau_{c}",
+        "meaning": "Teacher assigned to course c",
+        "field": "course_teacher"
+      },
+      {
+        "symbol": "T",
+        "meaning": "Set of teachers",
+        "field": "num_teachers"
+      },
+      {
+        "symbol": "B_{u}",
+        "meaning": "Courses in curriculum u",
+        "field": "curriculum_courses"
+      },
+      {
+        "symbol": "N_{s}",
+        "meaning": "Slots immediately before or after slot s within the same day",
+        "field": ""
+      }
+    ]
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "semantic_checks": [
+    "The model represents exactly the trees that span all designated terminals. Optional cities may be omitted, used as branches, or included as leaves.",
+    "The binary parent decisions and continuous flow bounds enforce connectivity and acyclicity for every feasible integer assignment, including when an edge costs zero.",
+    "The objective minimizes total kilometres. Both orientations use the cost of the same undirected edge, and a feasible tree can select only one orientation.",
+    "The solution interface preserves edge order in both directions. Every valid tree can be imported, and exporting its assignment recovers the same selected_edges list."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use a connected undirected graph with nonnegative edge costs and terminals drawn from its vertices.",
+      "executable_code": "L0050–L0054: `vertices = list(range(1, n + 1))`, `terminals = vertices[:t]`, and `graph = [[i, j] for i in vertices for j in range(i + 1, n + 1)]`. L0033–L0034 compute endpoint distance with `math.hypot`. L0077: `distances = [math.floor(_distance(locations, i, j) + 0.5) for i, j in graph]`.",
+      "reason": "Every distinct vertex pair occurs once. Each edge receives the rounded Euclidean distance between its stored endpoints, in the same list position. Every terminal is a distinct graph vertex."
+    },
+    {
+      "requirement": "Include the root and every other terminal, and give each included nonroot city exactly one parent.",
+      "executable_code": "L0038–L0043 use `root = data['terminals'][0]` and yield each orientation only when its head differs from the root. L0095 declares `vtype='B', lb=0, ub=1`. L0098: `parents[j].append(x)`. L0103–L0108 skip the root and enforce `row = (p == 1) if v in terminals else (p <= 1)`.",
+      "reason": "The first terminal is the root and has no incoming arc. Every other terminal has one parent. An optional city has zero or one. Summing the nonroot balances forces root outflow to equal the number of parented cities, which is positive because L0049–L0051 designate at least two terminals."
+    },
+    {
+      "requirement": "Connect every selected endpoint to the root, exclude cycles, and enforce the flow boundary at unused cities and leaves.",
+      "executable_code": "L0096–L0097 bound flow with `vtype='C', lb=0, ub=n - 1` and `model.addCons(f <= (n - 1) * x, name=f'capacity_{i}_{j}')`. L0099–L0100 record flow at its head and tail. L0109–L0110 enforce `net = pyscipopt.quicksum(inflow[v]) - pyscipopt.quicksum(outflow[v])` and `model.addCons(net == p, name=f'balance_{v}')`.",
+      "reason": "Each selected arc is its head's sole parent and must carry one unit plus that city's outflow. A leaf therefore receives exactly one unit. A parentless nonroot city has zero inflow, hence zero outflow, so it cannot supply a selected child. A directed cycle would use every cycle vertex's parent internally. Summing its balances would require positive net inflow despite zero entering flow. Thus every parent chain reaches the root. With one parent per included nonroot city, the connected selection is an undirected tree."
+    },
+    {
+      "requirement": "Minimize the cost of selected undirected edges, counting each once.",
+      "executable_code": "L0094: `for e, i, j in _arcs(data):`. L0101: `costs.append(data['distances'][e] * x)`. L0111: `model.setObjective(pyscipopt.quicksum(costs), 'minimize')`.",
+      "reason": "The index e remains the original graph position in either orientation. Selecting both orientations would create a directed two-cycle, already excluded by the balances. The objective therefore equals the cost of the exported tree."
+    },
+    {
+      "requirement": "Represent every legal tree within the numerical bounds and expose its edge selections.",
+      "executable_code": "L0130–L0144 build undirected adjacency, traverse from the root, and check the edge count and terminal reachability. L0147–L0148 accumulate `size[parent[j]] += size[j]` in reverse traversal order. L0151–L0153 assign `used = parent[j] == i` and `values[f'f_{i}_{j}'] = size[j] if used else 0`. L0116–L0120 set `selected[e] = 1` for each selected orientation.",
+      "reason": "Orienting any legal tree away from the root gives the required parents. Each child subtree contains at most n−1 cities, and its size equals one plus the sizes of its child subtrees. These values satisfy capacity and balance even for a spanning path whose first arc carries exactly n−1 units."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic geography. The regional centres, sampling weights, coordinate offsets, projection, scale calibration, kilometre rounding, and terminal-count rule are documented generation choices.",
+    "The rooted orientation and one unit of demand per included nonroot city are inferred formulation choices. They preserve both the feasible undirected trees and their costs."
+  ],
+  "notes": "This is a static problem with no initial-period or final-period state. The root supply is algebraically determined by the nonroot balances. The supplied source excerpts do not independently establish the reference median and maximum used as scale targets. Those constants are explicit in the specification and do not affect the tree constraints.",
+  "source_alignment": "The retrieved SCIP-Jack report defines a minimum-cost tree spanning the terminals of a connected undirected graph and describes the X instances as complete geographical graphs with Euclidean distances. The retrieved MIPLIB entry identifies worldwide cities and kilometre weights. The STP excerpt confirms 231 vertices, 26,565 edges, and terminals 1 through 50. The implementation preserves the graph Steiner problem and uses the documented synthetic recipe for new instances.",
+  "harness_checked_notes": [
+    "L0052–L0055 and L0081 construct the terminal-star witness through the same solution importer. Each selected star arc carries one unit to a terminal leaf.",
+    "This review inspected the supplied code. No solver run, timing measurement, or harness result is claimed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Steiner tree problem in graphs selects a minimum-cost set of undirected edges that connects every terminal and every selected endpoint in one acyclic subgraph, with nonterminal vertices optional.",
+    "checks": [
+      {
+        "requirement": "Generate a complete undirected graph on geographical locations, with distinct terminals and a cost for every unordered pair.",
+        "executable_code": "L0048–L0054 create vertices 1 through n, designate the first t distinct vertices as terminals, and enumerate every pair i < j exactly once. L0057–L0067 generate synthetic locations around eight geographical centres. L0032–L0034 and L0069–L0077 apply one positive scale to both planar coordinates of every location, then compute each pair's Euclidean distance in graph order and round it to whole kilometres. L0078–L0080 retain the locations, edges, costs, terminals, and counts.",
+        "verdict": "Pass. The graph is complete and connected, and its costs are nonnegative integers. The location sampling, projection, and common scale are synthetic choices. The X-set generation rule supplies the complete graph and Euclidean distance requirements."
+      },
+      {
+        "requirement": "Include every terminal and allow each nonterminal to be omitted or used.",
+        "executable_code": "L0037–L0043 emit both directions of every edge except the direction entering the first terminal, which serves as root. L0094–L0100 create one binary x per emitted arc and collect it at its head. For every nonroot vertex, L0103–L0108 set the incoming binary sum p to one for a terminal and to at most one for a nonterminal. Thus every nonroot terminal has exactly one parent, and each nonterminal has zero or one.",
+        "verdict": "Pass. Choosing a terminal as root preserves every undirected terminal-spanning tree because each such tree can be oriented away from that terminal."
+      },
+      {
+        "requirement": "Connect all selected endpoints and exclude every cycle.",
+        "executable_code": "L0095–L0100 and L0109–L0110 impose nonnegative flow, f <= (n − 1)x, and inflow minus outflow equal to p at every nonroot. When x = 0, f is zero. When x = 1, the head has p = 1 and this arc is its only possible inflow, so it must carry at least one unit. A nonroot with p = 0 has zero inflow and hence zero outflow, so it cannot be the tail of a selected arc. For a directed cycle, each cycle vertex already has its one parent on the cycle. Summing its vertices' balances would require positive net inflow with no selected arc entering the cycle.",
+        "verdict": "Pass. Following parents from any selected nonroot vertex must reach the root. The selected graph is therefore connected and has exactly one edge per nonroot vertex in the tree, which also rules out undirected cycles and selection of both directions of one edge."
+      },
+      {
+        "requirement": "The flow bound and all model rows must admit every legal tree.",
+        "executable_code": "L0135–L0148 traverse the selected tree from the root and compute each vertex's subtree size. L0149–L0153 select the parent-to-child direction, send the child's subtree size on that arc, and set all other flows to zero. Each nonroot subtree contains at most n − 1 vertices. Its size exceeds the sum of its child subtree sizes by exactly one, satisfying L0096–L0097 and L0109–L0110 even for an optional leaf or a subtree containing all n − 1 nonroot vertices.",
+        "verdict": "Pass. Every legal tree has a feasible assignment, including trees that use all vertices. The construction covers the full graph."
+      },
+      {
+        "requirement": "Return one binary selection per undirected edge and minimize the sum of its selected costs, counting each edge once.",
+        "executable_code": "L0115–L0120 initialize each edge bit to zero and set it to one if any emitted direction is selected. L0101 and L0111 minimize the sum of distances[e] times the corresponding arc binary. For a nonroot pair, direction choices (0,0), (1,0), and (0,1) yield edge bits 0, 1, and 1 and costs 0, c, and c. The (1,1) case is infeasible by the cycle balances. For a root edge, its sole binary gives the edge bit and contributes either zero or c.",
+        "verdict": "Pass. The projected solution and objective agree edge by edge with the problem definition."
+      },
+      {
+        "requirement": "The objective must distinguish feasible trees, and the generator must allow the optimum to depend on the data.",
+        "executable_code": "L0055 and L0081 use the root star as a feasibility witness. L0094–L0111 construct the optimization model over all emitted arcs. For example, n = 14 gives three terminals. L0059–L0067 allow all three to lie near Paris and all optional vertices to lie far away. If the three terminal distances are distinct and every edge to an optional vertex costs more than the terminal tree, the optimum uses the two shortest terminal edges. Changing which terminal pair is farthest changes the optimal tree.",
+        "verdict": "Pass. Different feasible terminal trees can have different costs, and the generated locations can change which one is optimal."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

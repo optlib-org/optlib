@@ -1,0 +1,102 @@
+{
+  "semantic_checks": [
+    "The model maximizes the full Bell score over one real symmetric PSD moment matrix. The three certificate levels use nested word sets and preserve the score table for a fixed seed and expression.",
+    "The moment equalities preserve the order of different measurements within each party. They identify a product with its adjoint by reversing both parties’ subsequences together.",
+    "All joint probabilities lie in [0,1]. Level 1 enforces nonnegativity directly. At the higher levels it follows from the Gram matrix, and at every level normalization gives the upper bound.",
+    "This is a static, continuous SDP. Its sole state-normalization condition is Gamma[0,0] = 1. There are no initial or terminal time indices, integer decisions, capacities, indicators, or big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Index Gamma by every distinct nonzero word at the selected level.",
+      "executable_code": "L0024–L0034 use measurement[:-1], start with words = [[]] + [[a] for party in retained for a in party], append all retained Alice–Bob pairs at '1+AB' and '2', and append ordered same-party pairs under if x != y: at '2'.",
+      "reason": "The empty word has index zero. The two setting loops at level 2 include both orders of distinct settings. Repeating a projector reduces to a singleton, and distinct outcomes of one setting have zero product, so neither requires another basis word."
+    },
+    {
+      "requirement": "Impose positive semidefiniteness and fix the identity moment exactly.",
+      "executable_code": "L0159 declares 'matrices': [{'name': 'Gamma', 'size': len(data['certificate_words'])}]. L0113 sets rows = [_row('norm', [[['Gamma', 0, 0], 1.0]], 1.0, 1.0)].",
+      "reason": "The matrix declaration places Gamma in the PSD cone. The equal lower and upper sides fix the identity-identity entry to one."
+    },
+    {
+      "requirement": "Enforce projector identities on every moment entry.",
+      "executable_code": "L0115–L0119 use adjoint = word[::-1], for j in range(i, len(words)): and key = _moment_key(adjoint + words[j], owner). L0093–L0102 reduce each party’s subsequence and return min((alice, bob), (alice[::-1], bob[::-1])) for a nonzero product. L0120–L0125 fix zero entries and equate repeated keys to first[key].",
+      "reason": "Every upper-triangular entry is visited. Adjacent copies of the same label collapse, distinct adjacent outcomes of one setting give zero, and separating the two parties implements their commutation. Subsequence order is preserved across different settings of one party."
+    },
+    {
+      "requirement": "Reconstruct omitted outcomes, retained marginals, and all joint probabilities consistently.",
+      "executable_code": "L0135–L0138 construct retained = [[(i, 1.0)] for i in indices] and omitted = [(0, 1.0)] + [(i, -1.0) for i in indices]. L0140–L0145 expand every pair of outcome vectors. L0167–L0168 evaluate those same entries when decoding.",
+      "reason": "The vectors of each setting sum to the identity vector. Summing over Bob therefore gives Alice’s marginal independently of Bob’s setting, and conversely for Bob. For a retained label this marginal is its identity-singleton entry. Summing both sides gives Gamma[0,0] = 1, and two retained outcomes select their singleton-singleton entry."
+    },
+    {
+      "requirement": "Require nonnegative probabilities even when both outcomes are omitted.",
+      "executable_code": "L0142–L0145 enumerate every a and b. L0155–L0157 append _row(f'prob_{x}_{y}_{a}_{b}', terms, 0.0, None) at level '1'. L0026–L0027 include all retained cross-party products at both higher levels.",
+      "reason": "At level 1 the lower bound applies to the full reconstructed event. At higher levels each joint projector Q, including a product of two complements, expands in the basis. The moment identities equate its probability to the Gram quadratic form for Q because Q†Q = Q. Positive semidefiniteness gives the same lower bound."
+    },
+    {
+      "requirement": "Maximize the score over every setting and outcome with the correct entry coefficients.",
+      "executable_code": "L0144 uses (min(i, j), max(i, j), c * e). L0152 reads score = data['bell_coefficients'][x][y][a][b]. L0154 accumulates score * weight, L0158 emits each nonzero aggregate once, and L0159 sets 'sense': 'maximize'.",
+      "reason": "Each event contributes its coefficient times its decoded probability, including all complement terms. The coefficients multiply matrix entries directly, so off-diagonal contributions have the required scale."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic random Bell expressions. The strategy budget, seeded shape tie-break, and uniform integer payoffs from −3 to 3 are the specification’s synthetic data choices.",
+    "The CGLMP residue convention and I3322 marginal convention are documented reconstructions. L0040–L0047 give opposite CGLMP weights at residues k and d−1−k, with zero at the middle residue for odd d. L0051–L0056 place the I3322 marginal coefficients at opposite setting zero as specified."
+  ],
+  "notes": "The generated CGLMP basis sizes independently match Table 1. With r = 2(d−1) retained labels per party, the sizes are 1+2r and (1+r)², giving 5 and 9 for d=2 and 29 and 225 for d=8. The specification excludes a named Table 2 instance because the supplied excerpt gives its scenario and bounds without its event payoffs.",
+  "source_alignment": "The formulation follows Definition 2, Proposition 4, equations (19)–(20), and the maximization in (43)–(45). Its level-1 positivity rows implement the strengthening in Section 5.2. Restricting a larger certificate to a smaller basis gives I₁ ≥ I₁₊ₐᵦ ≥ I₂, as required by the problem definition.",
+  "harness_checked_notes": [
+    "L0087–L0088 return no feasibility_witness field. A feasible certificate for every generated score table is Gamma[0,0] = 1 with all other entries zero. It assigns probability one to the pair of final outcomes for each setting pair.",
+    "This review inspected the supplied executable expressions. Solver runtime, numerical optima, and SDPA roundtrip results were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Maximize the specified Bell expression over normalized, nonnegative joint probabilities admitting a real positive semidefinite NPA moment certificate at level 1, 1+AB, or 2, with entries satisfying the projector algebra.",
+    "checks": [
+      {
+        "requirement": "Generate a complete Bell coefficient table and uniquely identify every measurement outcome.",
+        "executable_code": "L0082–L0092 selects random scenarios with 2 ≤ s,d ≤ 5, fixes (s,d) = (3,2) for I3322, and uses two settings with the selected d for CGLMP. The label d*(party*s+x)+a is unique for each outcome. L0095–L0104 fills all s²d² coefficients. The random branch draws integers from −3 through 3. The budget selects the scenario size and does not restrict the SDP to deterministic strategies. The mixed-outcome Table 2 expression is absent from the selector at L0006; the task permits the generated expressions as alternatives.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate the selected named Bell expression correctly.",
+        "executable_code": "L0053–L0062 assigns the CGLMP weight 1−2r/(d−1), with r equal modulo d to a−b on equal settings, b−a−1 on (1,0), and b−a on (0,1). Residues k and d−1−k therefore receive opposite weights. At d=2 this gives the CHSH correlator signs +,+,−,+ in setting order (0,0),(0,1),(1,0),(1,1). L0065–L0072 weights the nine retained joint events by the rows (1,1,1), (1,1,−1), (1,−1,0). Summing the remaining terms over outcomes subtracts 2P_A(0|0)+P_A(0|1)+P_B(0|0), giving I3322.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Include every distinct nonzero word required by the selected certificate level.",
+        "executable_code": "L0024–L0036 takes all but the final outcome of each measurement and emits the empty word and every retained singleton. At 1+AB and 2 it appends the full Alice–Bob Cartesian product. At 2 it also traverses every ordered pair of distinct settings of each party and every retained outcome pair for those settings. Both local orders occur. Products within one setting reduce to a singleton or zero. For CGLMP the resulting sizes are 1+4(d−1) at level 1 and (2d−1)² at 1+AB, giving 5 and 9 at d=2, and 29 and 225 at d=8.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use a real symmetric positive semidefinite moment matrix with identity moment one.",
+        "executable_code": "L0175–L0176 declares one matrix block, Gamma, of dimension len(certificate_words), with no scalar variables. This check uses the SDP representation's convention that a matrix block is a real symmetric PSD variable. L0026 puts the empty word at index 0, and L0129 gives Gamma[0,0] coefficient one with both bounds equal to one.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the projector-algebra relations for every pair of certificate words.",
+        "executable_code": "L0131–L0141 visits every upper-triangular pair (i,j) and reduces reverse(words[i])+words[j], the product S†T. L0107–L0118 preserves the label order within each party while separating Alice from Bob. For consecutive local labels from the same setting, identical labels collapse to one and distinct labels return the zero key. A different setting appends the label. Simultaneous reversal identifies a moment with its adjoint, as required for real symmetric Gamma. L0136–L0141 fixes every zero-key entry to zero and equates every repeated key to its first entry. Symmetry covers the lower triangle.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Reconstruct all joint probabilities, including both omitted outcomes, with unit normalization and measurement-independent marginals.",
+        "executable_code": "L0145–L0161 represents a retained outcome by its singleton coordinate and an omitted outcome by the identity coordinate minus all retained coordinates for its setting. It expands uᵀ Gamma v for every x,y,a,b. Writing p_i=Gamma[0,i], q_j=Gamma[0,j], and g_ij=Gamma[i,j], the four cases are g_ij for two retained outcomes, p_i−Σ_j g_ij for Bob omitted, q_j−Σ_i g_ij for Alice omitted, and 1−Σ_i p_i−Σ_j q_j+Σ_ij g_ij for both omitted. Each setting's outcome vectors sum to the identity coordinate, so the table sums to one and each marginal is independent of the remote setting. L0179–L0185 decodes those same expressions.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Ensure nonnegativity for every reconstructed event at every supported level.",
+        "executable_code": "L0167–L0173 adds a lower bound of zero to each full event expansion at level 1. At 1+AB and 2, L0027–L0028 includes all retained cross-party products, so every event projector F, including one with either or both outcomes omitted, expands in the word basis. For its coefficient vector z, the equal-product and zero rows make zᵀ Gamma z equal to the event probability because F†F=F. Positive semidefiniteness gives the required lower bound.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize the full data-dependent Bell score without adding restrictions or changing event weights.",
+        "executable_code": "L0167–L0176 accumulates c[x,y,a,b] times every term of that event's reconstructed probability, combines contributions to the same matrix entry, drops zero coefficients, and maximizes the sum. The identity-entry coefficient retains any constant contribution from omitted outcomes. The multiplications in L0160 and L0170 involve fixed coefficients, so there is no binary product linearization or derived bound to validate. For generated CGLMP at d=2, the deterministic behavior always returning outcome 0 scores 2; changing Alice to always return outcome 1 scores −2. Thus even this smallest named instance has a varying objective.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

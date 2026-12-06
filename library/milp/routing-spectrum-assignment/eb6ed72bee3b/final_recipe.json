@@ -1,0 +1,304 @@
+{
+  "problem": {
+    "title": "Routing and spectrum assignment in elastic optical networks (Hadhbi-Kerivin-Wagler)",
+    "description": "Given an optical network G = (V, E) with edge lengths l_e (km), an optical spectrum of s_bar frequency slots on every edge, and a multiset K of demands, each with an origin o_k, a destination d_k, a requested number w_k of slots and a transmission reach lbar_k (km), find a lightpath for every demand: an (o_k, d_k)-path P_k of total length at most lbar_k and a set S_k of w_k consecutive slots (spectrum contiguity) used on every edge of the path (spectrum continuity) and disjoint from the slots of every other demand routed over a common edge (non-overlapping spectrum). Hadhbi, Kerivin and Wagler (A novel integer linear programming model for routing and spectrum assignment in optical networks, FedCSIS 2019, Section II) consider the objectives O1, minimize the total number of hops of the paths, O2, minimize the number of network edges used, and O3, minimize the largest used slot position, and solve an edge-node formulation by branch-and-cut. A compact integer program uses binary edge variables per demand with flow conservation and the reach bound, binary channel variables per demand and first-slot position, and non-overlap constraints between the channels of two demands on every edge both use; objective O3, or O1. Data: Their experiments use the Spanish Telefónica network (21 nodes, 35 links, 64 slots per link) with 12 demands requesting 1, 2 or 4 slots, the n6s9 network (6 nodes, 9 links, 80 slots) with 30 demands requesting slots from {1, ..., 3} up to {1, ..., 9}, SmallNet (10 nodes, 22 links, 80 to 180 slots) and NSFNET (14 nodes, 21 links, 120 to 285 slots), with demand multisets generated at random (some with Net2Plan). Synthetic: these topologies or random 2-connected planar networks with link lengths of tens to hundreds of km, demands between random node pairs requesting 1 to 9 slots, transmission reaches allowing a few hops, and a spectrum width tight enough that the assignment is hard.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://annals-csis.org/proceedings/2019/drp/pdf/188.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Static routing and spectrum assignment in elastic optical networks",
+    "title": "Mandatory lightpaths minimizing the highest occupied frequency slot",
+    "formulation_summary": "Use objective O3 and the mandatory-service specialization in Section III. The synthetic reference is the Section V n6s9 experiment without reverse-demand coupling. Each demand selects a directed traversal of physical fibers and one network-wide channel. Node ranks exclude cycles, including disconnected cycles that O3 gives no incentive to remove. Two directions of a physical fiber share its spectrum. Parallel fibers have independent spectra.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "k",
+          "e",
+          "a"
+        ],
+        "type": "binary",
+        "description": "One if demand k traverses physical edge e in direction a. Direction 0 follows the stored endpoint order and 1 reverses it. Create only eligible traversals as defined below."
+      },
+      {
+        "name": "r",
+        "indices": [
+          "k",
+          "v"
+        ],
+        "type": "continuous",
+        "description": "Path order at node v, bounded from 0 to N−1, with the origin fixed at 0."
+      },
+      {
+        "name": "z",
+        "indices": [
+          "k",
+          "s"
+        ],
+        "type": "binary",
+        "description": "One if demand k starts its channel at slot s. Create for s=1,...,S−w_k+1."
+      },
+      {
+        "name": "b",
+        "indices": [
+          "k",
+          "h"
+        ],
+        "type": "binary",
+        "description": "For k<h sharing a selected fiber, one places k before h in spectrum and zero places h before k. Either value is permissible on edge-disjoint routes."
+      },
+      {
+        "name": "p",
+        "indices": [],
+        "type": "integer",
+        "description": "Highest occupied one-based slot position, bounded from 1 to S."
+      },
+      {
+        "name": "m",
+        "indices": [
+          "k"
+        ],
+        "type": "binary",
+        "description": "One designates a demand attaining the highest occupied slot. One maximizer is designated even when several tie."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "p"
+    },
+    "constraints": [
+      {
+        "name": "balance",
+        "indices": [
+          "k",
+          "v"
+        ],
+        "expression": "Sum of outgoing x minus sum of incoming x = 1 at o_k, −1 at d_k, and 0 elsewhere. Omit empty zero balances.",
+        "optional": false
+      },
+      {
+        "name": "order",
+        "indices": [
+          "k",
+          "e",
+          "a"
+        ],
+        "expression": "r[k,v] ≥ r[k,u]+1−N(1−x[k,e,a]) for each eligible traversal u→v.",
+        "optional": false
+      },
+      {
+        "name": "reach",
+        "indices": [
+          "k"
+        ],
+        "expression": "Σ_e length_e X_ke ≤ reach_k, where X_ke is the sum of x over eligible directions on e, zero if neither exists.",
+        "optional": false
+      },
+      {
+        "name": "channel",
+        "indices": [
+          "k"
+        ],
+        "expression": "Σ_s z[k,s] = 1. Write F_k = Σ_s s z[k,s] and L_k = F_k+w_k−1.",
+        "optional": false
+      },
+      {
+        "name": "before",
+        "indices": [
+          "k",
+          "h",
+          "e"
+        ],
+        "expression": "L_k+1 ≤ F_h + S(3−X_ke−X_he−b[k,h]) for k<h and fibers eligible in at least one direction for each demand. Empty if no pair has such a fiber.",
+        "optional": true
+      },
+      {
+        "name": "after",
+        "indices": [
+          "k",
+          "h",
+          "e"
+        ],
+        "expression": "L_h+1 ≤ F_k + S(2−X_ke−X_he+b[k,h]) over the same pairs and fibers as before. Empty if no pair has such a fiber.",
+        "optional": true
+      },
+      {
+        "name": "peak",
+        "indices": [
+          "k"
+        ],
+        "expression": "p ≥ L_k.",
+        "optional": false
+      },
+      {
+        "name": "attain",
+        "indices": [
+          "k"
+        ],
+        "expression": "p ≤ L_k + S(1−m[k]).",
+        "optional": false
+      },
+      {
+        "name": "designate",
+        "indices": [],
+        "expression": "Σ_k m[k] = 1.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "indexing": "Application identifiers start at 1. Dense JSON lists store identifier i at position i−1. Direction indices are 0 and 1.",
+      "num_nodes": "N, count of optical sites.",
+      "node_xy_km": "One [east,north] coordinate pair in kilometers per synthetic site, in node order.",
+      "num_edges": "Count of physical fibers, including parallel fibers separately.",
+      "edge_endpoints": "One pair of distinct node identifiers per fiber, in edge order. Endpoint order supplies a traversal convention.",
+      "edge_length_km": "Positive fiber length in kilometers per edge, in edge order.",
+      "num_slots": "S, common number of available slots on each physical fiber.",
+      "num_demands": "Count of individually identified demand occurrences.",
+      "demand_endpoints": "One ordered [origin,destination] node pair per demand, in demand order.",
+      "requested_slots": "Positive integer channel width per demand, in slots.",
+      "transmission_reach_km": "Maximum total route length per demand, in kilometers.",
+      "feasibility_witness": "Flat map from exact indexed model names to values for every binary and integer variable.",
+      "solution_fields": {
+        "route_edges": "Dense demand-by-physical-edge binary list. Entry [k−1][e−1] equals X_ke.",
+        "first_slot": "Dense demand-order list of one-based integer channel starts F_k."
+      },
+      "solution_mapping": "Decode edge use by summing directions and decode starts from z. To encode, walk each selected path from its origin, setting precisely its directed traversals to one. Set the unique z at each supplied start. Set b[k,h]=1 when F_k≤F_h, set p=max_k L_k, and designate the smallest maximizing demand. Set all remaining binaries to zero. Traversal depths on the path and zero elsewhere complete r."
+    },
+    "parameter_schema": [
+      {
+        "name": "sites",
+        "type": "integer",
+        "default": 6,
+        "minimum": 3,
+        "maximum": 48,
+        "role": "size",
+        "description": "Number of physical optical sites."
+      },
+      {
+        "name": "requests",
+        "type": "integer",
+        "default": 30,
+        "minimum": 2,
+        "maximum": 240,
+        "role": "size",
+        "description": "Number of demand occurrences, including repeated endpoint pairs."
+      },
+      {
+        "name": "width_cap",
+        "type": "integer",
+        "default": 3,
+        "minimum": 3,
+        "maximum": 9,
+        "role": "data",
+        "description": "Largest width in the selected n6s9 traffic alphabet."
+      },
+      {
+        "name": "headroom_percent",
+        "type": "integer",
+        "default": 100,
+        "minimum": 0,
+        "maximum": 100,
+        "role": "difficulty",
+        "description": "Percentage of the gap from the planted peak to the scaled benchmark spectrum supplied as spare slots. Zero gives the tightest capacity."
+      }
+    ],
+    "data_recipe": [
+      "1. Use sites nodes and requests separately identified demand occurrences. [parameter: sites, requests]",
+      "2. Lay out successive pairs of sites as north and south exchanges in a regional corridor. Column j, starting at zero, has east coordinate 90j km and row north coordinates 0 and 70 km. Jitter each coordinate independently by a uniform integer from −8 to 8 km. An odd final column contains its north site. [assumed: regional spacing produces fiber lengths of tens to hundreds of kilometers]",
+      "3. Install each full column's rung, both longitudinal links between neighboring full columns, and one uniformly chosen diagonal per full cell. Join an odd final site to both preceding sites. Use rounded Euclidean kilometers for fiber lengths. Each cell has an alternate route around a failed site. [assumed: a planar two-connected regional mesh gives the reference six sites and nine links at the default]",
+      "4. Generate a random multiset of ordered requests and use widths in 1 through width_cap. Use the general n6s9 traffic variant. [source: \"we randomly generated multisets of traffic demands\" and \"in {1, . . . ,3}, . . . ,{1, . . . ,9} for n6s9\" https://annals-csis.org/proceedings/2019/drp/pdf/188.pdf]",
+      "5. Draw each origin with probability proportional to physical degree. Draw a distinct destination within three graph hops, also weighted by degree. Draw widths in independently shuffled batches of 1 through width_cap, taking only the required prefix of the final batch. [assumed: higher-degree exchanges attract regional traffic, and balanced width batches retain the selected traffic alphabet without assuming a published frequency distribution]",
+      "6. Plant a shortest-kilometer route for each request, breaking ties by edge identifier. Give it reach equal to its route length plus a uniformly drawn integer allowance of 40–160 km. In demand order, place the block at the lowest start free on every planted fiber, temporarily allowing slots through the sum of all widths. Appending beyond the preceding peak always fits. Record the resulting peak H. [assumed: a physical detour allowance permits alternative paths and first-fit provides a finite feasible construction]",
+      "7. Set B=ceil(80 requests/30) and S=H+ceil(headroom_percent × max(0,B−H)/100). The default has total requested width 60, hence H≤60 and S=80. Encode the planted routes and starts with the solution mapping. [fitted: Table II gives 80 slots and Table III includes 30 demands for n6s9; linear scaling away from that reference and interpolation are synthetic]"
+    ],
+    "boundary_conditions": [
+      "For an oriented traversal u→v of e, eligibility requires dist(o_k,u)+length_e+dist(v,d_k)≤reach_k, using shortest physical distances. Every traversal of every reach-feasible path passes this test. Build eligibility from the input graph.",
+      "Unit conservation supplies one unit at the origin and absorbs it at the destination. Strictly increasing ranks on selected traversals exclude all directed cycles. An integral acyclic unit flow therefore consists precisely of one simple path.",
+      "Both endpoints of [F_k,L_k] are occupied. The same interval applies on every selected fiber. Adjacent blocks may meet at consecutive positions. Slot numbering starts at 1 on every fiber.",
+      "The problem is static. Origin and destination balances specify the route endpoints. There is no temporal initial or terminal state."
+    ],
+    "assumptions": {
+      "source_supported": "Sections II–III define the undirected physical network, reach, contiguous and continuous channels, shared-fiber exclusion, mandatory-service specialization, and O3. Section V reports O3 experiments both with and without reverse-demand coupling.",
+      "user_specified": "Serve every occurrence and minimize the highest occupied slot. Synthetic planar networks and inferred model details are permitted.",
+      "synthetic_data": "The generator uses a regional mesh with n6s9 reference counts, synthetic geography, regional traffic weights, balanced width draws, reach allowances, and witness-based spectrum sizing.",
+      "inferred_model": "Directed unit flow with node ranks replaces the paper's separated connectivity and cycle inequalities. First-slot indicators and conditional interval ordering implement its spectrum requirements. The attaining-demand indicator makes p exact for every feasible encoding."
+    },
+    "evidence_links": [
+      "https://annals-csis.org/proceedings/2019/drp/pdf/188.pdf"
+    ],
+    "limitations": [
+      "The generated graph and requests are synthetic. The recipe targets the general n6s9 traffic experiment and does not reproduce a named physical topology or the reverse-coupled subset.",
+      "The construction supplies a feasible incumbent for every profile. SCIP time to discover an incumbent independently at the proposed defaults has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "headroom_percent",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Percentage of the gap from the planted peak to the scaled benchmark spectrum supplied as spare slots. Zero gives the tightest capacity.",
+      "default": 100,
+      "minimum": 0,
+      "maximum": 100,
+      "adjustable": true
+    },
+    {
+      "name": "requests",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of demand occurrences, including repeated endpoint pairs.",
+      "default": 30,
+      "minimum": 2,
+      "maximum": 240,
+      "adjustable": true
+    },
+    {
+      "name": "sites",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of physical optical sites.",
+      "default": 6,
+      "minimum": 3,
+      "maximum": 48,
+      "adjustable": true
+    },
+    {
+      "name": "width_cap",
+      "type": "integer",
+      "role": "data",
+      "description": "Largest width in the selected n6s9 traffic alphabet.",
+      "default": 3,
+      "minimum": 3,
+      "maximum": 9,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "eb6ed72bee3ba2b7c44dad2be79c3b2da9876035ff8eabe3314b816ca4062a22",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/routing-spectrum-assignment/eb6ed72bee3b/config.json --generator library/milp/routing-spectrum-assignment/eb6ed72bee3b/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

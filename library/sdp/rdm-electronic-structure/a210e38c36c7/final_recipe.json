@@ -1,0 +1,185 @@
+{
+  "problem": {
+    "title": "Variational two-electron reduced density matrix SDP (P, Q, G, T1, T2 conditions)",
+    "description": "Minimize the ground-state energy Tr(H Gamma) = sum h_ij Gamma1_ij + sum V_ijkl Gamma2_ijkl over the one- and two-body reduced density matrices of N electrons in r spin orbitals. Constraints: trace conditions (N, N_alpha, spin) and the N-representability conditions that Gamma1, I - Gamma1, P = Gamma2, Q, G, T1 and T2, all linear in (Gamma1, Gamma2), are PSD; spin symmetry splits each into blocks. In SDPA dual form the free variables are y = svec(Gamma1, Gamma2), and the PSD slack blocks are these matrices. The benchmark instance Alh_1.r20 of Hans Mittelmann's Several SDP codes on sparse and other SDP problems benchmark is an instance of this problem; its data: File AlH_1-Sigma+_STO-6GN14r20g1T2_5: the AlH molecule, 1Sigma+ state, STO-6G basis at the experimental geometry, N = 14 electrons and r = 20 spin orbitals (Zhao, Braams, Fukuda, Overton & Percus, J. Chem. Phys. 120, 2004, Table 1). The one- and two-electron integrals come from a quantum chemistry calculation. m = 7230 matches the size table of Fukuda et al. (Math. Program. B 109, 2007). The trace equalities appear as two-sided inequalities with tolerance 1e-7. The name fields g1 and _5 are not documented.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://cs.nyu.edu/~overton/papers/pdffiles/fukuda.pdf",
+      "https://cs.nyu.edu/overton/papers/pdffiles/rdm3index.pdf",
+      "https://nakatamaho.riken.jp/rdmsdp/sdp_rdm.html"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Variational molecular two-electron reduced density matrix SDP",
+    "title": "Electronic ground-state energy bound with P, Q, G, T1 and T2 representability",
+    "formulation_summary": "Minimize the electronic Hamiltonian expectation over real one- and two-electron reduced density matrices in a fixed particle-number and spin sector. All seven PSD families depend on the same RDM coordinates. The reference is AlH ¹Σ⁺ in STO-6G with 20 spin orbitals, 14 electrons, 7 alpha electrons and total spin 0. Zhao et al. list AlH in Table 2. Section 4 gives 7,230 free coordinates, largest block order 1,450 and 230 scalar inequality slacks at this basis size.",
+    "variables": {
+      "one_body_rdm": "Dimensionless γ[i,k] = ⟨a†_k a_i⟩, real symmetric, indexed by zero-based spin orbitals.",
+      "two_body_rdm": "Dimensionless Γ[i,j;k,l] = ⟨a†_k a†_l a_j a_i⟩. Store independent pairs i<j and k<l. Reverse either pair with a minus sign, return zero for a repeated index within a pair, and use symmetry under exchange of the two pairs.",
+      "coordinates": "Use unbounded scalar coordinates y consisting of blockwise svec(γ) followed by blockwise svec(compact Γ). Order sectors by decreasing spin label, tuples lexicographically within sectors, and upper-triangle entries by column then row. Decode diagonal entries directly and divide off-diagonal coordinates by √2. Cross-sector entries are identically zero."
+    },
+    "objective": {
+      "sense": "minimize",
+      "units": "hartree",
+      "expression": "E = Σᵢₖ h1[i,k]γ[k,i] + ½Σᵢⱼₖₗ h2[i,j,k,l]Γ[k,l;i,j]. Equivalently define V[ij,kl] = h2[i,j,k,l] − h2[i,j,l,k] for increasing pairs. The objective coefficients on y are the matching blockwise svec(h1) and svec(V). The electronic energy has zero additive constant. Nuclear repulsion is a separate quantity when comparing molecular total energies."
+    },
+    "constraints": [
+      "Use δ for the orbital Kronecker delta. In the following formulas a primed tuple denotes a column and an unprimed tuple a row. Alt over a tuple means the unnormalized signed sum over all its permutations. Apply each alternator to the entire parenthesis.",
+      "Require γ, I−γ, P=Γ, Q, G, T1 and T2 PSD on every nonempty spin block. With sα=+½ and sβ=−½, sector keys are sᵢ for γ and I−γ, sᵢ+sⱼ for P and Q, sᵢ−sⱼ for G, sᵢ+sⱼ+sₖ for T1 and sᵢ−sⱼ−sₖ for T2. Use increasing pairs for P,Q, all ordered pairs including i=j for G, increasing triples for T1, and all (i,j,k) with j<k for T2. In T2, i may equal j or k.",
+      "Q[ij,i′j′] = Γ[i,j;i′,j′] − δᵢᵢ′γ[j,j′] − δⱼⱼ′γ[i,i′] + δᵢⱼ′γ[j,i′] + δⱼᵢ′γ[i,j′] + δᵢᵢ′δⱼⱼ′ − δᵢⱼ′δⱼᵢ′.",
+      "G[ij,i′j′] = Γ[i,j′;j,i′] + δᵢᵢ′γ[j′,j].",
+      "T1[ijk,i′j′k′] = Alt(i,j,k) Alt(i′,j′,k′) (δᵢᵢ′δⱼⱼ′δₖₖ′/6 − δᵢᵢ′δⱼⱼ′γ[k,k′]/2 + δᵢᵢ′Γ[j,k;j′,k′]/4).",
+      "T2[ijk,i′j′k′] = Alt(j,k) Alt(j′,k′) (δⱼⱼ′δₖₖ′γ[i,i′]/2 + δᵢᵢ′Γ[j′,k′;j,k]/4 − δⱼⱼ′Γ[i,k′;i′,k]).",
+      "Introduce one PSD matrix per nonempty family and sector. Equate every upper-triangle entry exactly to its decoded affine expression, including entries whose expression vanishes. The tolerance below applies only to the physical equalities.",
+      "Contraction residuals are dᵢₖ = Σⱼ Γ[i,j;k,j] − (N−1)γ[i,k]. Enforce each independent same-spin upper-triangle residual. Symmetry and structural zeros cover all other i,k.",
+      "Define Aστ = Σₚᵩ Γ[pσ,qτ;pσ,qτ] and X = Σₚᵩ Γ[pα,qβ;qα,pβ]. The five additional residuals are tr γ−N, Σᵢⱼ Γ[i,j;i,j]−N(N−1), Σₚ γ[pα,pα]−Nα, Aαα−Nα(Nα−1), and Aαα+Aββ−2Aαβ−4X+3N−4S(S+1). Use ordered sums, including both orientations for the same-spin pair traces.",
+      "For each independent residual d impose two nonnegative diagonal slacks equal to ε+d and ε−d. At AlH size there are 110 contraction residuals and five additional residuals. The ordered-pair and alpha-pair trace targets are 182 and 42."
+    ],
+    "data_schema": {
+      "molecular_geometry": "Nuclear records in heavy-atom, hydrogen order, each with element, nuclear charge and Cartesian position in bohr. Include the bond length in bohr and its provenance.",
+      "basis_set": "Unitless basis name STO-6G. Use the standard element-specific contracted shells in atomic order, with Cartesian p components ordered x,y,z, followed by symmetric Löwdin orthogonalization.",
+      "num_spin_orbitals": "Even basis dimension r, twice the number of spatial functions.",
+      "spin_orbitals": "List indexed by i with zero-based spatial index p and spin label alpha or beta. Order alpha orbitals first, then beta orbitals in the same spatial order.",
+      "num_electrons": "Total electron count N.",
+      "num_alpha_electrons": "Alpha electron count Nα. The beta count is N−Nα.",
+      "total_spin": "Spin quantum number S in units of ℏ.",
+      "one_body_integrals": "Real h1[i,k] in hartree. Store the common spatial matrix once with an implicit equal-spin delta.",
+      "two_body_integrals": "Real unantisymmetrized h2[i,j,k,l] in hartree. Store unique spatial Coulomb integrals (pᵢ pₖ|pⱼ pₗ) as records with two canonically ordered spatial pairs, using symmetry within and between pairs. Expansion multiplies by δ(spin i,spin k)δ(spin j,spin l).",
+      "attraction_quadrature": "Ordered dimensionless integration nodes used to approximate nuclear attraction. The same nodes apply to all nuclei and orbital pairs.",
+      "equality_tolerance": "Dimensionless absolute tolerance ε on each physical residual in its stated normalization."
+    },
+    "parameter_schema": [
+      {
+        "name": "heavy_atom_electrons_outside_helium_core",
+        "type": "integer",
+        "role": "size",
+        "description": "Heavy-atom nuclear charge minus two, from LiH through AlH.",
+        "default": 1,
+        "minimum": 1,
+        "maximum": 11,
+        "adjustable": true
+      },
+      {
+        "name": "include_lithium_p_shell",
+        "type": "integer",
+        "role": "size",
+        "description": "For LiH, retain the three lithium p columns of the orthogonalized STO-6G basis when set to 1. At 0 retain the Li 1s, Li 2s and H 1s columns. Other hydrides use their full basis.",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "adjustable": true
+      }
+    ],
+    "data_recipe": [
+      "Select the heavy atom with nuclear charge Z equal to two plus heavy_atom_electrons_outside_helium_core. Add one hydrogen nucleus.",
+      "Use neutral hydrides except NeH+. Set N from the molecular charge. Use the lowest parity-compatible spin S except for triplet NH. Set N_alpha=N/2+S. In the retained basis, plant a highest-weight determinant before sampling by doubly occupying the first N-N_alpha spatial orbitals and singly alpha-occupying the next 2S. The hydride scaling series is an inferred instance family.",
+      "The supplied problem definition specifies experimental geometries and the STO-6G basis. Use its estimated-distance fallback for the unavailable numerical geometry records.",
+      "Use 1.648 angstrom for the AlH estimate, 1.60 sqrt(3/Z) angstrom for Z at most 10, and 1.89 (11/Z)^0.8 angstrom for the other hydrides. Divide by 0.529177210903 to convert to bohr. Place the heavy nucleus at the origin and hydrogen on the positive z axis. Record the distance provenance.",
+      "Construct the full parent STO-6G basis in atomic shell order with Cartesian p components x,y,z. Compute its symmetric Lowdin orthogonalization. For LiH with include_lithium_p_shell equal to 0, retain orthogonalized columns 0, 1 and 5, corresponding to Li 1s, Li 2s and H 1s. This projection is an inferred size choice for the synthetic default, and its energy bound applies to the projected Hamiltonian. Retain every column for full-basis LiH and every other hydride. Index retained spatial columns consecutively and duplicate each with alpha and beta spin.",
+      "Compute overlap, kinetic and Coulomb repulsion integrals by contracted Gaussian integration. Approximate nuclear attraction using the Gaussian integral for inverse distance with t=tan(pi*u/2) and its Jacobian. Draw one seeded uniform node in the middle half of each of 64 equal u strata, use weight 1/64 and share the nodes across every orbital pair and nucleus. Multiply each nuclear contribution by its negative charge. Transform every Hamiltonian index with the same retained columns of the parent inverse square root of overlap. Store spatial integrals with the specified spin-delta convention. The quadrature and estimated distances produce synthetic Hamiltonians.",
+      "Set the absolute physical-residual tolerance to 1e-7 in the stated equation normalizations, extending the user-specified AlH tolerance to every size."
+    ],
+    "boundary_conditions": "This is a stationary electronic problem with fixed nuclei. Initial states, final states, time boundaries and binary indicators have no role. Particle count, alpha count, spin projection, total squared spin and the contraction between RDM orders are enforced in the normalizations above.",
+    "assumptions": {
+      "source_supported": "Zhao et al. supply the RDM definitions, affine cone maps, spin sectors, dual vectorization, experimental-geometry convention, STO-6G choice and AlH quantum numbers. Their computations used ε=10⁻⁵.",
+      "user_specified": "Alh_1.r20 uses ε=10⁻⁷ and ordinary T2. The requested objective is electronic energy. Synthetic data are permitted.",
+      "synthetic_data": "Estimated bond distances and finite-quadrature one-electron integrals are generated data. The generated AlH Hamiltonian is labeled synthetic.",
+      "inferred_model": "The hydride scaling series, spin choices outside documented states, orbital ordering and integral storage are implementation choices. The SDP retains the source's full representability conditions."
+    },
+    "evidence_links": [
+      "https://cs.nyu.edu/overton/papers/pdffiles/rdm3index.pdf",
+      "https://nakatamaho.riken.jp/rdmsdp/sdp_rdm.html"
+    ],
+    "limitations": [
+      "The supplied retrieval contains neither the AlH benchmark coefficient file nor the numerical geometry record from reference [31]. The published energy is therefore unsuitable as an exact objective check for generated data.",
+      "The standard STO-6G contraction tables must be embedded in the generator. Their numerical entries were not recovered from the supplied excerpts.",
+      "The size parameter changes cone orders at shell boundaries. The proposed default solver time is unmeasured. The contract's explicit matrix-entry equalities enlarge the serialized model beyond the paper's native affine dual encoding.",
+      "The meanings of g1 and _5 remain unresolved."
+    ],
+    "amendments": [
+      {
+        "attempt": 2,
+        "reason": "source_conflict",
+        "parameter_schema": [
+          {
+            "name": "heavy_atom_electrons_outside_helium_core",
+            "type": "integer",
+            "role": "size",
+            "description": "Heavy-atom nuclear charge minus two, from LiH through AlH.",
+            "default": 1,
+            "minimum": 1,
+            "maximum": 11,
+            "adjustable": true
+          },
+          {
+            "name": "include_lithium_p_shell",
+            "type": "integer",
+            "role": "size",
+            "description": "For LiH, retain the three lithium p columns of the orthogonalized STO-6G basis when set to 1. At 0 retain the Li 1s, Li 2s and H 1s columns. Other hydrides use their full basis.",
+            "default": 0,
+            "minimum": 0,
+            "maximum": 1,
+            "adjustable": true
+          }
+        ],
+        "data_recipe": [
+          "Select the heavy atom with nuclear charge Z equal to two plus heavy_atom_electrons_outside_helium_core. Add one hydrogen nucleus.",
+          "Use neutral hydrides except NeH+. Set N from the molecular charge. Use the lowest parity-compatible spin S except for triplet NH. Set N_alpha=N/2+S. In the retained basis, plant a highest-weight determinant before sampling by doubly occupying the first N-N_alpha spatial orbitals and singly alpha-occupying the next 2S. The hydride scaling series is an inferred instance family.",
+          "The supplied problem definition specifies experimental geometries and the STO-6G basis. Use its estimated-distance fallback for the unavailable numerical geometry records.",
+          "Use 1.648 angstrom for the AlH estimate, 1.60 sqrt(3/Z) angstrom for Z at most 10, and 1.89 (11/Z)^0.8 angstrom for the other hydrides. Divide by 0.529177210903 to convert to bohr. Place the heavy nucleus at the origin and hydrogen on the positive z axis. Record the distance provenance.",
+          "Construct the full parent STO-6G basis in atomic shell order with Cartesian p components x,y,z. Compute its symmetric Lowdin orthogonalization. For LiH with include_lithium_p_shell equal to 0, retain orthogonalized columns 0, 1 and 5, corresponding to Li 1s, Li 2s and H 1s. This projection is an inferred size choice for the synthetic default, and its energy bound applies to the projected Hamiltonian. Retain every column for full-basis LiH and every other hydride. Index retained spatial columns consecutively and duplicate each with alpha and beta spin.",
+          "Compute overlap, kinetic and Coulomb repulsion integrals by contracted Gaussian integration. Approximate nuclear attraction using the Gaussian integral for inverse distance with t=tan(pi*u/2) and its Jacobian. Draw one seeded uniform node in the middle half of each of 64 equal u strata, use weight 1/64 and share the nodes across every orbital pair and nucleus. Multiply each nuclear contribution by its negative charge. Transform every Hamiltonian index with the same retained columns of the parent inverse square root of overlap. Store spatial integrals with the specified spin-delta convention. The quadrature and estimated distances produce synthetic Hamiltonians.",
+          "Set the absolute physical-residual tolerance to 1e-7 in the stated equation normalizations, extending the user-specified AlH tolerance to every size."
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "heavy_atom_electrons_outside_helium_core",
+      "type": "integer",
+      "role": "size",
+      "description": "Heavy-atom nuclear charge minus two, from LiH through AlH.",
+      "default": 1,
+      "minimum": 1,
+      "maximum": 11,
+      "adjustable": true
+    },
+    {
+      "name": "include_lithium_p_shell",
+      "type": "integer",
+      "role": "size",
+      "description": "For LiH, retain the three lithium p columns of the orthogonalized STO-6G basis when set to 1. At 0 retain the Li 1s, Li 2s and H 1s columns. Other hydrides use their full basis.",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 1,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "a210e38c36c7c1635c19f700d759b053790eca6a3359a0b7c38f07cd632114c1",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "not_provided",
+    "feasibility_witnesses_checked": 0,
+    "feasibility_witnesses_not_provided": 2,
+    "usefulness": "flagged",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/sdp/rdm-electronic-structure/a210e38c36c7/config.json --generator library/sdp/rdm-electronic-structure/a210e38c36c7/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

@@ -1,0 +1,162 @@
+{
+  "problem": {
+    "title": "Set partitioning for duty scheduling in public transportation",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance ivu52 (Set partitioning for duty scheduling in public transportation). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://www.zib.de/groetschel/pubnew/paper/groetschelborndoerferloebel2003.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "ivu52"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Fixed-vehicle-schedule driver duty set partitioning",
+    "title": "Minimum-cost driver duties for a public transit timetable",
+    "formulation_summary": "Use the fixed-schedule model (Dsp y) on a generated pool of legal duties. The computational procedure in ZR-04-14 fixes the deadheads before its final duty-scheduling phase. Let I(r) contain each candidate duty whose parts visit task r. Construct I(r) from the ordered task lists. Each passenger-service task requires one driver. Each deadhead task requires exactly its parent movement's fixed usage indicator.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "j"
+        ],
+        "type": "binary",
+        "description": "One if candidate duty j is selected, zero otherwise. The solution's sole field, selected_duties, is this binary list in duty-ID order. Both solution mappings copy the decisions between list position j and variable x_j."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_j duty_costs[j] * x[j]"
+    },
+    "constraints": [
+      {
+        "name": "cover",
+        "indices": [
+          "r"
+        ],
+        "expression": "sum_{j in I(r)} x[j] = 1 for every task r on a timetabled trip.",
+        "optional": false
+      },
+      {
+        "name": "synchronize",
+        "indices": [
+          "r"
+        ],
+        "expression": "sum_{j in I(r)} x[j] = scheduled_deadheads[a(r)] for every deadhead task r with parent deadhead a(r).",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "convention": "Entity IDs are zero-based list positions. All times are integer minutes from midnight on one service day. Station IDs denote physical relief locations. Costs use one common monetary unit.",
+      "timetabled_trips": "Passenger trips in trip-ID order, with vehicle block ID, origin, destination, departure and arrival. Block ID identifies the bus performing the trip.",
+      "deadhead_trips": "Nonpassenger movements in deadhead-ID order with associated block ID, origin, destination, departure and arrival. Alternatives for a block have distinct endpoints or times.",
+      "scheduled_deadheads": "Binary list in deadhead-ID order. One means the fixed block uses the movement.",
+      "tasks": "Work units in task-ID order with activity kind, parent ID in the corresponding trip list, origin, destination, start and finish. The synthetic instance uses passenger driving and deadhead driving.",
+      "links": "List of distinct directed [from_node,to_node] pairs. Task r has node r+1, source is 0 and sink is len(tasks)+1.",
+      "parts_of_work": "Distinct retained legal parts in part-ID order, each an ordered nonempty list of task IDs between sign-on and sign-off.",
+      "compatible_parts": "Distinct admissible ordered part-ID lists represented in the candidate pool, including single-part sequences.",
+      "duty_types": "Type records in type-ID order identifying tripper, straight or split service and giving part count, task and time limits, break rules and cost coefficients with their units.",
+      "duties": "Candidate records in duty-ID order, each containing an ordered part-ID list and its valid type ID.",
+      "duty_costs": "Total monetary cost of each complete candidate duty in duty-ID order.",
+      "feasibility_witness": "Flat dictionary with a binary value for every x_j."
+    },
+    "parameter_schema": [
+      {
+        "name": "vehicle_blocks",
+        "type": "integer",
+        "default": 80,
+        "minimum": 8,
+        "maximum": 640,
+        "role": "size",
+        "description": "Number of buses performing distinct scheduled blocks. Each adds 16 passenger trips, two scheduled garage movements and one alternative garage movement."
+      },
+      {
+        "name": "duties_per_task",
+        "type": "integer",
+        "default": 48,
+        "minimum": 4,
+        "maximum": 64,
+        "role": "difficulty",
+        "description": "Number of ordinary legal candidates sampled per anchor task when available. Increasing the quota expands driver choices. Duties sampled at several anchors appear once."
+      }
+    ],
+    "data_recipe": [
+      "1. Create vehicle_blocks daily bus blocks. Allocate them evenly among ceil(vehicle_blocks/12) district interchanges. Each district has two outer terminals and two garages. Each bus operates eight hourly out-and-back passenger cycles. Alternate outer terminals by cycle, randomizing each bus's starting terminal. [assumed: timed transfers at a district interchange give drivers opportunities to change buses]",
+      "2. Start the first hourly bank at minute 360. In each cycle depart the interchange at bank+0 to 4 and depart the outer terminal at bank+30 to 34. Draw integer running times of 16 to 23 minutes per leg. Each bus pulls out from its assigned garage 10 to 15 minutes before its first trip and pulls in for 10 to 15 minutes after its last. Add a feasible alternative pull-out from the other garage ending at the same first departure. Record the assigned movements as used and the alternative as unused. [assumed: synchronized urban routes with short terminal layovers and a fixed garage assignment]",
+      "3. Designate each trip endpoint as a relief point. Cut each scheduled block there, yielding a separate task for every passenger leg and scheduled deadhead. Cut each alternative movement at its own endpoints by the same rule. Copy the exact parent times and locations. [source: \"They correspond to indivisible units of work that arise from cutting vehicle blocks at relief points.\" https://www.zib.de/groetschel/pubnew/paper/groetschelborndoerferloebel2003.pdf]",
+      "4. Use same-station handovers. A gap of 0–20 minutes permits continued work and a gap of 30–120 minutes permits a break between parts. Record both kinds of feasible transitions, distinguished by elapsed time. Include source-to-task, task-to-sink and source-to-sink links. The empty path supplies no part. [source: \"Two tasks u and v are joined by an arc or link if the same driver can conduct v immediately after u.\" https://www.zib.de/groetschel/pubnew/paper/groetschelborndoerferloebel2003.pdf]",
+      "5. Construct nonempty parts from successive continued-work links, allowing at most 10 tasks and 300 minutes from first start to last finish. A straight duty uses one part. A split duty joins two parts at a break link. An ordinary duty has 2–12 tasks, at most 480 driving minutes and at most 600 elapsed minutes. Store the limits and break windows in the types. [assumed: explicit synthetic labor rules for continuous work, breaks and total duty length]",
+      "6. Form each retained sequence from its actual paths and record its parts, compatibility and duty type. Chronological order and positive task durations prevent repeated tasks. [source: \"A duty is a concatenation of one or more (usually one or two) compatible parts of work.\" https://opus4.kobv.de/opus4-zib/files/789/ZR-04-14.pdf]",
+      "7. For every anchor task sample up to duties_per_task distinct ordinary duties containing it. Use forward extension for anchors in the first half of a block and backward extension in the second half, restoring chronological order. Sample legal branches in random order, favoring short waits while giving every admissible branch positive weight. Prefer completed duties of 7–10 tasks, retaining shorter legal paths near boundaries. Traverse branches without replacement and stop at the quota or exhaustion. Intern equal parts and deduplicate duties globally. This samples a restricted pool without enumerating the city's duty space. [parameter: duties_per_task]",
+      "8. Add exactly one single-task tripper for every task, including each unused deadhead task. Give it a singleton part and the tripper type. [source: \"Any MLP contains a tripper duty of (high) cost\" and \"for each task i\" https://www.zib.de/groetschel/pubnew/paper/groetschelborndoerferloebel2003.pdf]",
+      "9. Set tripper cost to 8. For an ordinary duty let P be the sum of part spans in minutes, including short waits, and B its between-part break minutes, zero for straight duties. Use 1.581 + 0.0028 P + 0.001 B plus a 1.25 split premium. Store these synthetic tariff coefficients in the types. This gives 2.26 for about 243 paid minutes on a straight duty and a higher tail for split work. [fitted: positive reference costs, minimum 1.581, median 2.26, 95th percentile 3.83833 and frequent value 8]",
+      "10. Select the tripper for each passenger task and each used deadhead task. Set all remaining witness entries to zero. Each required row receives its own single unit and every unused-movement row receives zero. [source: \"each task that corresponds to either a timetabled trip or a deadhead trip from the vehicle schedule is contained in exactly one duty\" https://opus4.kobv.de/opus4-zib/files/789/ZR-04-14.pdf]"
+    ],
+    "boundary_conditions": [
+      "Each scheduled block begins at its assigned garage, follows a location-continuous chronological sequence, and finishes at that garage. The unused pull-out belongs to the candidate movement data.",
+      "Each part starts with a sign-on arc and ends with a sign-off arc. A split duty resumes where its first part ends after the prescribed break. Driver sign-on and sign-off locations may differ.",
+      "Task coverage conserves driver assignments separately for each indivisible unit. Vehicle movements are fixed inputs. There is no interperiod state or terminal inventory condition."
+    ],
+    "assumptions": {
+      "source_supported": "ZR-04-14 gives the fixed-schedule equalities and minimum-cost objective. The companion paper defines the duty network, duty types and high-cost trippers. MIPLIB identifies ivu52 as a column-generation duty-scheduling instance.",
+      "user_specified": "Implement the supplied fixed-schedule problem definition, allow synthetic data, and use ivu52 as a size and structure reference.",
+      "synthetic_data": "The districts, garage assignments, timetable, relief locations, working-time limits, tariff and sampled column pool describe a synthetic operator.",
+      "inferred_model": "All generated tasks are driving tasks. Sign-on and sign-off are represented by arcs with zero duration. Duty legality and nonlinear choices in pool construction are resolved before optimization, leaving a linear binary master."
+    },
+    "evidence_links": [
+      "https://opus4.kobv.de/opus4-zib/files/789/ZR-04-14.pdf",
+      "https://www.zib.de/groetschel/pubnew/paper/groetschelborndoerferloebel2003.pdf",
+      "https://miplib.zib.de/instance_details_ivu52.html"
+    ],
+    "limitations": [
+      "The retrieved evidence does not identify the operational meanings of ivu52's six additional rows or recover its timetable, tariff or labor agreement. The specified master implements the supplied task requirements.",
+      "The default gives exactly 1,520 task rows and up to 74,480 duty columns before accounting for shared candidates and exhausted branches. Realized column and nonzero counts and SCIP time to first incumbent remain unmeasured. The tripper witness supplies a feasible incumbent for every generated instance."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "duties_per_task",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Number of ordinary legal candidates sampled per anchor task when available. Increasing the quota expands driver choices. Duties sampled at several anchors appear once.",
+      "default": 48,
+      "minimum": 4,
+      "maximum": 64,
+      "adjustable": true
+    },
+    {
+      "name": "vehicle_blocks",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of buses performing distinct scheduled blocks. Each adds 16 passenger trips, two scheduled garage movements and one alternative garage movement.",
+      "default": 80,
+      "minimum": 8,
+      "maximum": 640,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "707c3cb6993bb0744d2674a441f8da0e2485a2f3757d0d06b9e23c376493f3b0",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "inconclusive",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/ivu52/707c3cb6993b/config.json --generator library/milp/ivu52/707c3cb6993b/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

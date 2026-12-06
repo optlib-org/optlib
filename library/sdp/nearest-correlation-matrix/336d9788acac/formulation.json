@@ -1,0 +1,157 @@
+{
+  "generator_sha256": "336d9788acac2838cfa25294a5888269c8ef8ffdaaeade04ad40d4e85cd73663",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T03:45:17+00:00",
+  "title": "Weighted nearest correlation matrix",
+  "summary": "Choose fitted stock correlations $X_{i,j}$ to minimize the weighted Frobenius distance $t$ from the pairwise correlation estimates $A_{i,j}$, using the weight matrix with entries $W_{i,j}$. The fitted entries must form a symmetric positive semidefinite matrix with $X_{i,i}=1$ for every stock $i \\in I$.",
+  "formulation_summary": "The semidefinite program chooses a correlation matrix X and minimizes a nonnegative scalar t that bounds its weighted Frobenius distance from the target A. An auxiliary positive semidefinite matrix S has t times the inverse weight matrix in its upper-left block and the residual A \u2212 X in its upper-right block. A weighted trace bound on its lower-right block makes the smallest feasible t equal to the distance itself.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "t"
+  },
+  "variables": [
+    {
+      "name": "X",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Symmetric positive semidefinite n by n correlation matrix in stock order, with i and j in I. Fixing the diagonal leaves n(n\u22121)/2 distinct off-diagonal entries to fit."
+    },
+    {
+      "name": "S",
+      "indices": [
+        "p",
+        "q"
+      ],
+      "type": "continuous",
+      "description": "Symmetric positive semidefinite 2n by 2n auxiliary matrix, with p and q in B. Its lower-right n by n block supplies the entries used in the weighted trace bound."
+    },
+    {
+      "name": "t",
+      "indices": [],
+      "type": "continuous",
+      "description": "Nonnegative scalar with no upper bound. At the optimum it equals the weighted Frobenius distance from A to X."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "unit",
+      "indices": [
+        "i"
+      ],
+      "expression": "X[i,i] = 1 for i in I",
+      "optional": false
+    },
+    {
+      "name": "cap",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "S[i,j] = C[i,j] * t for i,j in I with i <= j",
+      "optional": false
+    },
+    {
+      "name": "res",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "S[i,n+j] + X[min(i,j),max(i,j)] = A[i,j] for every ordered pair i,j in I",
+      "optional": false
+    },
+    {
+      "name": "budget",
+      "indices": [],
+      "expression": "sum_{i in I} W[i,i] * S[n+i,n+i] + sum_{i,j in I with i < j} 2 * W[i,j] * S[n+i,n+j] <= t",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. Set n to the integer size parameter num_stocks, which ranges from 10 to 1399 and defaults to 40. Use stock indices I = {0, ..., n\u22121} and auxiliary matrix indices B = {0, ..., 2n\u22121}. Use the supplied seed for all random draws. The return panel, sector assignments, listing dates and confidence weights are synthetic.\n2. Use D = 1 + max(8, round(124n/1399)) trading days indexed from 0 to D\u22121. The short history consists of the final H = 1 + max(4, round(30n/1399)) days. At the default size, D = 9 and H = 5.\n3. Set K = min(8, floor(n/2)). Draw a uniform random permutation of the stocks and assign the stock at zero-based position r to sector r modulo K. Independently select floor(n/3) stocks uniformly without replacement as recent listings. Set their first observed day to D\u2212H and every other stock's first observed day to 0. Each stock has observations from its first day through D\u22121.\n4. Draw independent, mean-zero Gaussian shocks in decimal daily return units. Draw one market shock per day with standard deviation 0.02 * sqrt(0.22), one shock per sector and day with standard deviation 0.02 * sqrt(0.16), and one stock-specific shock per observed stock and day with standard deviation 0.02 * sqrt(0.62). Each Gaussian draw has range over the real numbers. An observed return is the sum of the matching market, sector and stock-specific shocks. For each stock, if its returns on days D\u2212H and D\u2212H+1 are equal in floating-point arithmetic, add 0.0001 to the second day's stock-specific shock and recompute that return.\n5. Construct the target A first using the final H days for all stocks. Center each stock's return vector by its mean over those days and divide by its centered Euclidean norm. For each distinct pair, take the dot product of the normalized vectors, clip it to [\u22121, 1] and place it in both symmetric positions. Set the diagonal to one. Repeat this calculation over all D days for stocks observed from day 0, overwriting their common submatrix. Each final entry therefore uses exactly the days shared by its two stocks.\n6. Set W[i,i] to the number of observed days for stock i divided by D, giving 1 for an established stock and H/D for a recent listing. Set every off-diagonal entry to zero. For these generated weights, the cap coefficients are C[i,i] = 1/W[i,i] and C[i,j] = 0 for i != j. For a supplied dense symmetric positive definite W, the model computes C by averaging the numerical inverse of W with its transpose. The budget uses W itself, counting each distinct off-diagonal term twice in the symmetric trace.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "t",
+    "variables": {
+      "X": {
+        "symbol": "X_{i,j}",
+        "domain": "X \\succeq 0",
+        "forall": "i \\in I,\\ j \\in I"
+      },
+      "S": {
+        "symbol": "S_{p,q}",
+        "domain": "S \\succeq 0",
+        "forall": "p \\in B,\\ q \\in B"
+      },
+      "t": {
+        "symbol": "t",
+        "domain": "t \\ge 0",
+        "forall": ""
+      }
+    },
+    "constraints": {
+      "unit": {
+        "rows": [
+          "X_{i,i} = 1"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "cap": {
+        "rows": [
+          "S_{i,j} = C_{i,j} t"
+        ],
+        "forall": "i \\in I,\\ j \\in I \\text{ with } i \\le j",
+        "condition": ""
+      },
+      "res": {
+        "rows": [
+          "S_{i,n+j} + X_{\\min(i,j),\\max(i,j)} = A_{i,j}"
+        ],
+        "forall": "i \\in I,\\ j \\in I",
+        "condition": ""
+      },
+      "budget": {
+        "rows": [
+          "\\sum_{i \\in I} W_{i,i} S_{n+i,n+i} + \\sum_{\\substack{i \\in I,\\ j \\in I \\\\ i < j}} 2 W_{i,j} S_{n+i,n+j} \\le t"
+        ],
+        "forall": "",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Stock positions in the supplied order, from zero through the stock count minus one",
+        "field": "stocks"
+      },
+      {
+        "symbol": "B",
+        "meaning": "Auxiliary matrix indices from zero through twice the stock count minus one",
+        "field": ""
+      },
+      {
+        "symbol": "C_{i,j}",
+        "meaning": "Entry of the symmetrized inverse of the weight matrix",
+        "field": ""
+      },
+      {
+        "symbol": "n",
+        "meaning": "Number of stocks",
+        "field": "num_stocks"
+      },
+      {
+        "symbol": "A_{i,j}",
+        "meaning": "Target correlation between stocks",
+        "field": "target_matrix"
+      },
+      {
+        "symbol": "W_{i,j}",
+        "meaning": "Weight matrix entry",
+        "field": "weight_matrix"
+      }
+    ]
+  }
+}

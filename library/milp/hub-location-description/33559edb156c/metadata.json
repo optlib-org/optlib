@@ -1,0 +1,152 @@
+{
+  "id": "hub-location-description/33559edb156c",
+  "family_id": "hub-location-description",
+  "version": "33559edb156c",
+  "collection": "milp",
+  "title": "Uncapacitated single-allocation p-hub median",
+  "miplib_instance": null,
+  "description": "Single-allocation p-hub median: choose exactly p hubs among the nodes and allocate every node to one open hub; the flow between each origin-destination pair travels from the origin to its hub, between the two hubs at a discounted cost per unit, and from the destination's hub to the destination. Minimize total transport cost.",
+  "formulation_summary": "Let N = {0,...,n−1}. Every node is an origin, a destination and a candidate hub. Write W for od_flows, C for unit_costs, O[i] = sum_j W[i,j] and D[i] = sum_j W[j,i]. The factors χ, α and δ apply to collection, transfer and distribution, respectively. One assignment matrix determines the hubs and both endpoints of every route. Origin-indexed flow balances recover the formulation in Section 3. A dispatch bound makes the direct inter-hub route exact for every feasible assignment, including when α = 0.",
+  "problem_class": "location",
+  "tags": [],
+  "created_utc": "2026-11-25T17:47:15.811179+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "33559edb156c54afd77d690c189d114819ff003463a5d457be5a2b0087eac353",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "hub_share",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Sets the exact hub budget to 1 + floor((n−1) hub_share). The endpoints give one hub and all hubs.",
+      "default": 0.2,
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "adjustable": true
+    },
+    {
+      "name": "num_nodes",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of demand nodes and candidate sites. The maximum reaches the first Urand size in Table 3.",
+      "default": 12,
+      "minimum": 2,
+      "maximum": 100,
+      "adjustable": true
+    },
+    {
+      "name": "transfer_factor",
+      "type": "number",
+      "role": "data",
+      "description": "Fraction of the base transport rate charged on the inter-hub leg.",
+      "default": 0.5,
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "hub_share": 0.2,
+      "num_nodes": 12,
+      "transfer_factor": 0.5
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "trivial": 1,
+      "medium": 1
+    },
+    "diversity": "ok",
+    "fidelity": null,
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 1728,
+        "constraints": 433,
+        "nonzeros": 7044,
+        "integer_variables": 144
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://arxiv.org/pdf/1704.06258",
+    "relation": "problem_class",
+    "title": "Solving the Uncapacitated Single Allocation p-Hub Median Problem on GPU",
+    "authors": [
+      "A. Benaini",
+      "A. Berrajaa",
+      "J. Boukachour",
+      "M. Oudani"
+    ],
+    "year": 2017
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "num_nodes",
+      "rule": "Initialize one pseudorandom generator with seed. Convert the profile parameter num_nodes to an integer n and return n. Use indices 0 through n − 1, in ascending order, for origins, destinations and candidate hubs.",
+      "basis": "parameter",
+      "evidence": "num_nodes determines n and the index range. The seed initializes the random stream used by later fields."
+    },
+    {
+      "field": "num_hubs",
+      "rule": "Convert hub_share to a float, multiply it by n − 1, take the floor, then add 1. Return the exact hub count p = 1 + floor((n − 1) × float(hub_share)).",
+      "basis": "parameter",
+      "evidence": "The inputs are the returned num_nodes and the profile parameter hub_share."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Before drawing coordinates or flows, sample p distinct hub indices uniformly without replacement from 0 through n − 1. Set each node's open indicator to 1 if sampled and 0 otherwise. Visit nodes in ascending order. Assign each open hub to itself without a draw. For every other node, independently choose one hub uniformly from the sampled list in its sampled order. After constructing all other fields, check that each open indicator equals 1 exactly when the node is assigned to itself. A mismatch raises ValueError. On success, return one entry named x_i_k for every ordered node pair (i, k), equal to 1 if i is assigned to k and 0 otherwise. Exactly p diagonal entries are 1, and each row has a single 1 in an open hub's column.",
+      "basis": "assumed",
+      "evidence": "The problem statement requires exactly num_hubs open hubs and one open hub per node. Uniform hub sampling and uniform spoke assignment are generator choices for planting a feasible assignment. The returned witness contains the assignment variables only."
+    },
+    {
+      "field": "node_coordinates",
+      "rule": "After planting the assignment, visit nodes in ascending order. For each node, draw x and then y. Each draw is independent and uniform over the integers 0 through 100000 inclusive. Store [x, y] in node order and retain duplicate points without resampling.",
+      "basis": "assumed",
+      "evidence": "The source specifies random generation and the coordinate range. The generator assumes two coordinates per node, an inclusive integer grid, independent uniform draws and retention of duplicates. \"Nodes coordinates were randomly generated from 0 to 100000\" https://arxiv.org/pdf/1704.06258"
+    },
+    {
+      "field": "unit_costs",
+      "rule": "Visit each departure node u in coordinate-list order and, within its row, each arrival node v in the same order. Compute the base unit cost as the floating-point Euclidean distance hypot(x_u − x_v, y_u − y_v). Apply no scaling or explicit rounding. Self-pairs and distinct nodes with identical coordinates both receive cost zero.",
+      "basis": "assumed",
+      "evidence": "The generator assumes unscaled Euclidean distance as the base unit cost. The Urand passage does not specify a cost metric. The parameter num_nodes sets the matrix dimensions, and node_coordinates supplies both coordinate pairs that determine each entry."
+    },
+    {
+      "field": "od_flows",
+      "rule": "After computing unit_costs, visit origins i in ascending order and, within each row, destinations j in ascending order. For every ordered pair (i, j), independently draw one uniform integer from 0 through 99 inclusive. Keep every draw, including zeros and diagonal entries. Opposite directions receive separate draws.",
+      "basis": "assumed",
+      "evidence": "The source specifies random generation of the matrix. The generator assumes the uniform integer distribution and its bounds, independent draws for opposite directions, and the same draw-and-retain rule for self-pairs. \"the flow matrix was randomly generated.\" https://arxiv.org/pdf/1704.06258"
+    },
+    {
+      "field": "collection_factor",
+      "rule": "Set the origin-to-hub cost multiplier to the integer constant 1.",
+      "basis": "assumed",
+      "evidence": "The generator uses the base rate on collection legs. The supplied Urand passage gives no collection multiplier."
+    },
+    {
+      "field": "transfer_factor",
+      "rule": "Convert the profile parameter transfer_factor to a float and return it as the inter-hub cost multiplier, without clipping or scaling.",
+      "basis": "parameter",
+      "evidence": "The sole input is the profile parameter transfer_factor."
+    },
+    {
+      "field": "distribution_factor",
+      "rule": "Set the destination-hub-to-destination cost multiplier to the integer constant 1.",
+      "basis": "assumed",
+      "evidence": "The generator uses the base rate on distribution legs. The supplied Urand passage gives no distribution multiplier."
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 2,
+    "reason": "Every node is a candidate hub with two random integer coordinates. The unit cost between two nodes is their straight-line distance, and every ordered pair, a node with itself included, has an independent random integer flow from 0 to 99."
+  },
+  "withdrawn": "SCIP solves the default instances at the root node, without branching. Withdrawn on 2026-12-06 under the triviality criteria of library/triviality.json, until a new version replaces it."
+}

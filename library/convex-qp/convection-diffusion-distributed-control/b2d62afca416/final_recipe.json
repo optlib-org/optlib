@@ -1,0 +1,173 @@
+{
+  "problem": {
+    "title": "Distributed control of a convection-dominated diffusion equation (OPTPDE convdist1)",
+    "description": "Minimize (1/2)||y - y_d||^2 + (1/2)||u||^2 (L2 norms on Omega) over the control u and the state y subject to -epsilon Laplace(y) + c . grad(y) = f + u in Omega = (0, 1)^2 and y = 0 on the boundary, with diffusion epsilon > 0 and a constant convection direction c. The OPTPDE problem convdist1 (submitted by Roland Herzog, 2013), originally Example 3 of Collis and Heinkenschloss (2002), chooses f and y_d so that the optimum is known: with the boundary layer function eta(z) = z - (exp((z - 1)/epsilon) - exp(-1/epsilon)) / (1 - exp(-1/epsilon)) and xi(z) = eta(1 - z), f = -epsilon eta''(x1) eta(x2) - epsilon eta(x1) eta''(x2) + c . (eta'(x1) eta(x2), eta(x1) eta'(x2)) - xi(x1) xi(x2) and y_d = -epsilon xi''(x1) xi(x2) - epsilon xi(x1) xi''(x2) - c . (xi'(x1) xi(x2), xi(x1) xi'(x2)) + eta(x1) eta(x2), and the optimal state is y = eta(x1) eta(x2), the optimal control u = p = xi(x1) xi(x2). The boundary layers make conventional discretizations oscillate; Collis and Heinkenschloss discretize with streamline upwind Petrov-Galerkin (SUPG) finite elements. Discretized (upwind finite differences or SUPG finite elements on a uniform grid), the problem is a convex QP with linear equality constraints. Data: The values of Collis and Heinkenschloss and of Yücel et al.: epsilon = 10^-2 and c = (cos theta, sin theta) with theta = 45 degrees; variants with epsilon from 10^-1 to 10^-3 and other directions theta, on grids of 32 x 32 to 256 x 256 nodes; the analytic solution measures the discretization error.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "http://www.optpde.net/result.php?id=11"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Convex quadratic distributed optimal control with a stationary convection-diffusion state equation",
+    "title": "Distributed control of a convection-dominated diffusion equation (OPTPDE convdist1)",
+    "formulation_summary": "Use the task-permitted first-order upwind finite-difference discretization on the unit square. Let N be nodes_per_axis, h=1/(N−1), and I={1,…,N−2}². At each k=(i,j) in I, choose a state y_k and a control u_k. Extend y by zero to boundary nodes. The QP has 2(N−2)² continuous unknowns and (N−2)² linear equalities. Its objective Hessian is h² times the identity. The feasible objective is bounded below and attains a unique minimum even though the physical variables have unrestricted signs and magnitudes.",
+    "variables": [
+      {
+        "name": "y",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "continuous",
+        "description": "Interior state at (ih,jh), with both bounds unrestricted. Boundary state values are prescribed constants."
+      },
+      {
+        "name": "u",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "continuous",
+        "description": "Distributed control at (ih,jh), with both bounds unrestricted."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "(h²/2) Σ_{k∈I} [(y_k−d_k)²+u_k²], where d_k is the sampled desired_state. Retain the constant term when expanding the tracking square."
+    },
+    "constraints": [
+      {
+        "name": "balance",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "expression": "For every k=(i,j) in I, Σ_{a=1,2} [ε(2y_k−y_{k−e_a}−y_{k+e_a})/h² + (max(c_a,0)(y_k−y_{k−e_a}) + min(c_a,0)(y_{k+e_a}−y_k))/h] = f_k+u_k. Here e_1=(1,0), e_2=(0,1), c_a is the corresponding convection component, and f_k is the sampled right_hand_side.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "nodes_per_axis": "Integer N counting nodes along each axis, including both endpoints.",
+      "epsilon": "Positive scalar diffusion coefficient ε, constant throughout the square. No physical unit is specified.",
+      "convection_direction": "Length-two list [c_1,c_2] of constant convection components in increasing coordinate-axis order. No physical unit is specified.",
+      "right_hand_side": "Dense (N−2) by (N−2) list of prescribed forcing before control. Entry [i−1][j−1] is f(ih,jh) for (i,j) in I. No physical unit is specified.",
+      "desired_state": "Dense (N−2) by (N−2) list in state units. Entry [i−1][j−1] is y_d(ih,jh).",
+      "feasibility_witness": "Flat map with entries y_i_j and u_i_j at every interior node, using the one-based grid indices in the variable names."
+    },
+    "parameter_schema": [
+      {
+        "name": "nodes_per_axis",
+        "type": "integer",
+        "default": 32,
+        "minimum": 4,
+        "maximum": 256,
+        "role": "size",
+        "description": "Number of nodes spanning each axis. Refinement adds spatial state and control decisions in both directions."
+      },
+      {
+        "name": "epsilon",
+        "type": "number",
+        "default": 0.01,
+        "minimum": 0.001,
+        "maximum": 0.1,
+        "role": "difficulty",
+        "description": "Diffusion coefficient. At fixed grid spacing, smaller values sharpen the boundary layers and increase convection dominance."
+      },
+      {
+        "name": "theta_degrees",
+        "type": "number",
+        "default": 45,
+        "minimum": 0,
+        "maximum": 360,
+        "role": "data",
+        "description": "Convection angle measured counterclockwise from the positive first coordinate axis, in degrees."
+      }
+    ],
+    "data_recipe": [
+      "1. Take N from the profile and place node (i,j) at (i/(N−1),j/(N−1)) for 0≤i,j<N. Use the strictly interior nodes for both sampled fields. [parameter: nodes_per_axis]",
+      "2. Take the constant diffusion coefficient ε directly from the profile. [parameter: epsilon]",
+      "3. Convert theta_degrees to radians θ and set convection_direction=[cos θ,sin θ]. The reference profile uses 45 degrees. [source: \"c = (cosθ, sinθ)⊤ with θ = 45◦\" https://optpde.math.uni-hamburg.de/convdist1/convdist1.pdf]",
+      "4. At each needed coordinate z evaluate D=1−exp(−1/ε), E(z)=exp((z−1)/ε), η(z)=z−(E(z)−exp(−1/ε))/D, η′(z)=1−E(z)/(εD), and η″(z)=−E(z)/(ε²D). Use ξ(z)=η(1−z), ξ′(z)=−η′(1−z), and ξ″(z)=η″(1−z). [source: \"η(z) =z− exp((z− 1)/ε)− exp(−1/ε) 1− exp(−1/ε) boundary layer function\" https://optpde.math.uni-hamburg.de/convdist1/convdist1.pdf]",
+      "5. Form Y(x)=η(x₁)η(x₂) and P(x)=ξ(x₁)ξ(x₂). At each interior node store f=−εΔY+c·∇Y−P and d=−εΔP−c·∇P+Y using the continuous product derivatives. For a product g(x₁)g(x₂), the Laplacian is g″(x₁)g(x₂)+g(x₁)g″(x₂) and the gradient is (g′(x₁)g(x₂),g(x₁)g′(x₂)). [source: \"f =−εη′′(x1)η(x2)−εη (x1)η′′(x2)\" and \"yd =−εξ′′(x1)ξ(x2)−εξ (x1)ξ′′(x2)\" https://optpde.math.uni-hamburg.de/convdist1/convdist1.pdf]",
+      "6. Set each witness state to zero and each witness control to the negative of the stored forcing at the same node. Both sides of every balance row then equal zero. All fields are deterministic for a fixed profile across all seeds. [assumed: the unrestricted distributed control can cancel the prescribed forcing pointwise, giving an exact discrete feasibility witness]"
+    ],
+    "boundary_conditions": {
+      "spatial": "Prescribe y=0 on all four edges, including the corners. Substitute zero for boundary neighbors in every stencil. The control has one value per interior node and no prescribed boundary trace.",
+      "conservation": "Each balance row equates the discrete divergence of the diffusive and upwind convective fluxes to f+u. Shared interior face fluxes cancel when rows are summed. The Dirichlet boundary permits flux through the domain boundary.",
+      "initial_final": "The equation is stationary. There is no time index, initial state or terminal state.",
+      "indicators": "There are no indicator variables."
+    },
+    "assumptions": {
+      "source_supported": "OPTPDE specifies the unit square, homogeneous Dirichlet state, unrestricted distributed control, equal tracking and effort weights, and analytic inputs. The continuous optimum is y=Y and u=p=P. OPTPDE attributes an SUPG finite-element discretization to Collis and Heinkenschloss.",
+      "user_specified": "The task permits upwind finite differences on a uniform grid, gives the reference and variant parameter settings, and requires the analytic field-generation rules to be deterministic.",
+      "synthetic_data": "No random or fitted data are needed. Every physical field follows from the grid, diffusion coefficient, convection angle and documented analytic functions.",
+      "inferred_model": "Use centered five-point diffusion, componentwise first-order upwind convection, and interior quadrature with weight h² per node. The size range extends below 32 for small instances. The solution fields are exactly state and control. Encode state as an N by N list in [x₁ index][x₂ index] order with a zero perimeter, and control as an interior list in the same order as right_hand_side. The interior entries map directly to y_i_j and u_i_j."
+    },
+    "evidence_links": [
+      "http://www.optpde.net/result.php?id=11",
+      "https://optpde.math.uni-hamburg.de/convdist1/convdist1.pdf"
+    ],
+    "limitations": [
+      "The sampled continuous optimum provides a discretization-error reference. Applying the upwind stencil to its state generally gives a different residual from applying the continuous differential operator.",
+      "The default 32 by 32 grid has 1,800 decision variables and 900 balance rows. Its solver runtime has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "epsilon",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Diffusion coefficient. At fixed grid spacing, smaller values sharpen the boundary layers and increase convection dominance.",
+      "default": 0.01,
+      "minimum": 0.001,
+      "maximum": 0.1,
+      "adjustable": true
+    },
+    {
+      "name": "nodes_per_axis",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of nodes spanning each axis. Refinement adds spatial state and control decisions in both directions.",
+      "default": 32,
+      "minimum": 4,
+      "maximum": 256,
+      "adjustable": true
+    },
+    {
+      "name": "theta_degrees",
+      "type": "number",
+      "role": "data",
+      "description": "Convection angle measured counterclockwise from the positive first coordinate axis, in degrees.",
+      "default": 45.0,
+      "minimum": 0.0,
+      "maximum": 360.0,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "b2d62afca416029d70c0d48998e1a4e420fdfd077697e6c73d6f29bfa7bc5a58",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": "same by definition",
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "flagged",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/convex-qp/convection-diffusion-distributed-control/b2d62afca416/config.json --generator library/convex-qp/convection-diffusion-distributed-control/b2d62afca416/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

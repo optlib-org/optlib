@@ -1,0 +1,88 @@
+{
+  "semantic_checks": [
+    "Every generated node has an incident arc. L0041–L0047 connect each nonroot node to its parent, and L0057 emits both orientations. The `if net:` guard at L0151 therefore retains every node–commodity balance, including the destination row.",
+    "The origin exports exactly the demand, the destination imports exactly the demand, and every intermediate node has zero net flow. These are net conditions, so the model permits splitting and feasible circulations. Positive hop costs charge for every unit of circulation.",
+    "Each directed arc has its own installation counts and capacity row. Opposing traffic cannot borrow capacity from the reverse arc. Multiple facility types can coexist, and installed bandwidth may remain idle.",
+    "The flow upper bound of 333000 equals 1000 × (15 + 63 + 255). Nonnegativity and the shared capacity row already imply this bound for each individual flow, so it excludes no required assignment.",
+    "The model represents one simultaneous traffic snapshot. Existing capacity is zero in each capacity row. There is no time-indexed state requiring an initial or terminal value."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Provide an independent integer count from 0 through 1000 for every directed arc and facility type, and a nonnegative continuous flow for every directed arc and commodity.",
+      "executable_code": "L0137–L0142: `flow_bound = 1000 * sum(capacities)`, `y = [[model.addVar(name=f'y_{a}_{t}', vtype='I', lb=0, ub=1000) for t in types] for a in arc_ids]`, and `f = [[model.addVar(name=f'f_{a}_{k}', vtype='C', lb=0, ub=flow_bound) for k in calls] for a in arc_ids]`.",
+      "reason": "The loops cover both full index products. Continuous flow variables permit fractional splits, and the integer counts have the specified inclusive bounds."
+    },
+    {
+      "requirement": "Enforce the supply, withdrawal and transit conditions separately for every commodity.",
+      "executable_code": "L0127–L0129 assign arc `a` to `outgoing[u]` and `incoming[v]`. Inside the node and commodity loops at L0147–L0148, L0149–L0152 form `net = [f[a][k] for a in outgoing[i]] + [-f[a][k] for a in incoming[i]]`, compute `supply = data['commodity_demands'][k] * ((i == origin) - (i == destination))`, and add `model.addCons(pyscipopt.quicksum(net) == supply, name=f'balance_{i}_{k}')` when `net` is nonempty.",
+      "reason": "For outflow minus inflow, the right-hand side is +d at the origin, −d at the destination and zero elsewhere. The same commodity index appears in every term, preventing one call from satisfying another call's balance."
+    },
+    {
+      "requirement": "Limit simultaneous traffic to the bandwidth installed on that directed arc.",
+      "executable_code": "L0145–L0146: `for a in arc_ids:` followed by `model.addCons(pyscipopt.quicksum(f[a]) <= pyscipopt.quicksum(capacities[t] * y[a][t] for t in types), name=f'capacity_{a}')`.",
+      "reason": "The left side sums all commodities once. The right side includes every facility type on the same arc and has zero constant capacity. With all counts zero, L0142 and this inequality force every flow on the arc to zero."
+    },
+    {
+      "requirement": "Minimize total installation and routing cost.",
+      "executable_code": "L0154–L0156: `install = pyscipopt.quicksum(data['installation_costs'][a][t] * y[a][t] for a in arc_ids for t in types)`, `route = pyscipopt.quicksum(data['routing_costs'][a][k] * f[a][k] for a in arc_ids for k in calls)`, and `model.setObjective(install + route, 'minimize')`.",
+      "reason": "Every facility incurs its per-unit installation price. Every flow incurs its commodity-specific price on each arc traversed. Both sums use the same indices as their respective decision variables."
+    },
+    {
+      "requirement": "Represent solutions by installed_facilities and commodity_flows in arc order, preserving full flow amounts.",
+      "executable_code": "L0164–L0176 read each `y_{a}_{t}` and `f_{a}_{k}` in index order. L0186 returns `{'installed_facilities': installed, 'commodity_flows': flows}`. L0193 and L0195 assign `solution['installed_facilities'][a][t]` and `solution['commodity_flows'][a][k]` back to the matching variable names.",
+      "reason": "For feasible mathematical assignments, the conversions preserve all counts and all nonnegative flows, including fractional amounts. They impose no tree-path restriction."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification requires one commodity per positive ordered origin–destination pair, splittable routing and zero existing capacity.",
+    "The regional topology, call sampling and demand frequencies are synthetic. The installation prices of 100, 200 and 300 and the unit hop cost are fitted values in the specification.",
+    "The upper bound of 1000 installations per arc and type is an explicitly documented modeling assumption."
+  ],
+  "notes": "The tree restricts only the witness. L0137–L0146 create flows and capacity rows for every generated arc, including additional interregional links. The cut-set inequalities discussed in the sources strengthen the relaxation and are unnecessary for integer feasibility.",
+  "source_alignment": "Atamtürk (2002), pages 425–427 and 436, supports directed capacity installation, minimization of installation plus routing costs, the Parker–Ryan video conferencing application, demands of 5–60 and the three capacities interpreted in the specification as 15, 63 and 255. Atamtürk and Günlük, section 2, gives the integer-installation, continuous-flow model with shared directed capacity and discusses alternative commodity definitions. The implementation uses the specification's explicit per-pair balance convention. MIPLIB n5-3 serves as a size and structure reference.",
+  "harness_checked_notes": [
+    "Static counts at four regions are 120 integer installation variables, 1520 continuous flow variables, 608 balance rows and 40 capacity rows.",
+    "L0084–L0100 construct the tree-flow witness and round each directed load up to whole 255-unit facilities. No solver run, incumbent timing or harness result was used in this review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The directed capacitated network design problem chooses nonnegative integer facility counts and splittable commodity flows to minimize installation and routing costs while satisfying every commodity’s node balances and every arc’s installed capacity.",
+    "checks": [
+      {
+        "requirement": "Generate a directed network suitable for video-conferencing traffic.",
+        "executable_code": "L0031–L0058 create one hub and three customer sites per region, connect each nonroot site to a parent, add short interregional links, and emit both ordered directions of every link. L0107 and L0112–L0114 retain the node list, arc list, counts, and site attributes. This is a synthetic stand-in for the Parker–Ryan networks under the task’s allowance. The regional layout is a generator assumption.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate distinct origin–destination commodities with demands from 5 to 60 and make capacities 15, 63, and 255 available on every arc.",
+        "executable_code": "L0064–L0076 enumerate ordered pairs of distinct sites and remove each selected pair before the next draw. L0110 and L0115 multiply a draw from 1 through 12 by 5, giving demands from 5 through 60. The weights and five-unit increments are synthetic choices within the stated range. L0113, L0116, and L0137–L0142 create all three facility choices on every directed arc.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Conserve each commodity at every node and allow its demand to split across paths.",
+        "executable_code": "L0124–L0130 index each arc by its tail for outflow and its head for inflow. L0142 creates a separate nonnegative continuous flow for every arc and commodity. L0147–L0152 sum outgoing flow minus incoming flow for each node and commodity. The right-hand side is +d at the origin, −d at the destination, and zero elsewhere. The endpoints are distinct, and the parent links touch every node, so `if net` retains every balance row. L0120 stores a witness, but L0133–L0157 use the full arc set for routing.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Limit the combined flow on each directed arc to the capacity installed on that arc.",
+        "executable_code": "For every arc a, L0145–L0146 impose sum_k f[a][k] <= 15*y[a][0] + 63*y[a][1] + 255*y[a][2]. L0141 makes each count a nonnegative integer. Reverse arcs have separate counts and separate capacity rows. Every multiplication uses a fixed data coefficient, so there is no binary product or logical linearization to verify.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Check both variable upper bounds against the full generated size range under the stated dominance exception.",
+        "executable_code": "L0140–L0142 cap each facility count at 1,000 and each flow at 333,000. By L0007, L0108, and L0110–L0115, there are at most 301 commodities, each demanding at most 60. Every arc has positive routing cost, so removing any positive commodity circulation strictly reduces cost while preserving balances and capacity feasibility. After cycle removal, a commodity uses at most its demand on any arc, and total arc load is at most 18,060. An arc with any count above 1,000 costs at least 100,100 under L0117. Replacing its installations with 71 facilities of capacity 255 covers even 18,060 units for 21,300. Thus every excluded plan has a strictly cheaper plan within both bounds, and every optimum satisfies them.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize total installation and routing cost with an objective that depends on the decisions.",
+        "executable_code": "L0154–L0156 sum installation price times count over every arc and type, add unit routing price times flow over every arc and commodity, and minimize the result. L0117–L0118 supply synthetic per-facility prices of 100, 200, and 300 and a per-unit routing price of 1. Adding one unused type-0 facility to the generated witness preserves feasibility and raises cost by 100. Positive demands exclude the all-zero plan, and changing a commodity’s demand changes its required net outflow, so one fixed flow assignment cannot solve every generated instance.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

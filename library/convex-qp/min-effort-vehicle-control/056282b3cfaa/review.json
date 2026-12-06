@@ -1,0 +1,90 @@
+{
+  "semantic_checks": [
+    "For G grid points, the code creates position, velocity and acceleration on three axes at nodes 0 through G−1. All 9G trajectory variables are continuous. The 6(G−1) dynamics rows are linear equalities.",
+    "Interior states can take either sign and are bounded by the dynamics. Since |a| ≤ 1, L0088 implies |v[k]−v[k−1]| ≤ h. Over the 1000-unit horizon this gives |v[k]| ≤ 1010. L0087 then gives |p[k]| ≤ 1,011,000. No big-M bound restricts a feasible trajectory.",
+    "The objective minimizes a diagonal positive semidefinite quadratic. Each interior acceleration square contributes to two adjacent intervals and each endpoint square contributes to one.",
+    "L0026 and L0097–L0110 map exactly position, velocity and acceleration in both directions, preserving axis and node order."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use a uniform grid spanning time 0 through 1000.",
+      "executable_code": "L0031 `n = count - 1`; L0041 `duration = data['final_time'] - data['initial_time']`; L0042 `h = duration / n`; L0043 `data['stepsize'] = h`; L0079 `h = data['stepsize']`.",
+      "reason": "L0034–L0035 set the two times. The G−1 modeled intervals have total duration (G−1)h = 1000."
+    },
+    {
+      "requirement": "Fix initial position to [1000, 1000, 1000] and initial velocity to [−10, 10, −10].",
+      "executable_code": "L0082 `p = _state_axis(model, 'p', i, count, data['initial_position'][i])`; L0083 `v = _state_axis(model, 'v', i, count, data['initial_velocity'][i])`; L0068–L0069 `if k == 0:` / `bound = initial`; L0072 `axis.append(model.addVar(name=f'{family}_{i}_{k}', vtype='C', lb=bound, ub=bound))`.",
+      "reason": "For each axis in L0081, the two calls pass the corresponding entries from L0036–L0037. Equal lower and upper bounds fix all six initial components, including the positive velocity on the second axis."
+    },
+    {
+      "requirement": "Fix each terminal position and each terminal velocity to zero.",
+      "executable_code": "L0066 `for k in range(count):`; L0070–L0071 `elif k == count - 1:` / `bound = 0.0`; L0072 `axis.append(model.addVar(name=f'{family}_{i}_{k}', vtype='C', lb=bound, ub=bound))`.",
+      "reason": "Both state families at L0082–L0083 use this helper on every axis. Its final iteration explicitly sets both bounds to zero for all three terminal positions and all three terminal velocities."
+    },
+    {
+      "requirement": "Enforce trapezoidal position and velocity updates on every interval.",
+      "executable_code": "L0086 `for k in range(1, count):`; L0087 `model.addCons(p[k] - p[k-1] == (h / 2.0) * (v[k-1] + v[k]), name=f'displacement_{i}_{k}')`; L0088 `model.addCons(v[k] - v[k-1] == (h / 2.0) * (a[k-1] + a[k]), name=f'impulse_{i}_{k}')`.",
+      "reason": "Each row uses the two endpoints of the same interval on the same axis. The loop includes both the departure interval and the interval ending at G−1."
+    },
+    {
+      "requirement": "Bound each acceleration component between −1 and 1 at every node, including departure and arrival.",
+      "executable_code": "L0084 `a = [model.addVar(name=f'a_{i}_{k}', vtype='C', lb=data['acceleration_lower_bound'], ub=data['acceleration_upper_bound']) for k in range(count)]`.",
+      "reason": "L0038–L0039 supply the bounds. L0081 and L0084 apply them to all 3G controls. The terminal zero bounds apply only to position and velocity."
+    },
+    {
+      "requirement": "Minimize the trapezoidal integral of squared acceleration magnitude.",
+      "executable_code": "L0085 `controls.append(a)`; L0089–L0092 `effort = quicksum( (h / 2.0 if k in (0, count - 1) else h) * control * control for axis in controls for k, control in enumerate(axis) )`; L0093 `set_nonlinear_objective(model, effort, 'minimize')`.",
+      "reason": "The sum visits every control once. Its endpoint coefficients are h/2 and its interior coefficients are h, exactly reproducing the interval sum for every trajectory."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification selects the grid-size range and the 5001-node default. The user requires deterministic physical inputs for each grid size. No synthetic physical data are used.",
+    "The polynomial trajectory in L0045–L0059 is a generator choice for the feasibility witness. It imposes no restriction on trajectories in build_model."
+  ],
+  "notes": "The fixed times enter the model through the derived stepsize. The terminal conditions are enforced independently of the witness.",
+  "source_alignment": "The implementation matches the supplied UBH1.SIF excerpt and the problem definition on endpoint states, componentwise control bounds, interval equations and objective weights. At 2001 nodes, the formulation gives 12000 equality rows, 18009 trajectory variables, 48000 constraint coefficients and 6003 squared controls, matching the retrieved Maros–Mészáros entry.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Witness validation, QPS roundtrip and solve time at the 5001-node default were not measured. The supplied HiGHS timing of 0.30 seconds applies to the 2001-node benchmark."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Betts–Huffman UBH1 minimizes the trapezoidal integral of squared acceleration over three axes, subject to componentwise acceleration bounds, trapezoidal position and velocity updates on every interval, a prescribed initial state, and arrival at rest at the origin.",
+    "checks": [
+      {
+        "requirement": "Generate the deterministic UBH1 data from the requested grid size.",
+        "executable_code": "L0030–L0043 use the requested node count m, set the times to 0 and 1000, and compute h = 1000/(m−1). They set the initial position to [1000, 1000, 1000], the initial velocity to [−10, 10, −10], and the acceleration bounds to [−1, 1]. L0029–L0061 never use the seed. L0076–L0094 build the model independently of the generated witness.",
+        "verdict": "Pass. The fixed data and interval count match the problem definition for every supported grid size."
+      },
+      {
+        "requirement": "Represent every state component and enforce both endpoint conditions.",
+        "executable_code": "L0081–L0083 call L0064–L0073 for position and velocity on each of three axes. For every node, the helper creates a continuous variable. At node 0 it sets both bounds to the prescribed component, at node m−1 it sets both to zero, and at interior nodes it passes None for both bounds, leaving the state free.",
+        "verdict": "Pass. All six initial components and all six terminal components are fixed as required, with unrestricted interior states."
+      },
+      {
+        "requirement": "Bound each acceleration component at every node, including departure and arrival.",
+        "executable_code": "L0081 and L0084–L0085 create one continuous control for each axis i = 0, 1, 2 and each node k = 0 through m−1. Each variable receives the lower and upper bounds generated at L0038–L0039.",
+        "verdict": "Pass. Each of the 3m acceleration components can range from −1 to 1."
+      },
+      {
+        "requirement": "Enforce both trapezoidal dynamics equations on every axis and interval.",
+        "executable_code": "L0081 and L0086–L0088 cover all three axes and every interval ending at k = 1 through m−1. L0087 sets the position increment to h times the mean of the two endpoint velocities. L0088 sets the velocity increment to h times the mean of the two endpoint accelerations.",
+        "verdict": "Pass. Each dynamics family contains exactly 3(m−1) equalities and uses the required adjacent nodes."
+      },
+      {
+        "requirement": "Minimize the trapezoidal integral of squared acceleration.",
+        "executable_code": "L0089–L0093 traverse every stored control on every axis, square it directly, weight it by h/2 at nodes 0 and m−1 and by h elsewhere, and minimize the sum. Each interior square thereby receives the two half-weights contributed by its adjacent intervals. The minimization recipe uses an equivalent epigraph objective whose minimum for a fixed trajectory equals that sum.",
+        "verdict": "Pass. The objective has the required value and sense. The squares are continuous quadratic terms, with no binary products or logical linearizations."
+      },
+      {
+        "requirement": "Ensure the endpoint equations leave a genuine choice of control effort.",
+        "executable_code": "For the supported three-node grid, h = 500. On the first axis, controls [0.042, 0.010, −0.022] and [0.052, 0, −0.012] have identical adjacent sums in L0088. Both give velocities [−10, 3, 0] and, by L0087, positions [1000, −750, 0]. With the other axes held fixed at their generated witness values, L0089–L0092 give first-axis efforts of 0.612 and 0.712 respectively.",
+        "verdict": "Pass. Two feasible controls produce different objective values on the same generated instance."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

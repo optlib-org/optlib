@@ -1,0 +1,192 @@
+{
+  "id": "dc-optimal-power-flow/4e1673c7a9f4",
+  "family_id": "dc-optimal-power-flow",
+  "version": "4e1673c7a9f4",
+  "collection": "convex-qp",
+  "title": "DC optimal power flow with quadratic generator costs (MATPOWER)",
+  "miplib_instance": null,
+  "description": "Given a transmission network of buses and branches with reactances and flow ratings, loads at the buses, and generators with output limits and quadratic cost curves, choose generator outputs and bus voltage angles that meet every bus's load under the DC power flow model (the nodal balance B_bus theta + P_bus,shift + P_d + G_sh = C_g P_g), keep every branch flow within its rating and every generator within its limits, with the reference bus angle fixed, at the least total cost sum_g (c2_g P_g^2 + c1_g P_g + c0_g). The MATPOWER User's Manual states the DC power flow model (Section 4.2) and the standard DC optimal power flow (Section 6.2). Data: The MATPOWER test cases (IEEE 14, 30, 57, 118 and 300-bus systems, the PEGASE and the synthetic ACTIVSg systems) with their generator cost coefficients; synthetic networks of the same structure, or loads scaled and perturbed, give more instances.",
+  "formulation_summary": "Choose generator outputs and bus voltage angles for one steady-state operating point. For branch k with ordered terminals (i,j), define the affine expression F_k = base_mva \u00d7 (theta_i \u2212 theta_j \u2212 branch_shift_rad[k]) / (branch_reactance_pu[k] \u00d7 branch_tap_ratio[k]). F_k is in MW and is positive from i to j. Use this same expression in both terminal balances and both rating inequalities. Parallel circuits contribute separately. The objective Hessian has entries 2c2_g on generator coordinates and zero on angle coordinates, so c2_g \u2265 0 gives a convex QP.",
+  "problem_class": "energy",
+  "tags": [],
+  "created_utc": "2026-12-03T02:38:57.753033+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "4e1673c7a9f4463d991e0dadabf51a124b75f7ac92fbc5149ee0a7b599920f3c",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "num_buses",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of substations and plant buses. Increasing it grows the geographic network, transmission corridors, loads and fleet.",
+      "default": 4056,
+      "minimum": 3,
+      "maximum": 16000,
+      "adjustable": true
+    },
+    {
+      "name": "rating_margin",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Fractional spare transfer capability above the baseline rating. Smaller values tighten rated circuits while retaining the planted operating point.",
+      "default": 1e-06,
+      "minimum": 0.0,
+      "maximum": 2.0,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "num_buses": 2000,
+      "rating_margin": 0.15
+    },
+    "usefulness": "flagged",
+    "tiers": {
+      "trivial": 2
+    },
+    "diversity": "ok",
+    "fidelity": null,
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 3282,
+        "constraints": 9356,
+        "nonzeros": 25252,
+        "integer_variables": 0,
+        "quadratic_nonzeros": 1282
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://matpower.org/docs/MATPOWER-manual.pdf",
+    "relation": "problem_class",
+    "title": "MATPOWER User\u2019s Manual, Version 8.1",
+    "authors": [
+      "Ray D. Zimmerman",
+      "Carlos E. Murillo-S\u00e1nchez"
+    ],
+    "year": 2025
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "num_buses, synthetic_assets.rating_margin",
+      "rule": "Read num_buses from the profile as an integer n and rating_margin as a floating-point number m. Return n as num_buses and m as synthetic_assets.rating_margin. The generator applies no clipping or resampling to either input.",
+      "basis": "parameter",
+      "evidence": "The inputs are the profile parameters num_buses and rating_margin."
+    },
+    {
+      "field": "synthetic_assets.sites[].{town_id, role, xy_km, radius_km, sector_jitter_rad, offset_from_hub_deg, planted_angle_deg}",
+      "rule": "Set the town count T = floor((n + 5)/6) and grid width W = ceil(sqrt(T)). Divide n by T with integer quotient q and remainder r. Visit towns t = 0 through T \u2212 1. Town t has c = q + 1 sites if t < r and c = q otherwise. Its center in km is (x,y) = (55\u00b7(t mod W), 55\u00b7floor(t/W)). Draw one shared hub angle H ~ U(\u22121,1) degrees for the town and set the sector angle S = 2\u03c0/(c \u2212 2). Visit local positions j = 0 through c \u2212 1 in order, storing town_id = t. The first site is a hub at (x,y) with offset d = 0. The second is a plant at the same coordinates with d ~ U(2,4) degrees. Both have radius and sector jitter zero. Each remaining site is a substation. First draw A ~ U(0.4,1.2) and set d = \u2212A degrees, then draw jitter J ~ U(\u2212S/4,S/4) radians, then radius R ~ U(5,20) km. Set bearing b = (j \u2212 2)S + J and xy_km = [x + R\u00b7cos(b), y + R\u00b7sin(b)]. Store each site's radius, jitter, offset and planted_angle_deg = H + d. Immediately append \u03b8 = (H + d)\u03c0/180 to the internal planted angle vector in site order.",
+      "basis": "assumed",
+      "evidence": "The town layout, spacing, colocated plant, sector geometry and angle distributions are synthetic design choices. The source material specifies no such site-generation rule."
+    },
+    {
+      "field": "branch_endpoints, synthetic_assets.circuits[].{kind, length_km, in_service}",
+      "rule": "After creating each town's sites and before drawing the next town's hub angle, let h be the current hub's one-based bus ID. Append a transformer directed from h + 1 (plant) to h. In ascending substation ID order append one spoke from h to each substation. Append loops between consecutive substations in that order. Append a closing loop from the last to the first only when there are at least three substations. Next visit the left neighbor if the town's column is positive, then the above neighbor if its row is positive. For each such neighbor append one intertown circuit from its hub to h, then append a second parallel circuit on the same pair if a fresh U[0,1) draw is < 0.2. For each append, preserve transformer direction and sort every other endpoint pair by increasing bus ID. Store the ordered pair, the circuit kind, the Euclidean distance in km between the endpoint coordinates, and in_service = true. Parallel circuits occupy separate successive positions.",
+      "basis": "assumed",
+      "evidence": "The topology, edge orientation, minimum substation count for closing a loop, parallel-circuit probability and all-in-service convention are synthetic choices. The source material supplies no corresponding network sampler."
+    },
+    {
+      "field": "bus_ids, num_branches",
+      "rule": "Return bus_ids as the consecutive integers 1 through n in site order. Set num_branches to the length of branch_endpoints after all towns have been processed, counting each parallel circuit separately.",
+      "basis": "parameter",
+      "evidence": "bus_ids uses num_buses. num_branches uses the completed branch_endpoints list."
+    },
+    {
+      "field": "base_mva, reference_buses",
+      "rule": "Set the system base to 100.0 MVA and return the single reference bus as [1], the hub of town zero.",
+      "basis": "assumed",
+      "evidence": "The problem statement requires a fixed reference angle. The choice of the first hub and the numerical system base are fixed conventions of this synthetic generator."
+    },
+    {
+      "field": "reference_angles_rad",
+      "rule": "Return the one-element list [\u03b8\u2081], using the already converted planted angle of the first bus, including its sampled town hub angle.",
+      "basis": "parameter",
+      "evidence": "reference_buses identifies bus 1. Its synthetic_assets.sites[].planted_angle_deg supplies \u03b8\u2081 after multiplication by \u03c0/180."
+    },
+    {
+      "field": "branch_reactance_pu, branch_tap_ratio, synthetic_assets.circuits[].shift_deg",
+      "rule": "Visit circuits in branch_endpoints order. Start each circuit at shift_deg = 0. For a transformer, first draw reactance X ~ U(0.05,0.12) per unit, then choose effective tap \u03c4 uniformly from {0.975, 1.0, 1.025}. Draw U[0,1) and, only if it is < 0.1, replace shift_deg with a fresh U(\u22121,1) draw in degrees. Use a rating floor of 25 MW. For every other circuit set X = 0.012 + 0.0012\u00b7length_km, \u03c4 = 1.0 and the rating floor to 10 MW. Append X and \u03c4 directly. Every stored tap is already effective.",
+      "basis": "assumed",
+      "evidence": "The transformer draws, line reactance formula, tap choices, shift probability and rating floors are synthetic electrical specifications. No source passage gives these numerical rules."
+    },
+    {
+      "field": "branch_shift_rad",
+      "rule": "For each circuit append \u03c6 = shift_deg\u00b7\u03c0/180 in circuit order, before computing its planted flow.",
+      "basis": "parameter",
+      "evidence": "The sole input is that circuit's synthetic_assets.circuits[].shift_deg."
+    },
+    {
+      "field": "synthetic_assets.circuits[].baseline_rating_mw",
+      "rule": "Initialize signed net export E\u1d62 = 0 MW at every bus before the circuit pass. For each ordered circuit k = (i,j), compute planted flow F\u2096 = [base_mva/(X\u2096\u00b7\u03c4\u2096)]\u00b7(\u03b8\u1d62 \u2212 \u03b8\u2c7c \u2212 \u03c6\u2096) MW. Add F\u2096 to E\u1d62 and subtract it from E\u2c7c, including for parallel circuits and circuits later marked unlimited. Set baseline_rating_mw to max(|F\u2096|, 25 MW) for a transformer and max(|F\u2096|, 10 MW) otherwise. Retain this positive baseline even when the returned branch rating is zero.",
+      "basis": "assumed",
+      "evidence": "The problem statement specifies DC flow. Sizing each baseline from the planted absolute flow and a circuit-kind-specific floor is a synthetic rating assumption."
+    },
+    {
+      "field": "branch_rating_mw",
+      "rule": "Immediately after computing each baseline, draw U[0,1) only for a loop. If that draw is < 0.05, return 0.0 MW, which disables both directional flow bounds. For every other loop and every non-loop, return baseline_rating_mw\u00b7(1 + rating_margin). With an allowed nonnegative rating_margin, each positive rating covers the planted flow magnitude.",
+      "basis": "assumed",
+      "evidence": "rating_margin is a parameter. The loop-only probability of an unlimited rating and its application after baseline sizing are synthetic choices."
+    },
+    {
+      "field": "synthetic_assets.sites[].shunt_fraction",
+      "rule": "After processing all circuits, visit buses in ascending ID order. At bus i set total consumption D\u1d62 = max(\u2212E\u1d62, 0) MW. If D\u1d62 > 0, draw shunt_fraction s\u1d62 ~ U(0,0.02). Otherwise set s\u1d62 = 0.0 without a draw.",
+      "basis": "assumed",
+      "evidence": "The generator plants consumption from signed net export and assigns a synthetic random fraction to real shunt consumption. No original instance supplies the fraction distribution."
+    },
+    {
+      "field": "shunt_demand_mw, demand_mw",
+      "rule": "At each bus first compute shunt_demand_mw\u1d62 = s\u1d62\u00b7D\u1d62, then demand_mw\u1d62 = D\u1d62 \u2212 shunt_demand_mw\u1d62. Append both in bus order. Their sum is the consumption used in nodal balance.",
+      "basis": "parameter",
+      "evidence": "The inputs are synthetic_assets.sites[].shunt_fraction and D\u1d62 from net export. Net export uses branch_endpoints, base_mva, branch_reactance_pu, branch_tap_ratio, branch_shift_rad and the planted site angles."
+    },
+    {
+      "field": "synthetic_assets.units[].{kind, in_service, export_share}",
+      "rule": "After assigning load at each bus, start with an empty share list. If E\u1d62 > 0, set the list to [1.0] and draw U[0,1). If the draw is < 0.3, draw a ~ U(0.35,0.65) and replace the list with [a, 1 \u2212 a] in that order. If E\u1d62 < 0 and the site is not a plant, draw U[0,1) and set the list to [0.0] only if the draw is < 0.15. A failed peaker draw, a negative-export plant, or E\u1d62 = 0 leaves the list empty. Create one in-service unit per share in list order. Store its share w, mark a zero-share unit as a peaker and a positive-share unit as an exporter, and compute its planted output P* = w\u00b7max(E\u1d62,0) MW. Complete each unit's remaining draws before moving to the next unit or bus.",
+      "basis": "assumed",
+      "evidence": "Placement by export sign, the plant exclusion for peakers, the split and peaker probabilities, the share distribution and in-service status are synthetic fleet assumptions."
+    },
+    {
+      "field": "synthetic_assets.units[].operating_fraction, generator_min_mw, generator_max_mw",
+      "rule": "For a peaker, set operating_fraction = 0.0, draw capacity C ~ U(15,60) MW and set minimum output L = 0.0 MW. For an exporter, draw operating_fraction u ~ U(0.55,0.85), compute C = P*/u and set L = 0.2\u00b7C. Append L as generator_min_mw and C as generator_max_mw in unit order. These bounds contain P* for both kinds.",
+      "basis": "assumed",
+      "evidence": "The peaker capacity distribution, exporter operating-fraction distribution and minimum-output fraction are synthetic assumptions used to size the units around the planted dispatch."
+    },
+    {
+      "field": "synthetic_assets.units[].{fuel_usd_per_mmbtu, base_heat_mmbtu_per_mwh, heat_rise_mmbtu_per_mwh, idle_mmbtu_per_h_per_mw}",
+      "rule": "After determining each unit's capacity and minimum, draw fuel price p ~ U(7,10) for a peaker, U(2,4) for a plant-site exporter or U(4,7) for any other exporter. Then draw base heat h ~ U(7,10), heat rise \u0394h ~ U(1,3) and idle fuel intensity d ~ U(0.05,0.2), in that order for every unit. Store the four draws in the named fields.",
+      "basis": "assumed",
+      "evidence": "The kind- and site-dependent price bands and the three heat and idle distributions are synthetic inputs. The problem statement identifies no original fleet from which to fit them."
+    },
+    {
+      "field": "generator_buses, generator_cost_coefficients",
+      "rule": "For each completed unit append its site's one-based bus ID to generator_buses, repeating the ID for colocated units. Append the coefficient triple [p\u00b7\u0394h/(2\u00b7C), p\u00b7h, p\u00b7d\u00b7C] in descending polynomial order [c2,c1,c0]. The model applies the triple to output P in MW as c2\u00b7P\u00b2 + c1\u00b7P + c0, including the constant term for a peaker at zero output.",
+      "basis": "parameter",
+      "evidence": "generator_buses uses bus_ids and unit placement. The coefficient arithmetic uses generator_max_mw and the unit fields fuel_usd_per_mmbtu, heat_rise_mmbtu_per_mwh, base_heat_mmbtu_per_mwh and idle_mmbtu_per_h_per_mw. The conversion formula is the generator's assumed cost model and introduces no further draw."
+    },
+    {
+      "field": "num_generators",
+      "rule": "After visiting all buses, return the length of the planted output list. Each created unit contributes exactly one entry, including a peaker whose planted output is zero.",
+      "basis": "parameter",
+      "evidence": "The planted output list is populated once per synthetic_assets.units entry in the same order as generator_buses."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Return a dictionary with p_g = P* for each zero-based generator index g in unit order, followed by theta_i = \u03b8\u1d62 in radians for each one-based ID i in bus_ids. The town angles fix the reference angle and determine branch flows. Those flows determine ratings and signed bus exports. At positive-export buses the unit shares sum to one, so planted generation supplies the export. At negative-export buses demand plus shunt consumption equals the net import and any peaker has zero planted output. A zero-export bus has zero consumption and zero generation. The resulting angles and outputs form the planted feasible point.",
+      "basis": "parameter",
+      "evidence": "The witness copies the planted outputs derived from synthetic_assets.units[].export_share and signed bus export, and the radian conversions of synthetic_assets.sites[].planted_angle_deg. Its keys use num_generators and bus_ids."
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 1,
+    "reason": "The generator lays out towns, each with a hub, a plant and randomly placed substations on local circuits; lines join neighboring hubs, sometimes with a parallel circuit. Line lengths set the reactances, flows from sampled bus angles give the loads and help size circuit ratings and generators, and sampled fuel prices and heat rates, together with unit capacity, give the generation costs."
+  }
+}

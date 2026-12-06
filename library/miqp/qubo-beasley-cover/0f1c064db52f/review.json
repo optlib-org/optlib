@@ -1,0 +1,72 @@
+{
+  "semantic_checks": [
+    "The feasible selections are exactly the nonempty subsets of indices 1 through n. Even an index with no stored coefficient has a binary variable and participates in the nonempty row.",
+    "For any selected subset S, the objective equals the sum of Q[i,j] over all ordered pairs in S. Its absolute value is bounded by 200 times |S| squared.",
+    "The strict-upper rank mapping covers each pair i < j exactly once before sampling. In L0032–L0034 and L0041–L0043, rank 0 maps to (1,2), each row spans n-i ranks, and the final rank maps to (n-1,n).",
+    "Initial condition: none. Final condition: none. The decision is a single static vector. There are no flow, capacity, conservation, or big-M requirements."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Give each index from 1 through n a binary selection decision bounded by 0 and 1.",
+      "executable_code": "L0053:     x = [model.addVar(name=f'x_{i}', vtype='B', lb=0, ub=1)\nL0054:          for i in range(1, data['num_variables'] + 1)]",
+      "reason": "The loop includes both endpoints and creates one binary variable per index. List position i-1 holds the decision for index i."
+    },
+    {
+      "requirement": "Select at least one index.",
+      "executable_code": "L0055:     model.addCons(quicksum(x) >= 1, name='nonempty')",
+      "reason": "On the declared binary domain, the left side counts selected indices. The all-zero vector fails, every singleton satisfies the row at equality, and every larger subset satisfies it."
+    },
+    {
+      "requirement": "Maximize the symmetric ordered-pair objective, counting diagonals once.",
+      "executable_code": "L0056:     objective = quicksum(\nL0057:         (value if i == j else 2 * value) * x[i - 1] * x[j - 1]\nL0058:         for i, j, value in data['quadratic_coefficients']\nL0059:     )\nL0060:     set_nonlinear_objective(model, objective, 'maximize')",
+      "reason": "A selected diagonal contributes its stored value because x_i squared equals x_i. A strict-upper entry contributes twice its signed value exactly when both endpoints are selected, accounting for (i,j) and (j,i). Omitted entries contribute zero."
+    },
+    {
+      "requirement": "Map the selected vector to and from model variables in increasing index order.",
+      "executable_code": "L0065:     return {'selected': [int(round(values[f'x_{i}'])) for i in range(1, data['num_variables'] + 1)]}\nL0069:     return {f'x_{i}': solution['selected'][i - 1] for i in range(1, data['num_variables'] + 1)}",
+      "reason": "Both mappings associate JSON position i-1 with x_i, including the last index. They are inverses on binary selections."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task requires a nonempty selection and even stored coefficients in [-200,200]. It permits synthetic instances.",
+    "The synthetic recipe draws each base coefficient uniformly from the 201 integers in [-100,100] and doubles it to obtain the requested units. The separate doubling of strict-upper terms in the objective follows from matrix symmetry.",
+    "The specification uses the benchmark proportions to choose candidate locations. At n = 250, L0025–L0029 sample 20 diagonal and 3,114 strict-upper locations. L0039 and L0045 omit zero draws, so realized nonzero counts can be smaller."
+  ],
+  "notes": "Every generated objective value is even. QPLIB reports a solution-point value of 24071, so that value cannot serve as a numerical target for these synthetic instances. The retrieved QPLIB excerpt gives aggregate statistics without the coefficient triples.",
+  "source_alignment": "The OR-Library excerpt specifies binary decisions, a symmetric Q, and maximization over ordered pairs. Biq Mac §2.1 and Table 1 support the base coefficient law, 10% density, and bqp250 dimension. QPLIB_0752 reports maximization, 250 binary variables, and one linear constraint. The task supplies the specific inequality enforced at L0055.",
+  "harness_checked_notes": [
+    "By inspection, L0023 sets x_1 to 1 and every other selection variable to 0, satisfying L0055 for every admissible dimension.",
+    "This was a static semantic review. Harness execution, QPS roundtrip, and solver timing were not verified."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Select a nonempty subset of n indices, with n = 250 by default, to maximize x′Qx for a sparse symmetric matrix Q and a binary selection vector x.",
+    "checks": [
+      {
+        "requirement": "Generate a symmetric matrix with about 10% nonzero entries, stored as unique upper-triangular triples.",
+        "executable_code": "L0025–L0029 sample distinct diagonal indices and strict-upper ranks. At n = 250, the code samples 20 diagonals and 3,114 strict-upper pairs, representing 6,248 of 62,500 ordered positions before zero draws are omitted. At L0032–L0043, consecutive row starts differ by n − i, so the ranks for row i map once each to columns i + 1 through n. L0047 sorts the retained triples.",
+        "verdict": "Pass. Each stored pair identifies one symmetric matrix coefficient. The synthetic sampling rule gives about 10% density."
+      },
+      {
+        "requirement": "Draw underlying coefficients uniformly from the integers −100 through 100 and store even values in [−200, 200].",
+        "executable_code": "L0037–L0046 draw randint(-100, 100) for every sampled position, multiply by two, and append a triple only when the result is nonzero. A zero draw has exactly the value represented by an omitted entry.",
+        "verdict": "Pass. The draws follow the stated uniform rule, and doubling converts them to the task’s coefficient units."
+      },
+      {
+        "requirement": "Admit exactly the nonempty binary selections.",
+        "executable_code": "L0007–L0009 declare the size parameter with default 250. L0053–L0055 create one binary variable for every index from 1 through n and sum all of them in the row quicksum(x) >= 1. The row’s left side is the number selected. L0064–L0069 map index i to position i − 1 in the solution vector in both directions.",
+        "verdict": "Pass. Every nonempty subset satisfies the row, and the empty subset violates it. The witness at L0023 is returned as data and imposes no restriction on x."
+      },
+      {
+        "requirement": "Maximize the sum over all ordered pairs of selected indices, including diagonals.",
+        "executable_code": "L0056–L0060 iterate over every stored triple. A diagonal of value v contributes v·x_i², which is 0 when x_i = 0 and v when x_i = 1. A strict-upper pair contributes 2v·x_i·x_j. For inputs (0,0), (0,1), (1,0), and (1,1), its contributions are respectively 0, 0, 0, and 2v. The code passes the full sum to set_nonlinear_objective with sense 'maximize'.",
+        "verdict": "Pass. The product is evaluated directly. The factor of two counts both ordered off-diagonal pairs, and each selected diagonal is counted once. Signed, data-dependent coefficients allow different selections to be optimal on different instances."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

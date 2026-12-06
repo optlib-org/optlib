@@ -1,0 +1,76 @@
+{
+  "semantic_checks": [
+    "The code builds the full square grid in SIF order. L0041 visits nodes by row and then column. L0047–L0050 append the rightward arc first and the upward arc second wherever each exists.",
+    "Every retained arc has one continuous signed flow, two incidence entries with opposite signs, and one squared-flow cost. Eliminating a flow fixed at zero preserves every node balance and the objective value.",
+    "The minimization objective has diagonal Hessian entries 2 × quadratic_costs[p]. Every coefficient is positive, so the objective is bounded below even where arc flows have infinite bounds.",
+    "L0119–L0122 reconstruct the sole solution field, arc_flows, in full SIF order. L0126–L0127 encode each retained flow using the same position and variable name."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "The southwest node supplies exactly 10 units, the northeast node absorbs exactly 10, and every other node conserves flow.",
+      "executable_code": "L0042 `balances = [0.0] * len(nodes)`; L0043 `balances[0], balances[-1] = 10.0, -10.0`; L0108 `rows[(i - 1) * side + j - 1].append(x)`; L0109 `rows[(u - 1) * side + v - 1].append(-x)`; L0112 `model.addCons(quicksum(terms) == balance, name=f'balance_{i}_{j}')`",
+      "reason": "The row index matches the node ordering, and each row measures outflow minus inflow. L0110 visits the sink as well as the source. Every perimeter node has a retained perimeter arc. At every interior node the two outgoing arc indices are consecutive, so at least one survives the modulo-three fixing. Thus the `if terms` guard at L0111 preserves every required equality."
+    },
+    {
+      "requirement": "Apply the modulo-three fixing, perimeter override, and four special bounds in that order. All remaining arcs allow signed flow.",
+      "executable_code": "L0053 `h = n - 3 * cycles - 8`; L0054 `corner = [h, n - cycles - 3, n - 1, n]`; L0056 `for a, (tail, head) in enumerate(arcs, 1):`; L0068 `lo = hi = 0.0 if a % 3 == 0 else None`; L0069–L0072 `if perimeter:\\n            lo, hi = perimeter_lower, None\\n        if a in corner:\\n            lo, hi = 4.0, 5.0`; L0105 `x = model.addVar(name=f'x_{p + 1}', vtype='C', lb=data['arc_lower_bounds'][p], ub=data['arc_upper_bounds'][p])`",
+      "reason": "The one-based index governs both the fixing and the special bounds. L0059–L0060 identify horizontal perimeter arcs by row and vertical perimeter arcs by column. Both endpoints of the bound interval are replaced at each override. L0028–L0030 eliminate exactly the arcs whose final interval is [0,0]."
+    },
+    {
+      "requirement": "Minimize the sum of direct squared-flow costs, including the specified coefficients on the short ends of each rectangle.",
+      "executable_code": "L0038 `beta = condition * 2.302585093 / (cycles - 1)`; L0039 `cost = [0.01] + [0.01 * math.exp((k - 1) * beta) for k in range(1, cycles + 1)]`; L0063 `k = start // 2 if start % 2 == 0 else 0`; L0065 `k = line // 2`; L0066 `costs.append(cost[k])`; L0113 `objective = quicksum(data['quadratic_costs'][p] * x * x for p, x in variables)`; L0114 `set_nonlinear_objective(model, objective, 'minimize')`",
+      "reason": "Interior lines 2k and 2k+1 receive coefficient k from the lookup table. A perimeter edge starting at coordinate 2k closes rectangle k and receives the same coefficient. Odd-start perimeter edges receive 0.01. The objective uses each retained arc’s original coefficient once."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification selects even L through `cycles = 2 * int(profile['cycle_pairs'])`. This is a documented size choice. The default gives the user-requested L=50 benchmark.",
+    "The grid data are deterministic. Every supported size uses the source values C=2.0 and R=0.1, with no synthetic draws."
+  ],
+  "notes": "At the minimum size L=2, arc 3 is divisible by three and lies on the bottom perimeter, so its final interval is [0.1,+∞). Arc 60 is also divisible by three and lies on the perimeter, but its special index gives it [4,5]. Both survive elimination. The model is static. The SIF zero start point introduces no initial or final flow condition.",
+  "source_alignment": "The executable arc order, balance signs, bound precedence, and squared costs agree with the supplied GRIDNETA.SIF excerpt and the problem definition. The CUTEst excerpt lists the 20,604-arc, 10,404-node instance. The QPLIB excerpt reports the reduced benchmark with 13,870 continuous variables, 27,740 incidence entries, and 13,870 diagonal quadratic terms.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Witness feasibility, exported dimensions, QPS roundtrip, solver runtime, and reproduction of the published solution-point objective were not independently measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "GRIDNETA minimizes separable convex quadratic cost over continuous signed flows on a square grid, with 10 units sent from the southwest corner to the northeast corner, flow conserved at every other node, and the prescribed bounds on every arc.",
+    "checks": [
+      {
+        "requirement": "Generate deterministic grid data in SIF order.",
+        "executable_code": "L0006–L0008 and L0034–L0052 set L = 2 × cycle_pairs, NS = 2L + 2, C = 2.0 and R = 0.1. The outer row loop and inner column loop enumerate nodes from (1,1) through (NS,NS). At each node, the code appends the right arc first when a right neighbor exists, then the upward arc when an upper neighbor exists. This generates every grid arc exactly once, in SIF order. The seed does not enter any calculation.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply the modulo-three, perimeter and four special arc bounds in the prescribed order.",
+        "executable_code": "L0052–L0060 and L0068–L0074 enumerate arcs starting at one. A multiple of three starts with bounds [0,0], and every other arc starts free. The perimeter test selects horizontal arcs on rows 1 and NS and vertical arcs on columns 1 and NS, replacing both bounds with [R,+∞]. The final assignment replaces both bounds with [4,5] at N−3L−8, N−L−3, N−1 and N, including any overlap with the earlier assignments.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent one signed continuous flow per full-grid arc, allowing exact elimination of fixed-zero flows.",
+        "executable_code": "L0027–L0030 omit an arc exactly when both final bounds equal zero. L0104–L0107 create a continuous variable with the final bounds for every retained arc. L0118–L0122 restore the omitted zeros at their original positions. At the default L = 50, the full grid has 20,604 arcs. Of the 6,868 multiples of three, 134 receive bound overrides, leaving 6,734 fixed zeros and 13,870 retained flow variables.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the prescribed net outflow at every node, with two incidence entries per retained arc.",
+        "executable_code": "L0041–L0043 set the first balance to 10, the last to −10 and all others to zero. L0102–L0112 add each retained flow with coefficient +1 at its tail and −1 at its head, then equate each row sum to its balance. Every perimeter node touches a retained perimeter arc. Each interior node has two consecutively indexed outgoing arcs, so at most one can be fixed to zero. Thus the `if terms` guard preserves every node equation, including all 10,404 at the default size.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate the geometric cycle coefficients on both long sides and both short ends of every rectangle.",
+        "executable_code": "L0038–L0039 compute cost[0] = 0.01 and cost[k] = 0.01 × exp((k−1) × C × 2.302585093 / (L−1)) for k = 1 through L. L0056–L0066 use the row for a horizontal arc and the column for a vertical arc. On interior lines 2k and 2k+1, integer division selects cost[k] along the full line. On each perimeter line, an arc starting at position 2k receives cost[k], completing the transverse rectangle at that end. Odd starts receive 0.01.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the specified sum of squared flows.",
+        "executable_code": "L0113–L0114 pass the sum of quadratic_costs[p] × x_p² over all retained arcs to the nonlinear objective recipe for minimization. Each omitted arc contributes exactly zero. The flow objective therefore has diagonal Hessian entries 2 × quadratic_costs[p]. It varies over feasible flows. For example, at L = 2, start with 5 on every perimeter arc and zero elsewhere. Adding 1 on arcs 9 and 11 and subtracting 1 on arcs 10 and 20 circulates one unit around the bottom-right cell, preserves every balance and bound, and increases cost. The squares are evaluated directly, with no binary products or logical terms.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

@@ -1,0 +1,79 @@
+{
+  "ready": true,
+  "family": "Weighted set packing QUBO",
+  "title": "Set packing as a QUBO (Glover–Kochenberger–Du)",
+  "formulation_summary": "Let S_j be candidate subset j and let E contain each pair (j,k) with j < k and S_j ∩ S_k nonempty. The packing requirement is that each element belongs to at most one selected subset. The QUBO encodes this requirement with one penalty per pair in E. If selected subset j conflicts with d ≥ 1 other selected subsets, dropping j improves the objective by dP − w_j > 0. Thus every optimum is a packing, and its objective equals the maximum packing weight.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "j"
+      ],
+      "type": "binary",
+      "description": "For j = 1,…,n, x_j is 1 when subset j is selected and 0 otherwise. The sole solution field is selected_subsets, a length-n binary vector in subset-label order. Its entry at position j−1 maps directly to model variable x_j in both directions."
+    }
+  ],
+  "objective": {
+    "sense": "maximize",
+    "expression": "Σ_j w_j x_j² − P Σ_{(j,k)∈E} x_j x_k, with P = 1 + max(0, max_j w_j). Since x_j² = x_j for binary decisions, the diagonal terms give exactly the selected weight. A pair sharing several elements contributes a single product with coefficient −P."
+  },
+  "constraints": [],
+  "data_schema": {
+    "num_elements": "Ground-set size m in elements, with labels 1 through m.",
+    "num_subsets": "Number n of candidate subsets, with labels 1 through n.",
+    "incidence": "Dimensionless binary membership matrix in sparse row format. At list position i−1, store the increasing list of subset labels j that contain element i. The logical entry A[i,j] equals 1 exactly when j occurs in that row. An empty list represents an unused element.",
+    "subset_weights": "Length-n vector in weight units. Position j−1 gives the weight w_j earned by selecting subset j.",
+    "feasibility_witness": "Harness witness for the empty packing, a flat dictionary assigning zero to each model variable x_1 through x_n."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_elements",
+      "type": "integer",
+      "default": 96,
+      "minimum": 1,
+      "maximum": 768,
+      "role": "size",
+      "description": "Number of distinct ground-set elements available to the candidate subsets."
+    },
+    {
+      "name": "num_subsets",
+      "type": "integer",
+      "default": 192,
+      "minimum": 2,
+      "maximum": 1536,
+      "role": "size",
+      "description": "Number of independently generated, labeled candidate subsets and hence the number of binary decisions."
+    },
+    {
+      "name": "membership_intensity",
+      "type": "number",
+      "default": 4,
+      "minimum": 1,
+      "maximum": 8,
+      "role": "difficulty",
+      "description": "Controls competition for elements. At intensity a, each membership has probability p = a/(m+a). Increasing a raises the probability that two candidates conflict."
+    }
+  ],
+  "data_recipe": [
+    "1. Create the ground set with labels 1 through m. [parameter: num_elements]",
+    "2. Create n labeled candidates and record the empty selection as the feasibility witness. It uses zero units of every element's unit capacity for any incidence matrix. [parameter: num_subsets]",
+    "3. Fix p = a/(m+a) for the entire instance, where a is membership_intensity. The expected subset size is mp, about 3.84 elements at the defaults. [assumed: this scaling implements the requested few elements per subset while keeping p strictly between zero and one at every supported size]",
+    "4. For each element i and candidate j, independently include i in S_j with probability p and record the outcome in sparse incidence row i. Retain empty and identical labeled subsets when they occur. [assumed: independent Bernoulli membership implements the task's rule that each subset contains each element with a fixed probability]",
+    "5. Independently draw each subset's weight uniformly from the integers 1 through 10 inclusive. [assumed: the task specifies uniform integer weights and leaves the endpoints open; this positive range gives variation while allowing equal-valued candidates]",
+    "6. In model construction, form E by taking the union of the unordered pairs within each incidence row. Derive P from the stored weights. Both quantities are determined by the primitive data. [assumed: the task specifies one charge per intersecting pair and a strict penalty threshold; one weight unit above the largest generated weight satisfies it]"
+  ],
+  "boundary_conditions": "This is a static selection problem with no initial state, final state, or conservation law. The empty packing has value zero. An empty candidate conflicts with no candidate. Distinct labeled candidates with identical nonempty membership conflict with each other.",
+  "assumptions": {
+    "source_supported": "Section 4.2 uses binary subset decisions, weighted selection, and an at-most-one condition for each element. Its two-element, four-subset example has unit weights, uses P = 6, and obtains value 2 by selecting subsets 2 and 3. The paper uses a symmetric QUBO matrix with selection weights on the diagonal.",
+    "user_specified": "Use fixed-probability random membership, uniformly distributed integer weights, one binary decision per subset, and one penalty per unordered intersecting pair. P must be positive and strictly exceed every subset weight.",
+    "synthetic_data": "The size defaults, membership probability formula, independence of draws, and integer weight endpoints define the synthetic distribution. At the defaults the expected number of conflicting pairs is approximately 2,610, from n(n−1)[1−(1−p²)^m]/2.",
+    "inferred_model": "P = 1 + max(0, max_j w_j) is a deterministic choice in weight units. In symmetric xᵀQx notation each conflict gives Q_jk = Q_kj = −P/2. Positive diagonal weights give positive curvature along each coordinate, so the quadratic objective is nonconcave for maximization even on a draw with no conflicting pair."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/1811.11538"
+  ],
+  "limitations": [
+    "The retrieved set-packing example illustrates the transformation with unit weights. It supplies no random-instance calibration for the requested weighted generator, and its four conflict terms do not distinguish alternative counting rules for repeated overlaps. The task explicitly settles that counting rule.",
+    "The default sizes target a solve time longer than a few seconds. Runtime has not been measured and depends on the seed, solver, and hardware."
+  ]
+}

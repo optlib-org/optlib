@@ -1,0 +1,601 @@
+{
+  "ready": true,
+  "family": "Evolomino grid-completion feasibility ILP",
+  "title": "Evolomino puzzle as an integer program (Nikolaev–Myasnikov)",
+  "formulation_summary": "Let P_a be arrow a's ordered path and K_a=ceil(|P_a|/2). Compute C_a by orthogonal flood fill from P_a, excluding shaded cells, other arrows and connected groups of pre-drawn squares already anchored to another arrow. Regions may overlap. Write E_a for both orientations of every grid edge internal to C_a. Let D_a contain the distinct displacements d=(p,q) from a cell of P_a to any cell of C_a with |p|+|q|>1. A translated anchor may land off the arrow. Set M=num_rows*num_columns. Use y=0 outside its region and F=0 off its path as expression conventions.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i"
+      ],
+      "type": "binary",
+      "description": "Square present at cell i, fixed to one for pre-drawn squares and zero for shaded cells."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "a",
+        "k",
+        "i"
+      ],
+      "type": "binary",
+      "optional": true,
+      "description": "Membership of candidate cell i in block position k of arrow a, for every such index."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "type": "binary",
+      "optional": true,
+      "description": "Activation of block position k of arrow a, fixed to one for positions one and two."
+    },
+    {
+      "name": "N",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "type": "integer",
+      "optional": true,
+      "description": "Member count for each block position, between zero and the candidate region size."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "a",
+        "k",
+        "i",
+        "j"
+      ],
+      "type": "integer",
+      "optional": true,
+      "description": "Flow from i to j on each directed edge in the candidate region for block k, between zero and board area."
+    },
+    {
+      "name": "F",
+      "indices": [
+        "a",
+        "k",
+        "i"
+      ],
+      "type": "integer",
+      "optional": true,
+      "description": "Supply at each cell i on arrow a for block k, between zero and board area."
+    },
+    {
+      "name": "t",
+      "indices": [
+        "a",
+        "k",
+        "p",
+        "q"
+      ],
+      "type": "binary",
+      "optional": true,
+      "description": "Selection of admissible displacement (p,q) for each position k after the first. Model names encode signed indices by adding num_rows-1 and num_columns-1."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "0"
+  },
+  "constraints": [
+    {
+      "name": "partition",
+      "indices": [
+        "i"
+      ],
+      "expression": "Sum all candidate block memberships at i to x[i]. With no candidates, fix x[i]=0.",
+      "optional": false
+    },
+    {
+      "name": "spacing",
+      "indices": [
+        "a",
+        "h"
+      ],
+      "expression": "x[P_a[h]] + x[P_a[h+1]] <= 1 for every consecutive path pair.",
+      "optional": true
+    },
+    {
+      "name": "count",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "expression": "N[a,k] = sum_{i in C_a} y[a,k,i] for every block position.",
+      "optional": true
+    },
+    {
+      "name": "activation",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "expression": "N[a,k] <= |C_a| b[a,k] for every block position.",
+      "optional": true
+    },
+    {
+      "name": "anchor",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "expression": "sum_{i in P_a} y[a,k,i] = b[a,k] for every block position.",
+      "optional": true
+    },
+    {
+      "name": "prefix",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "expression": "b[a,k] <= b[a,k-1] for every k>=2.",
+      "optional": true
+    },
+    {
+      "name": "order",
+      "indices": [
+        "a",
+        "k",
+        "h"
+      ],
+      "expression": "y[a,k-1,P_a[h]] + sum_{g<h} y[a,k,P_a[g]] <= 1 for every k>=2 and h after the first path position.",
+      "optional": true
+    },
+    {
+      "name": "separation",
+      "indices": [
+        "a",
+        "k",
+        "i",
+        "j"
+      ],
+      "expression": "y[a,k,i] + x[j] <= 1 + y[a,k,j] for every candidate i and every on-board orthogonal neighbor j, using zero membership outside the region.",
+      "optional": true
+    },
+    {
+      "name": "growth",
+      "indices": [
+        "a",
+        "k",
+        "s"
+      ],
+      "expression": "s (N[a,k]-N[a,k-1]-1) <= (M+1)(1-b[a,k]) for every k>=2 and each sign -1,+1, encoded by suffixes 0,1.",
+      "optional": true
+    },
+    {
+      "name": "supply",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "expression": "sum_{i in P_a} F[a,k,i] = N[a,k] for every block position.",
+      "optional": true
+    },
+    {
+      "name": "source",
+      "indices": [
+        "a",
+        "k",
+        "i"
+      ],
+      "expression": "F[a,k,i] <= M y[a,k,i] for every path cell and block position.",
+      "optional": true
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "a",
+        "k",
+        "i",
+        "j",
+        "e"
+      ],
+      "expression": "f[a,k,i,j] <= M y[a,k,e] for every directed regional edge, both endpoints e and every block position.",
+      "optional": true
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "a",
+        "k",
+        "i"
+      ],
+      "expression": "Supply plus incoming flow minus outgoing flow equals y[a,k,i] at every candidate cell and block position. Supply is zero off the path.",
+      "optional": true
+    },
+    {
+      "name": "choice",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "expression": "sum_{(p,q) in D_a} t[a,k,p,q] = b[a,k] for every k>=2.",
+      "optional": true
+    },
+    {
+      "name": "embedding",
+      "indices": [
+        "a",
+        "k",
+        "p",
+        "q",
+        "i"
+      ],
+      "expression": "y[a,k-1,i] + t[a,k,p,q] <= 1 + y[a,k,i+(p,q)] for every k>=2, admissible shift and candidate cell i. An invalid destination contributes zero.",
+      "optional": true
+    }
+  ],
+  "data_schema": {
+    "num_rows": "Board height in cells.",
+    "num_columns": "Board width in cells.",
+    "cell_states": "Row-major list of shaded, square or white. Cell ID i=1+(row-1)*num_columns+(column-1) occupies list position i-1. Square and white are both unshaded.",
+    "arrow_paths": "List of directed simple paths of white-board cell IDs, tail first, using orthogonal steps. Generated paths are disjoint.",
+    "feasibility_witness": "Flat numeric assignment covering every model variable under its exact indexed name.",
+    "solution_fields": "square_present, block_membership, block_active, block_size, cell_flow, source_supply and translation_selected correspond respectively to x,y,b,N,f,F,t. Use a dense row-major list for square_present and lists of nonzero [indices...,value] records for the other fields. Use one-based arrow, block and cell IDs and signed physical displacements. Both conversions preserve the supplied witnesses and expand omitted entries as zero."
+  },
+  "parameter_schema": [
+    {
+      "name": "clue_removal",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Probability of erasing each planted square clue when either board dimension exceeds 14. Smaller boards use exact uniqueness carving.",
+      "default": 0.6,
+      "minimum": 0.1,
+      "maximum": 0.9,
+      "adjustable": true
+    },
+    {
+      "name": "num_columns",
+      "type": "integer",
+      "role": "size",
+      "description": "Board width in cells.",
+      "default": 15,
+      "minimum": 3,
+      "maximum": 40,
+      "adjustable": true
+    },
+    {
+      "name": "num_rows",
+      "type": "integer",
+      "role": "size",
+      "description": "Board height in cells.",
+      "default": 5,
+      "minimum": 3,
+      "maximum": 40,
+      "adjustable": true
+    }
+  ],
+  "data_recipe": [
+    "Start with the full empty rectangle of the requested height and width. Use exact uniqueness carving when both dimensions are at most 14 and guaranteed-solution clue generation otherwise. The two regimes follow the supplied benchmark description. Applying the threshold to the larger dimension is the specified rectangular extension.",
+    "Measure fill as the sum of committed arrow lengths and planted block sizes divided by board area. Use target 0.55 and a budget of 12 failed attempts for unique boards. Use target 0.80 and a budget of 24 failed attempts for guaranteed-solution boards. The numerical settings are synthetic.",
+    "Choose a random free start with a free neighbor. Choose the first step uniformly. Grow a simple orthogonal walk with straight weight 3 and turn weight 1. After each step, stop on a successful Bernoulli trial with a probability fixed for that walk. Also stop when there is no free step. Use probability 0.22 and minimum accepted length 3 on unique boards, and probability 0.10 and minimum accepted length 6 on guaranteed-solution boards. Reject a walk below its regime's minimum. There is no imposed maximum length. The biased walk, stopping trial and minimum-length test follow the supplied generation rule. The weights, probabilities and minimum lengths are synthetic.",
+    "Weight first-anchor choices inversely by one-based path position. On unique boards try first sizes one and two in shuffled order, permitting size two only at the first two positions. On guaranteed-solution boards draw a preferred first size of two or three with equal probability and try sizes from that value down to one. Try connected shapes containing the anchor and no other path cell in randomized order. The size distributions are synthetic. The small-board restriction supports the initial uniqueness construction.",
+    "For each subsequent block try later anchors, one-cell extensions and alignments in randomized order. Preserve orientation, require one arrow cell and separate different blocks orthogonally. At each sequence of at least two blocks accept with probability 0.55, otherwise attempt continuation. Backtrack on an exhausted branch. Commit the whole arrow and its blocks together on success. The stopping probability is synthetic.",
+    "On failure, remove the latest committed arrow and all its blocks if present, undo their fill contribution and count one failure. At the fill target or retry limit, pass the current committed board directly to clue generation in both regimes. An empty board at loop exit gives an empty arrow list.",
+    "For unique boards disclose the planted squares, shade empty off-path cells and leave empty path cells white. The size and position restrictions on the first block exclude an additional singleton before a size-two first block. Independently propose cells with probability clue_removal, Fisher–Yates shuffle proposed and deferred cells separately, and visit both groups in order. Erase a clue exactly when enumeration with that cell flipped finds no other square placement. Exact enumeration implements the alternative-placement test without a solver call.",
+    "For guaranteed-solution boards erase each planted square clue independently with probability clue_removal. Keep arrow cells white or marked. Independently shade each empty off-path cell with probability 0.14 + 0.44 times max(0, 1 minus 75 divided by board area). The obstacle rates are synthetic.",
+    "Derive regions and variable names from the final clues. Record planted occupancies, memberships, activations, sizes and actual displacements. Supply each block's size at its anchor and route each child's subtree size from its parent in an anchor-rooted spanning tree. Expand unused entries to zero under their exact model names."
+  ],
+  "boundary_conditions": "Include horizontal edges on the last row and vertical edges on the last column, with no row wraparound. Block one has no predecessor and the final active block has no successor obligation. Inactive positions have zero membership, size, supply, flow and selection. Each member consumes one unit, including the source. If the retry limit leaves zero arrows, all arrow-indexed families have empty index sets. The per-cell partition rows require zero occupancy. Family-presence checks for arrow-indexed variables and rows apply when their indices exist.",
+  "assumptions": {
+    "source_supported": "Sections 2–4 support the seven variable families, ordered growth, rooted flow, walk-based planting and the two benchmark clue regimes.",
+    "user_specified": "Use bounded linear integer feasibility, preserve boundary adjacency, expose all seven solution fields and generate without solver optimize calls.",
+    "synthetic_data": "Walk settings, retry and exploration budgets, first-size distribution, obstacle probability, separators, repair and the extension to rectangular sizes are generator choices.",
+    "inferred_model": "Separation uses equivalent neighbor inheritance. Embedding combines valid-target and correspondence tests. The unique-board generator uses an exact alternative-placement test in place of the paper's solver call."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/2603.09483"
+  ],
+  "limitations": [
+    "The specification reconstructs the benchmark procedures without reproducing the original boards or their random parameter settings. The 5×5 default is provisional. SCIP incumbent time and clue-carving runtime have not been measured for this generator."
+  ],
+  "amendments": [
+    {
+      "attempt": 1,
+      "reason": "source_conflict",
+      "parameter_schema": [
+        {
+          "name": "clue_removal",
+          "type": "number",
+          "role": "difficulty",
+          "description": "Probability of erasing each planted square clue when either board dimension exceeds 14. Smaller boards use exact uniqueness carving.",
+          "default": 0.6,
+          "minimum": 0.1,
+          "maximum": 0.9,
+          "adjustable": true
+        },
+        {
+          "name": "num_columns",
+          "type": "integer",
+          "role": "size",
+          "description": "Board width in cells.",
+          "default": 15,
+          "minimum": 3,
+          "maximum": 40,
+          "adjustable": true
+        },
+        {
+          "name": "num_rows",
+          "type": "integer",
+          "role": "size",
+          "description": "Board height in cells.",
+          "default": 5,
+          "minimum": 3,
+          "maximum": 40,
+          "adjustable": true
+        }
+      ],
+      "data_recipe": [
+        "Start with the full empty rectangle of the requested dimensions. Use unique-puzzle carving when both dimensions are at most 14 and guaranteed-solution clue generation otherwise.",
+        "Measure fill as the sum of current path lengths and current block sizes divided by board area. Use target 0.55, a budget of 12 failed arrow attempts, minimum path length 3, straight and turn weights 3 and 1, arrow stopping probability 0.22 and block stopping probability 0.55. These numerical settings are synthetic.",
+        "Sample a free start with a free neighbor, choose the first direction uniformly and grow a simple orthogonal walk with the stated straight bias. Stop when stuck or on a successful arrow stopping trial. A short walk or failed block placement is a failed attempt. On failure remove the latest committed arrow and its blocks if present, and increment the failure count. On success commit the walk and its block sequence together. Pass the current board to clue generation at the fill target or failure limit.",
+        "Weight first anchors inversely by one-based path position. Try first sizes one and two in random order where permitted, growing a size-two block by one orthogonal step off the arrow. As a synthetic restriction needed for the initial uniqueness construction, permit size two only at the first two path positions.",
+        "At every sequence of at least two blocks, accept on a successful Bernoulli stopping trial. Otherwise enumerate later anchor positions, distinct one-cell extensions and alignments to those anchors in randomized order. Preserve orientation and enforce separation, available space and the unique arrow square. Backtrack on an exhausted branch. Exhaustion at the root fails the arrow attempt.",
+        "For a unique board disclose all planted squares, shade empty off-path cells and leave empty arrow cells white. Any additional component in this fully disclosed board would have to be a singleton on an arrow before a size-two first block, which the first-anchor restriction and spacing exclude. Shuffle cells by Fisher–Yates. Erase a clue exactly when the relaxed board admits no different occupancy. Test this by finite enumeration with the erased cell forced to flip, checking anchored chains, translations, inter-block separation and all other clues.",
+        "For a larger board erase each planted square clue independently with probability clue_removal. Independently shade each empty off-path cell with probability 0.35. Every row and column is eligible under the same rule.",
+        "Derive model indices from the final clues. Record the planted block cells, sizes, source supplies and chosen translations. Route each child's subtree size down its parent edge in an anchor-rooted spanning tree. Expand unused variables to zero under their exact model names."
+      ],
+      "boundary_conditions": "Include horizontal edges on the last row and vertical edges on the last column, with no row wraparound. Block one has no predecessor and the final active block has no successor obligation. Inactive positions have zero membership, size, supply, flow and selection. Each member consumes one unit, including the source. If the retry limit leaves zero arrows, all arrow-indexed families have empty index sets. The per-cell partition rows require zero occupancy. Family-presence checks for arrow-indexed variables and rows apply when their indices exist.",
+      "variables": [
+        {
+          "name": "x",
+          "indices": [
+            "i"
+          ],
+          "type": "binary",
+          "description": "Square present at cell i, fixed to one for pre-drawn squares and zero for shaded cells."
+        },
+        {
+          "name": "y",
+          "indices": [
+            "a",
+            "k",
+            "i"
+          ],
+          "type": "binary",
+          "optional": true,
+          "description": "Membership of candidate cell i in block position k of arrow a, for every such index."
+        },
+        {
+          "name": "b",
+          "indices": [
+            "a",
+            "k"
+          ],
+          "type": "binary",
+          "optional": true,
+          "description": "Activation of block position k of arrow a, fixed to one for positions one and two."
+        },
+        {
+          "name": "N",
+          "indices": [
+            "a",
+            "k"
+          ],
+          "type": "integer",
+          "optional": true,
+          "description": "Member count for each block position, between zero and the candidate region size."
+        },
+        {
+          "name": "f",
+          "indices": [
+            "a",
+            "k",
+            "i",
+            "j"
+          ],
+          "type": "integer",
+          "optional": true,
+          "description": "Flow from i to j on each directed edge in the candidate region for block k, between zero and board area."
+        },
+        {
+          "name": "F",
+          "indices": [
+            "a",
+            "k",
+            "i"
+          ],
+          "type": "integer",
+          "optional": true,
+          "description": "Supply at each cell i on arrow a for block k, between zero and board area."
+        },
+        {
+          "name": "t",
+          "indices": [
+            "a",
+            "k",
+            "p",
+            "q"
+          ],
+          "type": "binary",
+          "optional": true,
+          "description": "Selection of admissible displacement (p,q) for each position k after the first. Model names encode signed indices by adding num_rows-1 and num_columns-1."
+        }
+      ],
+      "constraints": [
+        {
+          "name": "partition",
+          "indices": [
+            "i"
+          ],
+          "expression": "Sum all candidate block memberships at i to x[i]. With no candidates, fix x[i]=0.",
+          "optional": false
+        },
+        {
+          "name": "spacing",
+          "indices": [
+            "a",
+            "h"
+          ],
+          "expression": "x[P_a[h]] + x[P_a[h+1]] <= 1 for every consecutive path pair.",
+          "optional": true
+        },
+        {
+          "name": "count",
+          "indices": [
+            "a",
+            "k"
+          ],
+          "expression": "N[a,k] = sum_{i in C_a} y[a,k,i] for every block position.",
+          "optional": true
+        },
+        {
+          "name": "activation",
+          "indices": [
+            "a",
+            "k"
+          ],
+          "expression": "N[a,k] <= |C_a| b[a,k] for every block position.",
+          "optional": true
+        },
+        {
+          "name": "anchor",
+          "indices": [
+            "a",
+            "k"
+          ],
+          "expression": "sum_{i in P_a} y[a,k,i] = b[a,k] for every block position.",
+          "optional": true
+        },
+        {
+          "name": "prefix",
+          "indices": [
+            "a",
+            "k"
+          ],
+          "expression": "b[a,k] <= b[a,k-1] for every k>=2.",
+          "optional": true
+        },
+        {
+          "name": "order",
+          "indices": [
+            "a",
+            "k",
+            "h"
+          ],
+          "expression": "y[a,k-1,P_a[h]] + sum_{g<h} y[a,k,P_a[g]] <= 1 for every k>=2 and h after the first path position.",
+          "optional": true
+        },
+        {
+          "name": "separation",
+          "indices": [
+            "a",
+            "k",
+            "i",
+            "j"
+          ],
+          "expression": "y[a,k,i] + x[j] <= 1 + y[a,k,j] for every candidate i and every on-board orthogonal neighbor j, using zero membership outside the region.",
+          "optional": true
+        },
+        {
+          "name": "growth",
+          "indices": [
+            "a",
+            "k",
+            "s"
+          ],
+          "expression": "s (N[a,k]-N[a,k-1]-1) <= (M+1)(1-b[a,k]) for every k>=2 and each sign -1,+1, encoded by suffixes 0,1.",
+          "optional": true
+        },
+        {
+          "name": "supply",
+          "indices": [
+            "a",
+            "k"
+          ],
+          "expression": "sum_{i in P_a} F[a,k,i] = N[a,k] for every block position.",
+          "optional": true
+        },
+        {
+          "name": "source",
+          "indices": [
+            "a",
+            "k",
+            "i"
+          ],
+          "expression": "F[a,k,i] <= M y[a,k,i] for every path cell and block position.",
+          "optional": true
+        },
+        {
+          "name": "capacity",
+          "indices": [
+            "a",
+            "k",
+            "i",
+            "j",
+            "e"
+          ],
+          "expression": "f[a,k,i,j] <= M y[a,k,e] for every directed regional edge, both endpoints e and every block position.",
+          "optional": true
+        },
+        {
+          "name": "balance",
+          "indices": [
+            "a",
+            "k",
+            "i"
+          ],
+          "expression": "Supply plus incoming flow minus outgoing flow equals y[a,k,i] at every candidate cell and block position. Supply is zero off the path.",
+          "optional": true
+        },
+        {
+          "name": "choice",
+          "indices": [
+            "a",
+            "k"
+          ],
+          "expression": "sum_{(p,q) in D_a} t[a,k,p,q] = b[a,k] for every k>=2.",
+          "optional": true
+        },
+        {
+          "name": "embedding",
+          "indices": [
+            "a",
+            "k",
+            "p",
+            "q",
+            "i"
+          ],
+          "expression": "y[a,k-1,i] + t[a,k,p,q] <= 1 + y[a,k,i+(p,q)] for every k>=2, admissible shift and candidate cell i. An invalid destination contributes zero.",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "attempt": 3,
+      "reason": "trivial",
+      "data_recipe": [
+        "Start with the full empty rectangle of the requested height and width. Use exact uniqueness carving when both dimensions are at most 14 and guaranteed-solution clue generation otherwise. Basis: the supplied source description distinguishes the two clue regimes. Applying the threshold to the larger dimension is the specified rectangular extension.",
+        "Measure fill as the sum of committed arrow lengths and planted block sizes divided by the board area. For unique boards use target 0.55 and 12 failed attempts. For guaranteed-solution boards use target 0.80 and 24 failed attempts. Basis: the fill measure and retry procedure follow the supplied Algorithm 1 description. The numerical targets and budgets are synthetic.",
+        "Choose a random free start with a free neighbor, then grow a simple orthogonal walk with straight weight 3 and turn weight 1. The first step is uniform. For unique boards use stop probability 0.22 after each step and reject paths shorter than 3. For guaranteed-solution boards use stop probability 0.04 before reaching 6 cells and 0.32 thereafter, stop at 10 cells at the latest, and reject paths shorter than 6. Stop either walk when stuck. Basis: direction bias, stopping trials and minimum length follow the supplied generator. The synthetic length distribution leaves several possible anchor locations on the guaranteed-solution boards.",
+        "Weight the first anchor choices inversely by one-based path position. For unique boards try sizes one and two in shuffled order, permitting size two only at the first two positions. For guaranteed-solution boards draw a preferred first size of two or three with equal probability and try sizes from that value down to one. At each size try connected shapes containing the chosen anchor and no other path cell in randomized order. Basis: early anchors and random first polyominoes follow the supplied generator. The size distributions are synthetic. The small-board restriction supports the initial uniqueness argument.",
+        "For each subsequent block try later anchor positions, one-cell extensions and alignments in randomized order. Preserve the previous shape's orientation, require one arrow cell, and keep different blocks disjoint and orthogonally separated. At each sequence of at least two blocks accept with probability 0.55, otherwise try to continue. Backtrack on an exhausted branch. Commit the arrow and all its blocks together. Basis: ordered evolution, geometric stopping and rollback follow the supplied generator. The stopping probability is synthetic.",
+        "After a failed arrow attempt remove the most recent committed chain if present and count one failure. On unique boards use the current board at termination. On guaranteed-solution boards retain the highest-fill committed board encountered. If no attempt committed a chain, choose uniformly among directed straight six-cell walks on the full board, place a singleton at one of the first two positions and its translated copy at one of the last three positions, and grow the latter by one off-path neighbor. Basis: rollback follows the supplied generator. The checkpoint and bounded fallback are synthetic feasibility safeguards. A six-cell segment exists whenever a dimension exceeds 14.",
+        "For unique boards disclose the planted squares, shade empty off-path cells and leave empty path cells white. A new component in this initial board could only be a singleton on an arrow before a size-two first block, which the first-anchor restriction and spacing exclude. Independently propose cells with probability clue_removal, Fisher–Yates shuffle proposed and deferred cells separately, and visit both groups in order. Erase a clue exactly when enumeration with that cell flipped finds no other square placement. Basis: shuffled uniqueness-preserving erasure follows the supplied small-board procedure. The two-pass order preserves the existing parameter behavior and exact enumeration implements the exclusion test.",
+        "For guaranteed-solution boards erase each planted square clue independently with probability clue_removal. Keep arrow cells white or marked. Independently shade each empty off-path cell with probability 0.14 + 0.44 times max(0, 1 minus 75 divided by board area). Basis: random clue erasure and obstacle placement follow the supplied larger-board procedure. The obstacle rates are synthetic. They leave open space around competing shapes at the default size and increase obstacle density on larger rectangles.",
+        "Derive all regions and variable names from the final clues. Record the planted occupancy, active blocks, memberships, sizes and actual displacements. Supply each block's size at its anchor and route each child's subtree size from its parent in an anchor-rooted spanning tree. Expand unused entries to zero. Basis: the supplied formulation defines the flow and translation witnesses, and the user requires a complete assignment."
+      ]
+    },
+    {
+      "attempt": 4,
+      "reason": "source_conflict",
+      "data_recipe": [
+        "Start with the full empty rectangle of the requested height and width. Use exact uniqueness carving when both dimensions are at most 14 and guaranteed-solution clue generation otherwise. The two regimes follow the supplied benchmark description. Applying the threshold to the larger dimension is the specified rectangular extension.",
+        "Measure fill as the sum of committed arrow lengths and planted block sizes divided by board area. Use target 0.55 and a budget of 12 failed attempts for unique boards. Use target 0.80 and a budget of 24 failed attempts for guaranteed-solution boards. The numerical settings are synthetic.",
+        "Choose a random free start with a free neighbor. Choose the first step uniformly. Grow a simple orthogonal walk with straight weight 3 and turn weight 1. After each step, stop on a successful Bernoulli trial with a probability fixed for that walk. Also stop when there is no free step. Use probability 0.22 and minimum accepted length 3 on unique boards, and probability 0.10 and minimum accepted length 6 on guaranteed-solution boards. Reject a walk below its regime's minimum. There is no imposed maximum length. The biased walk, stopping trial and minimum-length test follow the supplied generation rule. The weights, probabilities and minimum lengths are synthetic.",
+        "Weight first-anchor choices inversely by one-based path position. On unique boards try first sizes one and two in shuffled order, permitting size two only at the first two positions. On guaranteed-solution boards draw a preferred first size of two or three with equal probability and try sizes from that value down to one. Try connected shapes containing the anchor and no other path cell in randomized order. The size distributions are synthetic. The small-board restriction supports the initial uniqueness construction.",
+        "For each subsequent block try later anchors, one-cell extensions and alignments in randomized order. Preserve orientation, require one arrow cell and separate different blocks orthogonally. At each sequence of at least two blocks accept with probability 0.55, otherwise attempt continuation. Backtrack on an exhausted branch. Commit the whole arrow and its blocks together on success. The stopping probability is synthetic.",
+        "On failure, remove the latest committed arrow and all its blocks if present, undo their fill contribution and count one failure. At the fill target or retry limit, pass the current committed board directly to clue generation in both regimes. An empty board at loop exit gives an empty arrow list.",
+        "For unique boards disclose the planted squares, shade empty off-path cells and leave empty path cells white. The size and position restrictions on the first block exclude an additional singleton before a size-two first block. Independently propose cells with probability clue_removal, Fisher–Yates shuffle proposed and deferred cells separately, and visit both groups in order. Erase a clue exactly when enumeration with that cell flipped finds no other square placement. Exact enumeration implements the alternative-placement test without a solver call.",
+        "For guaranteed-solution boards erase each planted square clue independently with probability clue_removal. Keep arrow cells white or marked. Independently shade each empty off-path cell with probability 0.14 + 0.44 times max(0, 1 minus 75 divided by board area). The obstacle rates are synthetic.",
+        "Derive regions and variable names from the final clues. Record planted occupancies, memberships, activations, sizes and actual displacements. Supply each block's size at its anchor and route each child's subtree size from its parent in an anchor-rooted spanning tree. Expand unused entries to zero under their exact model names."
+      ]
+    }
+  ]
+}

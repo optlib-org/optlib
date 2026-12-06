@@ -1,0 +1,82 @@
+{
+  "semantic_checks": [
+    "The feasible asset weights are exactly the fully invested, long-only portfolios. Every such portfolio determines one exposure vector, and every feasible model assignment has that vector.",
+    "Substituting the exposure equalities into the objective gives xᵀ(D + FFᵀ)x − μᵀx/γ. The quadratic is convex because every generated diagonal variance is nonnegative and each factor contributes a square.",
+    "The asset and factor loops include the last asset and the last factor. The only initial condition is allocation of one unit of capital. The single-period problem has no terminal holdings or state-transition condition.",
+    "The sole solution field is asset_weights. L0084–L0091 return exact feasible weights in asset order. L0113–L0119 copy those weights back and reconstruct every factor exposure from the corresponding loading column."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each asset receives a continuous, nonnegative fraction of the unit budget, and the full budget is invested.",
+      "executable_code": "L0066: x = [model.addVar(name=f'x_{i + 1}', vtype='C', lb=0.0, ub=1.0) for i in range(n)]\nL0067: model.addCons(quicksum(x) == 1.0, name='budget')",
+      "reason": "The equality fixes both the minimum and maximum total investment at one. Nonnegativity rules out short sales. Each individual upper bound follows from the equality and the other weights' lower bounds."
+    },
+    {
+      "requirement": "Each factor exposure is continuous and may take any value attainable by the portfolio, including negative values.",
+      "executable_code": "L0069: for j in range(k):\nL0070:     column = [row[j] for row in loadings]\nL0071:     exposure = model.addVar(name=f'y_{j + 1}', vtype='C', lb=min(column), ub=max(column))",
+      "reason": "A portfolio exposure is a weighted average of the entries in its column. Both bounds are attainable by investing entirely in an asset with the corresponding extreme loading."
+    },
+    {
+      "requirement": "Link every factor j to the asset weights by y[j] = Σᵢ F[i,j]x[i], including an all-zero column.",
+      "executable_code": "L0072: y.append(exposure)\nL0073: terms = [value * x[i] for i, value in enumerate(column) if value != 0.0]\nL0074: rhs = quicksum(terms) if terms else 0.0\nL0075: model.addCons(exposure == rhs, name=f'exposure_{j + 1}')",
+      "reason": "The column enumeration pairs each loading with its own asset. The equality is added on every factor iteration. An empty term list produces the explicit row exposure == 0.0."
+    },
+    {
+      "requirement": "Minimize specific variance plus common-factor variance minus expected return divided by risk aversion.",
+      "executable_code": "L0076: specific_variance = quicksum(variances[i] * x[i] * x[i] for i in range(n))\nL0077: factor_variance = quicksum(exposure * exposure for exposure in y)\nL0078: scaled_return = quicksum((returns[i] / gamma) * x[i] for i in range(n))\nL0079: set_nonlinear_objective(model, specific_variance + factor_variance - scaled_return, 'minimize')",
+      "reason": "Each stored specific variance multiplies its asset's squared weight directly. Squaring the linked exposures retains the covariance between assets sharing a factor. The return term has the required negative sign and reciprocal risk-aversion coefficient."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic single-period data. Appendix A.4 supplies the dimensions, loading density, distributions, and risk-aversion value. Uniform placement of the fixed number of nonzero loadings is a documented sampling choice.",
+    "The specification maps the first JSON position to asset or factor 1. L0066, L0071, L0085, and L0116–L0118 use this convention consistently."
+  ],
+  "notes": "L0086–L0109 apply numerical tolerance checks and simplex projection during solution extraction. Exact feasible weights pass through directly. L0039 replaces an exactly zero Gaussian draw at a selected loading position with 2⁻⁵³ to preserve the chosen support.",
+  "source_alignment": "The retrieved Appendix A.4, equation (37), gives the implemented equalities and full objective scaling. Its page 27 instance recipe specifies n = 100k, 50% nonzero standard-normal loadings, specific variances uniform on [0, √k], standard-normal expected returns, and γ = 1. L0027–L0053 implement that recipe. The separate OSQP documentation example uses a half-scaled objective. The problem definition selects equation (37).",
+  "harness_checked_notes": [
+    "L0029 and L0043 give the first asset weight one, all other weights zero, and each exposure equal to the first asset's loading. Substitution satisfies the budget and every exposure equality.",
+    "This review used the supplied executable code and retrieved excerpts. Harness execution, QPS roundtrip, and default solve time were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Choose nonnegative continuous asset weights that sum to one and minimize portfolio variance under the factor covariance model FFᵀ + diag(d), minus expected portfolio return divided by positive risk aversion γ.",
+    "checks": [
+      {
+        "requirement": "Generate 100 assets per factor.",
+        "executable_code": "L0007–L0009 declare the factor count k as the size parameter, with default 32 and range 1 through 256. L0027–L0028 compute n = 100k, so every supported size satisfies 1 ≤ k < n.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate an n-by-k loading matrix with exactly 50% nonzero entries and standard normal draws on that support.",
+        "executable_code": "L0030–L0042 visit all nk positions and start with nk/2 selections needed, an integer because nk = 100k². With r positions left and s selections needed, the current position is selected with probability s/r. Selection is forced when s = r and stops when s = 0, giving exactly nk/2 selected positions. Each selected position receives a gauss(0, 1) draw, with an exact floating-point zero replaced by 2⁻⁵³. Every unselected entry stays zero.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate each asset-specific variance uniformly on [0, √k], each expected return from the standard normal distribution, and set γ = 1.",
+        "executable_code": "L0044–L0046 compute √k and make n uniform draws on [0, √k] and n gauss(0, 1) draws. L0047–L0053 return these vectors in asset order and set risk_aversion to 1.0.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Allow every fully invested, long-only portfolio.",
+        "executable_code": "L0066 creates one continuous weight in [0, 1] for every asset. L0067 sums all n weights and requires equality to 1. Nonnegativity and this equality already imply each weight is at most 1. The witness constructed at L0029 and L0043 imposes no constraint in build_model.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Compute every signed factor exposure exactly and preserve every feasible portfolio under the auxiliary bounds.",
+        "executable_code": "For every j in range(k), L0069–L0075 take column j across all assets and enforce y[j] = Σᵢ F[i,j]x[i]. Skipping zero coefficients preserves the sum, and an all-zero column gives y[j] = 0. Each exposure is a weighted average of its column entries because x ≥ 0 and Σᵢ x[i] = 1. The column minimum and maximum at L0071 therefore contain the exposure of every feasible portfolio, including both endpoints.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize asset-specific variance plus common-factor variance minus expected return divided by γ, as in Appendix A.4, equation (37).",
+        "executable_code": "L0076 sums d[i]x[i]² over all n assets. L0077 squares and sums all k linked exposures, yielding ‖Fᵀx‖². L0078 sums μ[i]x[i]/γ over all n assets. L0079 minimizes the first two sums minus the third. The products are continuous squares expressed directly, with no binary or logical linearization. At a portfolio invested entirely in asset i, the objective is d[i] + Σⱼ F[i,j]² − μ[i]/γ. The generated asset-specific coefficients and returns vary, so the code imposes neither a constant objective nor a fixed optimizer.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

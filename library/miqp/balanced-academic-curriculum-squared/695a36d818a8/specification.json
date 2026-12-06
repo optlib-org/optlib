@@ -1,0 +1,136 @@
+{
+  "ready": true,
+  "family": "Balanced academic curriculum scheduling",
+  "title": "Balanced academic curriculum with squared load deviations (Monette et al.)",
+  "formulation_summary": "Assign each of n courses to one of m chronological periods. Every prerequisite must precede its dependent course, and every period must satisfy both course-count and credit-load limits. One continuous load variable per period gives an exact sparse convex MIQP with m squared terms. Let w_i be the credits of course i and W = Σ_i w_i.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For each course i = 1,…,n and period j = 1,…,m, x[i,j] is 1 exactly when course i is taught in period j."
+    },
+    {
+      "name": "load",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Total credits taught in period j, with inclusive bounds min_load_per_period and max_load_per_period. The load definition gives an integer value for every binary assignment."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "C(2) = Σ_{j=1}^m (m·load[j] − W)², including the constant in each square."
+  },
+  "constraints": [
+    {
+      "name": "assignment",
+      "indices": [
+        "i"
+      ],
+      "expression": "Σ_{j=1}^m x[i,j] = 1 for every course i.",
+      "optional": false
+    },
+    {
+      "name": "precedence",
+      "indices": [
+        "a",
+        "b",
+        "j"
+      ],
+      "expression": "x[b,j] ≤ Σ_{r=1}^{j−1} x[a,r] for each prerequisite pair (a,b) and every period j. At j = 1 the row is x[b,1] ≤ 0. The family is empty when prerequisites is empty.",
+      "optional": true
+    },
+    {
+      "name": "countmin",
+      "indices": [
+        "j"
+      ],
+      "expression": "Σ_i x[i,j] ≥ min_courses_per_period for every period j.",
+      "optional": false
+    },
+    {
+      "name": "countmax",
+      "indices": [
+        "j"
+      ],
+      "expression": "Σ_i x[i,j] ≤ max_courses_per_period for every period j.",
+      "optional": false
+    },
+    {
+      "name": "accounting",
+      "indices": [
+        "j"
+      ],
+      "expression": "load[j] = Σ_i w_i·x[i,j] for every period j.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_courses": "Integer n, the number of courses. Course IDs run from 1 through n.",
+    "num_periods": "Integer m, the number of academic periods. Period IDs run from 1 through m in chronological order.",
+    "course_credits": "Length-n list of integer credit values. Position i−1 holds w_i for course ID i.",
+    "prerequisites": "List of distinct ordered pairs [a,b] of course IDs. Course a is a prerequisite of course b.",
+    "min_courses_per_period": "Integer lower bound in courses, common to all periods.",
+    "max_courses_per_period": "Integer upper bound in courses, common to all periods.",
+    "min_load_per_period": "Integer lower bound in credits, common to all periods.",
+    "max_load_per_period": "Integer upper bound in credits, common to all periods.",
+    "preliminary_periods": "Generation record. Position i−1 holds the sampled period ID of course i from which prerequisite pairs were generated.",
+    "feasibility_witness": "Flat mapping from every x_i_j to its binary value and every load_j to its credit total in the feasible schedule. Variable names use one-based IDs."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_periods",
+      "type": "integer",
+      "default": 12,
+      "minimum": 2,
+      "maximum": 96,
+      "role": "size",
+      "description": "Number of academic periods. Each additional period increases the curriculum by five distinct courses. The default has 60 courses, and the supported range is 10 to 480 courses."
+    },
+    {
+      "name": "prerequisite_probability",
+      "type": "number",
+      "default": 0.2,
+      "minimum": 0.0,
+      "maximum": 0.5,
+      "role": "difficulty",
+      "description": "Probability of a prerequisite for each eligible ordered pair. Higher values impose more precedence restrictions. The default matches Monette et al.'s second generated problem set."
+    }
+  ],
+  "data_recipe": [
+    "1. Read m from num_periods. [parameter: num_periods]",
+    "2. Create n = 5m distinct courses. Five is the curriculum-wide ratio. Individual period counts may vary. [source: \"the ratio between the number of courses and the number of periods is fixed to 5.\" https://research.dial.uclouvain.be/bitstreams/8afa2058-d310-427e-8a17-2a176e6b28d3/download]",
+    "3. Use the inclusive credit range [1,5]. [source: \"The range [1 , 5] corresponds to the instances in CSPLIB.\" https://research.dial.uclouvain.be/bitstreams/8afa2058-d310-427e-8a17-2a176e6b28d3/download]",
+    "4. Draw each w_i independently and uniformly from the integers in that range. [source: \"For each course, a random credit is chosen between the minimum and maximum values.\" https://research.dial.uclouvain.be/bitstreams/8afa2058-d310-427e-8a17-2a176e6b28d3/download]",
+    "5. Independently draw a preliminary period uniformly from 1,…,m for each course. Store these periods in course-ID order. [source: \"Each course is assigned to a random period.\" https://research.dial.uclouvain.be/bitstreams/8afa2058-d310-427e-8a17-2a176e6b28d3/download]",
+    "6. Read p, the inclusion probability for eligible pairs. [parameter: prerequisite_probability]",
+    "7. For every course a in preliminary period t and course b in preliminary period t+1, include [a,b] independently with probability p. This generates each eligible pair exactly once. [source: \"For each pair of courses that are in two successive periods, a prerequisite relation is created according to the given probability.\" https://research.dial.uclouvain.be/bitstreams/8afa2058-d310-427e-8a17-2a176e6b28d3/download]",
+    "8. Construct the witness from the occupied preliminary periods in chronological order, with courses ordered by ID within each group. Until there are m groups, split the largest group into two consecutive halves, rounding the first half down and breaking ties by earliest group. Assign the final groups to periods 1,…,m in order. A group of size at least two always exists while there are fewer than m groups because n = 5m. Every prerequisite crosses two original groups whose order is preserved. [assumed: this deterministic extension accommodates empty preliminary periods while preserving every sampled relationship and a positive full-time minimum]",
+    "9. Compute witness counts k_j and credit totals h_j. Set the count bounds to min(2,min_j k_j) and max(10,max_j k_j). Set the credit bounds to min(10,min_j h_j) and max(24,max_j h_j). Record all witness values using these same groups and credits. [assumed: nominal intervals of 2–10 courses and 10–24 credits give loose administrative limits around five courses and an expected 15 credits per period, with endpoints extended only as needed to include the witness]"
+  ],
+  "boundary_conditions": [
+    "A course with any prerequisite cannot occupy period 1. A course that is a prerequisite of another cannot occupy period m. A feasible pair may be separated by any positive number of periods.",
+    "The curriculum has no carry-in courses or carry-out credits. The final period has the same count and load limits as every other period. Its load is determined by its assigned courses.",
+    "Exactly-once assignment conserves both courses and credits across the horizon. The period counts sum to n and the period loads sum to W."
+  ],
+  "assumptions": {
+    "source_supported": "Castro and Manzano and CSPLib specify strict precedence and both pairs of administrative limits. Monette et al. define C(2) in Section 2.2 and give the synthetic generation rules in Sections 5.1–5.2. Their computational model omits the administrative limits.",
+    "user_specified": "Use C(2) together with all four administrative limits. The sole solution field is course_assignment, an n-by-m binary matrix whose entry at list positions [i−1][j−1] is x[i,j]. Decode it from the assignment variables. In the reverse mapping, set every x from the matrix and compute every load from its credit-weighted column sum.",
+    "synthetic_data": "The generator creates new curricula using the published five-to-one ratio, credit range and successive-period pair rule. The preliminary placement and feasibility witness are generation records. Neither fixes the optimized assignment.",
+    "inferred_model": "The witness construction and synthetic administrative endpoints extend the published generator to the requested bounded problem. The load variable carries the credit limits directly through its bounds."
+  },
+  "evidence_links": [
+    "https://research.dial.uclouvain.be/bitstreams/8afa2058-d310-427e-8a17-2a176e6b28d3/download",
+    "https://arxiv.org/pdf/cs/0110007",
+    "https://www.csplib.org/Problems/prob030/"
+  ],
+  "limitations": [
+    "The synthetic bounds are construction choices. The retrieved excerpts give the administrative rules and original instance statistics but do not establish these numeric endpoints for the generated instances.",
+    "The 60-course default is close to the reported 66-course curriculum. Its solve time is unmeasured. Monette et al.'s larger computational comparison used Cmax and C(1), so those timings do not establish runtime for this bounded C(2) MIQP."
+  ]
+}

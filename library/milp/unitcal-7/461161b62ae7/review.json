@@ -1,0 +1,106 @@
+{
+  "semantic_checks": [
+    "The model minimizes weekly operating, ramping, startup, shutdown and purchase costs over 168 consecutive one-hour periods. Each steam machine and the aggregate combustion turbine has its own commitment decision.",
+    "Generation and purchases meet residual demand exactly in each hour. Only online generators can provide spinning reserve, and each MW of reserve consumes one MW of unused generating capacity.",
+    "Startup and shutdown indicators are uniquely determined by consecutive commitments, including for the combustion turbine, whose switching costs are zero.",
+    "The four solution fields have the specified indices. L0234–L0240 extract commitment, generation, purchases and reserve. L0245–L0263 reconstruct transitions from prehistory and assign the minimum operating and ramp costs for the supplied schedule."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Exact hourly energy balance and residual reserve coverage",
+      "executable_code": "L0137–L0139 subtract all five prescheduled outputs and compute reserve from net load. L0219–L0220 append p[t] to energy[t] and r[t] to reserves[t]. L0225 appends b[t] only to energy[t]. L0228–L0229 impose quicksum(energy[t]) == d['net_load_mw'][t] and quicksum(reserves[t]) >= d['spinning_reserve_requirement_mw'][t].",
+      "reason": "An extra MW of reserve cannot cover an energy shortfall, and a purchase cannot satisfy the reserve obligation."
+    },
+    {
+      "requirement": "Variable domains, generator capacity and purchase limits",
+      "executable_code": "L0173–L0174 set vtype=kind, lb=0, ub=upper with default kind='C'. L0194–L0200 declare u, s and h binary and bound p, r, c and a. L0205–L0207 impose p[t] >= lo * u[t], p[t] + r[t] <= hi * u[t] and r[t] <= spin * u[t]. L0223 bounds b by d['transaction_capacity_mw'][j].",
+      "reason": "An offline unit has zero output and reserve. An online unit respects minimum dispatch, shared headroom and its individual spinning limit. Each offer has its own 500 MW hourly cap."
+    },
+    {
+      "requirement": "Initial commitment and inherited minimum operating times",
+      "executable_code": "L0190–L0192 compute initial = int(elapsed > 0) and carry = max(0, (up if initial else down) - abs(elapsed)). L0203 uses initial as prev_u at t=0. L0208 enforces the transition from prev_u. L0211–L0212 impose u[t] == initial when t < carry.",
+      "reason": "The generated one-hour online prehistory fixes Stm1 machines online in hours 0–22 and the other steam machines in hours 0–4. The turbine has completed its one-hour minimum before hour 0."
+    },
+    {
+      "requirement": "Initial output, hourly ramp limits and directional ramp cost",
+      "executable_code": "L0204 sets prev_p = p[t - 1] if t else d['initial_output_mw'][i]. L0213–L0216 bound p[t] - prev_p by rise and prev_p - p[t] by fall, and price those two changes at ku and kd respectively. L0200 sets the upper bound max(ku * rise, kd * fall).",
+      "reason": "Hour 0 can depart from the preceding output within the applicable ramp limit and incurs the corresponding cost. The ramp-cost bound accommodates either permitted extreme."
+    },
+    {
+      "requirement": "Exact switching, minimum durations and final-hour conditions",
+      "executable_code": "L0083 and L0180 define 168 hours. Inside L0201's for t in hours, L0208 imposes u[t] - prev_u == s[t] - h[t]. L0209–L0210 sum s[max(0, t - up + 1):t + 1] and h[max(0, t - down + 1):t + 1] against u[t] and 1 - u[t].",
+      "reason": "Both windows include the current hour, so simultaneous startup and shutdown would require both u[t]=1 and u[t]=0. A late transition binds every remaining hour of its minimum duration through hour 167. Its residual duration follows from the final commitment history. Final status and output obey the ordinary commitment, capacity, balance and ramp rows, with no prescribed terminal value or return to the initial state."
+    },
+    {
+      "requirement": "Exact three-segment operating cost and least-cost objective",
+      "executable_code": "L0165–L0170 start at fixed_initial_cost, append (slope, cost - slope * points[k]) and accumulate slope * (points[k + 1] - points[k]). L0199 bounds c by the resulting endpoint cost. L0218 imposes c[t] >= slope * p[t] + intercept * u[t] for each segment. L0221 and L0226 assemble all five cost components. L0230 calls model.setObjective(quicksum(costs), 'minimize').",
+      "reason": "The generated slopes are positive and nondecreasing. Their supporting lines recover the specified online cost at every dispatch, including the fixed cost at minimum output. The endpoint cost is a valid upper bound. Minimization gives both cost epigraphs their exact schedule costs."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification requires exact hourly balance, directional ramp costs, residual reserve and the four reported solution fields. Fixed prescheduled production costs contribute only a schedule-independent constant.",
+    "The hourly chronology, station subdivision, river availability, pond-shaving threshold, initial conditions and numerical reserve, ramp and unpublished cost assignments are documented synthetic or inferred inputs."
+  ],
+  "notes": "This is a semantic review of the supplied executable code. The all-online schedule determines generated prehistory and ramp ratings. The model fixes commitment only for the inherited minimum-time obligation and permits subsequent switching.",
+  "source_alignment": "Johnson, Oren and Svoboda, Section 4 and Figure 1, support the California 168-hour horizon, thermal station characteristics, two fixed-price offers, prescheduled supply and three-segment operating costs. Section 3 identifies switching and ramping costs. The Sioshansi, O’Neill and Oren appendix supports the reserve, headroom, ramp and minimum-time constraints from a separate ISONE study. The supplied excerpts do not show the individual Table A cost curves. MIPLIB supplies the benchmark identity and dimensions.",
+  "harness_checked_notes": [
+    "L0158–L0159 construct the witness through the same solution mapping used for schedules. Solver acceptance, roundtrip checks and time to an incumbent were not measured in this review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "California seven-day unit commitment minimizes the cost of hourly generator commitments, dispatch and fixed-price purchases over 168 hours while balancing net load, supplying spinning reserve, and respecting capacity, ramp and minimum up/down-time limits.",
+    "checks": [
+      {
+        "requirement": "Generate the specified weekly gross load and preschedule base load and peak-shaving hydro.",
+        "executable_code": "L0052–L0082 and L0180–L0185 construct seven 24-hour profiles. The lowest daily trough is 4,990 MW, the highest daily peak is 9,749 MW, and the power adjustment and integer allocation target 1,178,861 MWh. L0189–L0206 repeat constant QF, nuclear, run-of-river and coal outputs across the week. Pond hydro supplies the positive excess above each day's threshold, capped at 1,500 MW. Each hourly net load subtracts all five outputs, and the reserve requirement is the selected fraction of that net load.",
+        "verdict": "Pass. The weekly totals and prescheduling follow the supplied California study. The hourly shape, hydro threshold, river output and residual reserve fraction are synthetic."
+      },
+      {
+        "requirement": "Build the retained CALECO resource types, the two purchase offers and three-segment generator cost curves.",
+        "executable_code": "L0092–L0109 and L0175–L0197 create Stm1, Stm5, Stm6, Stm7, aggregate CTs, Econ01, Econ02 and the five prescheduled resources at the default size. For larger fleets, each steam station's shares sum to one and preserve its aggregate output ratings. L0180–L0181 assign both offers 500 MW of capacity and respective prices of $17.50 and $30 per MWh. L0110–L0124 generate a fixed cost at minimum output, two strictly ordered interior breakpoints between minimum and maximum output, and three positive, strictly increasing slopes.",
+        "verdict": "Pass. The default resource identities, ratings, offer terms and curve structure match the supplied definition. The curve coefficients and optional within-station subdivisions are synthetic."
+      },
+      {
+        "requirement": "Balance energy exactly and meet the spinning reserve requirement in every hour.",
+        "executable_code": "L0228–L0232, L0249, L0267–L0268 and L0270–L0277 collect every generator's output and every purchase in the energy sum for its hour and equate that sum to hourly net load. A separate sum includes every generator's reserve and imposes the hourly reserve lower bound. L0221–L0222 and L0270–L0272 bound each hourly purchase independently between zero and its offer capacity.",
+        "verdict": "Pass. All 168 hours and all generated resources participate in the applicable rows. Purchases supply energy only."
+      },
+      {
+        "requirement": "Enforce commitment-dependent output, headroom and spinning capacity for every generator-hour.",
+        "executable_code": "L0221–L0222, L0242–L0246 and L0253–L0255 give output and reserve nonnegative domains. With u=0, p+r≤0 forces p=r=0. With u=1, the rows give lo≤p, p+r≤hi and r≤spin. Thus each online output p permits exactly the reserve interval from zero to min(spin, hi−p).",
+        "verdict": "Pass. Both commitment cases give the specified operating limits, including the zero minimum output of CTs."
+      },
+      {
+        "requirement": "Identify each startup and shutdown exactly.",
+        "executable_code": "L0238–L0244 and L0251–L0258 use the signed initial state at hour zero and the preceding commitment thereafter. From s−h=u−prev_u, a 0-to-1 transition forces (s,h)=(1,0), and a 1-to-0 transition forces (0,1). For 0-to-0, the startup window contains the current s and has right-hand side zero, so s=h=0. For 1-to-1, the shutdown window contains the current h and has right-hand side zero, so h=s=0. Every generated window length is at least one under L0092–L0097 and L0121–L0122.",
+        "verdict": "Pass. All four transitions are exact, including transitions of CTs, whose generated switching costs are zero."
+      },
+      {
+        "requirement": "Enforce minimum online and offline spells, including obligations carried into the week.",
+        "executable_code": "L0257–L0258 sum starts in hours max(0,t−up+1) through t and stops in hours max(0,t−down+1) through t. A start at hour k therefore forces commitment in every modeled hour from k through k+up−1. A stop analogously forces the unit offline through k+down−1. L0238–L0240 and L0259–L0260 fix the first max(0, applicable minimum duration−absolute elapsed duration) hours to the initial state.",
+        "verdict": "Pass. Every transition has its full obligation within the modeled horizon, including a transition near the end of the week."
+      },
+      {
+        "requirement": "Limit and price every hourly output change, including the first.",
+        "executable_code": "L0164–L0169 store the initial outputs and final ramp-rate data. L0252 and L0261–L0264 use Δ=p−prev_p and enforce −fall≤Δ≤rise. For Δ>0 the larger cost lower bound is ku·Δ, for Δ<0 it is kd·(−Δ), and at zero both bounds are zero. The rates are positive by L0130–L0131. The upper bound max(ku·rise,kd·fall) at L0248 covers every allowed change, and L0269 and L0278 minimize the auxiliary with coefficient one.",
+        "verdict": "Pass. For each physical schedule the minimum ramp charge is exactly its directional ramp cost, and the auxiliary bound excludes no allowable transition."
+      },
+      {
+        "requirement": "Charge the successive operating-cost segments and sum operating, switching, ramping and purchase costs.",
+        "executable_code": "L0211–L0218 compute each line's intercept from the accumulated cost at its left breakpoint, then advance that cost by slope times segment width. L0265–L0266 impose all three lines. Off, p=u=0 gives a minimum charge of zero. On, the increasing slopes make the maximum of the three lines equal the successive-segment curve throughout [lo,hi], starting at the fixed initial cost. The final endpoint cost bounds that entire curve at L0247. L0269 and L0270–L0278 minimize the sum of these charges, directional ramp charges, startup cost times s, shutdown cost times h, and offer price times purchased MWh.",
+        "verdict": "Pass. Minimizing the cost auxiliaries for any fixed schedule gives its specified seven-day supply cost. Prescheduled supply would add only a constant."
+      },
+      {
+        "requirement": "Use physical scheduling decisions and a nonconstant objective that responds to the instance data.",
+        "executable_code": "L0232–L0249 and L0270–L0277 index decisions by actual generators, offers and hours. At the weekly gross-load trough, L0192–L0205 give zero pond output and net load of 990−river, or 255–340 MW. Total generator minimum output is at most 235 MW under L0092–L0105. Thus L0153–L0159 assign at least 20 MW and at most 340 MW to Econ01 at that hour, with Econ02 at zero. Moving 1 MW of that purchase to Econ02 preserves balance and every generator trajectory while increasing cost by $12.50. Across instances, the generated river output also changes the minimum hourly net load, so one fixed dispatch cannot balance every generated week.",
+        "verdict": "Pass. Two feasible purchase allocations can have different costs on the same data, and hourly balance depends on the generated instance."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

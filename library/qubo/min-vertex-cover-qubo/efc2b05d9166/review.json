@@ -1,0 +1,81 @@
+{
+  "semantic_checks": [
+    "The model minimizes selected weight plus exactly one penalty P per uncovered edge. It retains the constant P|E|, so every cover has objective equal to its selected weight.",
+    "Every optimum covers every edge. If vertex i touches k ≥ 1 uncovered edges, selecting it changes the objective by w_i − kP ≤ −1 on the generated data. Every noncover therefore admits a strict improvement.",
+    "Every cover is representable. Both solution mappings use vertex identifier i for array entry i and variable x_i, preserving every binary selection.",
+    "The graph is static. There are no initial states, terminal states, flows, capacities, or linking constraints to enforce."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Give every vertex, including each isolate, one binary selection decision.",
+      "executable_code": "L0057: n = data['num_vertices']\nL0058: x = [model.addVar(name=f'x_{i}', vtype='B', lb=0, ub=1) for i in range(n)]",
+      "reason": "The loop covers identifiers 0 through n−1 independently of edge incidence. Each variable has binary type and bounds [0, 1]."
+    },
+    {
+      "requirement": "Charge P exactly when both endpoints of an edge are unselected, with P greater than every selection cost.",
+      "executable_code": "L0051: data['penalty'] = 1 + max(data['vertex_weights'])\nL0063: degree = [0] * n\nL0064: for i, j in edges:\nL0065:     degree[i] += 1\nL0066:     degree[j] += 1\nL0067: linear = quicksum((weights[i] - penalty * degree[i]) * x[i] for i in range(n))\nL0068: pair_cost = quicksum(penalty * x[i] * x[j] for i, j in edges)\nL0069: objective = penalty * len(edges) + linear + pair_cost\nL0073: set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "Each stored edge contributes P(1 − x_i − x_j + x_ix_j). This gives P for endpoint values (0,0) and zero for (1,0), (0,1), and (1,1). The strict penalty margin enforces coverage at every minimum without explicit coverage rows."
+    },
+    {
+      "requirement": "Leave isolated vertices unselected at optimum and give an edgeless graph the unique empty optimum.",
+      "executable_code": "L0050: data['vertex_weights'] = [rng.randint(1, weight_max) for _ in range(n)]\nL0067: linear = quicksum((weights[i] - penalty * degree[i]) * x[i] for i in range(n))\nL0072: objective = quicksum(weights[i] * x[i] * x[i] for i in range(n))",
+      "reason": "An isolate has degree zero and appears in no edge product. In the edgeless branch, x_i² equals x_i on the declared binary domain. In both cases selecting an isolate adds its strictly positive weight."
+    },
+    {
+      "requirement": "Preserve the selected_vertices array in both directions.",
+      "executable_code": "L0078: selected = [int(round(values[f'x_{i}'])) for i in range(data['num_vertices'])]\nL0079: return {'selected_vertices': selected}\nL0083: selected = solution['selected_vertices']\nL0084: return {f'x_{i}': selected[i] for i in range(data['num_vertices'])}",
+      "reason": "Encoding and decoding use the same variable names and the full vertex range. Rounding preserves both binary values."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies the weighted QUBO, strict penalty inequality, two graph families, and unit or uniformly drawn integer weights.",
+    "The graphs, positions, and weights are synthetic. The specification documents independent uniform unit-square coordinates, an inclusive Euclidean distance threshold, an integer weight range starting at 1, and a one-unit penalty margin."
+  ],
+  "notes": "Both graph branches visit only pairs with j > i, so each generated edge enters the objective once. Geometric positions determine the stored edge list at L0035–L0044. Once the edges are known, positions and the additional graph_parameters metadata have no independent role in the objective.",
+  "source_alignment": "The retrieved Glover–Kochenberger–Du excerpts on pp. 4–6 and 9–10 support binary quadratic objectives and exact penalties that vanish on feasible selections. The retrieved Lucas excerpts list Vertex Cover in §4.3 and give the binary-to-spin relation in Eq. (12). The supplied problem definition gives the specific weighted objective audited here.",
+  "harness_checked_notes": [
+    "L0032 assigns 1 to every named vertex variable, which covers every generated edge.",
+    "This was a static semantic review. No solver runtime, QPS roundtrip, or harness result was measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The minimum-weight vertex cover QUBO selects a binary value for each vertex and charges a penalty greater than every vertex weight for each uncovered edge, so its minimizers are exactly the minimum-weight subsets containing an endpoint of every edge.",
+    "checks": [
+      {
+        "requirement": "Generate the requested synthetic graph families and retain their defining data.",
+        "executable_code": "L0021–L0031 retain n and the graph parameters. In the geometric branch, L0034–L0044 store n unit-square points and include each pair i < j exactly when its squared Euclidean distance is at most radius squared. In the G(n,p) branch, L0045–L0049 make one random draw for every pair i < j and include it when the draw is below p. Only the geometric branch writes vertex_positions. Both branches retain isolated vertices through n.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate unit or uniformly drawn integer weights and set P strictly above every weight.",
+        "executable_code": "L0050 draws one integer uniformly from 1 through weight_max inclusive for each vertex. Setting weight_max to 1 yields unit weights. L0051 sets P to one plus the largest realized weight, so P − w_i is at least 1 for every vertex.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent every vertex by one binary decision, including isolated vertices, and preserve vertex order in the solution.",
+        "executable_code": "L0057–L0058 create x_i with binary type and bounds [0,1] for every i in range(n). L0077–L0084 read and write those same indices in order. The all-selected witness at L0032 is separate from the model and fixes no decision.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the selected weight plus exactly P for each uncovered edge.",
+        "executable_code": "L0063–L0067 count every edge once at each endpoint and give x_i coefficient w_i − P·degree[i]. L0068 adds P·x_i·x_j once per stored edge. L0069 adds P times the number of edges, and L0073 minimizes the result. Regrouping gives the selected weight plus P·(1 − x_i − x_j + x_i·x_j) for every edge. The product is evaluated directly. For endpoint bits (0,0), (0,1), (1,0), and (1,1), its values are 0, 0, 0, and 1, and the corresponding edge charges are P, 0, 0, and 0.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Every optimum must cover every edge, and covers must be ranked by total weight.",
+        "executable_code": "By L0051 and L0064–L0073, selecting endpoint i of an uncovered edge changes the objective by w_i − kP, where k is the number of currently uncovered edges incident to i. Since k is at least 1, the change is at most −1. Thus every noncover admits a strict improvement. Every cover has zero edge charge, so minimizing among covers gives exactly the minimum selected weight.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve the objective on edgeless graphs and allow the optimal selection to depend on the data.",
+        "executable_code": "L0070–L0073 minimize the sum of w_i·x_i² on an edgeless graph. The square is 0 at x_i = 0 and 1 at x_i = 1, so selecting any vertex adds its positive weight and the empty selection is uniquely optimal. On a generated graph containing an edge, the empty selection has a strict improving move. The objective varies with the selection, and no fixed selection is optimal across both cases.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

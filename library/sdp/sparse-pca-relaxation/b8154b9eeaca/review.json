@@ -1,0 +1,82 @@
+{
+  "semantic_checks": [
+    "The feasible component matrices are exactly those in program (2.3). Every feasible model assignment satisfies the ordered-pair absolute-sum bound, and every matrix satisfying (2.3) extends to a model assignment by setting t_i_j = |X[i,j]|.",
+    "The objective maximizes Tr(AX). It counts every diagonal entry once and every symmetric off-diagonal pair twice.",
+    "The integer k is input data. X and the auxiliary scalars are continuous, and the relaxation permits every rank compatible with positive semidefiniteness and unit trace.",
+    "At k = 1, the budget forces every auxiliary and every off-diagonal entry to zero. The remaining diagonal is a probability vector, so the optimum is exactly max_i A[i,i].",
+    "Initial condition: none. Final condition: none. The model is static. Its only normalization is the trace equality at L0051–L0052. There are no flow balances, indicator decisions or big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "X is a symmetric positive semidefinite matrix of order n.",
+      "executable_code": "L0049: n = data['n']\nL0069: 'matrices': [{'name': 'X', 'size': n}],",
+      "reason": "Under the specified SDP format, this declaration imposes symmetry and positive semidefiniteness on the full component matrix. In particular, each diagonal entry is nonnegative."
+    },
+    {
+      "requirement": "The diagonal entries sum to exactly one.",
+      "executable_code": "L0051: trace = [[['X', i, i], 1.0] for i in range(n)]\nL0052: constraints = [_row('trace', trace, 1.0, 1.0)]",
+      "reason": "The row includes all n diagonal entries with coefficient one. Its lower and upper bounds both equal one."
+    },
+    {
+      "requirement": "Each auxiliary bounds both signs of its off-diagonal entry.",
+      "executable_code": "L0056: for i in range(n):\nL0058: for j in range(i + 1, n):\nL0059: entry = ['X', i, j]\nL0060: t = f't_{i}_{j}'\nL0062: scalars.append({'name': t, 'lower': 0.0, 'upper': None})\nL0063: constraints.append(_row(f'abs_pos_{i}_{j}', [[t, 1.0], [entry, -1.0]], 0.0, None))\nL0064: constraints.append(_row(f'abs_neg_{i}_{j}', [[t, 1.0], [entry, 1.0]], 0.0, None))",
+      "reason": "Every pair i < j receives both inequalities, including pairs with j = n − 1. Together they give t_i_j ≥ |X[i,j]| for either sign of X[i,j]."
+    },
+    {
+      "requirement": "The sum of absolute entries over all ordered pairs is at most k.",
+      "executable_code": "L0065: budget.append([t, 2.0])\nL0066: constraints.append(_row('budget', budget, None, float(data['k'] - 1)))",
+      "reason": "The PSD diagonal contributes exactly one by the trace equality. The remaining absolute sum is twice the sum of upper-triangular off-diagonal magnitudes. The budget therefore enforces the required bound, with equality of the auxiliary and actual magnitudes available for every feasible X."
+    },
+    {
+      "requirement": "Maximize Tr(AX) with zero objective constant.",
+      "executable_code": "L0050: covariance = data['covariance_matrix']\nL0057: objective.append([['X', i, i], float(covariance[i][i])])\nL0061: objective.append([entry, 2.0 * covariance[i][j]])\nL0068: 'sense': 'maximize',\nL0071: 'objective': {'constant': 0.0, 'terms': objective},",
+      "reason": "Symmetry gives A[i,j]X[j,i] + A[j,i]X[i,j] = 2A[i,j]X[i,j] for i < j. The loop coefficients implement this identity over the full index range."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic data. The specification documents independent seeded uniform draws, the extension of the spike to orders other than ten, and the scaled budget mapping as generator choices.",
+    "One instance represents one (A, k) pair. At n = 10, varying budget_level from 1 through 10 at fixed seed reproduces the same covariance for the full Section 6.3 sweep."
+  ],
+  "notes": "L0034–L0040 take dot products of columns of U, add the spike term, and mirror each result. Consequently A is symmetric and its quadratic form is zᵀAz = ‖Uz‖² + 15(vᵀz)² ≥ 0. The objective consumes this composite covariance directly. Any slack in an auxiliary can be removed by setting it to the corresponding absolute entry without changing X or its objective.",
+  "source_alignment": "The supplied excerpt on page 3 gives the objective, unit trace, entrywise absolute-sum budget and PSD domain in equation (2.3). Section 6.3 on page 12 gives the order-ten uniform background matrix, alternating spike, coefficient 15 and shared-matrix budget sweep, implemented at L0023–L0041. The requested solution field is X itself. Section 6.3 extracts a leading eigenvector after solving the SDP.",
+  "harness_checked_notes": [
+    "X = I/n with all auxiliaries zero is feasible for every generated budget. L0041 returns no feasibility_witness field.",
+    "This review inspected the supplied executable expressions. Solver runtime, SDPA roundtrip and numerical residuals were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Sparse PCA relaxation (2.3) maximizes Tr(AX) over symmetric positive semidefinite matrices X with trace one and an entrywise absolute sum of at most k.",
+    "checks": [
+      {
+        "requirement": "Generate the Section 6.3 covariance matrix.",
+        "executable_code": "At n = 10, L0031 sets v to (1,0,1,0,1,0,1,0,1,0). L0032–L0034 draw 100 uniform [0,1) entries and form the columns of U. For every i ≤ j, L0036–L0040 compute the dot product of columns i and j, add 15v[i]v[j], and copy the result into both symmetric positions. Thus A = UᵀU + 15vvᵀ, and yᵀAy = ‖Uy‖² + 15(vᵀy)² ≥ 0 for every y. At other sizes the same formula gives a synthetic covariance matrix.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use every budget from 1 through 10 on the same Section 6.3 matrix and keep generated budgets within [1,n].",
+        "executable_code": "L0006 and L0023–L0026 make k equal to the selected level at n = 10. L0031–L0040 use only n and seed to construct A, so selecting levels 1 through 10 at a fixed seed yields all ten budgets on identical data. At other sizes, L0028–L0029 map the levels into [2, floor(n/4)] for n ≥ 8 and [1,n] for smaller n.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Choose a symmetric positive semidefinite matrix of trace one.",
+        "executable_code": "L0069 declares X as one order-n matrix block, which under the SDP matrix-block convention imposes X ≽ 0. L0051–L0052 include X[i,i] once for every i from 0 through n−1 and set both bounds on their sum to 1. Every diagonal entry is therefore nonnegative, and the diagonal contributes exactly 1 to the entrywise absolute sum.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Bound the absolute sum over all ordered pairs by k.",
+        "executable_code": "For every i < j, L0056–L0065 introduce t ≥ 0 and impose t − X[i,j] ≥ 0 and t + X[i,j] ≥ 0. For a positive entry the minimum t is X[i,j], for a negative entry it is −X[i,j], and for zero it is 0. L0065–L0066 impose 2Σt ≤ k−1. Each auxiliary therefore covers both symmetric positions. A feasible X admits these auxiliaries exactly when 1 + 2Σ_{i<j}|X[i,j]| ≤ k, since choosing t = |X[i,j]| attains the minimum. At k = 1 the rows force every off-diagonal entry to zero.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize Tr(AX) with a data-dependent objective.",
+        "executable_code": "L0056–L0061 include A[i,i]X[i,i] once for each i and 2A[i,j]X[i,j] once for every i < j. L0068–L0071 maximize that sum with zero constant, giving Tr(AX) by symmetry. At n = 10 and k = 1, each coordinate projector is feasible and scores its own A[i,i]. A spike coordinate scores at least 15 and an unspiked coordinate scores below 10. Among the five spike coordinates, the largest column squared norm of U determines which projector is optimal.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

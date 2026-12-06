@@ -1,0 +1,174 @@
+{
+  "problem": {
+    "title": "AUG3DQP: expanded-system QP from a 3-D Laplace discretization",
+    "description": "A discretization of Laplace's equation on a 3-D box, -M v = b with M = sum a_i a_i', is written as the equality-constrained QP minimize 0.5 x'Dx subject to A x = b, where D is a 0-1 diagonal (boundary conditions); the QP variant adds lower bounds x >= 0. NX = NY = NZ = 20: 27543 variables (22743 in the objective and bounded), 8000 equality constraints. The benchmark instance QPLIB_8495 of Hans Mittelmann's Convex Continuous QPLIB benchmark is an instance of this problem; its data: Deterministic from the SIF file: grid sizes NX, NY, NZ.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. The benchmark instance QPLIB_8495 has 27,543 variables and 8,000 linear constraints. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://bitbucket.org/optrove/sif/raw/master/AUG3D.SIF",
+      "https://bitbucket.org/optrove/sif/raw/master/AUG3DQP.SIF",
+      "https://raw.githubusercontent.com/ralna/QPLIB/master/CUTEst/QPLIB_summary",
+      "https://qplib.zib.de/QPLIB_8495.html"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Convex continuous quadratic programming on a three-dimensional rectangular grid",
+    "title": "AUG3DQP: expanded-system QP from a 3-D Laplace discretization",
+    "formulation_summary": "Choose one continuous value per SIF column to satisfy a unit balance at every grid node. Minimize half the sum of squares of the two-node column values. At nx = ny = nz = 20, the construction gives 8,000 equations, 22,743 two-node columns, 4,800 one-node columns and 50,286 matrix entries. Of the 27,543 variables, 2,166 have lower bound 1, 20,577 have lower bound 0 and 4,800 are free under the benchmark interpretation below.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "c"
+        ],
+        "type": "continuous",
+        "description": "Expanded-system value for column c, indexed by its zero-based position in columns. Apply lower_bounds[c], with null meaning unrestricted below. Every variable is unrestricted above. The sole solution field is x, a list in column order. Its entry c maps directly to model variable x_c in both directions."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "0.5 * sum_c d[c] * x[c]^2"
+    },
+    "constraints": [
+      {
+        "name": "balance",
+        "indices": [
+          "r"
+        ],
+        "expression": "For each node position r, sum over [c,s] in a[r] of s * x[c] = constants[r].",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "nx": "Number of grid nodes along the x-axis, in nodes.",
+      "ny": "Number of grid nodes along the y-axis, in nodes.",
+      "nz": "Number of grid nodes along the z-axis, in nodes.",
+      "nodes": "nodes[r] is the one-based integer triple [i,j,k] identifying V(I,J,K). Its zero-based position is r = (i−1) + nx*((j−1) + ny*(k−1)).",
+      "columns": "columns[c] is the SIF label [axis,i,j,k], with axis equal to X, Y or Z. For a two-node column the coordinates identify the start. For a one-node column the exterior coordinate identifies its face.",
+      "a": "a[r] is the sparse row of dimensionless incidence coefficients at node r, stored as a list of [column position, signed coefficient] pairs. Omitted entries are zero.",
+      "constants": "constants[r] is the prescribed balance at node r, in discretization units.",
+      "d": "d[c] is the dimensionless Hessian diagonal entry for column c.",
+      "lower_bounds": "lower_bounds[c] is the finite lower bound in variable units, or null for a free lower side.",
+      "feasibility_witness": "Flat mapping from each model variable name x_c to a feasible value in discretization units, constructed from the same signed incidence entries as the balance rows."
+    },
+    "parameter_schema": [
+      {
+        "name": "nx",
+        "type": "integer",
+        "default": 20,
+        "minimum": 3,
+        "maximum": 160,
+        "role": "size",
+        "description": "Number of nodes along the x-axis."
+      },
+      {
+        "name": "ny",
+        "type": "integer",
+        "default": 20,
+        "minimum": 3,
+        "maximum": 160,
+        "role": "size",
+        "description": "Number of nodes along the y-axis."
+      },
+      {
+        "name": "nz",
+        "type": "integer",
+        "default": 20,
+        "minimum": 3,
+        "maximum": 160,
+        "role": "size",
+        "description": "Number of nodes along the z-axis."
+      }
+    ],
+    "data_recipe": [
+      "1. Take the three axis lengths directly from the profile. All data are deterministic for those dimensions. [parameter: nx, ny, nz]",
+      "2. Enumerate every node triple from [1,1,1] through [nx,ny,nz], with k outermost and i innermost. [source: \"DO K         1                        NZ\\n DO J         1                        NY\\n DO I         1                        NX\" https://bitbucket.org/optrove/sif/raw/master/AUG3DQP.SIF]",
+      "3. Generate two-node columns in four successive blocks. At starts below all three maxima, generate X,Y,Z. At starts on exactly one high face, generate Y,Z for i=nx, then X,Z for j=ny, then X,Y for k=nz. In each face block both tangential start indices run from 1 to their respective size minus 1. Within every block follow node order, then the listed axis order. These four blocks exhaust the two-node starts. For each column place +1 at its start and −1 at the adjacent node one step higher along its axis. [source: \"X  X(I,J,K)  V(I,J,K)  1.0            V(I+,J,K) -1.0\" and \"X  Y(NX,J,K) V(NX,J,K) 1.0            V(NX,J+,K) -1.0\" https://bitbucket.org/optrove/sif/raw/master/AUG3DQP.SIF]",
+      "4. Append the one-node columns in face-normal order X,Y,Z. For each normal, traverse the full tangential index ranges in node order. At each tangential pair emit the low side then the high side, with both tangential axis labels in X,Y,Z order on each side. Set the label's normal coordinate to 0 or size+1 and place its sole +1 at the corresponding face node. Keep every incident face's columns at edges and corners. [source: \"X  Y(0,J,K)  V(1,J,K)  1.0\\n X  Z(0,J,K)  V(1,J,K)  1.0\\n X  Y(X+,J,K) V(NX,J,K) 1.0\\n X  Z(X+,J,K) V(NX,J,K) 1.0\" https://bitbucket.org/optrove/sif/raw/master/AUG3DQP.SIF]",
+      "5. Set constants[r] to 1 at every node. [source: \"X  AUG3DQP   'DEFAULT' 1.0\" https://bitbucket.org/optrove/sif/raw/master/AUG3DQP.SIF]",
+      "6. Set d[c] to 1 for each two-node column, which has a SQUARE objective group, and to 0 for each one-node column. The group function supplies the factor of one half. [source: \"XT OX(I,J,K) SQUARE\" and \"F                      5.0D-1 * ALPHA * ALPHA\" https://bitbucket.org/optrove/sif/raw/master/AUG3DQP.SIF]",
+      "7. Set lower_bounds[c] to 1 throughout the three high-face two-node blocks in step 3. [source: \"XL AUG3DQP   Y(NX,J,K) 1.0\" and \"XL AUG3DQP   Z(I,NY,K) 1.0\" and \"XL AUG3DQP   X(I,J,NZ) 1.0\" https://bitbucket.org/optrove/sif/raw/master/AUG3DQP.SIF]",
+      "8. Set lower_bounds[c] to 0 in the first two-node block and to null for every one-node column. [fitted: the task identifies the 22,743 objective variables as bounded, and QPLIB_8495 reports 22,743 singly bounded variables and zero doubly bounded variables]",
+      "9. Construct the witness by setting X columns in the first block to their start index i, Y and Z there to 0, and every high-face two-node column to 1. At each boundary node assign its first one-node column the residual 1 minus its signed two-node sum and its other one-node columns 0. Strictly interior nodes already have balance i−(i−1)=1. Every residual enters its own row with coefficient +1 and can have either sign. [assumed: deterministic algebraic witness for the specified bounds and incidence signs]"
+    ],
+    "boundary_conditions": [
+      "Every node, including each face, edge and corner node, has the same unit balance. Summing all equations cancels each two-node column and gives sum of one-node values = nx*ny*nz.",
+      "The free one-node columns carry boundary contributions with zero quadratic cost. The high-face two-node columns carry unit quadratic weight and have lower bound 1.",
+      "The grid is spatial. Initial states, final states and decision indicators do not arise. The fixed datum d[c] indicates whether the column contributes a square."
+    ],
+    "assumptions": {
+      "source_supported": "The AUG3DQP SIF supplies the incidence signs, loop limits, right-hand side, square groups and explicit unit bounds. The CUTEst summary confirms the benchmark dimensions. QPLIB_8495 confirms the counts of singly bounded variables, square terms and Jacobian entries.",
+      "user_specified": "Use the named benchmark's bounded objective variables, unrestricted upper sides and deterministic grid data. The defaults reproduce the 20-by-20-by-20 instance.",
+      "synthetic_data": "No sampled coefficients or synthetic topology are needed. Other profiles apply the same construction to resized rectangular grids.",
+      "inferred_model": "For columns without an explicit XL record, the split between zero and free lower bounds follows the task's identification of the objective variables as bounded together with QPLIB's counts. The aggregate counts alone do not identify individual columns."
+    },
+    "evidence_links": [
+      "https://bitbucket.org/optrove/sif/raw/master/AUG3DQP.SIF",
+      "https://bitbucket.org/optrove/sif/raw/master/AUG3D.SIF",
+      "https://raw.githubusercontent.com/ralna/QPLIB/master/CUTEst/QPLIB_summary",
+      "https://qplib.zib.de/QPLIB_8495.html"
+    ],
+    "limitations": [
+      "The QPLIB page reports aggregate bound statistics. The column-level lower-bound interpretation has not been independently checked against a downloaded QPLIB coefficient file.",
+      "The objective is bounded below by zero. The feasible set has unbounded directions because two free one-node values incident to the same node can change by opposite amounts.",
+      "The default matches the reference instance size. Solver runtime at that size has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "nx",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of nodes along the x-axis.",
+      "default": 60,
+      "minimum": 3,
+      "maximum": 160,
+      "adjustable": true
+    },
+    {
+      "name": "ny",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of nodes along the y-axis.",
+      "default": 60,
+      "minimum": 3,
+      "maximum": 160,
+      "adjustable": true
+    },
+    {
+      "name": "nz",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of nodes along the z-axis.",
+      "default": 60,
+      "minimum": 3,
+      "maximum": 160,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "68f81f6d1ee95f74b3372fe589518a7525a50da076226e2d730b3e5c93f55543",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": "same by definition",
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/convex-qp/pde-augmented-system-qp/68f81f6d1ee9/config.json --generator library/convex-qp/pde-augmented-system-qp/68f81f6d1ee9/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

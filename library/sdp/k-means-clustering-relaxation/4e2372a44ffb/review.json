@@ -1,0 +1,97 @@
+{
+  "semantic_checks": [
+    "The model minimizes the full trace Tr(DX). Each distinct point pair contributes 2D[i,j]X[i,j], and every diagonal distance is zero.",
+    "The feasible region is the intersection of the symmetric PSD cone, entrywise nonnegativity, unit row sums and trace k. Symmetry gives unit column sums. Nonnegativity and unit row sums imply X[i,j] ≤ 1.",
+    "X is continuous. The optimization uses N, k and D. Equal ball populations govern sampling and impose no cluster-size restriction on X.",
+    "Initial conditions: none. Final conditions: none. Both indices of X identify observations. Loop bounds include observation N−1 in the trace, row sums and nonnegativity constraints."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "X is a real symmetric PSD matrix of order N.",
+      "executable_code": "L0086: total = data['num_points']\nL0102: 'sense': 'minimize', 'matrices': [{'name': 'X', 'size': total}], 'scalars': [],",
+      "reason": "Under the specified model format, this declaration creates one continuous symmetric PSD block with one row and column per observation."
+    },
+    {
+      "requirement": "Tr(X) = k.",
+      "executable_code": "L0087: k = float(data['num_clusters'])\nL0089: diagonal = [[['X', i, i], 1.0] for i in range(total)]\nL0090: constraints = [{'name': 'trace', 'terms': diagonal, 'lower': k, 'upper': k}]",
+      "reason": "Every diagonal entry has coefficient one. Both sides of the constraint equal the target cluster count."
+    },
+    {
+      "requirement": "Every row of X sums to one.",
+      "executable_code": "L0092: for i in range(total):\nL0093:     row = [[['X', min(i, j), max(i, j)], 1.0] for j in range(total)]\nL0094:     constraints.append({'name': f'row_{i}', 'terms': row, 'lower': 1.0, 'upper': 1.0})",
+      "reason": "Each row includes all N columns exactly once. For i ≠ j, rows i and j reference the same symmetric entry, each with coefficient one."
+    },
+    {
+      "requirement": "X[i,j] ≥ 0 for every point pair.",
+      "executable_code": "L0095:         for j in range(i, total):\nL0096:             entry = ['X', i, j]\nL0097:             constraints.append({'name': f'nonneg_{i}_{j}', 'terms': [[entry, 1.0]],\nL0098:                                 'lower': 0.0, 'upper': None})",
+      "reason": "Within the loop over all i at L0092, the inner loop covers every i ≤ j, including the last diagonal entry. Symmetry covers j < i."
+    },
+    {
+      "requirement": "Minimize Tr(DX) using squared Euclidean distances.",
+      "executable_code": "L0057: return sum((x - y) ** 2 for x, y in zip(p, q))\nL0074: distances = [[0.0] * total for _ in range(total)]\nL0077: distances[i][j] = distances[j][i] = _squared_distance(points[i], points[j])\nL0088: distances = data['squared_distances']\nL0099:             if i < j:\nL0100:                 objective_terms.append([entry, 2.0 * distances[i][j]])\nL0102:         'sense': 'minimize', 'matrices': [{'name': 'X', 'size': total}], 'scalars': [],\nL0103:         'objective': {'constant': 0.0, 'terms': objective_terms}, 'constraints': constraints",
+      "reason": "L0075–L0077 fill both orientations for i < j and leave the diagonal zero. Each emitted objective coefficient therefore equals D[i,j] + D[j,i], exactly accounting for both ordered pairs in the trace."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic observations and specifies ranges for point count, cluster count, dimension and minimum center separation.",
+    "Definition 2 supports equal sample counts and independent rotation-invariant offsets in the unit ball. Figure 2 supplies the uniform sampling law and the default geometry of two balls in six dimensions at separation 2.3.",
+    "The specification documents the nearest admissible point count, coordinate conventions, extension of the Figure 3 axis layout, polygon layout when k > m, and use of uniform volume sampling throughout the profile range. These are generation choices."
+  ],
+  "notes": "As an adversarial check, let J be the N by N all-ones matrix and set X = tI + (1−t)J/N with t = (k−1)/(N−1). Its eigenvalues are 1 and t, its trace is k, and its entries are positive with unit row sums. The code admits this fractional matrix as the relaxation requires. It also admits the normalized partition matrix of any k nonempty groups, including groups of unequal size.",
+  "source_alignment": "The objective and all four matrix conditions match problem (3) on page 2 of the retrieved excerpt. Equation (2) explains why half the reported objective equals the centroid sum of squares for a partition matrix. Theorem 9 concerns the probability of recovering the planted partition and adds no feasibility constraint.",
+  "harness_checked_notes": [
+    "The returned data at L0078–L0082 contain no feasibility_witness key. The generating groups determine a feasible matrix with entries 1/n within each group and zero across groups.",
+    "This review inspected the supplied code. Solver timing, SDPA roundtrip and numerical solution checks were not run."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Peng–Wei k-means relaxation minimizes Tr(DX) for the squared Euclidean distance matrix D over symmetric positive semidefinite, entrywise nonnegative matrices X with trace k and every row summing to one.",
+    "checks": [
+      {
+        "requirement": "Generate N = kn observations with the same number of points per ball.",
+        "executable_code": "L0064–L0069 choose n from ceil(50/k) through floor(400/k) to minimize |kn − target|. L0073 calls the sampler n times for each of the k centers. L0078–L0081 return N = kn, k, m, n, the coordinates, the distances and the center geometry.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use centers in R^m with the specified minimum separation and reproduce the Figure 2 geometry at its settings.",
+        "executable_code": "L0029–L0042 place two centers at opposite first coordinates ±separation/2. For 3 ≤ k ≤ m, distinct centers differ in two coordinates of magnitude separation/√2. For k > m, the shortest chord of the regular polygon has length 2 × radius × sin(π/k) = separation. L0071–L0072 compute the stored minimum over every distinct pair. The defaults at L0007–L0009 give two centers 2.3 units apart in R^6.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Draw independent offsets from a common rotation-invariant unit-ball distribution, uniform in volume for Figure 2.",
+        "executable_code": "L0045–L0053 normalize an m-dimensional standard Gaussian vector to obtain a uniform direction, with a fallback for a zero norm. The independent radius U^(1/m) satisfies Pr(radius ≤ r) = r^m for 0 ≤ r ≤ 1, which gives uniform volume in the unit ball. L0061 and L0073 use fresh draws from the seeded generator for every observation and add the corresponding center.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Derive D from the observed coordinates for every ordered point pair.",
+        "executable_code": "L0056–L0057 sum squared coordinate differences across the two m-coordinate points. L0074–L0077 initialize an N by N zero matrix and write that sum into both D[i,j] and D[j,i] for every i < j. This covers all off-diagonal entries and leaves D[i,i] = 0.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Optimize over a continuous symmetric positive semidefinite N by N matrix.",
+        "executable_code": "L0102 declares one order-N semidefinite matrix block X. L0089 and L0093–L0100 reference its upper-triangular entries, so the two orientations of each point pair share one variable. The cone applies to the entire matrix. There are no binary decisions, product linearizations or derived variable bounds.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce trace k, unit row sums and entrywise nonnegativity throughout X.",
+        "executable_code": "L0089–L0090 sum X[i,i] once for every i and set both bounds to k. For each i, L0092–L0094 sum X[min(i,j),max(i,j)] once for every j from 0 through N−1 and set both bounds to 1. L0095–L0098 give each entry with i ≤ j a lower bound of zero, covering the full matrix by symmetry.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the full trace Tr(DX) from problem (3).",
+        "executable_code": "L0095–L0103 minimize a zero constant plus 2 × D[i,j] × X[i,j] for every i < j. Each term combines the equal contributions D[i,j]X[j,i] and D[j,i]X[i,j]. Every omitted diagonal contribution is zero by L0074–L0077.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Allow the observed coordinates to determine the optimizer.",
+        "executable_code": "L0085–L0103 use the observed distances as costs and impose no planted assignments. For example, take N = 100 and the Figure 2 geometry. In the limit with all points at their generating centers, zero cost forces all cross-ball entries to zero, and the row sums, PSD condition and trace two then uniquely force the planted partition matrix. A different draw can put 25 points near each first-axis coordinate −2.05, −0.25, 0.25 and 2.05. At those coordinates the planted partition has trace objective 162, while isolating the leftmost group gives 439/3. The strict improvement persists in small neighborhoods that the sampler reaches with positive probability.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

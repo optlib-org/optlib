@@ -1,0 +1,135 @@
+{
+  "id": "lectsched-5-obj/c04795669354",
+  "family_id": "lectsched-5-obj",
+  "version": "c04795669354",
+  "collection": "milp",
+  "title": "Scheduling university lectures to minimize overlaps",
+  "miplib_instance": "lectsched-5-obj",
+  "description": "Generate new instances of the optimization problem behind MIPLIB instance lectsched-5-obj (Scheduling university lectures to minimize overlaps). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+  "formulation_summary": "Let L_c be the lectures of course c, T the weekly periods, and R the rooms. Derive E from student_courses by taking the union of all unordered pairs of distinct courses in each student's enrollment, stored with c<d. Model each lecture's period and each active course's room separately. These decisions identify a unique room for every lecture because a course holds at most one lecture per period. An exact binary indicator counts each simultaneous pair in E once per period.",
+  "problem_class": "scheduling",
+  "tags": [],
+  "created_utc": "2026-11-24T05:20:39.037926+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "c04795669354b926943636460815d859a8bade1749e2b814e8cbbc30e7c0241c",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "program_count",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of degree programs sharing the campus. Each adds seven courses, 22 weekly lectures and 42 students. Room supply scales with the lecture load.",
+      "default": 4,
+      "minimum": 1,
+      "maximum": 32,
+      "adjustable": true
+    },
+    {
+      "name": "visiting_students",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Students per six-person advising group taking their elective in the neighboring program when available. Increasing this count exposes more cross-program course pairs to overlap penalties.",
+      "default": 3,
+      "minimum": 1,
+      "maximum": 5,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "program_count": 4,
+      "visiting_students": 3
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "hard": 2
+    },
+    "diversity": "ok",
+    "fidelity": {
+      "structure_score": 0.7338,
+      "label": "similar"
+    },
+    "crosscheck": "inconclusive",
+    "dimensions": [
+      {
+        "variables": 7920,
+        "constraints": 9708,
+        "nonzeros": 29840,
+        "integer_variables": 7920
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://ir.cwi.nl/pub/4935/4935D.pdf",
+    "relation": "problem_class",
+    "title": "A survey of automated timetabling",
+    "authors": [
+      "Andrea Schaerf"
+    ],
+    "year": 1995
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "period_count",
+      "rule": "Initialize one pseudorandom generator with seed and convert program_count and visiting_students to integers. Set period_count = 20. Period identifiers run from 0 through 19. This step consumes no random draw.",
+      "basis": "assumed",
+      "evidence": "The survey specifies weekly scheduling. The generator fixes the number of periods at 20, independently of both profile parameters."
+    },
+    {
+      "field": "lectures, course_lectures",
+      "rule": "Start both lists empty. Visit programs in increasing index order. For each program, start with a fresh weekly load list [2, 3, 3, 3, 3, 4, 4] and uniformly shuffle its seven positions using the seeded generator. For each load L in shuffled order, let f be the current length of lectures. Append the list [f, \u2026, f + L \u2212 1] to course_lectures as the next course, then extend lectures with those same identifiers in order. The shuffle determines course boundaries. Each program contributes seven courses and 22 consecutive lecture identifiers.",
+      "basis": "assumed",
+      "evidence": "The program_count specification gives the per-program totals. The load multiset and uniform shuffle are synthetic choices. The executable assigns identifiers consecutively without a further draw."
+    },
+    {
+      "field": "room_count",
+      "rule": "After generating all lectures, plant a timetable by assigning each lecture k the period t(k) = k mod period_count and the room r(k) = floor(k / period_count). Set room_count = 1 + max r(k) over all lectures. The planted room assignments therefore determine the room supply before student enrollment is drawn.",
+      "basis": "parameter",
+      "evidence": "The computation uses lectures, whose length is determined by program_count, and period_count. The quotient and remainder determine the planted assignments without a draw."
+    },
+    {
+      "field": "student_courses",
+      "rule": "Visit programs p in increasing order. Set the first home course identifier to h = 7p and the first neighboring course identifier to n = 7((p + 1) mod program_count), wrapping the last program to the first. For each group g from 0 through 6, form the ordered core [h + ((g + j) mod 7) for j from 0 through 3]. Scan the seven home course identifiers in increasing order and retain the three outside the core as home electives. For each member m from 0 through 5, if program_count > 1 and m < visiting_students, draw U uniformly from {0, 1} and use elective n + U. In every other case, including every member of a single-program instance, draw uniformly from the three retained home electives. Append the four core identifiers followed by the elective as one student record. Each member gets a fresh draw from the same seeded generator used for the load shuffles. An elective remains available to subsequent members.",
+      "basis": "assumed",
+      "evidence": "The parameter descriptions specify the six-person group and visiting_students quota. Group order, cyclic cores, neighbor wraparound, selection of visitors by member index, the two neighboring elective identifiers, and the uniform elective draws are synthetic enrollment rules."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Encode the planted timetable after student_courses is complete. For every lecture k and period t, set x_k_t to 1 if t(k) = t and to 0 otherwise. For each course c, initialize a room lookup for every period to \u22121. For each lecture k in course_lectures[c], in list order, write r(k) into the lookup at t(k). For each period t, set a_c_t to 1 if the lookup is nonnegative and to 0 otherwise. For each room r from 0 through room_count \u2212 1, set y_c_t_r to 1 if the lookup equals r and to 0 otherwise. Next, deduplicate and sort each student's course identifiers, enumerate all two-course combinations in ascending order, take their union across students, and sort the resulting pairs. For every retained pair (c, d) and every period t, set z_c_d_t = a_c_t \u00d7 a_d_t. Return all x, a, y and z entries, including zeros, in one dictionary with the indices embedded in the keys.",
+      "basis": "parameter",
+      "evidence": "The witness uses lectures, course_lectures, period_count, room_count, student_courses and the deterministic planted assignments t(k) and r(k). Enrollment determines which z keys exist. Their values follow from the planted periods without another draw."
+    }
+  ],
+  "data_fidelity": {
+    "objective": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.0,
+      "decades": 0.0
+    },
+    "matrix": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.0196,
+      "decades": 1.316
+    },
+    "rhs": {
+      "zero": 0.6656,
+      "integral": 0.0,
+      "negative": 0.4398,
+      "decades": 1.763
+    },
+    "upper_bounds": null
+  },
+  "level": {
+    "level": 1,
+    "reason": "Each program spreads 22 weekly lectures over seven courses by shuffling their lecture counts, and filling rooms in blocks of 20 periods sets the number of rooms. Each student takes four core courses and one random elective, and each pair of courses that share a student counts once in every period in which both meet."
+  }
+}

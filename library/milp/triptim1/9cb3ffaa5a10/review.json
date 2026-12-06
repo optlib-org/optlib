@@ -1,0 +1,91 @@
+{
+  "semantic_checks": [
+    "Each direction has exactly f integer-minute departures in every period, including the last. The offset bounds reserve exactly the space required by the minimum headway on either side of an event.",
+    "Both headway bounds apply to all m−1 consecutive pairs in each direction, including pairs across period boundaries. A zero minimum permits simultaneous departures.",
+    "Every departure consumes one vehicle at its origin and makes it available at the opposite terminus after the running time of the trip it took. The balance includes vehicles becoming ready at the departure minute.",
+    "The bounded linear model minimizes the number of distinct vehicles. Encoding counts each vehicle at its first origin. Decoding uses every counted vehicle and reuses a label only after it reaches the required terminus."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Select one departure minute per event and enforce period membership through i=m.",
+      "executable_code": "L0030–L0032, L0084–L0091. `for i in range(1, m + 1):` includes the final event. `return range(j * gap, data['period_minutes'] - (f - 1 - j) * gap)` defines the offsets. `model.addCons(pyscipopt.quicksum(row.values()) == 1, name=f'departure_{d}_{i}')` selects one binary.",
+      "reason": "The exclusive upper endpoint gives the specified maximum offset T−1−(f−1−j)ℓ. Adding the period start places the first event in period zero and the final event in period N−1. The first departure has no fixed minute."
+    },
+    {
+      "requirement": "Enforce chronological order and both headways through the last consecutive pair, with no wraparound.",
+      "executable_code": "L0092–L0095. `for i in range(1, m):` forms `gap = times[i] - times[i - 1]` and constrains it by `gap >= data['min_headway_minutes']` and `gap <= data['max_headway_minutes']`.",
+      "reason": "The loop covers list positions (0,1) through (m−2,m−1) without restarting at period boundaries. The nonnegative lower bound orders departures. Neither endpoint is paired with a departure outside the horizon."
+    },
+    {
+      "requirement": "Start with the chosen fleet at each origin and no trips already in progress.",
+      "executable_code": "L0082 uses `vtype='I', lb=0, ub=m`. L0068–L0069 return zero for a negative minute. L0097–L0101 use `s - duration` for arrivals and enforce `fleet[d] + arrived >= departed` starting at s=0.",
+      "reason": "Positive running times make the arrival count zero at minute zero. Until the first opposite-direction vehicle is ready, only the initial fleet can cover departures."
+    },
+    {
+      "requirement": "Maintain vehicle availability at every service minute and allow waiting.",
+      "executable_code": "L0070–L0073 count `p * f` completed-period departures and current-period offsets satisfying `k <= offset`. L0097–L0101 use `duration = data['running_times_minutes'][1 - d]`, `arrived = _cumulative(data, x[1 - d], s - duration)` and `model.addCons(fleet[d] + arrived >= departed, name=f'availability_{d}_{s}')`.",
+      "reason": "Initial fleet plus cumulative arrivals minus cumulative departures gives the available count after all departures at that minute. Its nonnegativity covers simultaneous demand, while a positive balance permits idle vehicles."
+    },
+    {
+      "requirement": "Allow trips to finish after the horizon and leave final vehicle locations and idle counts unrestricted.",
+      "executable_code": "L0081 and L0098 check `for s in range(horizon):` with `horizon = data['num_periods'] * period`. L0101 imposes an inequality at the final minute. L0150–L0151 record `arrival = minute + data['running_times_minutes'][d]` without a horizon cutoff.",
+      "reason": "The last departure must have a vehicle, but its arrival may fall after NT−1. The final balance may be positive at either terminus. No constraint requires a return, an empty terminus or a prescribed end location."
+    },
+    {
+      "requirement": "Minimize distinct vehicles and preserve that count in both solution mappings.",
+      "executable_code": "L0102 sets `model.setObjective(pyscipopt.quicksum(fleet), 'minimize')`. L0114–L0123 count each label once. L0136–L0151 allocate disjoint initial labels, dispatch one on each of the first `fleet[d]` departures, then draw from `ready[d]`.",
+      "reason": "Each origin has m departures and at most m initial labels, so all initial labels are used. For its j-th departure after those labels are exhausted, counting j from one across all departures there, availability guarantees at least j−fleet[d] arrivals. Earlier departures used only j−1−fleet[d] of them, so a ready label exists."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The report supplies homogeneous vehicles and directional running times including turnaround. The specification adopts unrestricted waiting and cumulative minute-by-minute balances to represent their movements.",
+    "The horizon is a profile input. The uniform example-family draw, synthetic headway bounds and regular witness timetable are documented data choices."
+  ],
+  "notes": "Several valid vehicle assignments can encode the same departure times and initial fleet counts. The decoder preserves the timetable, vehicle feasibility and exact objective, as the specification requires.",
+  "source_alignment": "Section 2 of the retrieved ZIB report defines the bidirectional minimum-fleet problem. Its displayed period range ends at m−1, while its text requires f departures per period and Section 4 treats a missing final-hour departure as infeasible. The specification explicitly includes event m, and the code enforces it. Section 4 supplies T=60, f=3 and equal directional running times of 60−c. The retrieved MIPLIB page supplies benchmark statistics and no bibliographic reference.",
+  "harness_checked_notes": [
+    "L0054–L0063 construct departures 20 minutes apart with a distinct label per trip. L0114–L0123 encode all departure binaries and both fleet counts for the witness.",
+    "This review inspected the supplied executable expressions. Solver timing, MPS roundtrip and harness execution were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Schedule integer departures in both directions on one public transport line, with exactly f departures per terminus per period and every consecutive headway within bounds, while minimizing the number of vehicles that can operate the trips in sequence.",
+    "checks": [
+      {
+        "requirement": "Generate the two opposite services and the running-time family specified in Section 4 of the report.",
+        "executable_code": "L0047–L0053 and L0056–L0061 construct [A,B] and [B,A] from the same two stations, set T=60 and f=3, draw one integer c from 1 through 10, and assign 60−c to both directions. The size parameter N is declared at L0007. The synthetic headway choice at L0008 and L0059–L0060 gives ℓ=20−h and 20+h ≤ u ≤ 20+2h. For 0 ≤ h ≤ 20, this satisfies 0 ≤ ℓ ≤ 20 ≤ u ≤ 60.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Choose exactly f integer departure minutes per direction in every period, preserving every feasible choice.",
+        "executable_code": "L0084–L0091 create one binary row per event in each direction and require its entries to sum to one. The selected offset k therefore gives the departure minute floor((i−1)/f)T+k. Exactly f events belong to each period. For zero-based position j within a period, L0028–L0032 include every integer offset from jℓ through T−1−(f−1−j)ℓ, inclusive. The j earlier events require at least jℓ minutes before this event, and the f−1−j later events require at least (f−1−j)ℓ minutes after it. Both bounds follow from the required headways.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Keep departures chronological and enforce both headway bounds across every consecutive pair.",
+        "executable_code": "L0092–L0095 subtract each departure time from the next and bound the difference between ℓ and u. The loop covers all Nf−1 adjacent pairs in each direction, including the last event of one period and the first of the next. Since ℓ is nonnegative, times are nondecreasing. When ℓ=0, simultaneous departures are allowed.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Permit exactly the timetables and fleet counts for which vehicles can operate every trip from the correct terminus after turnaround.",
+        "executable_code": "For minute s=pT+k, L0067–L0073 count pf departures in completed periods plus each selected current-period offset at most k. A negative minute gives zero. L0096–L0101 require, at both termini and every minute from 0 through NT−1, that cumulative departures be at most the initial fleet there plus opposite-direction departures whose running time has elapsed. This is necessary for any assignment. It is sufficient even for simultaneous departures because the count includes every departure at that minute and every vehicle ready by that minute. At L0141–L0151, the first fleet[d] departures at terminus d each use a fresh label. At its r-th departure thereafter, the inequality guarantees at least r−fleet[d] arrivals, and only r−1−fleet[d] have previously been reused there. Each reused label is removed from the ready pool and becomes available at the opposite terminus after its running time. The minute range covers every departure, including trips whose arrival falls after service ends.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the number of distinct vehicles, with valid fleet bounds and an objective that can distinguish feasible assignments.",
+        "executable_code": "L0080–L0082 bound each initial fleet count by m=Nf, the number of departures at which a vehicle can first be used from that terminus. L0102 minimizes the sum of those counts. L0112–L0123 count each distinct input label once at its first departure. Conversely, L0136–L0151 use disjoint label ranges for the two initial fleets and use every allocated label, so the decoded assignment has exactly the objective's vehicle count. For N=1 and h=0, departures (0,20,40) from A and (19,39,59) from B permit either six separate vehicles or five by reusing the vehicle from A at minute 0 for B at minute 59. With 20-minute headways and running times of at least 50, only a first departure can reach an opposite last departure, and the two directions cannot both make that connection, so five is optimal. With N=1 and h=20, three simultaneous departures from A at 0 and three from B at 59 attain the minimum of three. Thus even at the same size the optimum can change with the data.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Check binary selection and any conditional or product terms against their executable expressions.",
+        "executable_code": "At L0087–L0091, a zero binary contributes zero and a one contributes its constant offset k. An all-zero row or a row with multiple ones violates the equality. At L0072–L0073, a selected binary contributes one to the cumulative count exactly when its offset meets the fixed cutoff. An unselected binary always contributes zero. These are linear expressions in individual binaries. There is no product of decision variables, auxiliary logical variable, or big-M implication to validate.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,296 @@
+{
+  "problem": {
+    "title": "One-dimensional cutting stock",
+    "description": "One-dimensional cutting stock: cut item lengths with given demands from stock rolls of one fixed length, using as few rolls as possible; the pieces cut from a roll must fit its length.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "cutting_stock",
+    "title": "One-dimensional cutting stock",
+    "provenance_basis": "mixed",
+    "formulation_summary": "One-dimensional cutting stock: cut demanded item lengths from stock rolls of fixed length, minimizing the number of rolls used. We use a compact assignment formulation without pattern enumeration: binary variables assign each individual demanded piece to a roll, and a binary variable indicates whether a roll is opened. The number of rolls available is bounded from above by a first-fit-decreasing heuristic applied to the generated data. Feasible data are constructed by a planted assignment (first-fit-decreasing), guaranteeing that the number of opened rolls equals the heuristic roll count. Objective minimizes sum of roll-open variables.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "piece",
+          "roll"
+        ],
+        "type": "binary",
+        "description": "x[p][r] = 1 if demanded piece p is assigned to roll r"
+      },
+      {
+        "name": "y",
+        "indices": [
+          "roll"
+        ],
+        "type": "binary",
+        "description": "y[r] = 1 if roll r is opened (used)"
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_r y_r"
+    },
+    "constraints": [
+      {
+        "name": "assign",
+        "indices": [
+          "piece"
+        ],
+        "expression": "sum_r x[p,r] == 1 for each piece p",
+        "optional": false
+      },
+      {
+        "name": "capacity",
+        "indices": [
+          "roll"
+        ],
+        "expression": "sum_p len[p] * x[p,r] <= stock_length * y[r] for each roll r",
+        "optional": false
+      },
+      {
+        "name": "symmetry",
+        "indices": [
+          "roll"
+        ],
+        "expression": "y[r] >= y[r+1] for roll r = 0,..., R-2",
+        "optional": true
+      }
+    ],
+    "data_schema": {
+      "item_lengths": "list of integers, length num_items, each item length",
+      "demand": "list of integers, length num_items, number of pieces required per item",
+      "stock_length": "integer, length of each stock roll",
+      "num_rolls": "integer, upper bound on rolls (from FFD)",
+      "feasibility_witness": "dict mapping variable names to integer values (optional but provided)"
+    },
+    "parameter_defaults": {
+      "num_items": 10,
+      "stock_length": 100,
+      "min_item_length": 20,
+      "max_item_length": 100,
+      "demand_low": 1,
+      "demand_high": 5,
+      "roll_slack": 10
+    },
+    "parameter_schema": [
+      {
+        "name": "num_items",
+        "type": "integer",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 50,
+        "role": "size",
+        "description": "Number of distinct item types"
+      },
+      {
+        "name": "stock_length",
+        "type": "integer",
+        "default": 100,
+        "minimum": 20,
+        "maximum": 1000,
+        "role": "size",
+        "description": "Length of each stock roll"
+      },
+      {
+        "name": "min_item_length",
+        "type": "integer",
+        "default": 20,
+        "minimum": 1,
+        "maximum": 100,
+        "role": "difficulty",
+        "description": "Minimum item length (must be <= stock_length and <= max_item_length)"
+      },
+      {
+        "name": "max_item_length",
+        "type": "integer",
+        "default": 100,
+        "minimum": 1,
+        "maximum": 200,
+        "role": "difficulty",
+        "description": "Maximum item length (must be <= stock_length)"
+      },
+      {
+        "name": "demand_low",
+        "type": "integer",
+        "default": 1,
+        "minimum": 1,
+        "maximum": 10,
+        "role": "difficulty",
+        "description": "Minimum demand per item type"
+      },
+      {
+        "name": "demand_high",
+        "type": "integer",
+        "default": 5,
+        "minimum": 1,
+        "maximum": 20,
+        "role": "difficulty",
+        "description": "Maximum demand per item type"
+      },
+      {
+        "name": "roll_slack",
+        "type": "integer",
+        "default": 10,
+        "minimum": 0,
+        "maximum": 50,
+        "role": "data",
+        "description": "Extra length available per roll beyond total item length in planned assignment; helps FFD succeed"
+      }
+    ],
+    "data_recipe": [
+      "item_lengths: For each item type i, draw an integer length uniformly from [lo_len, hi_len]. The bounds lo_len and hi_len are min_item_length and max_item_length after swapping if needed, clamping both to [1, stock_length], and further clamping to [1, stock_length - roll_slack] when stock_length - roll_slack >= lo_len. [assumed: No retrieved source gives an item-length distribution and no original instance statistics exist; uniform integer lengths over the profile ranges are a synthetic-data assumption required to produce feasible instances.]",
+      "demand: For each item type i, draw demand[i] as an integer uniformly from [min(demand_low, demand_high), max(demand_low, demand_high)]. [assumed: No retrieved source provides a demand distribution and no original instance demand statistics exist; uniform integer demand in the profile range is a synthetic-data assumption.]",
+      "stock_length: stock_length = int(profile['stock_length']). [parameter: Takes profile parameter stock_length without a random draw.]",
+      "num_rolls: Construct the flat list of individual piece lengths by repeating each item length according to its demand, sort pieces in decreasing length, and apply first-fit-decreasing. Each piece is placed in the first roll where load + length <= ff_capacity, where ff_capacity = stock_length - roll_slack if stock_length - roll_slack >= lo_len, otherwise ff_capacity = stock_length. num_rolls is the number of opened rolls. [assumed: The first-fit-decreasing upper bound follows the provided SPECIFICATION data_recipe and guarantees a feasible assignment; no retrieved source states this roll-count rule.]",
+      "feasibility_witness: For every piece p and roll r, x_{p}_{r} = 1 if the first-fit-decreasing assignment put piece p in roll r, otherwise x_{p}_{r} = 0; y_r = 1 for every opened roll r = 0..num_rolls-1. [assumed: Constructed directly from the same first-fit-decreasing assignment; it is the documented feasibility witness for the generated data and no source rule applies.]"
+    ],
+    "boundary_conditions": "All item lengths must be <= stock_length. Number of rolls R is at least 1 (if any piece exists) and at most total number of pieces. The symmetry constraint reduces the search space; it is optional and can be omitted if only the assignment formulation is desired, but including it is standard and harmless.",
+    "assumptions": {
+      "source_supported": "One-dimensional cutting stock as described in Wikipedia: given item lengths and demands, cut from stock rolls minimizing number of rolls.",
+      "user_specified": "Synthetic data allowed; choose default sizes solvable by SCIP.",
+      "synthetic_data": "Item lengths, demands, and stock length generated randomly within specified ranges. Feasibility witness from FFD.",
+      "inferred_model": "Compact assignment formulation (binary piece-to-roll variables) instead of pattern-based formulation. Number of rolls fixed to FFD upper bound, not allowed to exceed it. Symmetry breaking constraints y[r] >= y[r+1] are added to reduce permutations.",
+      "limitations": "No source-specific data; parameters chosen heuristically. The FFD bound may not be optimal, but the model minimizes over that bound. The symmetry constraint is valid because rolls are identical."
+    },
+    "evidence_links": [
+      "https://en.wikipedia.org/wiki/Cutting_stock_problem",
+      "https://miplib.zib.de/instance_details_cutstock.html",
+      "https://doi.org/10.1007/s12532-020-00194-3"
+    ],
+    "limitations": "The pattern-based formulation requires enumerating all possible cutting patterns, which is exponential. We use the assignment formulation with an upper bound on rolls. This may produce a larger integer program but is straightforward to generate and solve for moderate size. The generated data are artificial and not from real-world industrial cases.",
+    "validation_plan": "1. Check that generated data is consistent: all item lengths <= stock_length, demands positive, num_rolls >= 1. 2. Solve the model with SCIP (in validation, not in module) and verify that the objective equals the number of rolls opened in the FFD witness (or better). Since the witness provides a feasible solution with objective = num_rolls, the optimal objective must be <= num_rolls. The symmetry constraints do not change feasibility. If the optimal objective equals the FFD count, the witness is optimal; otherwise it is a feasible incumbent. 3. Check that the assignment constraints and capacity constraints match the data exactly.",
+    "data_rules": [
+      {
+        "field": "item_lengths",
+        "rule": "For each item type i, draw an integer length uniformly from [lo_len, hi_len]. The bounds lo_len and hi_len are min_item_length and max_item_length after swapping if needed, clamping both to [1, stock_length], and further clamping to [1, stock_length - roll_slack] when stock_length - roll_slack >= lo_len.",
+        "basis": "assumed",
+        "evidence": "No retrieved source gives an item-length distribution and no original instance statistics exist; uniform integer lengths over the profile ranges are a synthetic-data assumption required to produce feasible instances."
+      },
+      {
+        "field": "demand",
+        "rule": "For each item type i, draw demand[i] as an integer uniformly from [min(demand_low, demand_high), max(demand_low, demand_high)].",
+        "basis": "assumed",
+        "evidence": "No retrieved source provides a demand distribution and no original instance demand statistics exist; uniform integer demand in the profile range is a synthetic-data assumption."
+      },
+      {
+        "field": "stock_length",
+        "rule": "stock_length = int(profile['stock_length']).",
+        "basis": "parameter",
+        "evidence": "Takes profile parameter stock_length without a random draw."
+      },
+      {
+        "field": "num_rolls",
+        "rule": "Construct the flat list of individual piece lengths by repeating each item length according to its demand, sort pieces in decreasing length, and apply first-fit-decreasing. Each piece is placed in the first roll where load + length <= ff_capacity, where ff_capacity = stock_length - roll_slack if stock_length - roll_slack >= lo_len, otherwise ff_capacity = stock_length. num_rolls is the number of opened rolls.",
+        "basis": "assumed",
+        "evidence": "The first-fit-decreasing upper bound follows the provided SPECIFICATION data_recipe and guarantees a feasible assignment; no retrieved source states this roll-count rule."
+      },
+      {
+        "field": "feasibility_witness",
+        "rule": "For every piece p and roll r, x_{p}_{r} = 1 if the first-fit-decreasing assignment put piece p in roll r, otherwise x_{p}_{r} = 0; y_r = 1 for every opened roll r = 0..num_rolls-1.",
+        "basis": "assumed",
+        "evidence": "Constructed directly from the same first-fit-decreasing assignment; it is the documented feasibility witness for the generated data and no source rule applies."
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "demand_high",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Maximum demand per item type",
+      "default": 5,
+      "minimum": 1,
+      "maximum": 20,
+      "adjustable": true
+    },
+    {
+      "name": "demand_low",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Minimum demand per item type",
+      "default": 1,
+      "minimum": 1,
+      "maximum": 10,
+      "adjustable": true
+    },
+    {
+      "name": "max_item_length",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Maximum item length (must be <= stock_length)",
+      "default": 100,
+      "minimum": 1,
+      "maximum": 200,
+      "adjustable": true
+    },
+    {
+      "name": "min_item_length",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Minimum item length (must be <= stock_length and <= max_item_length)",
+      "default": 20,
+      "minimum": 1,
+      "maximum": 100,
+      "adjustable": true
+    },
+    {
+      "name": "num_items",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of distinct item types",
+      "default": 10,
+      "minimum": 1,
+      "maximum": 50,
+      "adjustable": true
+    },
+    {
+      "name": "roll_slack",
+      "type": "integer",
+      "role": "data",
+      "description": "Extra length available per roll beyond total item length in planned assignment; helps FFD succeed",
+      "default": 10,
+      "minimum": 0,
+      "maximum": 50,
+      "adjustable": true
+    },
+    {
+      "name": "stock_length",
+      "type": "integer",
+      "role": "size",
+      "description": "Length of each stock roll",
+      "default": 100,
+      "minimum": 20,
+      "maximum": 1000,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "f2a027b9e05ba52033edd83d9a41111eb9825ab0a73c03bd19da6b40dbc7de09",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": "Generate a random one-dimensional cutting stock instance.\n\nItem lengths and demands are drawn from the profile ranges.  A first-fit\ndecreasing assignment is used as a feasible witness and to bound the\nnumber of rolls.  The planned roll capacity leaves profile roll_slack\nunused when possible, but the actual cutting stock capacity used by\nbuild_model is profile stock_length.",
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/cutting-stock-description/f2a027b9e05b/config.json --generator library/milp/cutting-stock-description/f2a027b9e05b/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

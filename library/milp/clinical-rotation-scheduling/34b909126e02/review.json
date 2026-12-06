@@ -1,0 +1,111 @@
+{
+  "semantic_checks": [
+    "The model minimizes total fees over binary rotation starts and independently purchased hospital-years. All variables are bounded in [0,1], and every constraint and objective term is linear.",
+    "Student, rotation, hospital, week and contract-year IDs are one-based. The code subtracts one when looking up a duration, offering, region or contract year in a dense list.",
+    "The two solution fields preserve every selected start and every purchased contract year, including unused purchases. L0258–L0267 decode these decisions directly. L0272–L0289 encode them and set the relocation flag from the student's distinct regions."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Start at an offering with available seats, on or after eligibility, and finish by week T.",
+      "executable_code": "L0050–L0051 filter on `c > 0 and j in offered[k - 1] and 1 <= t <= data['num_weeks'] - lengths[j - 1] + 1`. L0056 tests `if t >= earliest:` before L0184–L0185 create x.",
+      "reason": "The first eligible week and the last start that finishes exactly in week T are both included. A missing capacity record creates no start."
+    },
+    {
+      "requirement": "Complete each rotation exactly once, in any order, without overlap.",
+      "executable_code": "L0187 and L0190 aggregate starts by rotation and date. L0193–L0198 impose `quicksum(terms) == 1`, or `final[j] <= -1` when there are no candidates. L0201–L0203 use `for w in range(t, end):` with `end = t + lengths[j - 1]`. L0209–L0210 cap weekly occupancy at one.",
+      "reason": "Completion sums over all candidate hospitals and weeks. An empty candidate set correctly makes the model infeasible because final[j] has lower bound zero. Occupancy covers exactly t through t+L[j]−1 and permits another rotation to start in t+L[j]."
+    },
+    {
+      "requirement": "Bound each internal idle gap and leave waiting before the first rotation and after the final rotation unrestricted.",
+      "executable_code": "L0191–L0192 bound each final weight in [0,1] and impose `quicksum(final.values()) == 1`. L0204–L0208 use `range(end, last + 1)` with `last = min(horizon, end + data['max_idle_weeks'])` and impose `activity <= rhs`.",
+      "reason": "The chronologically last selected start has zero selected successors, forcing its final weight to one and every other weight to zero. Every earlier selected start therefore needs a successor in the inclusive window. Its immediate successor occurs no later than any such successor. No predecessor is required for the first start."
+    },
+    {
+      "requirement": "Respect weekly admission capacity and activate the fixed hospital's contract for the start year.",
+      "executable_code": "L0060–L0063 enumerate years 1 through count. L0177 creates a separate binary z for each. L0186 groups x by slot. L0248–L0252 impose `count <= limit` with `limit = seats * z[k, calendar[k][t - 1]] if k in calendar else seats`.",
+      "reason": "Each row counts students starting the same rotation at the same hospital in the same week. Zero activation closes that slot. A rotation crossing a fiscal boundary requires only its start year's activation. Years have no initial activation, carryover or terminal purchase requirement."
+    },
+    {
+      "requirement": "Limit region changes, prohibit returns, and enforce the minimum single-region cohort share.",
+      "executable_code": "L0217 sets `previous = 0`. L0219–L0230 bound p and d in [0,1], impose `quicksum(terms) <= p`, `d >= p - previous` and `total <= 1`, and update `previous = p`. L0232–L0234 cap simultaneous presence and total entries. L0246–L0247 use `required = (students * data['min_single_region_percent'] + 99) // 100` and cap movers at `students - required`.",
+      "reason": "A selected start forces its region's presence to one and all others to zero. Returning after a start elsewhere requires a second full increase in the original region, exceeding its entry budget. Each distinct visited region consumes at least one entry. Conversely, maintaining presence from first to last start in each visited region represents every permitted sequence. Week T has no prescribed terminal presence. Every actual mover needs the binary flag, so the cohort bound guarantees the rounded-up single-region count."
+    },
+    {
+      "requirement": "Taking any rotation at a fixed-cost hospital commits the student to all its offerings.",
+      "executable_code": "L0188 groups starts by rotation and hospital. L0235–L0243 compare each other offering with `offered[0]`, use zero for an empty side, and impose `left == right`.",
+      "reason": "Exactly-once completion makes each hospital-specific total zero or one. Equality to the same anchor therefore enforces all-or-none. A singleton offering already satisfies the rule."
+    },
+    {
+      "requirement": "Minimize one annual fee per purchased year plus one placement fee per selected start.",
+      "executable_code": "L0178 sets `costs = [annual[k] * var for (k, u), var in z.items()]`. L0250 and L0253 use `count = quicksum(terms)` and `costs.append(fees[j, k] * count)`. L0254 calls `model.setObjective(quicksum(costs), 'minimize')`.",
+      "reason": "Each start enters exactly one admission count and receives its offered pair's fee, including at fixed-cost hospitals. A shared contract year incurs its annual fee once regardless of admissions."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The supplied definition requires the AUC relocation, single-region cohort, idleness and all-or-none rules. Individual location preferences have no specified hard constraint or objective coefficient.",
+    "The user permits synthetic data. The eligibility draws, intake calendars, reserved seats, fiscal offsets and fee formulas are documented synthetic choices. The planted rotation order constructs a feasible schedule and does not constrain the optimizer.",
+    "Continuous final weights and weekly region-presence variables are inferred formulation choices. Their bounds and linking rows enforce the stated rules on binary starts."
+  ],
+  "notes": "An unused contract purchase remains representable and incurs its fee. A single-region student can use a zero relocation flag, and the encoder selects zero in that case. Neither auxiliary freedom changes the cost or excludes a required schedule.",
+  "source_alignment": "The implementation matches R.1–R.4 and the fee objective in the supplied Section 3 excerpts, and R.6–R.8 in Section 4. Direct capacity limits at variable-cost hospitals implement the supplied problem definition. The 52-week horizon and study factors correspond to Section 5.1 and Appendix A. The generated hospital records are synthetic.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Witness feasibility, MPS roundtrip, instance size and time to obtain a SCIP incumbent were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Cire et al.’s rotation assignment and scheduling problem minimizes placement and annual contract fees while assigning every student each rotation exactly once within eligibility, horizon, nonoverlap, offering, capacity, contract, and AUC scheduling limits.",
+    "checks": [
+      {
+        "requirement": "Generate the performance-study rotation lengths, hospital shares, and idle limits.",
+        "executable_code": "L0082–L0089 decode all 54 combinations of rotation count, singleton-region share, fixed-cost share, and idle limit. Each seeded call draws one duration per rotation from {3, 5, 7} for a 52-week instance. Five seeds at a fixed profile supply the five sampled instances per combination. L0092–L0113 sample the rounded fixed-hospital count and assign the rounded singleton count to separate regions. The remaining hospitals form groups of two or three. At the supported hospital counts, at least two hospitals remain after the singleton allocation.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate the student, offering, slot, calendar, and fee data used by the schedule.",
+        "executable_code": "L0130–L0139 generate eligibility weeks from 1 through 13 and allocate at most four planted starts per hospital, rotation, and week by sampling distinct intake seats. L0143–L0150 construct offering subsets. L0066–L0074 and L0182–L0200 emit one record per positive-capacity date for each offered pair, with one to four seats. L0170–L0179 map each fixed hospital’s weeks to fiscal years and record its last year. L0184–L0187 and L0201–L0205 generate placement and annual fees. The intake patterns, fiscal offsets, and fee formulas are synthetic instance data.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Allow every eligible, offered start that finishes within the horizon, and select each rotation exactly once in any order.",
+        "executable_code": "L0047–L0057 and L0233–L0243 create a binary for every student and positive-capacity offered slot satisfying earliest <= t <= T - length + 1. The upper endpoint allows the final occupied week to equal T. L0246–L0251 sum all hospital and date choices to one for each student and rotation. An empty set of choices makes the model infeasible because final[j] is nonnegative. The loops impose no rotation order.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Prevent overlap and bound idle weeks between consecutive rotations.",
+        "executable_code": "L0252–L0263 count a start in every occupied week from t through t + length - 1 and cap each student’s weekly count at one. The successor row is vacuous for an unselected start. For a selected start, it requires either a start of another rotation in the inclusive window [t + length, min(T, t + length + max_idle_weeks)] or a final-rotation allowance. The chronologically last selected start has no successor, so it forces its final[j] to one. L0244–L0245 then force every other final value to zero. Every nonfinal start therefore has a successor in the window, which also places its immediate successor within the idle limit.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Respect weekly start capacities and activate the fixed hospital-year covering each start.",
+        "executable_code": "L0060–L0063 and L0230 create one binary per purchasable hospital-year. L0237–L0239 and L0301–L0305 count all students choosing the same slot. At a variable-cost hospital the bound is its seat count. At a fixed-cost hospital, activation zero forces zero starts, and activation one permits up to the seat count. Every slot mapped to that hospital-year uses the same binary. With zero starts an unused activation can be removed to save its positive fee.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Limit each student to one region change and forbid returning to a region after leaving it.",
+        "executable_code": "L0269–L0287 force presence in a selected start’s region to one and all other regional presences that week to zero. Without a start, the presence values may bridge the interval between starts. From initial presence zero, a change from zero to one forces entry d to one. For zero to zero, one to zero, or one to one, d may be zero. With fractional intermediate presences, the sum of d from any forced zero to a later forced one is still at least one. Thus A–B–A requires two entries into A and violates L0283. Each distinct visited region requires an entry, and L0287 permits at most one entry when move is zero or two when move is one. Conversely, every permitted sequence can hold presence constant within each visited region’s block and register one entry per block.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Keep at least 75 percent of the cohort in one region.",
+        "executable_code": "L0212, L0287, and L0298–L0300 allow at most I - ceil(75I/100) move flags. A two-region schedule forces its flag to one. A single-region schedule can use zero. Giving such a student an optional one only consumes the allowance, so the projected schedules satisfy exactly the cohort threshold.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "At a fixed-cost hospital, each student takes either every offered rotation or none.",
+        "executable_code": "L0288–L0296 equate each offered rotation’s student-specific start count at the hospital to the first offered rotation’s count. Exactly-once completion makes these counts binary. An anchor count of one forces every other count to one, and zero forces all to zero. An unavailable side counts as zero. If both sides are empty, the omitted equality is already satisfied.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the annual fee once per active hospital-year and the placement fee once per selected student start.",
+        "executable_code": "L0230–L0231 include annual[k] once for each selected (k,u). L0301–L0307 add fees[j,k] times the number of students starting in each slot, including slots at fixed hospitals, and minimize the sum. Completion rules exclude an all-zero assignment. The generated prices depend on hospital and rotation, and the annual total depends on the purchased years. L0311–L0320 return the selected starts in chronological order for each student and the selected contract years.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

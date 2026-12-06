@@ -1,0 +1,77 @@
+{
+  "semantic_checks": [
+    "L0042 creates exactly 2n+m binary decisions with bounds 0 and 1. Literal indices run from 0 through 2n−1, and L0046 assigns clause k to index 2n+k, ending at 2n+m−1. Every binary vector is a QUBO candidate.",
+    "For a clause with t selected literals and auxiliary bit a, L0047–L0049 give −t + t(t−1)/2 + (2−t)a. For t = 0, 1, 2, 3, the minimizing auxiliary choices are respectively 0, 0, either bit, and 1. The corresponding energies are 0, −1, −1, and −1.",
+    "Each clause contributes at least −1. Selecting both signs of even one variable therefore gives total energy at least (m+1)−m = 1, while the all-zero vector has energy 0. Every optimum has at most one selected sign per variable.",
+    "At an optimum, completing a zero-zero pair with either truth value preserves every clause already satisfied by a selected literal. Conversely, every full assignment can realize energy equal to minus its satisfied-clause count by choosing minimizing auxiliary bits. Thus every optimal partial assignment completes to a MAX-3-SAT optimum, and the minimum energy equals minus the maximum count.",
+    "The formula is static. There is no initial or terminal state, flow balance, capacity, or hard linking condition to enforce."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use two literal bits per variable and one auxiliary bit per clause, with no hard constraints on the bits.",
+      "executable_code": "L0042: x = [model.addVar(name=f'x_{i}', vtype='B', lb=0, ub=1) for i in range(2 * n + m)]\nL0046: a = x[2 * n + k]",
+      "reason": "The index ranges cover both blocks exactly. L0043–L0051 assemble and install the objective without adding a hard row. The recipe's epigraph carries the objective as specified."
+    },
+    {
+      "requirement": "Charge m+1 once for each selected complementary pair.",
+      "executable_code": "L0043: terms = [(m + 1) * x[2 * j] * x[2 * j + 1] for j in range(n)]",
+      "reason": "The loop covers each Boolean variable once. L0028 samples distinct underlying variables within a clause, so clause co-occurrence terms never add to a complementary pair."
+    },
+    {
+      "requirement": "Minimize the stated upper-triangular energy, counting each occurrence and unordered pair once.",
+      "executable_code": "L0044: for k, clause in enumerate(data['clauses']):\nL0045:     u, v, w = [x[i] for i in clause]\nL0046:     a = x[2 * n + k]\nL0047:     terms.append(-u - v - w + 2 * a)\nL0048:     terms.append(u * v + u * w + v * w)\nL0049:     terms.append(-u * a - v * a - w * a)\nL0050: set_nonlinear_objective(model, quicksum(terms), 'minimize')",
+      "reason": "Each clause adds −1 per literal, +2 for its auxiliary, +1 for each of its three distinct unordered literal pairs, and −1 for each literal–auxiliary pair. Repeated clauses contribute separately and have distinct auxiliaries. The sum has zero constant."
+    },
+    {
+      "requirement": "Preserve both solution fields for every binary candidate, including auxiliary ties.",
+      "executable_code": "L0055: split = 2 * data['num_variables']\nL0056: bits = [round(values[f'x_{i}']) for i in range(split + data['num_clauses'])]\nL0057: return {'literal_selected': bits[:split], 'clause_auxiliary': bits[split:]}\nL0061: bits = solution['literal_selected'] + solution['clause_auxiliary']\nL0062: return {f'x_{i}': bit for i, bit in enumerate(bits)}",
+      "reason": "Splitting at 2n and concatenating in the same order are inverse operations on binary candidates. Both possible auxiliary values survive a tie at t=2."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task specifies uniform selection of three distinct variables per clause and independent fair negations. The synthetic recipe draws clauses independently and retains repetitions. L0023–L0029 implement these choices with a local seeded generator.",
+    "The default of 50 variables and supported range of 3 through 400 are specification choices. No inferred coefficient or constraint is needed."
+  ],
+  "notes": "The all-zero vector is a legal QUBO candidate. The requirement to give every Boolean variable a truth value applies when decoding an optimum, so adding an exactly-one row would exclude required candidates.",
+  "source_alignment": "The coefficients and bit order match Section 4.1, Algorithm 1 on supplied PDF pages 7–8. The minimization and single count per unordered pair match Definition 3 on page 3. L0025 computes the exact ceiling of 4.2n required by the problem definition and stated in Section 5 on page 11.",
+  "harness_checked_notes": [
+    "L0034 gives zero for every named QUBO bit. These values satisfy the binary bounds and yield energy zero.",
+    "This review used the supplied executable lines and source excerpts. Solver runtime, QPS roundtrip, and harness execution were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Nüßlein 2n+m QUBO solves MAX-3-SAT by minimizing an unconstrained quadratic objective over two literal bits per Boolean variable and one auxiliary bit per three-literal clause, with minimum energy equal to the negative of the maximum number of satisfied clauses.",
+    "checks": [
+      {
+        "requirement": "Generate exactly ceil(4.2n) synthetic clauses, each with three uniformly sampled distinct variables and independent fair signs.",
+        "executable_code": "L0023–L0033 compute m = (21*n + 4) // 5, which equals ceil(21n/5), and append one clause in each of m iterations. rng.sample(range(n), 3) samples three distinct indices uniformly without replacement. A separate rng.getrandbits(1) for each index j produces ID 2j or 2j+1 with equal probability. Repeated clauses across iterations retain their multiplicity.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Admit every binary vector of length 2n+m and preserve literal and clause order in the solution fields.",
+        "executable_code": "L0042 creates one binary variable for every index from 0 through 2n+m−1. L0045–L0046 use literal IDs directly and assign clause k the bit at index 2n+k. L0043–L0051 place all interactions in the minimized objective. Under the stated QP contract, the objective epigraph admits every binary vector. L0054–L0062 split the vector at 2n and concatenate the fields in the same order.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply the Algorithm 1 coefficients to every literal, complementary pair, co-occurring literal pair and clause incidence, counting each pair once.",
+        "executable_code": "L0043 adds (m+1)x[2j]x[2j+1] once for every j. For every generated clause, L0044–L0049 subtract each of its three literal bits once, add twice its auxiliary bit, add each of its three unordered literal products once, and subtract each literal–auxiliary product once. Summing at L0050 gives literal coefficients −R(i), noncomplementary pair coefficients R(i,j), clause coefficients 2 and incidence coefficients −1. Distinct variables within each clause ensure that L0048 never adds to a complementary pair. All other coefficients are zero. Each product is direct: its value is 1 for inputs 11 and 0 for 10, 01 and 00.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "The minimizing auxiliary bit must give energy −1 to a clause with any selected literal and 0 to a clause with none.",
+        "executable_code": "For t selected literals, L0047–L0049 contribute −t + t(t−1)/2 + (2−t)a. The energy pairs for a=0 and a=1 are (0,2) for 000, (−1,0) for 100, 010 or 001, (−1,−1) for 110, 101 or 011, and (0,−1) for 111. Thus the minimizing auxiliary is 0 for t=0 or 1, either bit for t=2, and 1 for t=3.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "An optimal vector must decode to a complete MAX-3-SAT assignment, and its energy must equal minus the number of clauses that assignment satisfies.",
+        "executable_code": "After minimizing the auxiliaries, L0043–L0050 give (m+1) times the number of doubly selected complementary pairs minus the number of clauses containing a selected literal. A doubly selected pair therefore gives total energy at least (m+1)−m=1, while the all-zero vector has energy 0. Every optimum is consequently consistent. Either truth value can complete a 00 pair while preserving every already covered clause. At an optimum such a completion cannot cover an additional clause, since that would lower the energy. Conversely, every complete assignment attains minus its satisfied-clause count with minimizing auxiliaries. The objective varies on every generated instance: selecting one occurring literal with all other bits zero lowers energy from 0 to −R(i).",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

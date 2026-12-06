@@ -1,0 +1,85 @@
+{
+  "semantic_checks": [
+    "The model has one continuous state and one continuous control at each node. L0136–L0142 cover both endpoints of each spatial axis. L0156–L0166 map the two full nodal arrays to variable names and back with the same index order.",
+    "The interior state is free in sign. Once the boundary state and control are fixed, the positive definite interior Dirichlet stiffness block determines the interior state uniquely. The finite control bounds therefore bound the feasible state set as well.",
+    "The objective minimizes the full consistent-mass tracking and control costs. Its Hessian blocks are M and 2βM, both positive definite. The tracking constant is retained.",
+    "The problem is stationary. It has no initial or final time conditions, discrete decisions, indicators, or big-M constraints."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Enforce (Ku−Mf)[i,j] = 0 at every interior node, including contributions from boundary neighbors.",
+      "executable_code": "L0031–L0035 define `scale = 1.0 / (36 * n * n)`, `stiffness = (8 if di == 0 and dj == 0 else -1) / 3`, and `mass = scale * (4 if di == 0 else 1) * (4 if dj == 0 else 1)` over both offsets in `range(-1, 2)`. L0146–L0150 sum `k * u[i + di][j + dj] - m * f[i + di][j + dj]` for every stencil entry and impose `model.addCons(residual == 0, name=f'poisson_{i}_{j}')` for both indices in `range(1, n)`.",
+      "reason": "Assembly of the four incident cells gives stiffness 8/3 at the center and −1/3 at each of the eight neighbors. The corresponding mass weights are 16 at the center, 4 at axial neighbors, and 1 at diagonal neighbors, all multiplied by h²/36. The row loops select exactly the interior test nodes, and the offset loops reach edges and corners."
+    },
+    {
+      "requirement": "Fix the state to the nodal target on all four edges, including all four corners.",
+      "executable_code": "L0026 returns `i == 0 or j == 0 or i == n or j == n`. L0140–L0141 use `fixed = target[i][j] if _boundary(i, j, n) else None` and `state_row.append(model.addVar(name=f'u_{i}_{j}', vtype='C', lb=fixed, ub=fixed))`.",
+      "reason": "Equal lower and upper bounds prescribe the target at each of the 4N distinct boundary nodes. Interior nodes receive no explicit state bounds."
+    },
+    {
+      "requirement": "Fix boundary control to zero and enforce the inclusive spatial bounds on every interior control.",
+      "executable_code": "L0084–L0087 initialize both arrays to zero and visit only interior indices for updates. L0089–L0090 set `lower[i][j] = 0.1 * (2 - x) * math.exp(-x * x - y * y)` and `upper[i][j] = 0.6 if j <= n // 2 else 0.9`. L0142 applies `lb=lower[i][j], ub=upper[i][j]` to each continuous control.",
+      "reason": "Both bounds remain zero on every edge and corner. Since y = j/N, the centerline receives the required upper bound of 0.6, and interior nodes above it receive 0.9."
+    },
+    {
+      "requirement": "Minimize ½(u−v)ᵀM(u−v) + βfᵀMf over the full mesh.",
+      "executable_code": "L0098–L0102 form the one-dimensional mass weights. L0111–L0112 compute `load = scale * _axis_mass(_axis_mass(target).T).T` and `yield 0.5 * float(np.sum(target * load))`. L0117 contributes `-float(load[i, j]) * u[i][j]`. L0119–L0125 enumerate nodal pairs and yield `c * u[i][j] * u[a][b]` and `(2 * beta * c) * f[i][j] * f[a][b]`. L0152 calls `set_nonlinear_objective(model, objective, 'minimize')`.",
+      "reason": "The tensor-product mass matrix gives load Mv, including boundary entries. The pair loop visits each diagonal once with half weight and each neighboring unordered pair once with its full mass entry. These coefficients recover both quadratic forms, the linear tracking term, and the constant."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification uses cell_budget to select the finest permitted dyadic mesh. The default selects N=128, and a budget of 65536 selects the SIF's active N=256 mesh.",
+    "The generated coordinates, connectivity, target, regularization, and control bounds are deterministic for each mesh. No synthetic field values or additional physical assumptions are used."
+  ],
+  "notes": "On the smallest permitted mesh, N=2, the sole Poisson row includes all four edge midpoints and all four corners around the center. This also checks the case where every neighbor is on the boundary. Direct stencil assembly is equivalent to summing the stored elements because L0079–L0081 fix the uniform geometry and connectivity for every generated instance.",
+  "source_alignment": "The supplied RDW2D52F.SIF excerpt supports the Gaussian target, β=0.005, boundary values, split control limits, element matrices, and objective scaling. In particular, its control element represents half a mass quadratic and receives the weight 2βh²/36, yielding the required βfᵀMf.",
+  "harness_checked_notes": [
+    "L0052–L0070 supply a full witness using the lower-bound control and a sine-transform solve for the interior state. Numerical witness validation, QPS roundtrip, and solver runtime were not executed in this semantic review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "RDW2D52F minimizes the bilinear finite-element L2 state-tracking error and control cost on the unit square, subject to the discrete Poisson equation at every interior node, prescribed boundary state, zero boundary control, and spatially varying interior control bounds.",
+    "checks": [
+      {
+        "requirement": "Generate the deterministic power-of-two mesh and its complete element connectivity.",
+        "executable_code": "L0074–L0081 start N at 2 and double it while the next mesh fits the cell budget. They generate all (N+1)² nodes at (i/N,j/N) and all N² cells with corners (i,j), (i,j+1), (i+1,j), (i+1,j+1). L0073–L0093 use no seed-dependent input. The default budget at L0007 gives N=128.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate the Gaussian target and benchmark regularization coefficient.",
+        "executable_code": "L0082–L0083 evaluate exp(−64((x−0.5)²+(y−0.5)²)) at every generated coordinate, including the boundary. L0091–L0093 return that target and beta=0.005.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent both nodal fields and enforce the state boundary condition.",
+        "executable_code": "L0136–L0144 create one continuous state and one continuous control for every index pair from 0 through N. L0025–L0026 and L0140–L0141 set both state bounds to the nodal target on all four edges, including corners, and leave interior states free. L0156–L0166 map both fields to and from the same nodal indices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Fix boundary control to zero and apply both prescribed bounds at every interior node.",
+        "executable_code": "L0084–L0090 initialize both bound arrays to zero and overwrite exactly the indices 1≤i,j<N. The lower value is 0.1(2−x)exp(−x²−y²). The upper value is 0.6 for j≤N/2, including y=0.5, and 0.9 above that row. L0142 applies both values directly as inclusive variable bounds.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the assembled bilinear-element equation (Ku−Mf)[i,j]=0 at every interior node, retaining boundary contributions.",
+        "executable_code": "L0031–L0036 visit all nine offsets. The stiffness weights are 8/3 at the center and −1/3 at each of the eight neighbors. The mass weights are 16, 4, and 1 at the center, axial neighbors, and diagonal neighbors, respectively, all divided by 36N². These are the rows assembled from the four incident square elements. L0145–L0150 sum stiffness times state minus mass times control at all nine indices and impose equality to zero for every 1≤i,j<N. Offsets at the first and last interior rows and columns reach the boundary. This gives exactly (N−1)² Poisson equations.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize exactly 0.5(u−v)ᵀM(u−v) + beta fᵀMf over the full mesh.",
+        "executable_code": "L0096–L0103 apply the one-dimensional mass weights 2 at endpoint diagonals, 4 at interior diagonals, and 1 at adjacent indices. L0109–L0117 apply them along both axes with scale 1/(36N²), obtaining load=Mv and contributing 0.5vᵀMv−uᵀMv. L0113–L0125 visit each diagonal and each unordered adjacent or diagonally adjacent node pair once, including boundary pairs. The half-weight on the diagonal and full weight on each distinct pair give 0.5uᵀMu. Multiplying those coefficients by 2 beta gives beta fᵀMf. L0151–L0152 minimize the sum.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve the control choices and a nonconstant objective without an inexact product formulation.",
+        "executable_code": "L0124–L0125 use continuous quadratic products directly. There are no binary inputs or logical products to linearize. At every generated interior node, L0089–L0090 give a lower bound below 0.2 and an upper bound of at least 0.6. Any control in that box has a unique Poisson state because the interior Dirichlet stiffness matrix is positive definite. Along any nonzero feasible control variation, beta fᵀMf has positive curvature and the tracking term has nonnegative curvature. The objective therefore varies on the feasible set.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

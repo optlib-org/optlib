@@ -1,0 +1,153 @@
+{
+  "problem": {
+    "title": "Ising spin-glass ground state (one-dimensional chain with power-law interactions)",
+    "description": "Find spins (binary x, one per site) maximizing a cut / minimizing the Ising energy sum J_ij s_i s_j; written as an unconstrained binary QP. QPLIB_5721 (ising2.5-300_5555): 300 spins on a ring, about 77% of pairs coupled. The benchmark instance QPLIB_5721 of Hans Mittelmann's Binary Non-Convex QPLIB benchmark is an instance of this problem; its data: Biq Mac 'ising' classes (from F. Liers): one-dimensional Ising chain instances ising2.5-n_seed and ising3.0-n_seed, n in {100,...,300}; nodes evenly spaced on a cycle, w_ij proportional to eps_ij / r_ij^sigma with eps_ij standard Gaussian (mean 0, variance 1), r_ij the Euclidean distance between nodes, sigma = 2.5 or 3.0 (weights scaled to integers). The sibling class is 2D/3D toroidal grids with standard Gaussian weights.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. The benchmark instance QPLIB_5721 has 300 variables, 300 of them binary and 0 linear constraints. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://optimization-online.org/wp-content/uploads/2007/05/1659.pdf",
+      "https://biqmac.aau.at/biqmaclib.html",
+      "https://www.minlplib.org/ising2_5-300_5555.html",
+      "https://qplib.zib.de/QPLIB_5721.html"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Signed weighted Max-Cut on a one-dimensional Ising ring",
+    "title": "Ground state of an Ising ring with power-law interactions",
+    "formulation_summary": "Choose one binary spin per site. Each unordered pair contributes its signed coupling weight exactly when its spins differ. QPLIB_5721 has 300 binary variables, 34,576 coupled pairs, zero square terms and zero constraints. The generator reproduces the ring geometry and fits the expected coupling density at that size. Its disorder realization is synthetic.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i"
+        ],
+        "type": "binary",
+        "description": "For site i in sites, x_i = 0 represents spin −1 and x_i = 1 represents spin +1. The sole solution field x is a binary vector in cyclic order. Its entry at zero-based position i−1 corresponds to model variable x_i in both conversion directions."
+      }
+    ],
+    "objective": {
+      "sense": "maximize",
+      "expression": "C(x) = Σ_[i,j,w]∈couplings w(x_i + x_j − 2x_i x_j). With s_i = 2x_i − 1, the Ising energy is E(s) = Σ_[i,j,w]∈couplings w s_i s_j = Σ_[i,j,w]∈couplings w − 2C(x)."
+    },
+    "constraints": [],
+    "data_schema": {
+      "num_sites": "Integer count n of physical spin sites.",
+      "sites": "List of integer site identifiers 1 through n in cyclic order. The identifier and n determine the site's position on the ring.",
+      "couplings": "List of [i, j, w] records in lexicographic endpoint order, with 1 ≤ i < j ≤ n. Each nonzero interaction occurs once. The signed integer w is in scaled coupling units. An omitted pair has weight zero.",
+      "sigma": "Dimensionless decay exponent for this realization.",
+      "coupling_scale": "Common positive conversion factor from unrounded physical coupling strength to scaled coupling units, using the nearest-neighbor chord as the length unit.",
+      "disorder": "Dimensionless standard Gaussian pair amplitudes in upper-triangular row order. For i < j, entry disorder[i−1][j−i−1] is the amplitude for sites i and j, including pairs whose final coupling rounds to zero.",
+      "feasibility_witness": "Flat mapping from every model variable name x_i, with i replaced by its site identifier, to zero. This assigns every site spin −1 and gives cut weight zero."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_sites",
+        "type": "integer",
+        "default": 300,
+        "minimum": 12,
+        "maximum": 2400,
+        "role": "size",
+        "description": "Number of physical sites on the ring. The default matches QPLIB_5721."
+      },
+      {
+        "name": "steeper_decay",
+        "type": "boolean",
+        "default": false,
+        "minimum": false,
+        "maximum": true,
+        "role": "data",
+        "description": "False selects the named benchmark exponent 2.5. True selects the sibling one-dimensional chain exponent 3.0."
+      }
+    ],
+    "data_recipe": [
+      "1. Take n from num_sites. [parameter: num_sites]",
+      "2. Create sites 1 through n in cyclic order. [source: \"Nodes are numbered from 1 up to n.\" https://biqmac.aau.at/biqmaclib.html]",
+      "3. Set sigma to 2.5 when steeper_decay is false and 3.0 when it is true. [parameter: steeper_decay]",
+      "4. Place site i at angle 2π(i−1)/n on the specified evenly spaced ring. Choose the radius so that a nearest-neighbor chord has length one. The Euclidean chord for any pair is then r_n(i,j) = sin(π(j−i)/n)/sin(π/n). [assumed: the task specifies Euclidean ring distances and leaves the length unit open]",
+      "5. Fit one common scale A using the 300-site, exponent-2.5 reference. Choose the unique A > 0 satisfying Σ_{1≤i<j≤300} erfc(r_300(i,j)^2.5/(2√2 A)) = 34576. Each summand is the probability that the scaled Gaussian coupling survives nearest-integer rounding. The sum can be evaluated by grouping equal cyclic separations. Use the same fitted scale at other sizes and at exponent 3.0. [fitted: 34,576 nonzero unordered pairs out of 44,850 in QPLIB_5721, with signed integer couplings as specified in the task]",
+      "6. Visit every unordered pair i < j in lexicographic order. Draw and store one independent standard Gaussian amplitude ε_ij using the supplied seed. Compute the physical interaction J_ij = ε_ij/r_n(i,j)^sigma. [assumed: the task specifies standard Gaussian disorder and the power law, and independent pair draws specify their joint distribution]",
+      "7. Convert each physical interaction to w_ij by rounding A J_ij to the nearest integer, with exact halves rounded away from zero. Omit zero weights. [assumed: integer scaling is specified, and nearest-integer rounding gives a symmetric quantization rule consistent with the fitted zero share]",
+      "8. Store each surviving interaction as its two site identifiers followed by its signed weight. [source: \"for each edge, h_i and t_i are the end-nodes and c_{h_i,t_i} the weight.\" https://biqmac.aau.at/biqmaclib.html]",
+      "9. Record the all-zero binary assignment as the feasibility witness. [source: \"Any bipartition (S, T) of the node set V , where S or T are allowed to be empty, deﬁnes a cut of G\" https://optimization-online.org/wp-content/uploads/2007/05/1659.pdf]"
+    ],
+    "boundary_conditions": {
+      "spatial": "The ring is periodic. Sites n and 1 are distinct nearest neighbors and their spins can differ. Every unordered pair is eligible for an interaction.",
+      "initial_and_final": "The ground-state problem is static. There are no initial or terminal spin conditions.",
+      "conservation": "Magnetization and cut-side sizes are unrestricted. Either side may be empty.",
+      "indicators": "The derived expression x_i + x_j − 2x_i x_j equals one for opposite spins and zero for equal spins. It introduces no decision variable."
+    },
+    "assumptions": {
+      "source_supported": [
+        "Biq Mac Table 9 identifies the one-dimensional chain benchmark. Its published maximum cut weight is 8,579,363.",
+        "QPLIB reports an indefinite maximization objective with 34,576 quadratic terms, all off diagonal, and no constraints. The Max-Cut definition permits empty sides."
+      ],
+      "user_specified": [
+        "Use evenly spaced sites on a ring, Euclidean pair distances, standard Gaussian disorder, power-law decay and signed integer weights. Use exponent 2.5 for ising2.5-300_5555.",
+        "Synthetic instances are permitted. A solution contains exactly the cyclically ordered binary vector x."
+      ],
+      "synthetic_data": [
+        "The seed determines a new realization of pair disorder. The fitted density is an expectation at the reference profile, so the realized edge count may vary."
+      ],
+      "inferred_model": [
+        "Pair disorder is independent. Lengths use the nearest-neighbor chord as the unit. A single fitted scale and symmetric rounding determine which interactions survive.",
+        "For the specified objective, any surviving interaction w gives a two-site principal Hessian block with diagonal zero and off-diagonal entries −2w. Its eigenvalues are ±2|w|, so the continuous quadratic objective is indefinite."
+      ]
+    },
+    "evidence_links": [
+      "https://biqmac.aau.at/biqmaclib.pdf",
+      "https://biqmac.aau.at/biqmaclib.html",
+      "https://optimization-online.org/wp-content/uploads/2007/05/1659.pdf",
+      "https://www.minlplib.org/ising2_5-300_5555.html",
+      "https://qplib.zib.de/QPLIB_5721.html"
+    ],
+    "limitations": [
+      "The retrieved excerpts identify the benchmark and its objective statistics but do not establish the original pair-by-pair disorder, random-number stream or integer conversion rule. The published optimum applies to the archived instance.",
+      "The default matches the benchmark size. Solve time for a synthetic default instance has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_sites",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of physical sites on the ring. The default matches QPLIB_5721.",
+      "default": 300,
+      "minimum": 12,
+      "maximum": 2400,
+      "adjustable": true
+    },
+    {
+      "name": "steeper_decay",
+      "type": "boolean",
+      "role": "data",
+      "description": "False selects the named benchmark exponent 2.5. True selects the sibling one-dimensional chain exponent 3.0.",
+      "default": false,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "cdd7531c24512c85d7dcf617afdcf4752bdef48a4a79d12c7982cf2cef86ea46",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/qubo/ising-spin-glass/cdd7531c2451/config.json --generator library/qubo/ising-spin-glass/cdd7531c2451/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

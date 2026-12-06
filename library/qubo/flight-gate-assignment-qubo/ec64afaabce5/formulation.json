@@ -1,0 +1,100 @@
+{
+  "generator_sha256": "ec64afaabce59981cbdd7563940a6892b849cc71dc94e183b6b7546108c25dae",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T09:23:16+00:00",
+  "title": "Flight gate assignment to minimize passenger walking time",
+  "summary": "The binary variable $x_{i,a}$ indicates whether flight $i$ uses gate $a$ from arrival through departure. The objective minimizes total passenger walking time from check-in to gates, from gates to baggage claim, and between connecting flights. Quadratic penalties enforce exactly one gate per flight and prevent flights in a conflicting pair $(i,j) \\in P$ from sharing a gate during the earlier flight\u2019s stay or its clearance buffer.",
+  "formulation_summary": "The model is an unconstrained binary quadratic minimization problem with one indicator for each flight and gate. Check-in and baggage-claim walking costs are linear in the indicators, while each directed transfer group contributes a cost determined by both flights' gates. A squared penalty enforces one gate per flight, and a pairwise penalty charges for each shared gate when a later flight arrives before the earlier flight's departure plus its clearance buffer.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i in F, a in G} A[i,a] * x[i,a] + sum_{i,j in F, a,b in G} n[i,j] * W[a,b] * x[i,a] * x[j,b] + lambda_one * sum_{i in F} (sum_{a in G} x[i,a] - 1)^2 + lambda_not * sum_{(i,j) in P, a in G} x[i,a] * x[j,a]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "a"
+      ],
+      "type": "binary",
+      "description": "Equals one if flight i uses gate a for its entire visit, and zero otherwise."
+    }
+  ],
+  "constraints": [],
+  "data_recipe": "1. 1. Generate a synthetic day using the supplied random seed. Set N to num_flights, an integer from 2 to 288 with default 36. Create B = min(6, 2 * floor(N/2)) arrival banks, indexed from zero. Each has floor(N/B) flights, with one extra in each of the first N mod B banks. Set M = max(2, ceil(N/B)) + spare_gates, where spare_gates is an integer from 0 to 10 with default 1. The flight index set F runs from 0 to N - 1, with identifiers F0, F1 and so on. The gate index set G runs from 0 to M - 1, with identifiers G0, G1 and so on. The defaults give 36 flights, six banks, seven gates and 252 binary variables. 2. 2. For bank k, draw one distinct integer offset per flight from 0 through 54. At each draw, weight each remaining offset t by 1 + min(t, 54 - t). Sort the offsets and assign them to the bank's flights in index order. Set arrival_times[i] to 60 + 215 * k + offset in minutes from the start of the day. Independently draw each ground time uniformly from the integers 30 through 120 and add it to the arrival time to obtain departure_times[i]. 3. 3. Place check-in at metre 0 and baggage claim at metre 120 along a hall. Attach two 450-metre piers at metres 20 and 100. Assign even-indexed gates to the first pier and odd-indexed gates to the second. On a pier with m gates, divide its length into bays of length L = 450/m. For the gate in bay h, numbered from zero outwards, draw depth d[a] uniformly from (h + 0.25) * L through (h + 0.75) * L. Let p[a] be that pier's attachment position in the hall. 4. 4. Draw three independent pedestrian speeds uniformly from the integers 60 through 84 metres per minute. Reuse these speeds on every route. For a distance D, set the walking time to ceil(1 + mean_{s among the three speeds}(D/s)) minutes. Use distance p[a] + d[a] for check_in_to_gate_times[a] and d[a] + 120 - p[a] for gate_to_baggage_times[a]. For W[a,b] = gate_to_gate_times[a][b], use the absolute difference in depths on the same pier, or d[a] + |p[a] - p[b]| + d[b] on different piers. A same-gate transfer takes one minute. Draw three independent clearance durations uniformly from the integers 10 through 20 minutes and use their maximum as the airport-wide buffer_time. 5. 5. Draw independent inbound and outbound loads for each flight uniformly from the integers 90 through 200 passengers. To select directed transfer links, pair consecutive banks starting with banks zero and one. Independently shuffle the two flight lists in each pair and match corresponding positions from the earlier bank to the later bank. Cycle through the shorter list until every flight in the longer list has a match. Retain all these initial links. 6. 6. Use round(80 * N / 89) as the target number of directed links, reflecting the specified reference day's 80 links among 89 flights. If more links are needed, consider every unused ordered pair of distinct flights with wait = departure_times[j] - arrival_times[i] between 30 and 390 minutes inclusive. Draw an independent exponential value of rate 1/wait for each candidate and consider candidates in ascending order of that value. Accept a link if its origin has fewer than three destinations and its destination has fewer than three origins. Stop at the target or when candidates run out. 7. 7. For each selected link from i to j, independently draw n[i,j] = transfer_passengers[i][j] uniformly from the integers 1 through 30. Set all other entries to zero. Define outgoing transfer totals S[i] = sum_{j in F} n[i,j] and incoming transfer totals C[j] = sum_{i in F} n[i,j]. Subtract S[i] from flight i's inbound load to obtain arriving_passengers[i], and subtract C[i] from its outbound load to obtain departing_passengers[i]. 8. 8. Compute A[i,a] = arriving_passengers[i] * gate_to_baggage_times[a] + departing_passengers[i] * check_in_to_gate_times[a] in passenger-minutes. Each directed transfer contributes n[i,j] * W[a,b] passenger-minutes when its flights use gates a and b. Form P from all ordered flight pairs satisfying arrival_times[i] < arrival_times[j] < departure_times[i] + buffer_time. An arrival exactly at the clearance boundary incurs no conflict penalty. 9. 9. For each flight compute U[i] = max_{a in G}(A[i,a] + S[i] * max_{b in G} W[a,b]) and L[i] = min_{a in G}(A[i,a] + S[i] * min_{b in G} W[a,b]). The generator's inferred positive margin is epsilon = 1 + (max_{j in F} C[j]) * (max_{a,b in G} W[a,b]). Set lambda_one = max_{i in F} U[i] + epsilon and lambda_not = max_{i in F}(U[i] - L[i]) + epsilon. The assignment square retains its constant, so each unassigned flight incurs lambda_one even when all its indicators are zero.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in F}\\sum_{a \\in G} \\left(r_{i}b_{a} + d_{i}c_{a}\\right)x_{i,a} + \\sum_{i \\in F}\\sum_{j \\in F}\\sum_{a \\in G}\\sum_{b \\in G} n_{i,j}w_{a,b}x_{i,a}x_{j,b} + \\left(\\max_{k \\in F} u_{k} + \\epsilon\\right)\\sum_{i \\in F} \\left(\\sum_{a \\in G} x_{i,a} - 1\\right)^{2} + \\left(\\max_{k \\in F}\\left(u_{k} - \\ell_{k}\\right) + \\epsilon\\right)\\sum_{(i,j) \\in P}\\sum_{a \\in G} x_{i,a}x_{j,a}",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,a}",
+        "domain": "x_{i,a} \\in \\{0,1\\}",
+        "forall": "i \\in F,\\ a \\in G"
+      }
+    },
+    "constraints": {},
+    "symbols": [
+      {
+        "symbol": "F",
+        "meaning": "Set of flights",
+        "field": "flights"
+      },
+      {
+        "symbol": "G",
+        "meaning": "Set of gates",
+        "field": "gates"
+      },
+      {
+        "symbol": "r_{i}",
+        "meaning": "Passengers proceeding from flight i to baggage claim",
+        "field": "arriving_passengers"
+      },
+      {
+        "symbol": "b_{a}",
+        "meaning": "Walking time from gate a to baggage claim",
+        "field": "gate_to_baggage_times"
+      },
+      {
+        "symbol": "d_{i}",
+        "meaning": "Passengers proceeding from check-in to flight i",
+        "field": "departing_passengers"
+      },
+      {
+        "symbol": "c_{a}",
+        "meaning": "Walking time from check-in to gate a",
+        "field": "check_in_to_gate_times"
+      },
+      {
+        "symbol": "n_{i,j}",
+        "meaning": "Passengers transferring from flight i to flight j",
+        "field": "transfer_passengers"
+      },
+      {
+        "symbol": "w_{a,b}",
+        "meaning": "Walking time from gate a to gate b",
+        "field": "gate_to_gate_times"
+      },
+      {
+        "symbol": "u_{k}",
+        "meaning": "Maximum over gates of flight k\u2019s check-in, baggage, and outgoing transfer passenger-minutes, using each gate\u2019s longest transfer time for all outgoing transfers",
+        "field": ""
+      },
+      {
+        "symbol": "\\epsilon",
+        "meaning": "Inferred penalty margin of one plus the largest incoming transfer passenger total across flights times the longest gate-to-gate walking time",
+        "field": ""
+      },
+      {
+        "symbol": "\\ell_{k}",
+        "meaning": "Minimum over gates of flight k\u2019s check-in, baggage, and outgoing transfer passenger-minutes, using each gate\u2019s shortest transfer time for all outgoing transfers",
+        "field": ""
+      },
+      {
+        "symbol": "P",
+        "meaning": "Ordered flight pairs in which the second flight arrives strictly after the first flight\u2019s arrival and strictly before its departure plus the clearance buffer",
+        "field": ""
+      }
+    ]
+  }
+}

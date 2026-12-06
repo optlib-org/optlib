@@ -1,0 +1,92 @@
+{
+  "semantic_checks": [
+    "The model makes one binary treatment decision per segment and one binary credit decision per selected fire. L0274–L0292 append each fire’s required set and protected value in the same sample order used to create y at L0313–L0314.",
+    "For an eligible fire with M required segments, leaving even one untreated makes the right-hand side of L0321 at most M−1. This rules out y=1. Treating all M permits either credit value, including y=0 when the protected WUI value is zero.",
+    "For an unsplit or over-threshold fire, the upper bound at L0313 forces y=0 even when every segment is treated. Threshold equality qualifies at L0282.",
+    "L0328–L0329 and L0334–L0335 preserve both ordered decision vectors, including the actual credit chosen for a fully treated boundary.",
+    "There are no initial or final conditions. L0312–L0314 create only segment and fire variables. The model has one investment period, no flows and no terminal state."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Charge each treated segment its length once and keep total investment within budget.",
+      "executable_code": "L0237: costs = [math.dist(a, b)/1000 for a, b in edges]\nL0304: 'treatment_costs': costs, 'budget_fraction': fraction, 'treatment_budget': fraction*sum(costs),\nL0315: spend = [cost*var for cost, var in zip(data['treatment_costs'], x)]\nL0317: model.addCons(pyscipopt.quicksum(spend) <= data['treatment_budget'], name='budget')",
+      "reason": "Both sides are in kilometres. A segment shared by several ignition polygons appears once in the budget and can satisfy several containment rows."
+    },
+    {
+      "requirement": "Credit on a nonempty containment set requires treatment of every distinct defining segment.",
+      "executable_code": "L0303: 'required_breaks': required, 'required_break_counts': [len(s) for s in required],\nL0318: for j, segments in enumerate(data['required_breaks']):\nL0319: terms = [x[i] for i in segments]\nL0320: if terms:\nL0321: model.addCons(data['required_break_counts'][j]*y[j] <= pyscipopt.quicksum(terms), name=f'containment_{j}')",
+      "reason": "Each segment belongs to one orientation and grid-line group at L0069–L0072. L0204–L0224 collect each defining segment once, including separate subdivisions. The coefficient on y is therefore the exact cardinality of the set summed on the right."
+    },
+    {
+      "requirement": "An unsplit footprint or a flame maximum above the threshold precludes credit.",
+      "executable_code": "L0282: qualifies = bool(boundary) and (threshold is None or max(flame_maps[k][str(i)] for i in boundary) <= threshold)\nL0291: required.append(list(boundary) if qualifies else [])\nL0313–L0314: y = [model.addVar(name=f'y_{j}', vtype='B', lb=0, ub=int(m > 0))\n         for j, m in enumerate(data['required_break_counts'])]",
+      "reason": "A fire that encounters only the dead-end tip has no defining boundary. A split fire fails eligibility if any defining segment exceeds the threshold. Either case produces a zero count and fixes the credit variable to zero."
+    },
+    {
+      "requirement": "Maximize protected hectares of the selected metric, counting each credited fire separately.",
+      "executable_code": "L0286: value = (_wui_hundredths(footprints[k], runs, rows) - _wui_hundredths(piece, runs, rows))/100\nL0288: value = (areas[k] - _area(piece))/10000\nL0322: model.setObjective(pyscipopt.quicksum(v*var for v, var in zip(data['protected_values'], y)), 'maximize')",
+      "reason": "The two branches compute WUI hectares or footprint hectares outside the ignition piece. The objective pairs each value with its own fire’s credit, so geographic overlap between fires does not reduce either contribution."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic inputs. The irregular mesh, polygonal ellipses, wind-dependent flame field and settlement raster are synthetic. The published network length and fire counts supply scale and sampling proportions.",
+    "The specification adopts cell-center inclusion for WUI and per-encountered-segment flame maxima. For interior ignitions, clipping to the containing mesh parcel gives the ignition piece because its sides are continuous candidate breaks and the generated footprint crosses the chosen interior side."
+  ],
+  "notes": "The positive-count containment row is the paper’s averaged inequality multiplied by M. The zero-count case is enforced directly by the variable bound. Neither case introduces an arbitrary big-M constant.",
+  "source_alignment": "The supplied excerpts from Nguyen et al., Section 2.2, Eqs. (1)–(3), support the binary decisions, budget, one-way containment inequality and maximization objective. Section 3 supports length-based costs and the AFB and AWB scenarios. L0232 implements the experimental thresholds of 4 feet, 8 feet and unlimited specified in the problem definition.",
+  "harness_checked_notes": [
+    "L0293–L0294 supply zero for every treatment and credit variable. This assignment spends zero and satisfies every containment row. Solver execution, MPS roundtrip and runtime at the default size were not tested in this semantic review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Choose fuel break segments within a treatment-length budget to maximize avoided footprint or Wildland Urban Interface (WUI) hectares across simulated fires, crediting a fire only if the network splits its footprint, every segment defining its ignition polygon is treated, and every such segment meets the flame-length threshold.",
+    "checks": [
+      {
+        "requirement": "Use the permitted synthetic network and fire data while preserving the geometry and identities needed for optimization.",
+        "executable_code": "L0048–L0073 build a rectangular grid with randomized spacings, subdivide existing edges until one segment remains to be added, and append an exterior spur. This yields one indexed segment per treatment unit. L0240–L0268 shuffle synthetic ignition-location classes, draw a truncated heavy-tailed semiaxis, and construct each footprint as a rotated 24-vertex ellipse approximation centered on its ignition point. L0189–L0195 and L0212–L0220 compute a maximum in feet for each encountered segment. The synthetic flame field is monotone in the wind projection, so the extreme touching 270-metre cell in that direction attains the maximum.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Retain every network-encountering fire in the all-fires scenario and remove the largest fifth of those fires in the no-large-fires scenario.",
+        "executable_code": "L0204–L0220 examine every grid line within the convex footprint's coordinate range and every segment on that line. Intersecting closed intervals count, including a point contact. L0260–L0269 retain the original fire index when at least one segment is encountered. The skipped location class at L0163–L0164 places the center more than one major semiaxis east of the network tip, so none of its footprints can encounter a segment. L0270–L0272 keep the smallest floor(4N/5) encountered footprints by area and restore original index order.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Recover the ignition-containing piece of each split footprint and all distinct segments defining that piece.",
+        "executable_code": "L0169–L0182 place each interior ignition strictly inside a grid cell, within 0.09 minor semiaxes of an internal seam. Its footprint crosses that seam, and the cell's four sides are continuously covered by network segments. Thus the unique split piece containing the ignition is the footprint clipped to that cell, as computed at L0274–L0281. L0212–L0224 collect every indexed segment with positive overlap on its sides, including separate treatment units created by subdivision. For the tip class, L0165–L0168 cap the footprint's reach so it stays east of the spur base and encloses the free tip. The encountered spur ends inside the footprint and does not split it, consistent with the null piece and empty boundary.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Disqualify unsplit fires and fires exceeding the scenario threshold on any defining segment. Equality qualifies.",
+        "executable_code": "L0232 selects 4 feet, 8 feet, or unlimited. At L0282 and L0289–L0303, an empty boundary gives an empty required set. A nonempty boundary is copied in full when the threshold is unlimited or its largest segment maximum is at most the threshold, including equality. If any one defining segment exceeds a finite threshold, the entire required set is empty. Its stored count is the length of the resulting list. L0313–L0314 therefore fix the binary credit to zero in both disqualifying cases.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Limit the total length of selected segments to the chosen tenth of total network length.",
+        "executable_code": "L0231, L0237 and L0304 compute each cost as endpoint distance divided by 1,000 and the budget as the sum of those kilometre costs times the chosen fraction from 0.1 through 1.0. L0312 and L0315–L0317 create one binary choice per segment and sum cost times choice over the whole network. A selected segment consumes its full length, an unselected segment consumes zero, and equality with the budget is feasible.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "For every fire with a nonempty required set, allow credit only when all its distinct required segments are treated.",
+        "executable_code": "L0318–L0321 iterate over every modeled fire and impose M times its binary credit at most the sum of its M required treatment binaries. With all M treatments selected, the sum is M and either credit value is feasible, as Eq. (3) permits. With any particular treatment omitted, the sum is at most M−1 and credit must be zero. Omitting more treatments preserves that conclusion. No row fixes a treatment in advance.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Compute each eligible fire's protected hectares outside its ignition piece using one metric throughout the instance.",
+        "executable_code": "L0283–L0292 leave an ineligible fire's value at zero. For avoided footprint area, L0107–L0110 and L0288 subtract the piece's polygon area from the footprint's area and divide square metres by 10,000. For WUI, L0117–L0136 generate a synthetic 30-metre raster with at most 0.07 WUI hectares per 0.09-hectare cell. L0139–L0157 count cell centers inside each polygon and sum their stored values. L0285–L0286 subtract the piece's WUI sum from the footprint's WUI sum. L0234 chooses the metric once for all fires.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize the sum of protected values across credited fires, counting geographically overlapping benefits separately for each fire.",
+        "executable_code": "L0289–L0292 append one value per sampled fire in the same order as its required set. L0313–L0314 and L0322 pair each value with that fire's binary credit and maximize the sum. Credit zero contributes zero and credit one contributes the full value. There is no geographic deduplication or treatment penalty. The objective can vary on generated data: in the full-budget, unlimited-threshold footprint-area scenario, an interior fire has positive area beyond its crossed seam, and treating its boundary permits positive credit while the all-zero plan earns zero.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 1
+}

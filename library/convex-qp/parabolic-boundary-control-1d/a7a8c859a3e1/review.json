@@ -1,0 +1,87 @@
+{
+  "semantic_checks": [
+    "L0030–L0043 generate the prescribed deterministic grid and target. Terminal time enters the model through dt = t/m.",
+    "L0055–L0061 create one continuous control and n+1 continuous temperatures at each level k=1,...,m. Only the controls have explicit finite bounds.",
+    "The feasible trajectories are bounded for each finite grid. Eliminating the two endpoint temperatures using the boundary equations gives a strictly diagonally dominant implicit system for the interior temperatures. Each bounded control sequence therefore determines a unique trajectory.",
+    "L0073–L0077 minimize a positively weighted sum of squares. The quadratic matrix is diagonal and positive semidefinite, and the squared tracking errors retain the target-dependent constant.",
+    "L0082–L0095 preserve the solution indices in both directions. State row zero comes from ic, state row i represents time level i, and control entry i-1 represents u[i]."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "The initial temperature is zero at every node, including both endpoints.",
+      "executable_code": "L0034 `ic = [0.0] * (n + 1)`; L0053 `previous = data['ic']`; L0082 `state = [list(data['ic'])]`.",
+      "reason": "The first diffusion step reads the prescribed constants directly. L0055–L0058 start temperature variables at level 1, so an assignment cannot change the initial state."
+    },
+    {
+      "requirement": "Apply the Crank–Nicolson balance to every interior node on every step, including the last.",
+      "executable_code": "L0052 `r = dt / (2.0 * dx ** 2)`; L0055–L0056 `for i in range(m):` and `k = i + 1`; L0062–L0066 `for j in range(1, n):`, `old_diff = previous[j-1] - 2 * previous[j] + previous[j+1]`, `new_diff = current[j-1] - 2 * current[j] + current[j+1]`, `model.addCons(current[j] - previous[j] == r * (old_diff + new_diff),`; L0071 `previous = current`.",
+      "reason": "Dividing the equality by dt gives the required average of the two centered second differences divided by dx². At i=m-1 it links every terminal interior temperature to level m-1."
+    },
+    {
+      "requirement": "Enforce left insulation and right Robin control through level m.",
+      "executable_code": "L0067 `model.addCons(3 * current[0] - 4 * current[1] + current[2] == 0,`; L0069–L0070 `model.addCons(3 * current[n] - 4 * current[n-1] + current[n-2]` and `== 2 * dx * (control - current[n]), name=f'robin_{k}')`.",
+      "reason": "Both rows execute once per positive time level. Dividing the right row by 2*dx and moving current[n] to the left gives the specified derivative plus endpoint temperature equal to the same-level control. Both terminal endpoints satisfy their boundary equations."
+    },
+    {
+      "requirement": "Bound every control inclusively between -1 and 1, including the final control.",
+      "executable_code": "L0043 `'ic': ic, 'control_lower_bound': -1.0, 'control_upper_bound': 1.0,`; L0059–L0060 `control = model.addVar(name=f'u_{k}', vtype='C',` and `lb=data['control_lower_bound'], ub=data['control_upper_bound'])`.",
+      "reason": "The bounds apply at k=1,...,m. The final control remains a decision linked to the final right endpoint."
+    },
+    {
+      "requirement": "Track the terminal target and penalize control effort with the prescribed trapezoidal weights.",
+      "executable_code": "L0073–L0074 `tracking = quicksum((1 if j == 0 or j == n else 2) * (previous[j] - data['yt'][j]) ** 2` and `for j in range(n + 1))`; L0075 `effort = quicksum((1 if i == m else 2) * u ** 2 for i, u in enumerate(controls, 1))`; L0076 `objective = (dx / 4) * tracking + (data['a'] * dt / 4) * effort`; L0077 `set_nonlinear_objective(model, objective, 'minimize')`.",
+      "reason": "After L0071 on the last iteration, previous is level m. The spatial endpoints and final control receive half weight relative to their interior samples. The first control receives weight 2, and the target enters as a penalty with no terminal equality."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The supplied definition specifies signed controls, a=0.001, and real temperatures. The implementation uses deterministic source parameters throughout.",
+    "Substitution of the prescribed initial row is the representation specified for this task. The solution decoder restores that row."
+  ],
+  "notes": "Changing only the final right-endpoint temperature by a nonzero amount δ changes the terminal Robin residual by (3+2*dx)δ. Changing only the final control changes that residual by -2*dx*δ. This checks the terminal coupling independently of the tracking penalty.",
+  "source_alignment": "The stencil coefficients, initial condition, objective weights and penalty agree with the retrieved cont5_2_0.mod excerpt. Both retrieved AMPL variants support the signed control bounds. Their additional temperature bounds and the different penalty in cont5_400.mod belong to those variants. QPLIB_10038 reports 801 explicitly bounded variables without identifying them, so its statistics alone cannot establish bound-for-bound identity.",
+  "harness_checked_notes": [
+    "The loop counts give m(n+2) decision variables, m(n+1) model equalities and n+1+m weighted squares. At n=m=400 these are 160800, 160400 and 801.",
+    "L0035–L0039 assign zero to every modeled temperature and control. Direct substitution satisfies every linear equality and control bound. Runtime, QPS roundtrip and solver results were not measured in this review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Mittelmann’s cont5 problem minimizes terminal tracking error and control effort for the one-dimensional heat equation, subject to zero initial temperature, Crank–Nicolson diffusion, an insulated left endpoint, and a right-endpoint Robin control bounded between −1 and 1.",
+    "checks": [
+      {
+        "requirement": "Generate the prescribed data deterministically from the grid size.",
+        "executable_code": "L0005–L0008 declare integer size n with default 400. L0030–L0044 set m=n, t=1.58, dx=1/n, dt=t/m, and a=0.001. For every j from 0 through n, they generate ic[j]=0 and yt[j]=0.5*(1−(j*dx)²). The returned control bounds are −1 and 1. No generated value depends on the seed.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Prescribe the initial state and represent every later temperature and bounded control.",
+        "executable_code": "L0053–L0061 use ic as the entire level-zero state. For each k=1,...,m, they create n+1 unrestricted continuous temperatures and one continuous control with the generated bounds. L0071 advances the state after each step. L0082–L0087 restore the prescribed initial row in the returned solution. The zero witness at L0035–L0044 imposes no restriction on these decisions.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the Crank–Nicolson heat equation at every interior node and time step.",
+        "executable_code": "L0052, L0055–L0056, and L0062–L0066 cover i=0,...,m−1 and j=1,...,n−1. Writing D[i,j]=y[i,j−1]−2*y[i,j]+y[i,j+1], each row is y[i+1,j]−y[i,j]=dt*(D[i,j]+D[i+1,j])/(2*dx²). Division by the positive dt gives the required average of the two centered second differences.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce both endpoint conditions at every positive time level.",
+        "executable_code": "Inside the full time loop, L0067–L0070 impose 3*y[k,0]−4*y[k,1]+y[k,2]=0 and 3*y[k,n]−4*y[k,n−1]+y[k,n−2]=2*dx*(u[k]−y[k,n]). Since dx=1/n is positive, the second equality gives the backward derivative at the right endpoint plus y[k,n] equal to u[k].",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the specified trapezoidal terminal error and control penalty.",
+        "executable_code": "After L0071 leaves the terminal state in previous, L0073–L0076 give each squared terminal error weight dx/4 at j=0,n and dx/2 at j=1,...,n−1. Enumeration starts at 1, so each squared control has weight a*dt/2 at i=1,...,m−1 and a*dt/4 at i=m. L0077 minimizes the sum through the PySCIPOpt nonlinear-objective recipe. Its epigraph variable can equal that sum for every feasible trajectory, and minimization selects equality. All squares act directly on continuous expressions. There are no binary products or logical terms.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Recover the benchmark dimensions on the default grid.",
+        "executable_code": "L0055–L0070 create 400*401 state decisions, 400 controls, 400*399 interior equalities, and 2*400 boundary equalities. This gives 160800 physical decisions and 160400 linear equalities. L0073–L0076 involve 401 terminal temperatures and 400 controls, totaling 801 variables in the quadratic cost. The solver representation at L0077 adds one auxiliary variable and one quadratic epigraph inequality, preserving the feasible trajectories and their minimized costs.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

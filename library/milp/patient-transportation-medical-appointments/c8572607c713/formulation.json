@@ -1,0 +1,550 @@
+{
+  "generator_sha256": "c8572607c713710ed2b81e498ba00511d92224acaf4671e880fa82e2ef791081",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T12:16:08+00:00",
+  "title": "Patient transport to and from medical appointments",
+  "summary": "Choose vehicle routes $x_{v,i,j,w}$ and service start times $t_i$ to maximize the number of patients who receive every requested trip, $\\sum_{p\\in R} y_p$. Each vehicle can serve only eligible visits $E_v$ and must respect its capacity $C_v$, appointment-based time windows $[\\underline{t}_i,\\bar{t}_i]$ and availability windows $[a_{v,w},e_{v,w}]$. When $\\gamma=1$, the same vehicle must serve both directions of a round trip.",
+  "formulation_summary": "The model creates a separate pickup and drop-off for each requested direction, even when several visits use the same medical centre. Selecting a patient requires every requested visit, with one vehicle performing both ends of each trip and, when required, both directions. The objective counts selected patients equally. Route order, service starts and loads enforce pickup before drop-off, vehicle capacity and shift availability. The appointment deadline bounds the start of drop-off service, while the shift end bounds its completion.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{p in R} y[p]"
+  },
+  "variables": [
+    {
+      "name": "y",
+      "indices": [
+        "p"
+      ],
+      "type": "binary",
+      "description": "One if patient p in R receives every requested trip."
+    },
+    {
+      "name": "x",
+      "indices": [
+        "v",
+        "i",
+        "j",
+        "w"
+      ],
+      "type": "binary",
+      "description": "One if vehicle v travels directly from i to j in availability window w. Defined on the retained arcs (i,j,w) in A[v], including departures from O and arrivals at F."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "v",
+        "i",
+        "w"
+      ],
+      "type": "binary",
+      "description": "One if vehicle v performs service at visit i in window w. Defined for every eligible visit i in E[v] and every window w in W[v]."
+    },
+    {
+      "name": "t",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Service-start minute at real visit i in S, bounded by lo[i] and hi[i], including when the patient is unserved."
+    },
+    {
+      "name": "q",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Occupied passenger places immediately after real visit i in S, between 0 and the largest vehicle capacity Cmax."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Order value for real visit i in S, between 0 and N. It increases along a selected route and from each served pickup to its drop-off."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "cover",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{v in V} I[v,i] = y[p(i)] for each i in S.",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "v",
+        "i"
+      ],
+      "expression": "I[v,i] = J[v,i] for each i in E[v] with at least one retained incoming or outgoing arc.",
+      "optional": false
+    },
+    {
+      "name": "dispatch",
+      "indices": [
+        "v"
+      ],
+      "expression": "J[v,O] <= 1 for each v in V with a retained departure from O.",
+      "optional": false
+    },
+    {
+      "name": "pair",
+      "indices": [
+        "v",
+        "k"
+      ],
+      "expression": "I[v,P(k)] = I[v,D(k)] for each vehicle v and trip k with a retained incoming arc for v at either visit.",
+      "optional": false
+    },
+    {
+      "name": "continuity",
+      "indices": [
+        "v",
+        "p"
+      ],
+      "expression": "I[v,Pout(p)] = I[v,Pret(p)] when same_vehicle_backward is true, p requests both directions and v has a retained incoming arc at either pickup. The family is empty when the flag is false or no vehicle and request meet these conditions.",
+      "optional": true
+    },
+    {
+      "name": "precedence",
+      "indices": [
+        "k"
+      ],
+      "expression": "u[D(k)] >= u[P(k)] + 1 - (N + 1) * (1 - y[p(P(k))]) for each requested trip k.",
+      "optional": false
+    },
+    {
+      "name": "order",
+      "indices": [
+        "v",
+        "i",
+        "j",
+        "w"
+      ],
+      "expression": "u[j] >= u[i] + 1 - (N + 1) * (1 - x[v,i,j,w]) for each (i,j,w) in A[v] with i and j in S.",
+      "optional": false
+    },
+    {
+      "name": "assign",
+      "indices": [
+        "v",
+        "i"
+      ],
+      "expression": "sum_{w in W[v]} b[v,i,w] = I[v,i] for each v in V and i in E[v].",
+      "optional": false
+    },
+    {
+      "name": "service_start",
+      "indices": [
+        "v",
+        "i",
+        "w"
+      ],
+      "expression": "t[i] >= a[v,w] - M * (1 - b[v,i,w]) for each i in E[v] and w in W[v].",
+      "optional": false
+    },
+    {
+      "name": "service_end",
+      "indices": [
+        "v",
+        "i",
+        "w"
+      ],
+      "expression": "t[i] + s[i] <= e[v,w] + M * (1 - b[v,i,w]) for each i in E[v] and w in W[v].",
+      "optional": false
+    },
+    {
+      "name": "travel_elapsed",
+      "indices": [
+        "v",
+        "i",
+        "j",
+        "w"
+      ],
+      "expression": "h[i] + d[v,i,j] <= g[j] + M * (1 - x[v,i,j,w]) for each (i,j,w) in A[v].",
+      "optional": false
+    },
+    {
+      "name": "travel_end",
+      "indices": [
+        "v",
+        "i",
+        "j",
+        "w"
+      ],
+      "expression": "h[i] + d[v,i,j] <= e[v,w] + M * (1 - x[v,i,j,w]) for each (i,j,w) in A[v].",
+      "optional": false
+    },
+    {
+      "name": "travel_start",
+      "indices": [
+        "v",
+        "i",
+        "j",
+        "w"
+      ],
+      "expression": "a[v,w] + d[v,i,j] <= g[j] + M * (1 - x[v,i,j,w]) for each (i,j,w) in A[v].",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "i"
+      ],
+      "expression": "q[i] <= sum_{v in V} C[v] * I[v,i] for each i in S.",
+      "optional": false
+    },
+    {
+      "name": "load_lo",
+      "indices": [
+        "v",
+        "i",
+        "j",
+        "w"
+      ],
+      "expression": "Q[j] - Q[i] - delta[j] >= -K * (1 - x[v,i,j,w]) for each (i,j,w) in A[v].",
+      "optional": false
+    },
+    {
+      "name": "load_hi",
+      "indices": [
+        "v",
+        "i",
+        "j",
+        "w"
+      ],
+      "expression": "Q[j] - Q[i] - delta[j] <= K * (1 - x[v,i,j,w]) for each (i,j,w) in A[v].",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the seed for all synthetic draws. The requests parameter sets the number n of patients, from 10 to 60 with default 10. The vehicles parameter sets the fleet size m, from 2 to 10 with default 2. Number patients R from 0 to n-1 and vehicles V from 0 to m-1. Use max_wait_time directly as the trip window length in minutes, from 30 to 60 with default 45. Use same_vehicle_backward directly as the round-trip coupling flag, true by default. 2. 2. Create n+4 places in Euclidean coordinates measured in kilometres. Centres 0 and 1 are at (8,8) and (22,22). Depots 2 and 3 are at (9,8) and (23,22). Reserve place 4+p for patient p\u2019s home. The location category codes are 0 for centres, 1 for depots and 2 for homes. 3. 3. Draw the number of patient categories uniformly from {2,3} and number them from zero. Vehicle 0 accepts every category. Each other vehicle accepts a subset drawn uniformly from all nonempty subsets. Draw each capacity C[v] uniformly from the integers 2 through 8. Each vehicle has one window, so W[v] contains only index 0. In minutes from midnight, its endpoints [a[v,0],e[v,0]] are [420,1230] for vehicle 0 and an equally likely choice of [420,900] or [660,1230] for each other vehicle. For each vehicle, choose depot 2 or 3 with equal probability. Independently for the start and end, record the chosen depot with probability 0.85 and an absent depot, coded -1, with probability 0.15. 4. 4. For each patient, choose centre 0 or 1 uniformly for the appointment. Place the home relative to that centre using two independent triangular coordinate offsets, each with mode zero. The support is [-1,1] km for patient 0 and [-7,7] km for every other patient. Patient 0 requests a round trip. For every other patient, draw a round trip, outbound-only trip or return-only trip with probabilities 0.6, 0.2 and 0.2. Use the home as the outbound origin and return destination whenever that direction is requested. Code an absent residential endpoint as -1. 5. 5. Draw each patient\u2019s category uniformly from the available categories. Patient 0 occupies one place and has an appointment at minute 720. Each other patient occupies one or two places with probabilities 0.8 and 0.2. For each such appointment, choose a base minute uniformly from {540,720,960} and add a uniform integer offset from -60 through 60. For every patient, draw the appointment duration uniformly from the integers 30 through 120 minutes and the service duration uniformly from the integers 2 through 10 minutes. Use the same service duration at each of that patient\u2019s visits. 6. 6. For every ordered pair of places, set the travel-matrix entry to the ceiling of 60 times the Euclidean distance divided by 50, giving whole minutes at 50 km/h and zero on the diagonal. Set H to the latest vehicle window end, which is 1230 for generated data. 7. 7. In patient order, create each requested trip k, outbound before return, with consecutive pickup P(k) and drop-off D(k). Number trips and visits from zero. The real visit set S has size N equal to twice the number of requested trips. Write p(i) for the patient at visit i and Pout(p) and Pret(p) for the outbound and return pickups when present. Each outbound trip goes from home to centre, with release at the appointment start minus max_wait_time and deadline at the appointment start. Each return goes from centre to home, with release at the appointment end and deadline max_wait_time minutes later. For both visits set lo[i] = max(0, release), hi[i] = min(H, deadline) and s[i] to the patient\u2019s service duration. Set delta[i] to the patient\u2019s load at pickup and its negative at drop-off. 8. 8. For each vehicle v, form E[v] from visits whose patient category it accepts and whose individual load fits C[v]. Its route source O and sink F have indices N and N+1 and use its start and end depots, respectively. Let d[v,i,j] be the travel-matrix entry between endpoint places, or zero if either depot endpoint is absent. Consider arcs from O to an eligible visit, between distinct eligible visits, and from an eligible visit to F. For each window w, retain (i,j,w) in A[v] exactly when max(a[v,w],ready[i]) + d[v,i,j] <= min(e[v,w],due[j]). Here ready[O] = 0, ready[i] = lo[i] + s[i] at a real origin, due[F] = H and due[j] = hi[j] at a real destination. 9. 9. Set Cmax to the largest C[v], K to Cmax plus the largest patient load, and M to H plus the largest service duration plus the largest travel-matrix entry plus 1. In the row expressions, I[v,i] sums x[v,j,i,w] over retained incoming arcs and J[v,i] sums x[v,i,j,w] over retained outgoing arcs, with empty sums equal to zero. At a real visit, h[i] = t[i] + s[i], g[i] = t[i] and Q[i] = q[i]. At route endpoints use h[O] = 0, g[F] = H, Q[O] = Q[F] = 0 and delta[F] = 0.",
+  "changes": [
+    "Arc generation also checks the origin\u2019s earliest service completion and the destination\u2019s latest service start. It removes movements that fit the shift length but cannot fit between those visit bounds.",
+    "The planned service, travel and load groups appear as two service row families, three travel row families and two load row families."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{p\\in R} y_{p}",
+    "variables": {
+      "y": {
+        "symbol": "y_{p}",
+        "domain": "y_{p}\\in\\{0,1\\}",
+        "forall": "p\\in R"
+      },
+      "x": {
+        "symbol": "x_{v,i,j,w}",
+        "domain": "x_{v,i,j,w}\\in\\{0,1\\}",
+        "forall": "v\\in V,\\ (i,j,w)\\in\\mathcal{A}_{v}"
+      },
+      "b": {
+        "symbol": "b_{v,i,w}",
+        "domain": "b_{v,i,w}\\in\\{0,1\\}",
+        "forall": "v\\in V,\\ i\\in E_{v},\\ w\\in W_{v}"
+      },
+      "t": {
+        "symbol": "t_{i}",
+        "domain": "\\underline{t}_{i}\\le t_{i}\\le\\bar{t}_{i}",
+        "forall": "i\\in S"
+      },
+      "q": {
+        "symbol": "q_{i}",
+        "domain": "0\\le q_{i}\\le C^{\\mathrm{max}}",
+        "forall": "i\\in S"
+      },
+      "u": {
+        "symbol": "u_{i}",
+        "domain": "0\\le u_{i}\\le N",
+        "forall": "i\\in S"
+      }
+    },
+    "constraints": {
+      "cover": {
+        "rows": [
+          "\\sum_{v\\in V}\\sum_{(j,w)\\in\\mathcal{I}_{v,i}} x_{v,j,i,w}=y_{\\pi_{i}}"
+        ],
+        "forall": "i\\in S",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "\\sum_{(j,w)\\in\\mathcal{I}_{v,i}} x_{v,j,i,w}=\\sum_{(j,w)\\in\\mathcal{J}_{v,i}} x_{v,i,j,w}"
+        ],
+        "forall": "v\\in V,\\ i\\in E_{v}\\text{ with }\\mathcal{I}_{v,i}\\cup\\mathcal{J}_{v,i}\\ne\\varnothing",
+        "condition": ""
+      },
+      "dispatch": {
+        "rows": [
+          "\\sum_{(j,w)\\in\\mathcal{J}_{v,O}} x_{v,O,j,w}\\le 1"
+        ],
+        "forall": "v\\in V\\text{ with }\\mathcal{J}_{v,O}\\ne\\varnothing",
+        "condition": ""
+      },
+      "pair": {
+        "rows": [
+          "\\sum_{(j,w)\\in\\mathcal{I}_{v,P_{k}}} x_{v,j,P_{k},w}=\\sum_{(j,w)\\in\\mathcal{I}_{v,D_{k}}} x_{v,j,D_{k},w}"
+        ],
+        "forall": "v\\in V,\\ k\\in L\\text{ with }\\mathcal{I}_{v,P_{k}}\\cup\\mathcal{I}_{v,D_{k}}\\ne\\varnothing",
+        "condition": ""
+      },
+      "continuity": {
+        "rows": [
+          "\\sum_{(j,w)\\in\\mathcal{I}_{v,P^{\\mathrm{out}}_{p}}} x_{v,j,P^{\\mathrm{out}}_{p},w}=\\sum_{(j,w)\\in\\mathcal{I}_{v,P^{\\mathrm{ret}}_{p}}} x_{v,j,P^{\\mathrm{ret}}_{p},w}"
+        ],
+        "forall": "v\\in V,\\ p\\in R^{\\mathrm{both}}\\text{ with }\\mathcal{I}_{v,P^{\\mathrm{out}}_{p}}\\cup\\mathcal{I}_{v,P^{\\mathrm{ret}}_{p}}\\ne\\varnothing",
+        "condition": "When the same-vehicle flag is enabled ($\\gamma=1$)."
+      },
+      "precedence": {
+        "rows": [
+          "u_{D_{k}}\\ge u_{P_{k}}+1-(N+1)(1-y_{\\pi_{P_{k}}})"
+        ],
+        "forall": "k\\in L",
+        "condition": ""
+      },
+      "order": {
+        "rows": [
+          "u_{j}\\ge u_{i}+1-(N+1)(1-x_{v,i,j,w})"
+        ],
+        "forall": "v\\in V,\\ (i,j,w)\\in\\mathcal{A}_{v}\\text{ with }i,j\\in S",
+        "condition": ""
+      },
+      "assign": {
+        "rows": [
+          "\\sum_{w\\in W_{v}} b_{v,i,w}=\\sum_{(j,w)\\in\\mathcal{I}_{v,i}} x_{v,j,i,w}"
+        ],
+        "forall": "v\\in V,\\ i\\in E_{v}",
+        "condition": ""
+      },
+      "service_start": {
+        "rows": [
+          "t_{i}\\ge a_{v,w}-M(1-b_{v,i,w})"
+        ],
+        "forall": "v\\in V,\\ i\\in E_{v},\\ w\\in W_{v}",
+        "condition": ""
+      },
+      "service_end": {
+        "rows": [
+          "t_{i}+s_{i}\\le e_{v,w}+M(1-b_{v,i,w})"
+        ],
+        "forall": "v\\in V,\\ i\\in E_{v},\\ w\\in W_{v}",
+        "condition": ""
+      },
+      "travel_elapsed": {
+        "rows": [
+          "h_{i}+d_{v,i,j}\\le g_{j}+M(1-x_{v,i,j,w})"
+        ],
+        "forall": "v\\in V,\\ (i,j,w)\\in\\mathcal{A}_{v}",
+        "condition": "At real visits, $h_{i}=t_{i}+s_{i}$ and $g_{j}=t_{j}$. At the route source and sink, $h_{O}=0$ and $g_{F}=H$."
+      },
+      "travel_end": {
+        "rows": [
+          "h_{i}+d_{v,i,j}\\le e_{v,w}+M(1-x_{v,i,j,w})"
+        ],
+        "forall": "v\\in V,\\ (i,j,w)\\in\\mathcal{A}_{v}",
+        "condition": "At a real visit, $h_{i}=t_{i}+s_{i}$. At the route source, $h_{O}=0$."
+      },
+      "travel_start": {
+        "rows": [
+          "a_{v,w}+d_{v,i,j}\\le g_{j}+M(1-x_{v,i,j,w})"
+        ],
+        "forall": "v\\in V,\\ (i,j,w)\\in\\mathcal{A}_{v}",
+        "condition": "At a real visit, $g_{j}=t_{j}$. At the route sink, $g_{F}=H$."
+      },
+      "capacity": {
+        "rows": [
+          "q_{i}\\le\\sum_{v\\in V} C_{v}\\sum_{(j,w)\\in\\mathcal{I}_{v,i}} x_{v,j,i,w}"
+        ],
+        "forall": "i\\in S",
+        "condition": ""
+      },
+      "load_lo": {
+        "rows": [
+          "\\ell_{j}-\\ell_{i}-\\delta_{j}\\ge -K(1-x_{v,i,j,w})"
+        ],
+        "forall": "v\\in V,\\ (i,j,w)\\in\\mathcal{A}_{v}",
+        "condition": "At a real visit, $\\ell_{i}=q_{i}$. At the route endpoints, $\\ell_{O}=\\ell_{F}=0$, and the load change at the sink is $\\delta_{F}=0$."
+      },
+      "load_hi": {
+        "rows": [
+          "\\ell_{j}-\\ell_{i}-\\delta_{j}\\le K(1-x_{v,i,j,w})"
+        ],
+        "forall": "v\\in V,\\ (i,j,w)\\in\\mathcal{A}_{v}",
+        "condition": "At a real visit, $\\ell_{i}=q_{i}$. At the route endpoints, $\\ell_{O}=\\ell_{F}=0$, and the load change at the sink is $\\delta_{F}=0$."
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "R",
+        "meaning": "Patients requesting transportation",
+        "field": "requests"
+      },
+      {
+        "symbol": "V",
+        "meaning": "Vehicles in the fleet",
+        "field": "vehicles"
+      },
+      {
+        "symbol": "\\mathcal{A}_{v}",
+        "meaning": "Vehicle arc and window triples retained using eligibility, time bounds and travel times",
+        "field": ""
+      },
+      {
+        "symbol": "E_{v}",
+        "meaning": "Visits whose patient category is accepted and whose load fits the vehicle",
+        "field": ""
+      },
+      {
+        "symbol": "W_{v}",
+        "meaning": "Availability window indices for the vehicle",
+        "field": "vehicle_availability"
+      },
+      {
+        "symbol": "\\underline{t}_{i}",
+        "meaning": "Trip release clipped below at zero. Outbound release is appointment start minus maximum wait. Return release is appointment end.",
+        "field": ""
+      },
+      {
+        "symbol": "\\bar{t}_{i}",
+        "meaning": "Trip deadline clipped above at the planning horizon. Outbound deadline is appointment start. Return deadline is appointment end plus maximum wait.",
+        "field": ""
+      },
+      {
+        "symbol": "S",
+        "meaning": "Distinct pickup and drop-off visits created for each requested direction",
+        "field": ""
+      },
+      {
+        "symbol": "C^{\\mathrm{max}}",
+        "meaning": "Largest capacity among the vehicles",
+        "field": ""
+      },
+      {
+        "symbol": "N",
+        "meaning": "Number of real visits across all requested trips",
+        "field": ""
+      },
+      {
+        "symbol": "\\mathcal{I}_{v,i}",
+        "meaning": "Predecessor and window pairs from retained vehicle arcs entering the node",
+        "field": ""
+      },
+      {
+        "symbol": "\\pi_{i}",
+        "meaning": "Patient whose requested trip generated the visit",
+        "field": ""
+      },
+      {
+        "symbol": "\\mathcal{J}_{v,i}",
+        "meaning": "Successor and window pairs from retained vehicle arcs leaving the node",
+        "field": ""
+      },
+      {
+        "symbol": "O",
+        "meaning": "Route source indexed by the number of real visits",
+        "field": ""
+      },
+      {
+        "symbol": "P_{k}",
+        "meaning": "Pickup visit created for the requested trip",
+        "field": ""
+      },
+      {
+        "symbol": "D_{k}",
+        "meaning": "Drop-off visit created for the requested trip",
+        "field": ""
+      },
+      {
+        "symbol": "L",
+        "meaning": "Trips created from requested outbound and return directions",
+        "field": ""
+      },
+      {
+        "symbol": "P^{\\mathrm{out}}_{p}",
+        "meaning": "Pickup visit created for the patient's outbound trip",
+        "field": ""
+      },
+      {
+        "symbol": "P^{\\mathrm{ret}}_{p}",
+        "meaning": "Pickup visit created for the patient's return trip",
+        "field": ""
+      },
+      {
+        "symbol": "R^{\\mathrm{both}}",
+        "meaning": "Patients with both a residential start location and a residential end location",
+        "field": ""
+      },
+      {
+        "symbol": "\\gamma",
+        "meaning": "Flag requiring the same vehicle for both directions",
+        "field": "same_vehicle_backward"
+      },
+      {
+        "symbol": "a_{v,w}",
+        "meaning": "Start minute of the vehicle availability window",
+        "field": "vehicle_availability"
+      },
+      {
+        "symbol": "M",
+        "meaning": "Planning horizon plus largest service duration plus largest travel-matrix entry plus one",
+        "field": ""
+      },
+      {
+        "symbol": "s_{i}",
+        "meaning": "Service duration of the patient at the visit",
+        "field": "service_durations"
+      },
+      {
+        "symbol": "e_{v,w}",
+        "meaning": "End minute of the vehicle availability window",
+        "field": "vehicle_availability"
+      },
+      {
+        "symbol": "h_{i}",
+        "meaning": "Service start plus duration at a real arc origin, or zero at the source",
+        "field": ""
+      },
+      {
+        "symbol": "d_{v,i,j}",
+        "meaning": "Travel-matrix time between arc endpoint places, or zero for an absent depot",
+        "field": ""
+      },
+      {
+        "symbol": "g_{j}",
+        "meaning": "Service start at a real arc destination, or the planning horizon at the sink",
+        "field": ""
+      },
+      {
+        "symbol": "F",
+        "meaning": "Route sink indexed by the number of real visits plus one",
+        "field": ""
+      },
+      {
+        "symbol": "H",
+        "meaning": "Latest end minute among all vehicle availability windows",
+        "field": ""
+      },
+      {
+        "symbol": "C_{v}",
+        "meaning": "Vehicle capacity in passenger places",
+        "field": "vehicle_capacities"
+      },
+      {
+        "symbol": "\\ell_{i}",
+        "meaning": "Post-service load at a real visit, or zero at either route endpoint",
+        "field": ""
+      },
+      {
+        "symbol": "\\delta_{j}",
+        "meaning": "Patient load at pickup, its negative at drop-off, or zero at the sink",
+        "field": ""
+      },
+      {
+        "symbol": "K",
+        "meaning": "Largest vehicle capacity plus largest patient load",
+        "field": ""
+      }
+    ]
+  }
+}

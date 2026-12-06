@@ -1,0 +1,102 @@
+{
+  "semantic_checks": [
+    "The model permits at most 14 shared designs. Each slot has one capacity and one integer content vector shared by every store. A slot may ship zero boxes or repeat another slot's design.",
+    "The shipment expansion enforces whole boxes. The gated variables reproduce the product of shipment count and box contents exactly for every configuration, product and store.",
+    "Demand balance, excess limits and penalties use the same product-first, store-second indexing. The objective minimizes 10 per missing item and 1 per excess item.",
+    "This is a single allocation decision. There is no initial inventory, transition or terminal stock condition. The last indexed store and product receive the same balance and bound enforcement as the first."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Limit the number of shared configurations and completely fill every design, including unused slots.",
+      "executable_code": "L0098 `slots = range(data['max_configurations'])`. L0110–L0114 create binary `t` and integer `y` for each slot and impose `qs(t) == 1` and `qs(y) == qs(c * flag for c, flag in zip(capacities, t))`. The store loop starts at L0115.",
+      "reason": "Each slot selects exactly one capacity. Its nonnegative product counts sum to that capacity and have no store index. The fill equality applies even when all shipments from the slot are zero."
+    },
+    {
+      "requirement": "Permit every feasible whole-box shipment while keeping shipment counts bounded.",
+      "executable_code": "L0040–L0042 compute `limits = [r[s] + d[s] for r, d in zip(data['demand'], data['overstock_limit'])]`, `min(max(limits), sum(limits) // smallest_box)` and `range(max(1, max(bounds).bit_length()))`. L0116–L0118 bound `x` by `bounds[s]` and impose `x == qs((1 << l) * v[l] for l in bits)` with binary bits.",
+      "reason": "Every copy of a filled design delivers at least one unit of some common product, so its copy count cannot exceed that product's delivery limit or the largest product limit. Each copy also consumes at least the smallest capacity from the store's total delivery allowance. Both bounds are valid, and the bit range represents every integer through the bound, including its endpoint."
+    },
+    {
+      "requirement": "Count deliveries as boxes shipped times the product count in one box.",
+      "executable_code": "L0102 sets `largest = max(capacities)`. L0108 sets `lb=0`. L0124–L0129 impose `w <= largest * v[l]`, `w <= y[i]`, `w >= y[i] - largest * (1 - v[l])` and `q == qs(weighted)`, with `weighted.append((1 << l) * w)`.",
+      "reason": "A zero bit forces w to zero and leaves every permissible content count feasible. A one bit forces w to equal y[i]. The weighted sum therefore equals x times y[i]. Full-box capacity bounds each individual content count by largest, so the activation bound is sufficient."
+    },
+    {
+      "requirement": "Enforce conservation and the excess limit separately for every product at every store.",
+      "executable_code": "L0120–L0121 create `q` with upper bound `demand[i][s] + excess[i][s]` and append it to `deliveries[i][s]`. L0132–L0137 iterate over all stores and products, bound `u` by `demand[i][s] + excess[i][s]` and `o` by `excess[i][s]`, and impose `qs(deliveries[i][s]) + u - o == demand[i][s]`.",
+      "reason": "Each configuration contributes exactly once to the matching product and store. Balance implies total deliveries are at most demand plus permitted excess. Nonnegative deliveries also imply u is at most demand plus permitted excess, so the finite bounds on q and u exclude no required allocation."
+    },
+    {
+      "requirement": "Apply the odd-demand parity inequality and minimize total understock and overstock penalties.",
+      "executable_code": "L0131 checks `all(c % 2 == 0 for c in capacities)`. L0133–L0141 collect each store's deviations and impose `qs(deviations) >= 1` when `even_boxes and sum(row[s] for row in demand) % 2`. L0139 accumulates `data['understock_penalty'] * u + data['overstock_penalty'] * o`. L0142 sets `model.setObjective(qs(costs), 'minimize')`.",
+      "reason": "With even capacities, each store receives an even total. Odd total demand therefore implies at least one item of aggregate absolute discrepancy. Positive penalties make understock and overstock equal their respective physical deviations at an optimum."
+    },
+    {
+      "requirement": "Preserve the five specified solution fields and reconstruct their auxiliary variables.",
+      "executable_code": "L0155–L0159 read t, y and x in configuration-first order and u and o in product-first order. L0165–L0168 copy the five arrays back. L0172–L0178 use `flags = [(x >> l) & 1 for l in bits]`, assign `x * y` to q and `flags[l] * y` to w.",
+      "reason": "The forward and reverse maps use the same index order and shipment bit positions as the model. A feasible whole-box allocation reconstructs the auxiliary values required by every delivery row."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic store demand. Parent-store attributes, ranked demand, ordinal size identifiers and the identities of the four products permitting excess are synthetic or fitted inputs.",
+    "The specification extends the 14-slot budget across the supported store counts and extends the synthetic parent chain beyond 58 stores when needed.",
+    "The specification declares q and w integer and uses finite implied bounds. The exact product identities already make these quantities integral for every feasible whole-box shipment."
+  ],
+  "notes": "Balance permits simultaneous positive understock and overstock away from optimality, as in the specified formulation. Reducing both by their common minimum preserves balance and the excess limit. The parity inequality still follows from the store's net discrepancy, and the objective strictly improves.",
+  "source_alignment": "The executable constraints match the supplied Fischetti–Monaci–Salvagnin excerpts, equations (1)–(16) and (18). Section 4.1 supports the product range, capacities, common penalties and store-invariant product excess limits. Table 1 gives 14 configurations for AllColor10, and section 4.4 describes store subsetting with all 24 products retained. The MIPLIB excerpt supplies the structural reference. The synthetic demand histogram is a documented fit.",
+  "harness_checked_notes": [
+    "L0084–L0091 construct the zero-shipment witness and pass it through the reverse solution map. Each slot contains four items, shortfall equals demand, and excess is zero.",
+    "This was a static semantic audit. Harness execution, MPS roundtrip and time to a SCIP incumbent were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Prepack optimization chooses up to 14 shared box configurations and whole-box shipments to stores, fills each configuration to one available capacity, and minimizes total understock and overstock penalties subject to each product’s overstock limit at each store.",
+    "checks": [
+      {
+        "requirement": "Generate the AllColor products and randomly select stores while retaining every product.",
+        "executable_code": "L0047–L0050 form all 24 pairs of sizes 1 through 6 with black, blue, red, and green. L0054–L0074 construct max(58, n) synthetic parent stores and assign integer demands from 0 through 6 by ranking product-store scores. L0075–L0079 sample n distinct parent IDs without replacement and copy all 24 demand entries for each selected store in the sampled order. The scores and demand frequencies are synthetic choices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use the specified capacities, product-level overstock limits, and common penalties.",
+        "executable_code": "L0051 and L0077–L0081 set the capacities to [4, 6, 8, 10], assign limit 1 to four sampled products and 0 to the other twenty, repeat each product’s limit across every selected store, and set the understock and overstock coefficients to 10 and 1. The choice of exactly four products is a synthetic assumption permitted by the stated 0-or-1 rule.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Share at most 14 configurations across stores and fill each to exactly one available capacity.",
+        "executable_code": "L0078 and L0098–L0118 create 14 slots. For each slot, four binary flags sum to one, excluding both an all-zero selection and multiple selections. If the flag for capacity k is one, the other three are zero and the 24 nonnegative integer content counts sum to k. The store loop reuses that same content vector for every store. A slot can ship zero boxes everywhere, so fewer than 14 configurations can be used.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent every feasible whole-box shipment without imposing a bin supply limit.",
+        "executable_code": "L0036–L0042 compute each store’s shipment bound from the product ceilings H_i = demand_i + overstock_limit_i. Every filled box contains at least one unit of some product i, so x copies of its configuration deliver at least x units of that product and x cannot exceed max_i H_i. Each box also contains at least four items, so x cannot exceed floor(sum_i H_i / 4). Taking the smaller bound is valid. L0107–L0108 and L0115–L0118 equate each nonnegative x to a sum of binary digits weighted by powers of two. The bit length covers every integer through the largest store bound, and each store retains its own upper bound.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Count deliveries as boxes shipped times contents per box for every configuration, product, and store.",
+        "executable_code": "L0110–L0129 cover every slot, store, product, and shipment bit. With bit v = 0, w >= 0 and w <= 10v force w = 0, and the lower bound w >= y - 10 holds because y <= 10. With v = 1, w <= y and w >= y force w = y, including when y = 0. Summing 2^l times w therefore gives q = x times y. Each q enters its product-store delivery sum once. Its upper bound H_i is valid because all contributions are nonnegative and total delivery cannot exceed H_i.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Balance demand and respect the overstock limit at every product-store pair.",
+        "executable_code": "L0107–L0108 and L0132–L0138 impose D + u - o = r for every store and product, where D is the sum delivered by all configurations, r is demand, u is nonnegative, and o lies between zero and the specified limit. The upper bound on u follows from u = r - D + o <= r + overstock_limit. Likewise, D = r - u + o <= r + overstock_limit.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Any additional constraint must preserve feasible Prepack shipments.",
+        "executable_code": "L0131–L0141 require the sum of u + o over all products to be at least one at a store with odd total demand when every capacity is even. Whole filled boxes deliver an even total there. Summing the balance equations makes the store’s sum of u - o an odd integer, whose absolute value is at least one. Nonnegativity gives sum(u + o) >= |sum(u - o)|, so the row is redundant.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the specified, data-dependent inventory penalties.",
+        "executable_code": "L0132–L0142 minimize the sum of 10u + o over every product-store pair. If both deviations are positive, reducing them equally preserves balance and lowers cost, so an optimum charges exactly the actual shortfall or excess. For a concrete nonconstant case, with n = 58 all parent stores are selected and L0066–L0075 assign demand 6 to the highest-ranked pair. Compared with shipping nothing, sending that store one capacity-6 box containing six units of that product reduces cost by 60 with zero excess. As sampled demands change, a fixed assignment of shipments, contents, and deviations cannot satisfy the balance equations for every instance.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

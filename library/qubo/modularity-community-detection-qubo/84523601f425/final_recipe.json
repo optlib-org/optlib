@@ -1,0 +1,167 @@
+{
+  "problem": {
+    "title": "Network community detection by modularity maximization as a QUBO (Negre-Ushijima-Mwesigwa-Mniszewski)",
+    "description": "Partition the nodes of a weighted graph into communities whose internal connections are denser than expected at random, maximizing Newman's modularity. With adjacency matrix A, degrees g_i and 2m = sum_i g_i, the modularity matrix is B = A - g g^T / (2m) (3)-(4). Negre, Ushijima-Mwesigwa and Mniszewski (Detecting multiple communities using quantum annealing on the D-Wave system, PLOS ONE, 2020, Section 2) write the modularity of a split into two communities as (1/(4m)) s^T B s = (1/m) x^T B x with x = (s + 1)/2 (Eqs 5 and 6), and for at most k communities use binary x_ij (node i in community j) grouped in one-hot super-nodes: the modularity sum_j x_j^T B x_j (10) with the constraint sum_j x_ij = 1 for every node (9) moved into the objective as a quadratic penalty, giving the QUBO (12) with a block-diagonal modularity matrix and a penalty constant gamma tuned per graph. The model uses the binary variables alone, with no other variables and no constraints, every penalty in the objective. As the QP contract requires, the quadratic objective is set with set_nonlinear_objective; the objective variable and the epigraph row that this recipe adds only carry the objective, which the harness reads back as the quadratic form in the binaries, and are not variables or constraints of the QUBO. Data: Their benchmark networks (Section 3): the Zachary karate club (34 nodes, 78 edges, best modularity 0.4198 with 4 communities), Dolphins (62 nodes), LesMiserables, PoliticalBooks, Jazz and Elegans; k from 2 up to the number of nodes per super-node. Instances: these networks or synthetic graphs with planted communities (stochastic block models with 2 to 8 blocks of 10 to 60 nodes and within and between block edge probabilities), k = 2 to 8, gamma above the largest modularity gain of moving one node.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0227538&type=printable"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Weighted graph modularity maximization with one-hot membership penalties",
+    "title": "Network community detection by modularity maximization as a QUBO",
+    "formulation_summary": "Assign each node one of k available community labels. The QUBO rewards within-community edge weight above the degree-based expectation and subtracts a squared penalty for each node whose membership count differs from one. Community sizes are unrestricted and labels may be unused. The same n×k encoding applies for every k, including k=2.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "binary",
+        "description": "For node i=1,…,n and label j=1,…,k, x[i,j]=1 indicates membership in community j and 0 indicates absence. The model variable name is x_i_j with the one-based indices substituted."
+      }
+    ],
+    "objective": {
+      "sense": "maximize",
+      "expression": "F(x) = Σ_j Σ_i Σ_h B[i,h] x[i,j] x[h,j] − γ Σ_i (Σ_j x[i,j] − 1)², where g[i]=Σ_h A[i,h], 2m=Σ_i g[i], B[i,h]=A[i,h]−g[i]g[h]/(2m), and γ=penalty_strength."
+    },
+    "constraints": [],
+    "data_schema": {
+      "num_nodes": "Integer n, the number of graph nodes.",
+      "adjacency_matrix": "Dense n×n JSON array A in node order. Entry [i−1][h−1] is the undirected edge weight between nodes i and h in network weight units. A is symmetric with zero diagonal, zeros for absent edges, nonnegative weights and positive total edge weight.",
+      "max_communities": "Integer k, the number of available community labels.",
+      "penalty_strength": "Positive scalar γ in unnormalized modularity-score units per unit of squared membership violation.",
+      "feasibility_witness": "Flat mapping from every x_i_j variable name to its binary value for the partition placing all nodes in label 1. Its objective is zero because B has zero row sums."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_nodes",
+        "type": "integer",
+        "default": 34,
+        "minimum": 20,
+        "maximum": 480,
+        "role": "size",
+        "description": "Number of members in the synthetic social network. The default matches the Zachary node count and the range includes all six Table 2 node counts."
+      },
+      {
+        "name": "max_communities",
+        "type": "integer",
+        "default": 4,
+        "minimum": 2,
+        "maximum": 8,
+        "role": "difficulty",
+        "description": "Upper bound on occupied labels. Increasing it permits finer partitions and adds one membership bit per node for each additional label."
+      },
+      {
+        "name": "mixing_ratio",
+        "type": "number",
+        "default": 0.3,
+        "minimum": 0.1,
+        "maximum": 0.8,
+        "role": "difficulty",
+        "description": "Ratio of between-group to within-group friendship probability. Increasing it weakens the planted group signal at a fixed expected edge count."
+      }
+    ],
+    "data_recipe": [
+      "1. Create n social-network members indexed in order from 1 through num_nodes. [parameter: num_nodes]",
+      "2. Provide k=max_communities candidate labels independently of the social groups used to generate friendships. [parameter: max_communities]",
+      "3. Form b=min(8, floor(n/10)) planted social groups. Divide the ordered members consecutively into b groups of size floor(n/b), giving one extra member to each of the first n mod b groups. This yields 2–8 groups with 10–60 members for every supported n. [assumed: balanced social groups implement the requested planted-block scenario without imposing group sizes on the partition]",
+      "4. Set r=mixing_ratio as the relative probability of friendship across group boundaries. [parameter: mixing_ratio]",
+      "5. Let W and C count unordered distinct member pairs within and across the planted groups, respectively. Set the target edge count T=78n/34, p_in=T/(W+rC), and p_out=r p_in. Then W p_in+C p_out=T, and both probabilities lie strictly between zero and one throughout the profile range. [fitted: the Zachary network has 34 nodes and 78 edges, giving mean degree 156/34]",
+      "6. Visit each unordered distinct node pair once and draw a friendship independently with probability p_in or p_out according to its groups. Give each friendship unit weight. If the entire draw has no edges, add one uniformly chosen within-group friendship so that modularity is defined for every seed. [assumed: a friendship is one observed tie, and the empty-graph repair preserves a positive modularity denominator without resampling the network]",
+      "7. Store each friendship weight at both symmetric adjacency positions. Set self-pairs and absent ties to zero. [source: \"Let G = (V,E) be a weighted graph with nodes i in V and edges ij in E such that the corresponding adjacency matrix A is defined as follows:\" (Eq. 2) https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0227538&type=printable]",
+      "8. Tune one common penalty magnitude using the realized network. [source: \"The penalty constant γ that is used to constrain each graph node to be in only one community can vary depending on the graph. Tuning is required for each new network problem.\" https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0227538&type=printable]",
+      "9. Compute B from A and store γ=1+max_i(|B[i,i]|+2Σ_{h≠i}|B[i,h]|), where 1 is one network weight unit. The term inside the maximum bounds the absolute modularity change from flipping one membership bit. It also bounds a move between two labels, since the diagonal contributions cancel and each neighbor's membership difference has magnitude at most one. [assumed: a strict graph-specific bound implements the requested penalty rule for synthetic networks]",
+      "10. Record the one-label witness with x_i_1=1 and every other bit zero. [assumed: the all-members partition is legal for every profile and provides a check independent of the planted groups]"
+    ],
+    "boundary_conditions": [
+      "The graph is static. There are no initial states, terminal states or interperiod flows.",
+      "Each undirected edge contributes its weight to both endpoint degrees, so Σ_i g[i]=2Σ_{i<h} A[i,h]=2m>0 and B has zero row and column sums. Isolated nodes are permitted.",
+      "A decoded partition uses exactly one label per node. Thus the occupied community sizes sum to n and between one and k labels are occupied. The QUBO enforces membership through its objective alone.",
+      "The sole solution field is membership, an n×k binary JSON array in node-major order. Entry [i−1][j−1] maps directly in both directions to x_i_j, preserving unused labels and the original bit values."
+    ],
+    "assumptions": {
+      "source_supported": [
+        "Equations 2–12 give the weighted adjacency, degree-product null model, one-hot membership and quadratic relaxation. In community-major order the modularity contribution has k diagonal blocks equal to B. Distinct nodes in the same label have product coefficient 2B[i,h], including pairs with no graph edge.",
+        "Section 3 reports a four-community Zachary partition with normalized modularity 0.41979. For Zachary, Dolphins, LesMiserables, PoliticalBooks, Jazz and Elegans in that order, the signed QA relaxation coefficients were −5, −5, −6, −10, −525 and −33. The classical annealer used −5, −5, −7, −10, −20 and −20. Table 3 separately tests thresholding on Zachary."
+      ],
+      "user_specified": [
+        "Use the full B matrix, unit modularity multiplier and one positive penalty magnitude subtracted in the maximization objective. Retain the constant −nγ in its expansion. Each pair of distinct labels on the same node has product coefficient −2γ.",
+        "For one-hot membership, Newman's normalized modularity is F/(2m). With k=2 and y the first column, the second column is 1−y and this score equals yᵀBy/m=sᵀBs/(4m), where s=2y−1.",
+        "Use binary membership variables alone. Set the complete objective once with set_nonlinear_objective after creating the bits. The recipe's objective carrier is an implementation detail."
+      ],
+      "synthetic_data": [
+        "The generator produces unit-weight stochastic block graphs calibrated to the Zachary mean degree. Planted groups describe friendship probabilities and carry no optimality claim."
+      ],
+      "inferred_model": [
+        "The analytic penalty is a sufficient tuning rule for generated graphs. For a node with zero memberships, adding one bit reduces its squared violation by one. For a node with two or more memberships, removing one bit reduces it by at least one. Either repair gains at least γ in penalty and loses strictly less than γ in modularity, so every global maximizer decodes to a valid partition."
+      ]
+    },
+    "evidence_links": [
+      "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0227538&type=printable"
+    ],
+    "limitations": [
+      "The retrieved article supplies benchmark counts, scores and tuning values. The original network files were not retrieved. Synthetic graphs at the same node counts have their own edges, penalties and optima.",
+      "The default has 136 binary variables and four label-symmetric modularity blocks. Its solve time has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "max_communities",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Upper bound on occupied labels. Increasing it permits finer partitions and adds one membership bit per node for each additional label.",
+      "default": 4,
+      "minimum": 2,
+      "maximum": 8,
+      "adjustable": true
+    },
+    {
+      "name": "mixing_ratio",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Ratio of between-group to within-group friendship probability. Increasing it weakens the planted group signal at a fixed expected edge count.",
+      "default": 0.3,
+      "minimum": 0.1,
+      "maximum": 0.8,
+      "adjustable": true
+    },
+    {
+      "name": "num_nodes",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of members in the synthetic social network. The default matches the Zachary node count and the range includes all six Table 2 node counts.",
+      "default": 34,
+      "minimum": 20,
+      "maximum": 480,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "84523601f4258d3b16909ad489187ce10ba53a6c5918b652759ec64912c3ffe6",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/qubo/modularity-community-detection-qubo/84523601f425/config.json --generator library/qubo/modularity-community-detection-qubo/84523601f425/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

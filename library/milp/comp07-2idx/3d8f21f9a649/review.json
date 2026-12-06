@@ -1,0 +1,105 @@
+{
+  "semantic_checks": [
+    "Every feasible model assignment gives each course its required number of one-slot lectures in distinct available periods, with exactly one room per lecture. Every feasible timetable can be encoded by setting the placement binaries and deriving the indicators from those placements.",
+    "All six variable families use binary bounds [0,1] at L0197–L0198. The constraints and objective are linear. Seat deficits are computed from input data before they multiply placement variables.",
+    "The model minimizes the specified score for every feasible timetable. Both directions of each indicator are enforced, so its score is determined even when the timetable is suboptimal.",
+    "L0043–L0044 and L0152–L0159 decode lectures in chronological order within each course. L0167–L0191 encode the same placements and indicators under any feasible permutation of a course's lecture labels."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Meet weekly course loads and assign one room per lecture in an available period.",
+      "executable_code": "L0042–L0044 filter out blocked triples. L0216–L0223 create one `active` binary per remaining course-period and one `place` binary per room. L0227 executes `row(quicksum(choices) == active, 'placement', c, d, s)`. L0232–L0234 enforce the weekly load equality.",
+      "reason": "The binary right-hand side allows at most one room for that course-period. Summing the period binaries counts lectures exactly once. If a course has no available periods, L0231 forces every day indicator to zero, so the fallback sum at L0234 still equals zero."
+    },
+    {
+      "requirement": "Prevent simultaneous use of a room, teacher or curriculum.",
+      "executable_code": "L0245–L0247 group courses by teacher. L0248–L0257 bound each nonempty room-period placement sum and teacher-period activity sum by one. L0259–L0267 build and bound each curriculum's activity from its member courses.",
+      "reason": "Each bound applies to the resource in the same day and slot. A course in multiple curricula participates in every applicable conflict row."
+    },
+    {
+      "requirement": "Charge one point per missing seat and one per distinct room beyond the first for each course.",
+      "executable_code": "L0213–L0215 add room-use indicators to the cost and compute `max(0, data['course_students'][c] - cap)`. L0220–L0226 create placements in every room and charge the deficit per placement. L0224 and L0235–L0237 link room use in both directions. L0277 subtracts `data['num_courses']`.",
+      "reason": "An undersized room remains eligible. A repeatedly used room counts once for stability, while its seat deficit is charged at every lecture. Each generated course has positive load, so subtracting one per course gives exactly the excess-room count."
+    },
+    {
+      "requirement": "Charge five points per missing working day.",
+      "executable_code": "L0228 enforces `active <= day[d]`. L0231 bounds `day[d]` by that day's activity sum, or zero on a fully blocked day. L0239–L0243 apply both threshold rows for every k from one through the course target and append `5 * miss`.",
+      "reason": "For D taught days, miss=0 permits k through ndays, and miss=1 permits zero through k−1. The coefficient `ndays - k + 1` makes the first upper bound exactly ndays. Thus precisely the thresholds above D incur a charge."
+    },
+    {
+      "requirement": "Charge two points per isolated curriculum lecture, including at day and week boundaries.",
+      "executable_code": "L0048 returns `[j for j in (s - 1, s + 1) if 0 <= j < slots]`. L0259–L0265 rebuild `occupied` for each curriculum and day. L0268–L0276 apply the isolation lower bound, the current-slot upper bound and each neighbor upper bound at every slot.",
+      "reason": "The first slot sees only slot 1 and the last sees only the penultimate slot on that day. This applies on the first and final days as well. The final-slot indicator is forced to one exactly when that slot is occupied and its predecessor is empty. There is no initial state, terminal state or overnight carryover. Each curriculum incurs its own charge."
+    },
+    {
+      "requirement": "Optimize all four competition penalties jointly.",
+      "executable_code": "L0214, L0226, L0243 and L0276 collect the four costs. L0277 executes `model.setObjective(quicksum(costs) - data['num_courses'], 'minimize')`.",
+      "reason": "The resulting weights are 1 for missing seats, 5 for missing days, 2 for isolated lectures and 1 for excess rooms."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification treats weekly lectures of one course as interchangeable. All requirements and costs depend on course, day, slot and room, so chronological renumbering preserves feasibility and score.",
+    "The five-day, five-slot week, cohort structure, sampling probabilities, seat tiers, targets, blocked periods and planted placements are documented synthetic choices. The published workload observations inform the generator."
+  ],
+  "notes": "The planted timetable does not restrict the optimization. The model derives its rows from the instance inputs and permits other placements that satisfy them.",
+  "source_alignment": "The retrieved MIPLIB entry identifies comp07-2idx as a Stage I time-assignment model. Lach and Lübbecke, sections 3 and 5, identify the four extended ITC penalties and explain why Stage I omits room stability. The implementation retains room identities as the task requires. Burke et al., equations 25–36, support the weekly loads, conflicts, availability, day activity and same-day endpoint treatment. The official Track 3 report, section 6.3, identifies the additional local Udine rules as outside the competition formulation.",
+  "harness_checked_notes": [
+    "This was a static semantic review of the supplied code. Witness validation, solver runtime, instance size and MPS roundtrip were not measured here."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "ITC-2007 curriculum-based course timetabling assigns every weekly lecture to an available period and room, prevents simultaneous use of a course, room, teacher or curriculum, and minimizes penalties for missing seats, missing working days, isolated curriculum lectures and extra rooms.",
+    "checks": [
+      {
+        "requirement": "Generate a common ordered daily grid, one to six lectures per course averaging three, and one or two courses totaling one to six hours per teacher.",
+        "executable_code": "L0055–L0058 create five days of five slots. L0063–L0067 shuffle one of three six-course load vectors. Each vector sums to 18 and every entry is between one and six, so the mean is exactly three for every generated instance. L0068–L0079 give each teacher one remaining course and optionally a second whose addition keeps the total at most six. Both courses are removed from the remaining pool.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Generate the course, room, curriculum and availability inputs without restricting the model to the planted timetable.",
+        "executable_code": "L0097–L0122 build curricula from course identifiers. The track can overlap a core curriculum, and its disjoint-period test prevents adding a course twice because every course has at least one planted period. L0124–L0145 generate synthetic seat capacities, enrollments, working-day targets and forbidden course-period triples. The cohort structure, sampling weights and nine-hour limit shape the generated data. L0203–L0227 allow every course to use every room in every available period, including placements outside the witness.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Assign every required lecture exactly once, with at most one lecture of a course per period and none in forbidden periods.",
+        "executable_code": "L0041–L0044 enumerate the full day-slot grid minus precisely the forbidden triples for each course. L0197–L0198 and L0216–L0227 equate the sum of binary room choices to a binary period indicator. Indicator zero forces all room choices to zero. Indicator one forces exactly one room choice to one. L0232–L0234 require exactly the prescribed number of occupied periods. The planted periods survive blocking at L0137–L0140, so the weekly list is nonempty. These distinct placements can be put in one-to-one correspondence with the course's lectures. L0152–L0159 assign lecture identifiers chronologically, and L0167–L0177 encode any valid labeling through the same placements. No constraint or cost depends on the lecture identifier.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce room occupancy, teacher conflicts and curriculum conflicts for the entire week.",
+        "executable_code": "For every day and slot, L0245–L0257 cap the sum of placements in each room at one and the sum of active courses belonging to each teacher at one. L0259–L0267 independently cap the sum of active member courses at one for every input curriculum, day and slot. Skipping an empty sum omits only the inequality 0 <= 1. A course in two curricula participates in both sums.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Charge one point per missing seat for each lecture.",
+        "executable_code": "L0215 and L0220–L0227 give each selected placement the coefficient max(0, course_students[c] - room_capacity[r]). An unselected placement contributes zero. A selected placement contributes the seat deficit when positive and zero when the room has enough seats. All rooms remain eligible.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Charge five points per missing distinct working day.",
+        "executable_code": "L0228–L0231 force day[d] to one if any slot is active and to zero if all slots are inactive. Let D be the sum of these indicators. For every threshold k from one through the course target, L0238–L0243 allow miss = 0 exactly when k <= D <= ndays, and miss = 1 exactly when 0 <= D <= k - 1. These cases cover every possible D because L0130–L0132 keep the target between one and ndays. Summing 5 * miss gives exactly 5 * max(0, target - D).",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Charge two points for each isolated lecture in each affected curriculum, using only adjacent slots on the same day.",
+        "executable_code": "L0259–L0267 produce a zero-or-one occupancy sum for each curriculum slot. At L0268–L0276 an empty center forces isolated to zero. An occupied center with all existing neighbors empty forces it to one. An occupied left neighbor forces it to zero, as does an occupied right neighbor, including when both are occupied. L0047–L0048 discard out-of-range neighbors, and L0260–L0262 rebuild the occupancy list each day. Each curriculum therefore contributes two points for each of its isolated lectures, including at day boundaries.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Charge one point per distinct room beyond the first for each course, and minimize the sum of exactly the four penalties.",
+        "executable_code": "L0224 forces used[r] to one when any placement of the course selects room r. L0235–L0237 force it to zero when every such placement is zero. L0213–L0214 count each used room once. Every course has positive load, so subtracting num_courses at L0277 deducts exactly one room per course. L0226, L0243 and L0276 supply the other three penalties, and L0277 minimizes their combined total.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "The objective must distinguish feasible timetables, and the data must affect the choice of timetable.",
+        "executable_code": "Consider a permitted two-cohort draw with three lectures per course and equal room capacities (L0063–L0067, L0124–L0126). Keep the planted periods and give each cohort its own room. L0080–L0084 place each cohort in 18 distinct periods out of 25, so the cohorts share at least one period. Swap their rooms in one shared period. Both timetables are feasible, all seat and time penalties stay equal, and each of the two affected courses now uses a second room. The objective rises by exactly two. Across draws, L0080–L0084 and L0134–L0140 can also make any particular course-period placement unavailable, ruling out a universally feasible fixed assignment.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

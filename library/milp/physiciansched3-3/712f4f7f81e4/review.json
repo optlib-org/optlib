@@ -1,0 +1,107 @@
+{
+  "semantic_checks": [
+    "Only eligible physician–date–assignment triples have binary decisions. Entered assignments are fixed to one. An unassigned physician-day is allowed, subject to applicable soft penalties.",
+    "The five quarter-wide comparisons use tolerances of 4 for Admitting, 6 for Day, 3 for Night, 4 for Swing and 4 for weekend-capable duties. The fifth comparison counts those duties on weekdays as well as weekends (L0147–L0152).",
+    "Each soft occurrence has a nonnegative continuous relaxation. The model minimizes total weighted violation. Positive penalties make each relaxation equal its largest positive row deficit at minimum cost for a fixed roster.",
+    "L0338–L0354 export selected assignments and occurrence-specific violations, then reconstruct assignment binaries, block membership, weighted loads and total penalty from those two solution fields."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Enforce credentials, occurrence dates and entered assignments throughout the quarter.",
+      "executable_code": "L0043–L0048 filter on credentials and `data['assignment_exists'][a][d]`. L0240–L0243 use `add(key, 'B', int(key in fixed), 1)`.",
+      "reason": "An entered legal triple has both bounds equal to one. An absent triple contributes zero, including on the first and last dates."
+    },
+    {
+      "requirement": "Charge staffing shortfalls, enforce hard staffing maxima and exclude incompatible same-day assignments.",
+      "executable_code": "L0140–L0144 register soft minima, hard maxima and all unordered assignment pairs as hard. L0244–L0258 impose the deficits `minimum_staff - sum(x)`, `sum(x) - maximum_staff` and `x_a + x_b - 1` through L0223–L0235.",
+      "reason": "Only the minimum may be relaxed. A designated capacity of two permits two different physicians on one assignment, while each physician still holds at most one assignment that day."
+    },
+    {
+      "requirement": "Compare the weighted loads of every distinct ordered physician pair.",
+      "executable_code": "L0060–L0067 collect eligible in-scope weighted terms. L0259–L0262 bind each load to their sum. L0264–L0269 iterate both physician indices, skip `p == q` and impose the deficit `load[p] - load[q] - tolerance`.",
+      "reason": "The continuous load cannot vary independently of the roster. Reversing a pair creates a separate occurrence with the opposite direction of comparison."
+    },
+    {
+      "requirement": "Apply the correct conditional branch and respect both horizon boundaries.",
+      "executable_code": "L0273–L0275 and L0285–L0287 check trigger and target dates. L0278–L0281 set the branch polarity. L0288–L0295 use `scale = 1 if required else len(keys)` and add the trigger coefficient only when its variable exists.",
+      "reason": "For activation literal B, target count C and K available targets, the deficits are B − C for a required choice and C − K(1 − B) for forbidden choices. An absent Vacation trigger activates the off-Vacation Monday branch. The first day has no incoming recovery duty from before the quarter, and a last-day night shift creates no next-quarter recovery row."
+    },
+    {
+      "requirement": "Charge short and long maximal blocks, including runs touching either endpoint.",
+      "executable_code": "L0297–L0301 impose `work >= var[key]` for each member and `work <= (quicksum(terms) if terms else 0)`. L0185–L0193 split dates at gaps. L0307–L0318 include every fitting length below the minimum, adding neighbor terms only `if i` and `if i+k < len(y)`. L0319–L0321 use `y[i-upper:i+1]`.",
+      "reason": "Membership fixes each work indicator to the assignment OR. Both exterior neighbors are algebraically zero, while the first and last actual days may be worked. An isolated final-day shift incurs four missing days under the five-day minimum. An eight-day run incurs one excess day under the seven-day maximum, including when it ends on the final date."
+    },
+    {
+      "requirement": "Apply each physician's supplied monthly bounds and minimize bounded total penalty.",
+      "executable_code": "L0170–L0174 derive monthly bounds from FTE. L0322–L0330 impose lower − count and count − upper on the scoped shifts. L0215–L0229 combine coefficients and take `upper = max(upper, bound)` starting at zero. L0331–L0334 bind cost to the weighted sum and call `model.setObjective(cost, 'minimize')`.",
+      "reason": "Each monthly bound has its own occurrence. The relaxation upper bound uses each variable's upper bound for positive coefficients and lower bound for negative coefficients, then takes the maximum across rows sharing that relaxation. The cost upper bound covers their entire weighted sum."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic instances and designates physiciansched3-3 as a size and structure reference.",
+    "The calendar, teams, credentials, leave, entered clinical shifts, double-coverage dates and specialty-specific duties are synthetic.",
+    "Closed block boundaries, per-day block charges, the Monday policy, FTE quota formula and exact penalty assignments are documented modeling choices."
+  ],
+  "notes": "A relaxation can exceed its deficit in a nonoptimal solution, as the specification permits. The positive objective coefficient charges that excess. No model violation was identified on the generated data.",
+  "source_alignment": "The supplied Damcı-Kurt, Zhang and Marentay excerpts support sparse assignment decisions, hard maximum demand, weighted pairwise equalization and minimization of soft-rule penalties. Section 4.1 supports quarterly FMCH scheduling, daily exclusivity, the five tolerances and the penalty range. The retrieved MIPLIB entry identifies the scheduling family but does not identify the benchmark client.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Witness acceptance, generated model size, MPS roundtrip and time to a SCIP incumbent were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Assign eligible physicians to existing shifts, honor entered assignments and hard scheduling rules, and minimize the penalties for staffing shortfalls, workload differences, conditional-rule violations, block-length violations and shift-count deviations.",
+    "checks": [
+      {
+        "requirement": "Create assignment decisions for exactly the legal physician, date and assignment triples, and honor previously entered assignments.",
+        "executable_code": "L0086–L0107 generate specialty-specific duties, service teams, physician eligibility, FTE percentages and 91 consecutive dates starting Monday, April 1, 2024. L0108–L0129 generate entered leave and clinical assignments on eligible, existing shifts. L0042–L0048 enumerate every legal triple. L0240–L0243 give each triple a binary variable with lower bound 1 exactly when it was entered. L0338–L0341 return the selected triples and occurrence-level relaxations.",
+        "verdict": "Pass. The decisions represent the physician roster directly, and every entered assignment is fixed."
+      },
+      {
+        "requirement": "Follow the FMCH staffing recipe and enforce both staffing bounds on every existing assignment and date.",
+        "executable_code": "L0116–L0122 set the hospitalist minimum to 0 for Admitting and Swing and to 1 for existing Day, Night and Vacation assignments. Each existing assignment has capacity 1, raised to 2 for one weekday Day shift per service per month. L0140–L0142 register soft minima and hard maxima. For every existing assignment-date pair, L0244–L0250 sum all eligible physicians' binaries and impose minimum minus headcount ≤ relaxation and headcount minus maximum ≤ 0.",
+        "verdict": "Pass. The designated capacity-two dates are synthetic, as permitted. Every generated staffing bound is enforced."
+      },
+      {
+        "requirement": "Enforce daily assignment incompatibility for every applicable pair.",
+        "executable_code": "L0143–L0144 generate every unordered pair of distinct assignments as a hard rule on every date. L0251–L0258 impose x_a + x_b ≤ 1 whenever both decisions exist for the physician and date. The row accepts 00, 01 and 10 and rejects 11. When either decision is absent, simultaneous assignment is already impossible.",
+        "verdict": "Pass. These rows enforce at most one assignment per physician per day, including Vacation."
+      },
+      {
+        "requirement": "Compare weighted workloads for every ordered pair in each designated physician group using the five specified FMCH tolerances.",
+        "executable_code": "L0147–L0152 generate tolerances 4, 6, 3, 4 and 4 for Admitting, Day, Night, Swing and the combined Day/Night group. Day and Night are the clinical duties that exist on weekends. The fifth rule counts those duty types across the complete horizon, including weekdays. L0060–L0067 and L0259–L0262 set each physician's load equal to the scoped weighted sum. Generated weights are 0 or 1, so the sum of the weights safely bounds the load. L0263–L0269 impose load_p − load_q − tolerance ≤ relaxation separately for every p ≠ q in the rule's group.",
+        "verdict": "Pass. Both directions of every comparison have their own relaxation, and each counts the designated assignments and dates."
+      },
+      {
+        "requirement": "Apply each conditional clause only on its selected branch and applicable target date.",
+        "executable_code": "At L0270–L0295 the branch indicator B is the trigger binary or its complement according to polarity and branch. An absent trigger assignment has value 0. For target count S among K legal choices, a require clause has deficit B − S. With B = 1 it charges one unit exactly when all choices are false. With B = 0 it charges zero for every choice pattern. A forbid clause has deficit S − K(1 − B). With B = 1 each selected choice contributes one unit. With B = 0 the deficit is nonpositive even when all K choices are true. L0159–L0167 use these cases for work after a night shift and for both branches of the Monday Vacation rule. The final night's next-day target falls outside the schedule.",
+        "verdict": "Pass. Both trigger polarities select the intended branch, and the deactivation bound K covers every possible target count."
+      },
+      {
+        "requirement": "Measure each work block in consecutive days and charge the missing or excess days of each run.",
+        "executable_code": "L0296–L0301 force the daily work indicator to 1 if any member assignment is selected and to 0 when all are false. For a candidate run of k < 5 days, L0307–L0318 form the deficit (5 − k) × (1 − k + sum of the k work indicators − preceding indicator − following indicator), treating missing boundary neighbors as 0. If all k days are worked and both neighbors are off, the deficit is 5 − k. If any interior day is off or either neighbor is worked, it is nonpositive. Only the exact short-run length can charge the shared start-day relaxation. L0319–L0321 charge one unit for each eight-day window with all eight indicators true and zero if any one is false. A run of length t > 7 therefore incurs t − 7 units.",
+        "verdict": "Pass. The rows measure the generated five-to-seven-day block rule exactly, including runs touching either horizon boundary."
+      },
+      {
+        "requirement": "Count each physician's designated shifts within each numeric rule's date window.",
+        "executable_code": "L0170–L0174 generate monthly clinical-shift quotas with lower bound floor(12 × FTE/100) and upper bound ceil(15 × FTE/100). L0322–L0330 sum every legal assignment in that physician's specified assignment set and month. The two deficits are lower bound minus count and count minus upper bound, each with its own relaxation.",
+        "verdict": "Pass. The FTE formulas are synthetic quota settings. The model enforces the actual counts and bounds those records specify."
+      },
+      {
+        "requirement": "Enforce hard rules without relaxation and minimize the configured penalty for each soft-rule violation.",
+        "executable_code": "L0133–L0144 and L0151–L0174 assign soft penalties from 1,000 through 1,000,000. L0212–L0238 impose each hard deficit ≤ 0 and each soft deficit ≤ its nonnegative relaxation. After combining coefficients for repeated variables, L0220–L0228 bound the relaxation by the largest row deficit attainable from the variable bounds, or zero if larger. L0331–L0334 set cost equal to the sum of price times relaxation and minimize it. Each price is positive, so the minimum cost for a fixed roster uses exactly the required relaxations.",
+        "verdict": "Pass. The bounds accommodate every roster's required violations, and the objective charges each at its configured price."
+      },
+      {
+        "requirement": "The objective must distinguish feasible rosters, and generated data must matter to the solution.",
+        "executable_code": "With six hospitalists and entered_fraction = 0, L0108–L0129 fix only the approved leave. Starting with that leave-only roster, assign one physician to Day on Saturday, April 6. The staffing penalty falls by 1,000,000, the isolated Day block costs 40,000, and the physician's monthly lower-quota penalty falls by 10,000. All other penalties stay the same. Both rosters satisfy the hard rules. Also, L0111–L0115 can designate different physicians for Vacation in the same week across instances, while L0118 and L0250 allow only one Vacation assignment per date.",
+        "verdict": "Pass. The single shift improves the objective by 970,000, and different entered leave records can require mutually exclusive roster decisions."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

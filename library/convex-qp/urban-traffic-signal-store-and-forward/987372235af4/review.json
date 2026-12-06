@@ -1,0 +1,104 @@
+{
+  "semantic_checks": [
+    "The model represents one signal update. It chooses continuous stage and link greens for K cycles and predicts queues at K+1 state times. The first entry of stage_green_seconds gives the plan to apply.",
+    "All decision variables have finite bounds. The balance and signal constraints are linear. The minimized objective has Hessian entries 1/H[z] for queues and zero for greens. Generated capacities are positive by L0051–L0052, L0064–L0065 and L0229, so the Hessian is positive semidefinite.",
+    "L0231–L0232 generate local stage IDs 0 and 1 and assign each approach to its serving stage. L0355–L0357 and L0363–L0371 map the three required solution fields in both directions with matching indices, including the terminal queue."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Respect each stage minimum and the selected junction budget in every cycle.",
+      "executable_code": "L0317 computes `budgets = [cycle - lost for lost in data['lost_seconds']]`. Inside `for k in range(K):`, L0324 creates each green with `lb=data['minimum_green_seconds'][j][i], ub=budgets[j]`. L0327–L0329 impose `row = total <= budgets[j] if data['allow_all_red_slack'] else total == budgets[j]` on `total = quicksum(greens)`.",
+      "reason": "The inequality permits unused seconds for all-red time. The equality allocates every available second. Both apply to the stages of the current junction."
+    },
+    {
+      "requirement": "Each link may use any effective green from zero through the green its downstream junction offers.",
+      "executable_code": "L0330 creates a separate continuous G for each `z, (_, j) in enumerate(links)` with `lb=0, ub=budgets[j]`. L0339 builds `offered = [g[j][i] for i in data['right_of_way_stages'][z]]`. L0340 imposes `G[z] <= (quicksum(offered) if offered else 0)`.",
+      "reason": "The inequality allows partial use of a shared stage by each approach. The explicit upper bound preserves every permitted choice because the offered stages already fit the junction budget."
+    },
+    {
+      "requirement": "Fix the initial queue and enforce storage bounds at every state time, including K.",
+      "executable_code": "L0318 creates x with `vtype='C', lb=0, ub=cap` for `h in range(K + 1)`. L0319–L0320 read each initial count and impose `model.addCons(x[0][z] == count, name=f'initial_{z}')`.",
+      "reason": "The measured count fixes the initial state exactly. The same link-specific bounds cover the initial, intermediate and terminal states."
+    },
+    {
+      "requirement": "Route upstream discharge through valid movements and apply the receiving link's exit fraction to routed inflow.",
+      "executable_code": "L0331 computes `discharge = [s * green for s, green in zip(data['saturation_flows'][k], G)]`. L0333–L0337 append `fraction * discharge[w]` to `incoming[z]` under `if links[w][1] == links[z][0]:`. L0343 adds `(1 - data['exit_rates'][z]) * quicksum(incoming[z])`.",
+      "reason": "Discharge is S times G in vehicles per cycle, equal to C times the specified average outflow. Each movement uses the upstream discharge and the destination's retention fraction. External feeders receive zero routed inflow because every modeled link ends at a signal."
+    },
+    {
+      "requirement": "Conserve vehicles in all K transitions and determine the terminal count from the last cycle.",
+      "executable_code": "L0321 iterates `for k in range(K):`. L0341 sets `change = cycle * data['demand_flows'][k][z] - discharge[z]`. After the routed-inflow addition, L0344 imposes `model.addCons(x[k + 1][z] == x[k][z] + change, name=f'balance_{k}_{z}')`.",
+      "reason": "External demand enters in full. At k=K−1 the equality fixes x[K,z] given the preceding state and greens. The problem permits a positive terminal queue within storage capacity."
+    },
+    {
+      "requirement": "Minimize the storage-weighted squared queues with equal time weights from 0 through K.",
+      "executable_code": "L0345 sets `cost = quicksum((0.5 / caps[z]) * count * count for state in x for z, count in enumerate(state))`. L0346 calls `set_nonlinear_objective(model, cost, 'minimize')`.",
+      "reason": "Iteration over every state created at L0318 includes both endpoints exactly once. Each squared queue receives coefficient 1/(2H[z])."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies synthetic grids and 10–40-cycle horizons. Section 5.2 reports 16 signals and 60 links in Chania and explicitly omits turning rates, lost times, staging and saturation flows. The generated geometry and approach parameters are synthetic.",
+    "The specification represents one rolling-horizon QP and substitutes flows into its balance rows. With the control interval equal to C, this substitution preserves the source equations and their units."
+  ],
+  "notes": "The physical simulation and the QP have different end conditions. L0175–L0176 start the reference replay with the supplied counts and zero waiting backlog. L0201–L0204 carry unadmitted demand forward. L0207–L0211 use the sum of queued and waiting vehicles to detect clearance after active demand ends. The QP terminal state instead follows the last balance, storage bounds and queue cost. L0239, L0281 and L0291–L0293 supply the selected controller turns and demand forecast to that QP.",
+  "source_alignment": "The supplied excerpts of Aboudolas et al., Sections 3.1 and 3.3, support the timing constraints, flow definitions, independent effective greens and queue objective in equations (1)–(5) and (9)–(11). Section 4 supports applying the first plan from one update. Sections 5.1 and 5.4 distinguish the physical replay from the controller and identify the zero-demand and perfect-forecast variants.",
+  "harness_checked_notes": [
+    "This review inspected the supplied executable expressions. Witness feasibility, seed reproducibility, QPS roundtrip, instance size and solver runtime were not independently executed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The rolling-horizon store-and-forward traffic signal QP chooses stage and effective link green times to minimize storage-weighted squared queues subject to cycle budgets, minimum greens, right of way, vehicle conservation and link storage limits.",
+    "checks": [
+      {
+        "requirement": "Generate directed links, valid turning movements and fixed two-stage junction plans.",
+        "executable_code": "L0054–L0067 creates four directed approaches per junction, each running from a neighboring grid node or external node into that junction. L0090–L0098 assigns fractions to the straight and perpendicular continuations that stay in the network. Both depart from the arriving link's downstream junction. L0229–L0234 derives positive storage from length and lane count, sets saturation to 0.5 vehicles per second per lane, and assigns each approach to its horizontal or vertical stage.",
+        "verdict": "Pass. The synthetic geometry, movements and stage sets supply the entities required by the QP."
+      },
+      {
+        "requirement": "Generate the five demand trajectories and the prescribed origin-demand ratios.",
+        "executable_code": "L0140–L0146 uses a three-cycle rise, a 20-cycle plateau and a three-cycle fall. Scenario 5 replaces the plateau with alternating two-cycle high and low bands. L0241–L0249 and L0255–L0259 give selected internal links positive demand and apply the scenario multiplier only to origins. The first three origin multipliers are 0.30, 0.375 and 0.5625, giving successive ratios of 1.25 and 1.50.",
+        "verdict": "Pass. Scenarios 1–4 have constant peaks, scenario 5 fluctuates, and the origin scaling follows the stated comparison between successive scenarios."
+      },
+      {
+        "requirement": "Generate a congested scenario 4 with upstream spillback and a final demand-free clearance period.",
+        "executable_code": "L0252–L0254 sets peak feeder demand so that its retained contribution to the receiving link is 1.20 times that link's equal-split service rate. L0267–L0273 starts the receiver at 87–90% of storage. L0185–L0189 suppresses upstream discharge when a downstream count reaches 85% of storage, and L0205–L0206 counts affected peak cycles. L0149–L0171 sizes a clearance tail using traffic volume, routed visits, minimum stage service and route depth. L0274–L0280 appends zero demand for that tail.",
+        "verdict": "Pass. The synthetic scenario creates sustained pressure at a specific receiver and models its effect on the upstream feeder. The 20-cycle peak and the measured number of blocked cycles are distinct quantities."
+      },
+      {
+        "requirement": "Use the selected demand forecast and keep the simulation's original turning rates in the sensitivity experiment.",
+        "executable_code": "L0281 takes exactly K demand rows starting at the update cycle for perfect forecasts and returns K zero rows otherwise. L0071–L0098 perturbs straight and turning shares while preserving their combined share, with changes of about 40% for modeled movements. L0235–L0239 and L0282–L0293 retain both tables, pass the original table to the scenario 4 simulation and give the QP the table selected by the sensitivity flag.",
+        "verdict": "Pass. Both forecast branches and both controller turning-rate branches implement the generation rules."
+      },
+      {
+        "requirement": "Enforce the cycle budget and every stage minimum at every junction and control cycle.",
+        "executable_code": "L0317 and L0321–L0329 create one continuous green per local stage for every k from 0 through K−1. Each green has its supplied minimum. Their sum equals C−L_j when slack is false and is at most C−L_j when slack is true. Every generated junction has two stages. Since both minima are positive, the individual upper bound C−L_j already follows from the sum constraint.",
+        "verdict": "Pass. Both budget conventions are exact, and the individual upper bounds remove no feasible timing plan."
+      },
+      {
+        "requirement": "Allow each link to use any effective green from zero through its available stage green.",
+        "executable_code": "L0330 and L0338–L0340 create a separate nonnegative continuous G for every cycle and link and bound it by the sum of the listed greens at the link's downstream junction. That sum is already at most the junction budget. Links sharing a stage each have their own availability row.",
+        "verdict": "Pass. Effective link greens can vary independently within their right-of-way limits."
+      },
+      {
+        "requirement": "Fix the initial queues and conserve vehicles using discharge, routed inflow, exits and external demand.",
+        "executable_code": "L0318–L0320 fixes every initial count. L0331 computes S_w(k)G_w(k), the number discharged during a cycle, equal to C times the average outflow. L0332–L0337 sums turning fraction times this quantity over every stored movement whose endpoints meet. L0338–L0344 sets each next count to the current count plus C times external demand, minus own discharge, plus the routed sum multiplied by 1−exit_rates[z]. An empty incoming list contributes zero.",
+        "verdict": "Pass. The balance holds for every link in every control cycle. The exit fraction applies only to routed inflow, and all terms are in vehicles."
+      },
+      {
+        "requirement": "Bound all queue states and minimize the specified quadratic objective, including the terminal state.",
+        "executable_code": "L0318 creates K+1 continuous states per link, each bounded from zero to its positive storage capacity. L0345–L0346 minimizes the sum of 0.5 times each state squared divided by that link's capacity across the entire array. The only product of decision variables is the queue square. All flow coefficients are data, so there are no binary products or logical linearizations. For example, in scenario 1 with zero forecast, an initially occupied link whose movements both leave the grid can discharge a small positive amount within its stage green. This lowers its subsequent queue cost relative to zero discharge while leaving all other queues feasible.",
+        "verdict": "Pass. The terminal weight matches every earlier weight, the initial term is included, and feasible green choices can change the objective."
+      },
+      {
+        "requirement": "Return the horizon decisions and identify the signal plan for the current cycle.",
+        "executable_code": "L0350–L0357 returns stage greens in cycle, junction and local-stage order, effective greens for all K cycles, and queues for all K+1 state times. The stage-green entry at index zero contains the current plan for every junction.",
+        "verdict": "Pass. The solution fields expose the complete QP trajectory and the first-cycle stage plan."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

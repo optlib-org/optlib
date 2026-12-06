@@ -1,0 +1,87 @@
+{
+  "semantic_checks": [
+    "Every set of at most p open sites has exactly one feasible coverage vector. Its ones are precisely the customers within the inclusive radius of an open site.",
+    "The maximization objective equals the demand of that union for every feasible assignment. Overlapping sites contribute each covered customer's demand once.",
+    "L0091–L0092 and L0097–L0098 map both binary decision vectors in both directions, preserving site and customer order through the last index.",
+    "The problem is static. There are no initial states, terminal states, flows, or facility service capacities to constrain."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each site's coverage set contains every customer at Euclidean distance at most the common radius.",
+      "executable_code": "L0042 `radius_squared = radius * radius`; L0044 `for sx, sy in sites:`; L0046 `for i, (cx, cy) in enumerate(customers):`; L0047–L0051 `dx = cx - sx`, `dy = cy - sy`, `if dx * dx + dy * dy <= radius_squared:`, `members.append(i)`, `customers_by_site.append(members)`.",
+      "reason": "The loops visit each site–customer pair once. The inclusive squared-distance test retains boundary points. L0073–L0076 transpose these memberships so each customer row refers to exactly its eligible sites."
+    },
+    {
+      "requirement": "Open at most p candidate sites using binary decisions.",
+      "executable_code": "L0037 `budget = int(profile['p'])`; L0057 `'maximum_number_of_facilities': budget,`; L0069 `budget = data['maximum_number_of_facilities']`; L0070 `x = [model.addVar(name=f'x_{j}', vtype='B', lb=0, ub=1) for j in range(data['n_sites'])]`; L0072 `model.addCons(pyscipopt.quicksum(x) <= budget, name='budget')`.",
+      "reason": "Every open site consumes one budget unit. The inequality permits zero openings and any subset up to the specified limit."
+    },
+    {
+      "requirement": "A customer's binary coverage status must equal one exactly when at least one eligible site opens.",
+      "executable_code": "L0071 `y = [model.addVar(name=f'y_{i}', vtype='B', lb=0, ub=1) for i in range(data['n_customers'])]`; L0078 `terms = [x[j] for j in neighbors]`; L0080 `count = pyscipopt.quicksum(terms)`; L0081 `model.addCons(y[i] <= count, name=f'cover_{i}')`; L0082 `model.addCons(count <= min(len(terms), budget) * y[i], name=f'activation_{i}')`; L0084 `model.addCons(y[i] <= 0, name=f'cover_{i}')`.",
+      "reason": "A zero count forces y[i] to zero. A positive count forces y[i] to one. That choice always satisfies the activation row because the count is bounded by both the number of eligible sites and the global budget. For an empty neighborhood, L0084 and the lower bound in L0071 fix y[i] to zero."
+    },
+    {
+      "requirement": "Maximize total covered demand, counting each customer once.",
+      "executable_code": "L0085 `model.setObjective(pyscipopt.quicksum(d * y[i] for i, d in enumerate(data['customer_demands'])), 'maximize')`.",
+      "reason": "Each customer's demand multiplies its own coverage bit exactly once. Opening a second eligible site leaves that contribution unchanged."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task permits synthetic locations and demands. L0034–L0041 use a local seeded generator, independent coordinate and demand draws, and upward rounding for exact half-integer demands.",
+    "Uniform selection of one radius from the selected budget's published menu is the specification's documented sampling assumption.",
+    "The aggregate activation inequality is a formulation choice justified by the binary site bounds and the budget."
+  ],
+  "notes": "Both directions of coverage hold for suboptimal assignments as well as optimal ones. With all sites closed, every customer status is forced to zero and the objective is zero.",
+  "source_alignment": "Church and ReVelle, p. 104, define coverage inclusively at the service distance. The supplied problem definition requires at most p openings. Cordeau, Furini and Ljubić, section 6.1 and Table 1, support the unit opening costs, 100 sites, coordinate and demand distributions, and budget-specific radii used here. Their minimum covered-demand percentages apply to the separate partial set covering experiments.",
+  "harness_checked_notes": [
+    "L0052–L0053 provide a zero value for every binary variable under its generated name. These values satisfy the budget and every coverage row algebraically.",
+    "This review inspected the supplied executable expressions. Harness execution, model roundtrip, and time to first incumbent were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Maximal covering location selects at most p candidate sites to maximize the total demand of customers within the inclusive Euclidean coverage radius of at least one open site, counting each customer once.",
+    "checks": [
+      {
+        "requirement": "Generate customer and site coordinates uniformly on [0, 30] and round each uniform real demand draw on [1, 100] to the nearest integer.",
+        "executable_code": "L0034–L0040 use a seeded generator, draw two coordinates per customer and per site, and compute each demand as int(rng.uniform(1, 100) + 0.5). For these positive draws, truncating after adding 0.5 rounds to the nearest integer, with half ties rounded up. L0055–L0061 retain the counts, demands and coordinates.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Use the specified facility budgets and the radius set associated with each budget.",
+        "executable_code": "L0037, L0041 and L0057 convert the selected p to the integer budget and draw one common radius from the table keyed by that same p. L0026–L0030 give {5.5, 5.75, 6, 6.25} for 10, {4, 4.25, 4.5, 4.75, 5} for 15, and {3.25, 3.5, 3.75, 4, 4.25} for 20. These match the supplied benchmark table.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Include every customer within the radius of each site, including customers on the boundary.",
+        "executable_code": "L0042–L0051 visit every site and, for each site, every customer. They append customer i exactly when (cx − sx)² + (cy − sy)² ≤ radius². All generated radii are positive, so this is equivalent to the inclusive Euclidean distance test. L0073–L0077 transpose every resulting membership into a customer’s list of covering sites.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Allow any subset of at most p candidate sites to open.",
+        "executable_code": "L0069–L0072 create one binary x[j] for every candidate site and impose sum(x) ≤ budget. Each open site consumes one unit, and opening fewer than p sites, including zero, satisfies the row.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Force each customer’s binary status to equal the logical OR of all its covering-site decisions.",
+        "executable_code": "L0071 and L0077–L0084 process every customer. For k > 0 covering sites, let c be the sum of their open-site binaries. The rows impose y[i] ≤ c ≤ min(k, p)·y[i]. If all are closed, c = 0 forces y[i] = 0. If any one is open, c ≥ 1 forces y[i] = 1, regardless of which others are closed. This includes all sites open whenever k ≤ p. For every budget-feasible selection, c ≤ k and c ≤ p, so the multiplier admits every valid overlap. For k = 0, the separate row y[i] ≤ 0 forces y[i] = 0.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Maximize covered demand, counting each customer once even when several open sites cover it.",
+        "executable_code": "L0085 maximizes one term d·y[i] per entry in customer_demands. A customer with one or more open covering sites contributes exactly d, and an uncovered customer contributes zero. Whenever a generated instance has a covered customer–site pair, opening that site scores strictly more than opening none because every demand is at least 1.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Return the site decisions and customer coverage statuses in their respective index orders.",
+        "executable_code": "L0089–L0093 read every x[j] into open_site and every y[i] into covered_customer in ascending index order. L0096–L0099 map the two lists back to the same variables.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

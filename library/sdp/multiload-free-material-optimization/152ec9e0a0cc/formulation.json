@@ -1,0 +1,202 @@
+{
+  "generator_sha256": "152ec9e0a0cc852007fe19dc819e07bfc3f308e2697dd70b42029021dd8143b4",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-26T20:38:49+00:00",
+  "title": "Free material optimization under two load cases",
+  "summary": "The design minimizes the larger of two compliances for a rectangle fixed at its four corners, subject to a material trace budget $\\alpha$. The dual chooses load-weighted displacements $v_{\\ell,d}$, a budget multiplier $\\nu \\ge 0$, and nonnegative load weights $\\lambda_{\\ell}$ that sum to at most one. In each element, a positive semidefinite matrix with entries $S_{e,i,j}$ couples the strains from both load cases.",
+  "formulation_summary": "The generator builds the semidefinite dual of the two-load free material design problem. It minimizes the material budget times its multiplier minus twice the work of the forces on the load-weighted displacements. Each quadrilateral couples the strains from both cases at four integration points in one positive semidefinite block. The blocks enforce nonnegative load weights, and two scalar-sized positive semidefinite blocks enforce a nonnegative budget multiplier and a total load weight of at most one.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "alpha * nu - 2 * sum_{l in L} sum_{d in D} f[l,d] * v[l,d]"
+  },
+  "variables": [
+    {
+      "name": "v",
+      "indices": [
+        "l",
+        "d"
+      ],
+      "type": "continuous",
+      "description": "Load-weighted displacement in free coordinate d for load case l. Each scalar has unrestricted bounds. Supported coordinates have prescribed zero displacement."
+    },
+    {
+      "name": "nu",
+      "indices": [],
+      "type": "continuous",
+      "description": "Shared multiplier of the material trace budget. Its scalar bounds are unrestricted, and its equality to the entry of U enforces nonnegativity."
+    },
+    {
+      "name": "lambda",
+      "indices": [
+        "l"
+      ],
+      "type": "continuous",
+      "description": "Dimensionless weight for load case l. Each scalar has unrestricted bounds. The element blocks enforce nonnegativity, and the weight slack limits their sum to one."
+    },
+    {
+      "name": "S",
+      "indices": [
+        "e",
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "One symmetric positive semidefinite matrix of order 11 per element e. Its rows and columns comprise three Mandel strain components followed by four integration points for each of the two load cases."
+    },
+    {
+      "name": "U",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "A symmetric positive semidefinite matrix of order one whose sole entry equals the budget multiplier."
+    },
+    {
+      "name": "T",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "A symmetric positive semidefinite matrix of order one whose sole entry is the unused load weight."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "elem",
+      "indices": [
+        "e",
+        "i",
+        "j"
+      ],
+      "expression": "For each e in E and 0 <= i <= j <= 10, impose S[e,i,j] = H[e][i,j], where H[e] is the block matrix [[nu * I_3, Z[e,0], Z[e,1]], [transpose(Z[e,0]), lambda[0] * I_4, 0], [transpose(Z[e,1]), 0, lambda[1] * I_4]]. I_n is the identity of order n. For l in L, r in {0,1,2} and g in G, Z[e,l][r,g] = sqrt(q[e,g] / omega[e]) * sum_{(p,d) in F[e]} B[e,g,r,p] * v[l,d]. These 66 equalities per element include every prescribed upper-triangular zero.",
+      "optional": false
+    },
+    {
+      "name": "budget_dual",
+      "indices": [],
+      "expression": "U[0,0] - nu = 0",
+      "optional": false
+    },
+    {
+      "name": "weight_slack",
+      "indices": [],
+      "expression": "T[0,0] + lambda[0] + lambda[1] = 1",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Take t = target_elements, an integer from 6 through 5000 with default 624. Set k = floor(sqrt(5*t/12)) and h = 5/k. Cover the required 10 by 5 rectangle with 2k columns and k rows of base cells. Number base nodes and cells row by row from the bottom left. 2. 2. Generate the synthetic mesh using the supplied seed. A base node in column c and row b starts at (c*h, b*h). Keep every boundary node at that position. For each interior node, draw independent horizontal and vertical offsets uniformly from [-0.1*h, 0.1*h]. 3. 3. Shuffle the 2*k^2 base-cell indices with the same random generator and select the first m = floor((t - 2*k^2)/4), a uniform sample without replacement. Visit cells in their original order. Keep each unselected quadrilateral. In each selected cell, append four inner nodes halfway from the respective corners to the arithmetic mean of the four corners. Emit the inner quadrilateral first, then one quadrilateral along each outer edge, traversing the corners counterclockwise from the base cell's bottom left. The final element set E = {0,...,M-1} has M = 2*k^2 + 4*m elements, between t-3 and t. The node count is N = (2*k+1)*(k+1) + 4*m. 4. 4. Fix both translations at the four rectangle corners in both cases. Number the remaining coordinates by ascending node index, horizontal before vertical, giving D = {0,...,2*(N-4)-1}. For each element e, F[e] pairs each free local coordinate p with its global index d in D. At local corner a in {0,1,2,3}, p = 2*a is horizontal and p = 2*a+1 is vertical. The default yields 624 elements, 673 nodes and 1338 free coordinates per case. 5. 5. Use the required load cases L = {0,1}. Set f[0,d] = -1 at the vertical coordinate of the bottom midpoint (5,0) and f[1,d] = 1 at the vertical coordinate of the top midpoint (5,5). All other force components are zero. Use the assumed unit material budget alpha = 1 at every size and seed. 6. 6. Use bilinear isoparametric quadrilaterals and four-point Gauss integration for the synthetic discretization. For the counterclockwise vertices P_0 through P_3 of element e, compute omega[e] = cross(P_2-P_0, P_3-P_1)/2, where cross is the signed planar determinant. Assign reference signs (s_a,t_a) in the order (-1,-1), (1,-1), (1,1), (-1,1). The shape functions are N_a(xi,eta) = (1+s_a*xi)*(1+t_a*eta)/4. For g in G = {0,1,2,3}, evaluate the physical map P = sum_a N_a*P_a at (s_g,t_g)/sqrt(3). With J the Jacobian of this map at that point, set q[e,g] = det(J). These positive quadrature weights sum to the element area. 7. 7. At each integration point compute the physical gradient (gx,gy) = inverse(transpose(J)) * grad_ref(N_a) for each local corner a. Form the unscaled three-by-eight Mandel strain operator B[e,g] with column 2*a equal to (gx,0,gy/sqrt(2)) and column 2*a+1 equal to (0,gy,gx/sqrt(2)). The element equality applies sqrt(q[e,g]/omega[e]) once when forming each strain column.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\alpha \\nu - 2 \\sum_{\\ell \\in L} \\sum_{d \\in D} f_{\\ell,d} v_{\\ell,d}",
+    "variables": {
+      "v": {
+        "symbol": "v_{\\ell,d}",
+        "domain": "v_{\\ell,d} \\in \\mathbb{R}",
+        "forall": "\\ell \\in L,\\ d \\in D"
+      },
+      "nu": {
+        "symbol": "\\nu",
+        "domain": "\\nu \\in \\mathbb{R}",
+        "forall": ""
+      },
+      "lambda": {
+        "symbol": "\\lambda_{\\ell}",
+        "domain": "\\lambda_{\\ell} \\in \\mathbb{R}",
+        "forall": "\\ell \\in L"
+      },
+      "S": {
+        "symbol": "S_{e,i,j}",
+        "domain": "S_{e} \\succeq 0",
+        "forall": "e \\in E,\\ i,j \\in \\{0,\\ldots,10\\}"
+      },
+      "U": {
+        "symbol": "U_{i,j}",
+        "domain": "U \\succeq 0",
+        "forall": "i,j \\in \\{0\\}"
+      },
+      "T": {
+        "symbol": "T_{i,j}",
+        "domain": "T \\succeq 0",
+        "forall": "i,j \\in \\{0\\}"
+      }
+    },
+    "constraints": {
+      "elem": {
+        "rows": [
+          "S_{e,i,j} = \\begin{cases} \\nu & i = j \\le 2 \\\\ \\lambda_{0} & 3 \\le i = j \\le 6 \\\\ \\lambda_{1} & 7 \\le i = j \\le 10 \\\\ \\displaystyle\\sqrt{\\frac{q_{e,g}}{\\omega_{e}}} \\sum_{(p,d) \\in F_{e}} B_{e,g,i,p} v_{\\ell,d} & i \\le 2,\\ j = 3 + 4\\ell + g,\\ (\\ell,g) \\in L \\times G \\\\ 0 & \\text{otherwise} \\end{cases}"
+        ],
+        "forall": "e \\in E,\\ i,j \\in \\{0,\\ldots,10\\} \\text{ with } i \\le j",
+        "condition": ""
+      },
+      "budget_dual": {
+        "rows": [
+          "U_{0,0} - \\nu = 0"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "weight_slack": {
+        "rows": [
+          "T_{0,0} + \\lambda_{0} + \\lambda_{1} = 1"
+        ],
+        "forall": "",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "\\alpha",
+        "meaning": "Material trace budget",
+        "field": "alpha"
+      },
+      {
+        "symbol": "L",
+        "meaning": "Load case indices 0 and 1",
+        "field": "load_vectors"
+      },
+      {
+        "symbol": "D",
+        "meaning": "Free displacement coordinate indices starting at 0",
+        "field": "num_free_dofs"
+      },
+      {
+        "symbol": "f_{\\ell,d}",
+        "meaning": "Applied force at free coordinate d in load case \u2113",
+        "field": "load_vectors"
+      },
+      {
+        "symbol": "E",
+        "meaning": "Element indices starting at 0",
+        "field": "num_elements"
+      },
+      {
+        "symbol": "q_{e,g}",
+        "meaning": "Quadrature weight at point g of element e",
+        "field": "quadrature_weights"
+      },
+      {
+        "symbol": "\\omega_{e}",
+        "meaning": "Area of element e",
+        "field": "element_areas"
+      },
+      {
+        "symbol": "F_{e}",
+        "meaning": "Pairs of local and global free coordinates derived from element_nodes and fixed_nodes using node order with horizontal translation first",
+        "field": ""
+      },
+      {
+        "symbol": "B_{e,g,i,p}",
+        "meaning": "Unscaled Mandel strain operator entry for component i and local coordinate p at point g of element e",
+        "field": "strain_operators"
+      },
+      {
+        "symbol": "G",
+        "meaning": "Quadrature point indices 0 through 3",
+        "field": "quadrature_points"
+      }
+    ]
+  }
+}

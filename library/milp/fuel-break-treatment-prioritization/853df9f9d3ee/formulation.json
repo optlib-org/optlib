@@ -1,0 +1,121 @@
+{
+  "generator_sha256": "853df9f9d3ee35084e9aa9dabe43f6e0d0b024828e0117513813815c3fbde6f3",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-03T22:25:14+00:00",
+  "title": "Fuel break treatment planning for wildfire containment",
+  "summary": "Choose fuel break treatments $x_{i}$ within the length budget $\\sum_{i\\in I} c_{i}x_{i}\\le B$ to maximize $\\sum_{j\\in J}v_{j}y_{j}$, the total landscape or wildland urban interface area protected outside ignition polygons across simulated fires. Containment credit $y_{j}$ requires that the network divide the fire footprint, every segment in the ignition polygon boundary $S_{j}$ receive treatment, and flame lengths along that boundary stay below the escape threshold.",
+  "formulation_summary": "One binary treatment decision per segment applies across all sampled fires, and the total treated length is limited by the budget. Each fire has a binary credit decision fixed to zero if it is ineligible. For an eligible fire, a single inequality permits credit only when all required segments are treated. The objective sums the protected hectares of credited fires, so an area can contribute once for each fire that threatens it.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{j in J} V[j] * y[j]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i"
+      ],
+      "type": "binary",
+      "description": "For i in I, equals 1 if segment i is selected for treatment and 0 otherwise."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "j"
+      ],
+      "type": "binary",
+      "description": "For j in J, equals 1 if containment credit is claimed for fire j. Its lower bound is 0 and its upper bound is 1 when M[j] > 0 and 0 otherwise."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "budget",
+      "indices": [],
+      "expression": "sum_{i in I} C[i] * x[i] <= B",
+      "optional": false
+    },
+    {
+      "name": "containment",
+      "indices": [
+        "j"
+      ],
+      "expression": "M[j] * y[j] <= sum_{i in S[j]} x[i] for each j in J with M[j] > 0. This family is empty when every sampled fire has M[j] = 0.",
+      "optional": true
+    }
+  ],
+  "data_recipe": "1. 1. Set n = num_breaks, an integer from 13 to 6400 with default 800, and index the treatment segments by I = {0, ..., n - 1}. Use the seed for all random draws. Build a synthetic rectangular mesh of q by q parcels, where q is the largest integer satisfying 2q(q + 1) + 1 <= n. Draw each of the q column widths and q row heights independently and uniformly from [0.8, 1.2]. Starting at projected coordinates (12000, 12000) metres, scale both axes by the same factor so the finished network has mean segment length L = 1000 * 5021 / 2341 metres. This scale uses the network totals given in the task. 2. 2. Enumerate vertical mesh segments first, from west to east and south to north along each line, then horizontal segments from south to north and west to east along each line. Until there are n - 1 segments, bisect the longest segment, choosing the first in the current order on a tie. Its first half retains its index and its second half is appended. Append one eastward dead-end segment from the eastern boundary at horizontal grid line floor(q / 2), counting from zero. Its length equals the last column width. Each resulting segment is a separate treatment decision. Set C[i] to its endpoint distance in kilometres. Set B = (budget_tenths / 10) * sum_{i in I} C[i], with integer budget_tenths from 1 to 10 and default 3. 3. 3. Generate one synthetic settlement centre independently and uniformly along each of the west, east, south and north sides of the mesh. On a 30 metre square grid with origin (0, 0), assign each cell its wildland urban interface hectares using the distance from its centre to the nearest settlement centre. The value is 0.07 through 300 metres, 0.04 above 300 through 600 metres, 0.01 above 600 through 900 metres, and zero beyond 900 metres. Overlapping settlements therefore contribute the largest applicable value to each cell. 4. 4. Set N = num_simulated_fires, an integer from 50 to 260000 with default 20000, and label events k from 0 through N - 1. Allocate H = round(N * 53906 / 259654) events near the network and D = round(0.88 * H) of those to interior parcel sides, rounding to the nearest integer with ties to even. Assign H - D events to the dead-end tip and N - H to outlying land. Shuffle these fixed counts among event labels. The encounter fraction uses the fire totals given in the task. The placement rules are synthetic. 5. 5. For each event, independently draw an initial major semiaxis from a truncated Pareto distribution with lower limit 0.25 * L, upper limit 5 * L and shape 1.5. Draw the minor-to-major axis ratio uniformly from [0.4, 0.9], the major-axis angle and wind angle independently and uniformly over a full circle, and the flame intensity uniformly from [1, 7] feet. Except for the tip cap in the next step, use the initial major semiaxis as drawn. The minor semiaxis is the axis ratio times the major semiaxis used. 6. 6. For an interior event, choose vertical or horizontal with equal probability, choose an interior grid line of that orientation uniformly, then choose an adjacent side of that line with equal probability and a parcel interval along the line uniformly. Place ignition between 40% and 60% of the way along that interval, uniformly. Offset it into the chosen parcel by a uniform fraction from [0.01, 0.09] of the smaller of the perpendicular parcel width and the minor semiaxis. For a tip event, cap the major semiaxis at the dead-end length divided by 3.3. Relative to the tip, draw the eastward offset uniformly from [-0.04, 0.04] times the resulting minor semiaxis and the northward offset magnitude uniformly from [0.02, 0.08] times that semiaxis, with either sign equally likely. For an outlying event, place ignition east of the tip by the major semiaxis plus a uniform distance from 100 to 10000 metres, with northing uniform over the mesh height. Centre each footprint at ignition and form its polygon by scaling 24 equally spaced unit-circle vertices by the two semiaxes and rotating them by the major-axis angle. 7. 7. For interior and tip events, intersect the footprint with each candidate segment on a grid line within the footprint extent. Count a point touch as an encounter. Outlying footprints are disjoint by construction. For each encountered segment, take the maximum flame length over the centres of all 270 metre grid cells touching the clipped segment, using grid origin (0, 0). Project each centre relative to ignition onto the unit wind direction. Convert that projection to a fraction t by linearly mapping the minimum and maximum footprint-vertex projections to 0 and 1 and clamping to [0, 1]. The cell flame length is intensity * (0.8 + 0.5 * t) feet. For an interior event, separately collect the segment indices whose overlap with the footprint along an ignition-parcel side has positive length. A point touch alone adds no required segment. 8. 8. Keep events with at least one encounter. With exclude_large false, the default, keep all of them. With exclude_large true, rank encountered events by increasing footprint polygon area, breaking ties by increasing original event index k, and keep the first floor(4 * encounter_count / 5). In either case, put the retained events in increasing k order and index them by J = {0, ..., num_fires - 1}, where num_fires is the retained count. 9. 9. For a sampled fire with a nonempty list of ignition-parcel boundary segments, clip its footprint to the four closed sides of that parcel to obtain the ignition piece. A dead-end encounter has an empty boundary list and no ignition piece. Set the escape threshold from integer flame_case, with 0 selecting 4 feet, 1 selecting 8 feet, and 2 selecting unlimited. The default is 1. If the boundary list is nonempty and every listed segment's flame maximum is at most the threshold, set S[j] to all listed segments, including subdivisions. Unlimited accepts any flame length on a nonempty list. Otherwise set S[j] to the empty set. Set M[j] to the number of segments in S[j]. 10. 10. Set V[j] to zero whenever M[j] = 0. For other fires, use_wui selects one metric for the entire instance. With use_wui false, the default, subtract the ignition-piece polygon area from the footprint polygon area and divide by 10000 to obtain hectares. With use_wui true, sum the interface hectares of cells whose centres lie in the closed footprint polygon and subtract the corresponding sum for the closed ignition piece. These fire-specific values are the objective coefficients.",
+  "changes": [
+    "The implemented flame scenarios follow the amendment. They are 4 feet, 8 feet and unlimited. The 2-foot scenario mentioned in the original task is absent.",
+    "The generator skips intersection calculations for outlying footprints because their placement guarantees that they miss the network.",
+    "The generator constructs the ignition piece when an interior event has a positive-length boundary overlap. It does not separately test that the area outside the parcel is positive before assigning eligibility."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{j \\in J} v_{j} y_{j}",
+    "variables": {
+      "x": {
+        "symbol": "x_{i}",
+        "domain": "x_{i} \\in \\{0,1\\}",
+        "forall": "i \\in I"
+      },
+      "y": {
+        "symbol": "y_{j}",
+        "domain": "y_{j} \\in \\{0,1\\},\\quad y_{j} \\le \\min\\{1,m_{j}\\}",
+        "forall": "j \\in J"
+      }
+    },
+    "constraints": {
+      "budget": {
+        "rows": [
+          "\\sum_{i \\in I} c_{i} x_{i} \\le B"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "containment": {
+        "rows": [
+          "m_{j} y_{j} \\le \\sum_{i \\in S_{j}} x_{i}"
+        ],
+        "forall": "j \\in J \\text{ with } m_{j} > 0",
+        "condition": "This family is present when at least one sampled fire has $m_{j} > 0$."
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "J",
+        "meaning": "Index set of sampled fires",
+        "field": "num_fires"
+      },
+      {
+        "symbol": "v_{j}",
+        "meaning": "Protected hectares credited for fire j",
+        "field": "protected_values"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Index set of treatment segments",
+        "field": "num_breaks"
+      },
+      {
+        "symbol": "m_{j}",
+        "meaning": "Number of required segments for fire j",
+        "field": "required_break_counts"
+      },
+      {
+        "symbol": "c_{i}",
+        "meaning": "Length of segment i in kilometres",
+        "field": "treatment_costs"
+      },
+      {
+        "symbol": "B",
+        "meaning": "Treatment budget in kilometres",
+        "field": "treatment_budget"
+      },
+      {
+        "symbol": "S_{j}",
+        "meaning": "Set of required segments for fire j",
+        "field": "required_breaks"
+      }
+    ]
+  }
+}

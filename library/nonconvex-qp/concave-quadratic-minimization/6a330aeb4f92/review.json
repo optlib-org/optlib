@@ -1,0 +1,71 @@
+{
+  "semantic_checks": [
+    "L0082–L0083 create exactly n nonlinear coordinates and k linear coordinates, all continuous and nonnegative. The upper bound of each coordinate equals its own unit-row cap.",
+    "L0084–L0088 enforce every generated inequality in its supplied direction. There is no separate capacity or linking condition beyond the cap rows and shared inequalities.",
+    "L0090–L0093 minimize the specified centered squares plus linear costs. Expanding each square gives constant −λ[j]ω[j]²/2 and Hessian entry −λ[j]. L0070 makes every λ[j] positive, so the objective is concave and its minimization is nonconvex.",
+    "Initial conditions and terminal conditions are both inapplicable. The decision indices identify coordinates in a single static polytope. The definition introduces no flows, indicators, or big-M bounds.",
+    "L0099–L0100 and L0105–L0106 map each zero-based list position to the same one-based variable name in both directions. The solution contains exactly x and y."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Every coordinate is continuous, nonnegative, and bounded by the corresponding cap.",
+      "executable_code": "L0082: x = [model.addVar(name=f'x_{j+1}', vtype='C', lb=0.0, ub=rows[j]['b']) for j in range(n)]\nL0083: y = [model.addVar(name=f'y_{h+1}', vtype='C', lb=0.0, ub=rows[n+h]['b']) for h in range(k)]",
+      "reason": "L0046–L0053 place the unit coefficient at a1[t] for an x cap and at a2[t - n] for a y cap. Thus rows[n+h] is the cap for y[h], including the final coordinate. The explicit upper bounds preserve every point satisfying the cap rows."
+    },
+    {
+      "requirement": "Enforce A1[i]x + A2[i]y ≤ b[i] for every supplied row.",
+      "executable_code": "L0084: for i, row in enumerate(rows, 1):\nL0085:     terms = [a * var for a, var in zip(row['a1'], x) if a]\nL0086:     terms.extend(a * var for a, var in zip(row['a2'], y) if a)\nL0087:     if terms:\nL0088:         model.addCons(quicksum(terms) <= row['b'], name=f'polytope_{i}')",
+      "reason": "L0069 sets m to len(rows), so enumeration includes row m. The coefficient lists have lengths n and k. Each cap has one nonzero coefficient, and L0032–L0034 and L0061–L0062 give every shared row nonzero coefficients in both blocks. The guard therefore admits every generated row, including rows with negative coefficients."
+    },
+    {
+      "requirement": "The bounded polytope contains a feasible point.",
+      "executable_code": "L0043: midpoint = [rng.uniform(1.0, 2.0) for _ in range(n + k)]\nL0044: caps = [2.0 * value for value in midpoint]\nL0064: activity = fsum(a * w for a, w in zip(coefficients, midpoint) if a)\nL0065: span = fsum(abs(a) * u for a, u in zip(coefficients, caps) if a)\nL0066: rows.append({'a1': a1, 'a2': a2, 'b': activity + slack_fraction * span})",
+      "reason": "The midpoint satisfies every coordinate bound. Its slack in each shared row is slack_fraction times a nonnegative span. At the allowed lower endpoint of zero slack, the midpoint satisfies the shared inequalities at equality up to floating-point precision."
+    },
+    {
+      "requirement": "Minimize the full separable quadratic objective, retaining its constant.",
+      "executable_code": "L0090: quadratic = quicksum(-0.5 * lam * (var - center) ** 2\nL0091:                      for var, lam, center in zip(x, data['curvatures'], data['centers']))\nL0092: linear = quicksum(cost * var for cost, var in zip(data['linear_costs'], y))\nL0093: set_nonlinear_objective(model, quadratic + linear, 'minimize')",
+      "reason": "L0070–L0072 supply one curvature and center per x and one cost per y. The shifted squares retain their constants, and the single objective call uses the required minimization sense."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The problem definition specifies nonnegative continuous coordinates, the exact shifted-square objective, and the two solution vectors.",
+    "The specification adopts midpoint caps, cyclic shared-row supports, and slack proportional to the activity range as a synthetic construction. Coefficients, curvatures, centers, and costs are synthetic draws."
+  ],
+  "notes": "A point violating any generated row also violates its corresponding model inequality. Conversely, a point satisfying the stated polytope meets every explicit variable bound because each upper bound repeats a unit-row cap. Concavity guarantees that some vertex attains the minimum, so no vertex-selection constraint is required.",
+  "source_alignment": "The supplied MaRDI excerpt supports global concave quadratic minimization over a bounded polyhedral set, with nonlinear and linear blocks coupled by linear constraints. It reports experiments with 25 and 50 nonlinear variables and up to 400 linear variables. The exact objective comes from the problem definition and the sampling rules from the specification. The retrieved Oh paper concerns a separate single-constraint problem with endpoint decisions.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Solver runtime, QPS roundtrip, and numerical witness acceptance were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Phillips–Rosen problem globally minimizes a separable concave quadratic in continuous x plus a linear cost in continuous y over the nonempty bounded polytope defined by x ≥ 0, y ≥ 0 and A1 x + A2 y ≤ b.",
+    "checks": [
+      {
+        "requirement": "Generate a nonempty bounded polytope with ordered coefficient vectors of lengths n and k.",
+        "executable_code": "L0043–L0053 generate a midpoint w with coordinates in [1, 2] and one unit row per coordinate t with upper limit 2w[t]. L0029–L0035 and L0055–L0066 generate q = 2 max(n, ceil(k/4)) shared rows. Each has min(4, n) distinct nonzero x coefficients and min(6, k) distinct nonzero y coefficients. For each shared row a, the upper limit is a·w + slack_fraction times the sum of |a[t]| 2w[t]. The added quantity is nonnegative throughout the declared range, so w satisfies every row, including at zero slack. The unit rows bound every coordinate. L0069 stores all n+k+q rows and their count.",
+        "verdict": "Pass. The synthetic construction satisfies both polytope conditions."
+      },
+      {
+        "requirement": "Use nonnegative continuous decisions and enforce every supplied inequality.",
+        "executable_code": "L0082–L0083 create n+k continuous variables with lower bound zero. Their upper bounds equal the right-hand sides of their own unit rows from L0046–L0053, so these bounds preserve every feasible point. L0084–L0088 visit every stored row, sum its nonzero a1[j] x[j] and a2[h] y[h] terms, and impose the row's upper limit. Every generated row has a nonzero coefficient, so every row reaches L0088.",
+        "verdict": "Pass. The feasible x and y are exactly the points of the generated polytope."
+      },
+      {
+        "requirement": "Minimize the complete centered quadratic plus the linear cost, including the objective constant.",
+        "executable_code": "L0070–L0072 draw n positive curvatures in [1, 2], n real centers between 40% and 60% of their coordinate caps, and k real costs in [-0.5, 0.5]. L0090–L0091 sum -0.5 times each curvature times the square of its coordinate minus its center, retaining the constant -0.5 times the sum of curvature times center squared. L0092 sums cost[h] y[h] over all k coordinates. L0093 passes the sum to the nonlinear objective recipe for minimization. Its epigraph variable attains the supplied expression when minimized for fixed x and y. The squares are direct continuous expressions, with no binary products or logical cases.",
+        "verdict": "Pass. The minimized value at each feasible x and y equals the specified objective, including its constant."
+      },
+      {
+        "requirement": "Preserve dependence of the optimum on the generated data.",
+        "executable_code": "At positive slack, L0043–L0066 place w strictly inside every row, so an x coordinate can vary over an interval. Its strictly negative quadratic coefficient makes the objective nonconstant there. L0034 and L0072 also allow a y coordinate to have positive coefficients in every shared row where it occurs and positive cost, forcing it to zero at every optimum because decreasing it is feasible and improves the objective. With negative coefficients in those rows and negative cost, increasing that coordinate to its cap is feasible and improves the objective, forcing the opposite endpoint.",
+        "verdict": "Pass. The generator allows instances with incompatible optimal decisions."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

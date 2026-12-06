@@ -1,0 +1,124 @@
+{
+  "ready": true,
+  "family": "Continuous convex quadratic DC optimal power flow",
+  "title": "MATPOWER DC optimal power flow with quadratic generator costs",
+  "formulation_summary": "Choose generator outputs and bus voltage angles for one steady-state operating point. For branch k with ordered terminals (i,j), define the affine expression F_k = base_mva × (theta_i − theta_j − branch_shift_rad[k]) / (branch_reactance_pu[k] × branch_tap_ratio[k]). F_k is in MW and is positive from i to j. Use this same expression in both terminal balances and both rating inequalities. Parallel circuits contribute separately. The objective Hessian has entries 2c2_g on generator coordinates and zero on angle coordinates, so c2_g ≥ 0 gives a convex QP.",
+  "variables": [
+    {
+      "name": "p",
+      "indices": [
+        "g"
+      ],
+      "type": "continuous",
+      "description": "Real-power output in MW of generator g, indexed by zero-based generator position. Its lower and upper bounds are generator_min_mw[g] and generator_max_mw[g]."
+    },
+    {
+      "name": "theta",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Voltage angle in radians at bus identifier i. For each reference entry r, set both bounds of theta at reference_buses[r] to reference_angles_rad[r]. Other angles admit either sign. In generated networks, bounded injections, positive branch susceptances, connectivity and the reference angle together bound every feasible angle."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "Σ_g (c2_g p_g² + c1_g p_g + c0_g) in USD/h, taking [c2_g,c1_g,c0_g] from generator_cost_coefficients[g]. Include the constant for every in-service unit, including one dispatched at zero."
+  },
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "i"
+      ],
+      "expression": "Σ_{g at i} p_g = demand_mw[i−1] + shunt_demand_mw[i−1] + Σ_{k from i} F_k − Σ_{k to i} F_k, for every bus identifier i, including every reference.",
+      "optional": false
+    },
+    {
+      "name": "rating",
+      "indices": [
+        "k",
+        "s"
+      ],
+      "expression": "For each zero-based branch position k with R_k = branch_rating_mw[k] > 0, impose (1−2s) F_k ≤ R_k for s ∈ {0,1}. The family is empty when every RATE_A is zero.",
+      "optional": true
+    }
+  ],
+  "data_schema": {
+    "num_buses": "Number of buses, including references.",
+    "num_branches": "Number of in-service circuits, counting parallel circuits separately.",
+    "num_generators": "Number of in-service units, counting colocated units separately.",
+    "base_mva": "Scalar system power base in MVA.",
+    "bus_ids": "Consecutive identifiers 1 through num_buses in internal bus order. Bus-indexed lists store bus i at position i−1.",
+    "reference_buses": "Designated bus identifiers in reference order.",
+    "reference_angles_rad": "Fixed angles in reference order, in radians, corresponding to MATPOWER VA converted from degrees.",
+    "demand_mw": "Fixed PD by bus in MW, positive for consumption.",
+    "shunt_demand_mw": "Fixed GS by bus in MW consumed at unit voltage magnitude.",
+    "branch_endpoints": "Ordered [from_bus_id,to_bus_id] pairs in branch order.",
+    "branch_reactance_pu": "Nonzero BR_X in per unit on the system base, in branch order.",
+    "branch_tap_ratio": "Effective from-end tap magnitude in branch order, dimensionless, with raw TAP zero decoded as one.",
+    "branch_shift_rad": "From-end SHIFT converted from degrees to radians in branch order, subtracted in F_k.",
+    "branch_rating_mw": "Long-term RATE_A in branch order, applied numerically in MW. Zero means unlimited.",
+    "generator_buses": "Connection bus identifiers in generator order.",
+    "generator_min_mw": "PMIN in MW in generator order.",
+    "generator_max_mw": "PMAX in MW in generator order.",
+    "generator_cost_coefficients": "Real-power polynomial triples [c2,c1,c0] in generator order, in USD/(h·MW²), USD/(h·MW) and USD/h respectively. Pad lower-degree costs with leading zeros.",
+    "synthetic_assets": "Construction attributes in bus, branch and generator order, including town membership, site coordinates in km, site roles, circuit equipment and unit operating and fuel attributes. Retain sampled physical attributes and construction choices here when other fields do not already record them.",
+    "feasibility_witness": "Flat mapping of every p_g and theta_i model name to its planted value in MW or radians."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_buses",
+      "type": "integer",
+      "default": 2000,
+      "minimum": 3,
+      "maximum": 16000,
+      "role": "size",
+      "description": "Number of substations and plant buses. Increasing it grows the geographic network, transmission corridors, loads and fleet."
+    },
+    {
+      "name": "rating_margin",
+      "type": "number",
+      "default": 0.15,
+      "minimum": 0,
+      "maximum": 2,
+      "role": "difficulty",
+      "description": "Fractional spare transfer capability above the baseline rating. Smaller values tighten rated circuits while retaining the planted operating point."
+    }
+  ],
+  "data_recipe": [
+    "1. Create num_buses sites. Use ceil(num_buses/6) towns and divide sites as evenly as possible among them. [parameter: num_buses]",
+    "2. Assign consecutive internal bus IDs in town order. Keep every generated circuit and unit in service. [source: \"all buses are numbered consecutively beginning at 1\" and \"all generators and branches assumed to be in-service\" https://matpower.org/docs/MATPOWER-manual.pdf]",
+    "3. Lay towns on a near-square grid, filled row by row, with 55 km spacing. In each town place a transmission hub and a plant terminal at the center. Place the remaining substations in evenly spaced angular sectors with uniform angular jitter of up to one quarter-sector and radii uniform on 5–20 km. Connect the plant through a transformer to the hub. Connect each outlying substation to its hub and consecutive outlying substations around town, counting each unordered local pair once. Join horizontally and vertically adjacent town hubs. Give each intertown corridor a 20% chance of a second circuit. Orient transformers plant-to-hub and lines by increasing bus ID. [assumed: towns concentrate demand, local loops offer alternate paths and shared corridors can carry parallel circuits]",
+    "4. Set base_mva to 100. Give each line a reactance of 0.012 plus 0.0012 times its length in km, with unit effective tap and zero shift. For each transformer draw reactance uniformly on 0.05–0.12 pu and tap from {0.975,1,1.025}. With probability 0.1 draw its shift uniformly from −1° to 1°, otherwise use zero. Store angles in radians. [assumed: line reactance increases with length, while transformer impedance and tap depend on the equipment]",
+    "5. Plant the angle profile first. In degrees, draw each hub angle uniformly on [−1,1], each outlying angle 0.4–1.2° below its hub, and each plant angle 2–4° above its hub, using uniform offsets. Select the first hub as reference and retain its actual angle. Compute every F_k from the stored radians, tap and shift. Accumulate signed net export E_i at both terminals. [assumed: elevated plant angles deliver power into town loads and differing hub angles induce intertown transfers]",
+    "6. At bus i set planted generation to max(E_i,0) and total consumption to max(−E_i,0). At each importing substation assign a uniform 0–2% of consumption to GS and the remainder to PD. Give each exporter one unit, or two units with probability 0.3, splitting planted output in a uniform 35–65% proportion for a pair. Operating fractions uniform on [0.55,0.85] give PMAX = planted unit output / operating fraction. Give each importing hub or outlying substation a 15% chance of a local peaker with zero planted output and PMAX uniform on 15–60 MW. Use PMIN zero for peakers and 20% of PMAX for exporting units. Every plant exports because its angle rise exceeds its possible shift. [assumed: plants have spare capacity, some stations host multiple units, and local peakers permit redispatch]",
+    "7. For each unit let fuel price a be uniform on 2–4 USD/MMBtu at plant terminals, 4–7 at other exporters and 7–10 for local peakers. Draw base incremental heat rate h uniformly on 7–10 MMBtu/MWh and its increase d at full output uniformly on 1–3 MMBtu/MWh. Draw idle fuel use b uniformly on 0.05–0.2 MMBtu/h per MW of capacity C. Integrating the marginal fuel curve gives [a d/(2C), a h, a b C]. [assumed: unit location and technology affect fuel cost, and incremental heat rate rises with output]",
+    "8. Use baseline rating max(|F_k|,10 MW) for lines and max(|F_k|,25 MW) for transformers. Set the rating to zero on a uniformly selected 5% probability per local loop circuit to represent an unspecified limit. [assumed: equipment has a minimum transfer capability and recorded ratings accommodate the baseline dispatch]",
+    "9. Multiply each positive baseline rating by 1 + rating_margin. Record the constructed counts and the full witness. Its generation minus PD and GS equals E_i at every bus, and every positive rating covers its signed flow in both directions. [parameter: rating_margin]"
+  ],
+  "boundary_conditions": {
+    "reference": "Fix every designated angle to its corresponding value. The synthetic connected system has one reference.",
+    "conservation": "Each circuit contributes equal and opposite terminal flows. Summing nodal balances within an island gives total generation equal to total PD plus GS.",
+    "time": "The operating point has no time index, initial state or terminal state.",
+    "indicators": "There are no decision indicators. RATE_A zero denotes unlimited flow. The rating index s selects the upper or lower flow inequality.",
+    "solution_fields": {
+      "generator_output_mw": "List of p_g in generator order, in MW.",
+      "bus_angle_rad": "List of theta_i in internal bus order, in radians."
+    }
+  },
+  "assumptions": {
+    "source_supported": "The manual describes internal bus numbering, in-service filtering and MATPOWER case matrices. Its case118 DC OPF example reports generator PG, branch PF and total objective value.",
+    "user_specified": "The supplied problem definition fixes the branch equation, shift sign, shunt treatment, two-sided ratings, reference values, cost polynomial and solution fields. Synthetic networks are permitted.",
+    "synthetic_data": "Town geography, topology, equipment, planted angles, fleet, fuel characteristics, loads and rating margins follow the stated synthetic recipe.",
+    "inferred_model": "Substituting affine branch flows directly and fixing references with variable bounds preserve the supplied equations. The positive-reactance assumption applies to generated equipment."
+  },
+  "evidence_links": [
+    "https://matpower.org/docs/MATPOWER-manual.pdf"
+  ],
+  "limitations": [
+    "The retrieved excerpts identify Sections 4.2 and 6.2 and show the case118 usage example. The detailed equations and field conventions here follow the supplied problem definition.",
+    "No named case's numerical tables or coefficient statistics were retrieved. The generator constructs synthetic transmission systems.",
+    "The 2,000-bus default targets a nontrivial sparse QP. Its solver runtime has not been measured."
+  ]
+}

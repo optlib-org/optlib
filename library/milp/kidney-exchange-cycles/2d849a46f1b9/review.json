@@ -1,0 +1,92 @@
+{
+  "semantic_checks": [
+    "For the specified L = 3, the model has one binary decision per reciprocal exchange and per directed triangle. Both orientations of a triangle are retained when all six arcs exist.",
+    "Feasibility holds in both directions. Each selected cycle gives every member one incoming and one outgoing donation. The pair-use rows prevent overlap. Conversely, setting the bits for any collection of vertex-disjoint candidate cycles satisfies every row.",
+    "The objective maximizes the supplied weights of all selected donations, including the closing donation. With unit weights, each matched patient contributes exactly one, so the objective lies between zero and num_pairs.",
+    "Both solution mappings use the same zero-based cycle index as the model. A cycle-free graph has the unique empty decision list and objective zero."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Every vertex represents an incompatible pair, and every exchange arc represents a feasible donation from donor i to patient j.",
+      "executable_code": "L0063 `if positive or not _abo_compatible(donor, patient):` restricts retained records. L0066 `return rng.choices(records, weights=masses, k=n)` draws the batch. L0109–L0111 test `i != j and _abo_compatible(donor, patient)` and `rng.random() >= data['crossmatch_failure_probabilities'][j]` before `arcs.append([i, j])`.",
+      "reason": "Admission uses the intended donor's crossmatch. Exchange screening uses the recipient's random-donor failure probability. L0099 assigns identifiers to all n pairs, including isolated pairs."
+    },
+    {
+      "requirement": "Include every simple directed cycle of length two or three exactly once up to rotation.",
+      "executable_code": "L0076–L0078 use `sorted(outgoing[a] & incoming[a])`, `if a < b:` and `yield [a, b]`. L0079–L0085 use `for b in sorted(outgoing[a]):`, `if a < b:`, `for d in sorted(outgoing[b] & incoming[a]):`, `if a < d and d != b:` and `yield [a, b, d]` when the limit is three. L0099 fixes `'max_cycle_length': 3`.",
+      "reason": "The triangle loop tests a→b, b→d and d→a. Its inequalities make all three vertices distinct and require the smallest vertex first. Each legal orientation has exactly one such rotation. Pairs precede triangles, and the sorted loops give lexicographic order within each length."
+    },
+    {
+      "requirement": "Select complete cycles integrally and use each pair at most once.",
+      "executable_code": "L0127 creates `model.addVar(name=f'x_{c}', vtype='B', lb=0, ub=1)` for every cycle index. L0090–L0092 execute `incidence[i].append(c)` for each member of each cycle. L0128–L0131 collect `terms = [variables[c] for c in indices]` and enforce `model.addCons(pyscipopt.quicksum(terms) <= 1, name=f'disjoint_{i}')` when terms exist.",
+      "reason": "Each pair's row counts exactly the selected cycles containing it. A single bit selects all donations on a cycle together. The upper bound of one permits unmatched pairs, and a pair with no incident cycle has zero use automatically."
+    },
+    {
+      "requirement": "Maximize transplant utility including the last-to-first arc.",
+      "executable_code": "L0124–L0125 assign `weights[i][j] = weight` from aligned arc and weight entries. L0135 uses `variables[c] * sum(weights[cycle[t - 1]][i] for t, i in enumerate(cycle))`. L0138 sets `model.setObjective(objective, 'maximize')`.",
+      "reason": "At t = 0, Python index -1 selects the last vertex, so the first term counts its donation to the first patient. Each subsequent term counts the preceding vertex's donation to the current patient. L0113 supplies one unit per arc."
+    },
+    {
+      "requirement": "Clear one static batch and allow an empty exchange, including on a cycle-free graph.",
+      "executable_code": "L0127 indexes decisions only by cycle. L0132–L0133 execute `model.addVar(name='matched_0', vtype='B', lb=0, ub=0)` if the cycle list is empty. L0134–L0137 sum over that empty list, and L0143–L0144 decode it as an empty selection.",
+      "reason": "There are no initial or terminal time states. With cycles present, all-zero decisions satisfy every capacity row. With none present, both bounds fix the sole auxiliary variable at zero and the empty objective sum is zero."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The benchmark specifies donor-to-recipient arc orientation, a three-pair limit and unit utility for every compatible donation.",
+    "Pair attributes and test outcomes are synthetic. The shared prospective ABO frequencies are a supplied calibration. The retrieved excerpts do not establish their exact numerical values.",
+    "The specification assumes independent prospective attributes, interprets a female patient's spouse donor as her husband, and draws exchange crossmatches independently conditional on recipient PRA."
+  ],
+  "notes": "L0114–L0116 store candidate cycles and pair incidence, and L0126–L0131 consume those derived fields directly. The benchmark explicitly requests the cycle index and its recipe requests incidence. On generated data, L0069–L0093 derive both from the graph, so storing incidence gives the same pair-use inequalities as reconstructing it in build_model.",
+  "source_alignment": "The model matches the binary cycle formulation in the retrieved Abraham, Blum and Sandholm Section 5 excerpt and the unit utilities in Section 2. The retrieved Saidman simulation excerpt supports one-donor admission, PRA-specific failure probabilities of 0.05, 0.45 and 0.90, and the husband adjustment. Specifically, L0061 applies the 0.75 factor to negative crossmatch probability, as the problem definition requires.",
+  "harness_checked_notes": [
+    "L0117 constructs the all-zero witness through the same mapping used for problem solutions. L0148–L0149 supply the fixed auxiliary on a cycle-free graph.",
+    "This was a static semantic review. Solver runtime, memory use, incumbent discovery and MPS roundtrip were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Kidney exchange clearing selects vertex-disjoint simple directed cycles of two or three incompatible patient-donor pairs to maximize the total weight of the donations on those cycles.",
+    "checks": [
+      {
+        "requirement": "Generate prospective pair attributes from the specified population distributions.",
+        "executable_code": "L0051–L0059 assign both patient and donor ABO probabilities of 48.14% O, 33.73% A, 14.28% B and 3.85% AB. The prospective mass of each record is the product of its two ABO probabilities, its sex probability (40.90% female), its relationship probability (48.97% spouse) and its PRA probability (70.19% low, 20.00% medium, 9.81% high). These are pre-admission probabilities. Independence is a simulation assumption. The supplied excerpts identify the OPTN/SRTR basis for ABO sampling but do not reproduce the numerical ABO table.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Use the PRA-specific crossmatch probabilities and the specified adjustment for a female patient with her own donor husband.",
+        "executable_code": "L0055 and L0060–L0065 set random-donor failure probability p to 0.05, 0.45 or 0.90 by PRA level. For a female patient with a spouse donor, the own-donor failure probability q is 1 − 0.75 × (1 − p), giving 0.2875, 0.5875 or 0.925. For female/other, male/spouse and male/other, q equals p. Positive and negative own-crossmatch outcomes receive factors q and 1 − q, respectively.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Admit exactly the requested number of incompatible pairs, retaining their attributes and any pairs with no exchange.",
+        "executable_code": "L0045–L0046 accept an ABO match when the donor is O, the patient is AB or their groups agree. L0062–L0066 retain both crossmatch outcomes for an ABO-incompatible pair, only the positive outcome for an ABO-compatible pair, and sample n records with replacement using their prospective masses. Normalizing those retained masses gives the same admitted-record distribution as drawing prospective pairs until n qualify. L0098–L0105 assign admission-order identifiers and preserve each record's attributes and own-crossmatch result before constructing any arcs.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Generate every qualifying directed donation between distinct pairs with unit weight.",
+        "executable_code": "L0107–L0113 visit every donor i and patient j. Equal identifiers and ABO-incompatible combinations yield no arc. For each remaining ordered pair, a fresh draw below recipient j's random-donor failure probability yields no arc, and a draw at or above it appends [i, j]. The weight list contains one 1 for each appended arc.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Include every simple directed cycle of length two or three exactly once up to rotation.",
+        "executable_code": "L0099 fixes L at 3. L0070–L0078 emit [a, b] exactly when both directed arcs exist and a < b. L0079–L0085 follow a→b and take every d with b→d and d→a. The tests a < b, a < d and d != b enforce three distinct vertices with the smallest first. Every directed triangle has exactly one such rotation, and its reverse is emitted when its own three arcs exist. L0114–L0116 retain the full enumeration.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Choose whole cycles and allow each pair to participate in at most one selected cycle.",
+        "executable_code": "L0088–L0093 append each cycle index to the list for every pair it contains. L0126–L0131 create one binary variable per cycle and bound the sum over each nonempty pair list by 1. Zero or one selected incident cycle satisfies the row, while two or more violate it. An empty list would give the tautology 0 ≤ 1. If the graph has no candidate cycles, L0132–L0133 fix a placeholder to zero, and L0142–L0144 return the unique empty selection.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Maximize the weight of all selected donations, including the closing donation.",
+        "executable_code": "L0123–L0125 index weights by ordered donor and recipient. L0134–L0138 multiply each cycle's binary variable by the sum of its predecessor-to-current arc weights. At t = 0, cycle[t − 1] is the last vertex, so this term counts the closing arc. A zero bit contributes zero, and a one bit contributes the whole cycle weight, either 2 or 3 on generated data. Any available cycle alone therefore beats the empty exchange. All coefficients are data constants, so the model requires no product linearization or big-M bound.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

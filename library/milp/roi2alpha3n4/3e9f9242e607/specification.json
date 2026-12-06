@@ -1,0 +1,221 @@
+{
+  "ready": true,
+  "family": "fNIRS optode placement with thresholded cortical coverage",
+  "title": "Placing scalp sensors to maximize signal on a left-frontal region of interest",
+  "formulation_summary": "Use the paper's coverage-aware MIPNEW, Appendix A.2, Eqs. (36)–(51). Let P be the candidate positions, R the cortical nodes selected by the ROI mask, and a[p,q,v] the weighted sensitivity of ordered channel (p,q) at ROI node v, zero for absent contributions. Exact device counts and two sets of degree equalities enforce the endpoint products. Sensitivity above threshold continues to increase total signal, while each distinct node earns coverage credit at most once.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "p"
+      ],
+      "type": "binary",
+      "description": "One exactly when position p holds a source."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "p"
+      ],
+      "type": "binary",
+      "description": "One exactly when position p holds a detector."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "p",
+        "q"
+      ],
+      "type": "binary",
+      "description": "One exactly when p holds a source and q holds a detector. Create for every p != q, including pairs with zero sensitivity. The diagonal product is identically zero."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "v"
+      ],
+      "type": "continuous",
+      "description": "Total sensitivity at ROI node v in mm. Lower bound zero. A finite upper bound is the sum of the source_count times detector_count largest contributions at v, or all contributions if fewer exist."
+    },
+    {
+      "name": "c",
+      "indices": [
+        "v"
+      ],
+      "type": "binary",
+      "description": "One when node v receives coverage credit. Credit requires reaching the threshold."
+    }
+  ],
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum(v in R) s[v] / sensitivity_normalizer + coverage_weight * sum(v in R) c[v] / roi_node_count"
+  },
+  "constraints": [
+    {
+      "name": "sources",
+      "indices": [],
+      "expression": "sum(p in P) x[p] = source_count",
+      "optional": false
+    },
+    {
+      "name": "detectors",
+      "indices": [],
+      "expression": "sum(p in P) y[p] = detector_count",
+      "optional": false
+    },
+    {
+      "name": "occupancy",
+      "indices": [
+        "p"
+      ],
+      "expression": "x[p] + y[p] <= 1",
+      "optional": false
+    },
+    {
+      "name": "sourcepartners",
+      "indices": [
+        "p"
+      ],
+      "expression": "sum(q != p) z[p,q] = detector_count * x[p]",
+      "optional": false
+    },
+    {
+      "name": "detectorpartners",
+      "indices": [
+        "q"
+      ],
+      "expression": "sum(p != q) z[p,q] = source_count * y[q]",
+      "optional": false
+    },
+    {
+      "name": "sourcespacing",
+      "indices": [
+        "p",
+        "q"
+      ],
+      "expression": "x[p] + x[q] <= 1 for each unordered same_type_conflicts pair. Empty if no distinct sites violate physical spacing.",
+      "optional": true
+    },
+    {
+      "name": "detectorspacing",
+      "indices": [
+        "p",
+        "q"
+      ],
+      "expression": "y[p] + y[q] <= 1 for each unordered same_type_conflicts pair. Empty if no distinct sites violate physical spacing.",
+      "optional": true
+    },
+    {
+      "name": "crossspacing",
+      "indices": [
+        "p",
+        "q"
+      ],
+      "expression": "x[p] + y[q] <= 1 for each distinct ordered source_detector_conflicts pair. Empty if every distinct pair is compatible.",
+      "optional": true
+    },
+    {
+      "name": "signal",
+      "indices": [
+        "v"
+      ],
+      "expression": "s[v] = sum((p,q) in channels) a[p,q,v] * z[p,q]. For a node with no contributions the row is s[v] = 0.",
+      "optional": false
+    },
+    {
+      "name": "coverage",
+      "indices": [
+        "v"
+      ],
+      "expression": "s[v] >= coverage_threshold * c[v]",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "position_count": "Number of candidate scalp positions. All list indices start at zero.",
+    "scalp_positions": "Coordinates [position][x,y,z] in mm in a right-anterior-superior head frame.",
+    "cortical_nodes": "Gray-matter surface coordinates [cortical node][x,y,z] in the same frame, in mm.",
+    "roi_mask": "Binary membership by cortical node. R follows increasing cortical-node index.",
+    "roi_node_count": "Sum of roi_mask, in nodes.",
+    "source_count": "Required number of source devices.",
+    "detector_count": "Required number of detector devices.",
+    "min_optode_distance": "Minimum spacing of any two optodes, in mm.",
+    "min_channel_distance": "Minimum viable source–detector distance, in mm.",
+    "good_channel_distance": "Maximum good-SNR channel distance, in mm.",
+    "max_channel_distance": "Maximum viable channel distance, in mm.",
+    "channels": "All viable ordered [source position, detector position] pairs in lexicographic order.",
+    "same_type_conflicts": "Distinct position pairs [p,q], p < q, closer than min_optode_distance.",
+    "source_detector_conflicts": "Distinct ordered [source position, detector position] pairs in I2, generated from the distance limits. Occupancy handles the diagonal.",
+    "channel_sensitivity": "Sparse list by channel of [ROI ordinal, weighted PMDF in mm] entries. Omitted entries are zero.",
+    "coverage_threshold": "Sensitivity in mm required for one node to earn credit.",
+    "coverage_weight": "Dimensionless multiplier on the covered fraction.",
+    "sensitivity_normalizer": "Maximum attainable total ROI sensitivity in mm for these positions, devices, conflicts and PMDFs.",
+    "head_model": "Synthetic scalp radius in mm, fold phase in radians, ROI center in mm, coarse reference sites and midpoint ancestry, optical constants, volume correction by cortical node, fitted amplitude and distance-decay slope with their units.",
+    "feasibility_witness": "Flat numeric assignment to every x_p, y_p, z_p_q and c_v using the declared family names.",
+    "solution_fields": {
+      "source_at": "Binary list by scalp position from x.",
+      "detector_at": "Binary list by scalp position from y.",
+      "pair_selected": "Binary square array by ordered position pair, reconstructed as the outer product of the placement lists, including a zero diagonal.",
+      "node_sensitivity": "Sum of weighted contributions from selected viable channels, in mm, by ROI ordinal.",
+      "node_covered": "Binary credit by ROI ordinal from c. For the inverse map use the placement lists, their off-diagonal products, and the supplied credit bits."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "additional_positions",
+      "type": "integer",
+      "default": 16,
+      "minimum": 0,
+      "maximum": 128,
+      "role": "size",
+      "description": "Candidate scalp sites beyond the 12 coarse frontal sites. The cap contains 12 to 140 selectable physical positions, including the reference scale of 81."
+    }
+  ],
+  "data_recipe": [
+    "1. Use four sources, four detectors and coverage weight three for roi2alpha3n4. These instance settings are inferred from the named case and the experimental values in the supplied specification.",
+    "2. Use the supplied simulation distances of 10 mm for physical spacing, 15 mm for minimum channel length, 30 mm for the good-SNR limit and 60 mm for maximum channel length. Use the reported 0.1528 mm coverage threshold.",
+    "3. Draw the synthetic scalp radius H uniformly from 94 to 97 mm. Place four panel centers at colatitude 72 degrees with azimuths starting at 135 degrees and increasing by 90 degrees. Project the tangent-plane grid with offsets {-25.5,-8.5,8.5,25.5} by {-17,0,17} mm radially onto the scalp. Retain the first 12 frontal sites.",
+    "4. Insert surface-arc halfway points on horizontal and vertical coarse edges and one diagonal per cell. Append additional_positions distinct sites in panel order, with coarse sites first within each panel. Each complete panel contains 35 sites.",
+    "5. Sample 12,038 approximately equal-solid-angle directions, starting at the frontal panel center. At longitude u and latitude t, set gray-matter surface depth to 15 + 4 sin(18u + phase) cos(12t) mm with phase uniform on [0,2π). Multiply local surface area by 2.5 mm cortical thickness for nodal volume. This geometry is synthetic.",
+    "6. Center the 20 mm left-frontal ROI sphere on the aligned cortical node. Select every cortical node at Euclidean distance at most 20 mm from the center.",
+    "7. Include both ordered channel orientations for separations from 15 through 60 mm. Record unordered same-type conflicts below 10 mm and distinct ordered cross-type conflicts below 15 mm or above 60 mm, following the supplied interpretation of I2.",
+    "8. Assign distinct synthetic 800 nm optical properties to the five tissues. In scalp, skull, cerebrospinal fluid, gray matter and white matter order, use absorption and reduced scattering pairs (0.010,0.95), (0.014,0.90), (0.004,0.15), (0.018,0.85) and (0.015,1.30), all in inverse mm. Use a 3 mm scalp, a 5 mm skull, fluid to the folded cortical surface, a 2.5 mm radial gray-matter layer and white matter underneath. For each tissue compute D = 1/[3(μa + μs′)] and μeff = sqrt(μa/D). Approximate path averages using 32 equally spaced chord midpoints. Evaluate F(r) = exp(-r mean(μeff))/(4π r mean(D)) at cortical nodes and opposite scalp endpoints. These coefficients, layers and transport approximation are synthetic assumptions.",
+    "9. For each viable channel and every cortical node, multiply the two endpoint fluences by the node volume and divide by the larger of the two reciprocal scalp-endpoint fluences. Discard values below one millionth of the channel's full-surface peak.",
+    "10. Fit the slope of log reciprocal endpoint fluence against distance over viable channels longer than 30 mm. Use weight one through 30 mm and exp(slope × (distance − 30 mm)) above 30 mm through 60 mm. Store the resulting weighted PMDF at ROI nodes in mm. Absent contributions are zero.",
+    "11. Compute the sensitivity-only reference from the stored coefficients for the same placement constraints. Inter-panel separations exceed 60 mm. Within each panel enumerate compatible source quartets, score eligible detector sites by their total contribution to that quartet, and search for the highest-scoring mutually compatible detector quartet. Prune using the sum of the largest remaining scores. Take the maximum across panels.",
+    "12. Plant sources at frontal positions 0, 2, 5 and 7 and detectors at 1, 3, 4 and 6. Check occupancy and spacing against the generated conflicts. Record all integer witness values using the placement products and the corrected node signals compared with 0.1528 mm."
+  ],
+  "boundary_conditions": "Static placement has no initial or terminal state. Device counts conserve the two inventories. Inactive endpoints have zero degree. Each active source must pair with all selected detectors to attain its required degree, giving exactly source_count * detector_count selected products. Threshold equality permits credit. Empty signal support gives zero sensitivity.",
+  "assumptions": {
+    "source_supported": "The simulation uses a left-frontal spherical ROI, distance-weighted PMDFs and a positive-threshold coverage test. Appendix A.2 gives the aggregate product equalities and normalized objective.",
+    "user_specified": "Generate a specification with synthetic inputs where needed. The explicit problem definition governs the objective and solution fields. The MPS supplies comparative size and coefficient statistics.",
+    "synthetic_data": "Scalp panels, folded cortex, optical transport, nodal volumes and fitted amplitude approximate unavailable numerical inputs. The synthetic panels use local coarse reference sites and surface midpoints.",
+    "inferred_model": "The named setting uses four devices of each type and coverage weight three. I2 uses both appendix distance limits. Omitting the forced-zero diagonal products preserves every placement and objective value."
+  },
+  "evidence_links": [
+    "https://discovery.ucl.ac.uk/id/eprint/10057723/1/035010_1.pdf",
+    "https://www.ebi.ac.uk/europepmc/webservices/rest/PMC6135986/fullTextXML",
+    "https://miplib.zib.de/instance_details_roi2alpha3n4.html"
+  ],
+  "limitations": "The supplied evidence gives the atlas preparation and optical procedure but does not supply the original coordinates, tissue-volume mesh, fluence arrays or ROI sphere center. The synthetic geometry and diffusion kernel do not reproduce the authors' atlas, iso2mesh output or TOAST++ calculation. The MPS statistics describe a different objective encoding from the requested coverage-credit formulation. Default solve time and realized nonzero count are unmeasured.",
+  "amendments": [
+    {
+      "attempt": 1,
+      "reason": "source_conflict",
+      "data_recipe": [
+        "1. Use four sources, four detectors and coverage weight three for roi2alpha3n4. These instance settings are inferred from the named case and the experimental values in the supplied specification.",
+        "2. Use the supplied simulation distances of 10 mm for physical spacing, 15 mm for minimum channel length, 30 mm for the good-SNR limit and 60 mm for maximum channel length. Use the reported 0.1528 mm coverage threshold.",
+        "3. Draw the synthetic scalp radius H uniformly from 94 to 97 mm. Place four panel centers at colatitude 72 degrees with azimuths starting at 135 degrees and increasing by 90 degrees. Project the tangent-plane grid with offsets {-25.5,-8.5,8.5,25.5} by {-17,0,17} mm radially onto the scalp. Retain the first 12 frontal sites.",
+        "4. Insert surface-arc halfway points on horizontal and vertical coarse edges and one diagonal per cell. Append additional_positions distinct sites in panel order, with coarse sites first within each panel. Each complete panel contains 35 sites.",
+        "5. Sample 12,038 approximately equal-solid-angle directions, starting at the frontal panel center. At longitude u and latitude t, set gray-matter surface depth to 15 + 4 sin(18u + phase) cos(12t) mm with phase uniform on [0,2π). Multiply local surface area by 2.5 mm cortical thickness for nodal volume. This geometry is synthetic.",
+        "6. Center the 20 mm left-frontal ROI sphere on the aligned cortical node. Select every cortical node at Euclidean distance at most 20 mm from the center.",
+        "7. Include both ordered channel orientations for separations from 15 through 60 mm. Record unordered same-type conflicts below 10 mm and distinct ordered cross-type conflicts below 15 mm or above 60 mm, following the supplied interpretation of I2.",
+        "8. Assign distinct synthetic 800 nm optical properties to the five tissues. In scalp, skull, cerebrospinal fluid, gray matter and white matter order, use absorption and reduced scattering pairs (0.010,0.95), (0.014,0.90), (0.004,0.15), (0.018,0.85) and (0.015,1.30), all in inverse mm. Use a 3 mm scalp, a 5 mm skull, fluid to the folded cortical surface, a 2.5 mm radial gray-matter layer and white matter underneath. For each tissue compute D = 1/[3(μa + μs′)] and μeff = sqrt(μa/D). Approximate path averages using 32 equally spaced chord midpoints. Evaluate F(r) = exp(-r mean(μeff))/(4π r mean(D)) at cortical nodes and opposite scalp endpoints. These coefficients, layers and transport approximation are synthetic assumptions.",
+        "9. For each viable channel and every cortical node, multiply the two endpoint fluences by the node volume and divide by the larger of the two reciprocal scalp-endpoint fluences. Discard values below one millionth of the channel's full-surface peak.",
+        "10. Fit the slope of log reciprocal endpoint fluence against distance over viable channels longer than 30 mm. Use weight one through 30 mm and exp(slope × (distance − 30 mm)) above 30 mm through 60 mm. Store the resulting weighted PMDF at ROI nodes in mm. Absent contributions are zero.",
+        "11. Compute the sensitivity-only reference from the stored coefficients for the same placement constraints. Inter-panel separations exceed 60 mm. Within each panel enumerate compatible source quartets, score eligible detector sites by their total contribution to that quartet, and search for the highest-scoring mutually compatible detector quartet. Prune using the sum of the largest remaining scores. Take the maximum across panels.",
+        "12. Plant sources at frontal positions 0, 2, 5 and 7 and detectors at 1, 3, 4 and 6. Check occupancy and spacing against the generated conflicts. Record all integer witness values using the placement products and the corrected node signals compared with 0.1528 mm."
+      ]
+    }
+  ]
+}

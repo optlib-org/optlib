@@ -1,0 +1,338 @@
+{
+  "ready": true,
+  "family": "Joint academic timetabling and student sectioning",
+  "title": "Weekly United States Merchant Marine Academy timetable",
+  "formulation_summary": "Choose physical room meetings and subgroup enrollments jointly. Let h[s] be weekly course periods, E[s] eligible rooms, W the pairs (g,s) for which subgroup g requests section s's course, and H the professors whose main sections total at least nine weekly periods. Use the linear abbreviations M[s,d,t]=sum_r x[s,d,t,r] and P[p,d,t]=sum_{s with main p} M[s,d,t]. A legal lab start (s,d,j,r) covers h[s] consecutive periods wholly within 1–4 or 5–7. Build all such starts from the calendar.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "s",
+        "d",
+        "t",
+        "r"
+      ],
+      "type": "binary",
+      "description": "Section meets in eligible physical room r."
+    },
+    {
+      "name": "e",
+      "indices": [
+        "g",
+        "s"
+      ],
+      "type": "binary",
+      "description": "Subgroup enrolls in section, indexed over W."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "g",
+        "s",
+        "d",
+        "t"
+      ],
+      "type": "binary",
+      "description": "Enrolled subgroup attends this section in this slot, indexed over W and the calendar."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "s",
+        "d",
+        "j",
+        "r"
+      ],
+      "type": "binary",
+      "description": "Lab starts in this room and slot, indexed over legal starts."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "p",
+        "d"
+      ],
+      "type": "binary",
+      "description": "Professor teaches a main section on this day."
+    },
+    {
+      "name": "a",
+      "indices": [
+        "p",
+        "d",
+        "t"
+      ],
+      "type": "binary",
+      "description": "A main or alternate assignment violates this professor's nonpositive availability in this slot."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "p",
+        "d"
+      ],
+      "type": "binary",
+      "description": "Professor teaches both endpoint periods as main instructor."
+    },
+    {
+      "name": "v",
+      "indices": [
+        "p"
+      ],
+      "type": "binary",
+      "description": "Professor in H misses Tuesday teaching."
+    },
+    {
+      "name": "q",
+      "indices": [
+        "s",
+        "d"
+      ],
+      "type": "binary",
+      "description": "All weekly periods of a two- or three-period non-lab fall in the window starting on d, of length h[s] days."
+    },
+    {
+      "name": "o",
+      "indices": [
+        "p"
+      ],
+      "type": "binary",
+      "description": "Professor teaches on all five days."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum availability_base_weight * 10^(-professor_availability[p,d,t]) * a[p,d,t] + first_last_weight * sum f + tuesday_weight * sum v + two_period_spacing_weight * sum_{h[s]=2} q + three_period_spacing_weight * sum_{h[s]=3} q + day_off_weight * sum o. Each sum uses its variable's declared indices."
+  },
+  "constraints": [
+    {
+      "name": "weekly",
+      "indices": [
+        "s"
+      ],
+      "expression": "sum_{d,t} M[s,d,t] = h[s]",
+      "optional": false
+    },
+    {
+      "name": "room",
+      "indices": [
+        "r",
+        "d",
+        "t"
+      ],
+      "expression": "sum_s x[s,d,t,r] <= 1 over eligible sections, skipping empty sums",
+      "optional": false
+    },
+    {
+      "name": "instructor",
+      "indices": [
+        "p",
+        "d",
+        "t"
+      ],
+      "expression": "P[p,d,t] <= 1 for professors with main sections",
+      "optional": false
+    },
+    {
+      "name": "register",
+      "indices": [
+        "g",
+        "c"
+      ],
+      "expression": "sum_{s of c} e[g,s] = 1 for each requested course c",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "s"
+      ],
+      "expression": "sum_g subgroup_size[g] e[g,s] <= section_capacity[s] over W, skipping empty sums",
+      "optional": false
+    },
+    {
+      "name": "attendance",
+      "indices": [
+        "g",
+        "s",
+        "d",
+        "t"
+      ],
+      "expression": "u <= e, u <= M, u >= e + M - 1 at the indicated indices",
+      "optional": false
+    },
+    {
+      "name": "conflict",
+      "indices": [
+        "g",
+        "d",
+        "t"
+      ],
+      "expression": "sum_s u[g,s,d,t] <= 1",
+      "optional": false
+    },
+    {
+      "name": "mandate",
+      "indices": [
+        "s",
+        "d",
+        "t"
+      ],
+      "expression": "M[s,d,t] = 1 for each mandated slot. Empty without mandates.",
+      "optional": true
+    },
+    {
+      "name": "block",
+      "indices": [
+        "s",
+        "d",
+        "t",
+        "r"
+      ],
+      "expression": "For labs, x[s,d,t,r] = sum_{legal j covering t} b[s,d,j,r], with empty sum zero. Weekly equality then selects exactly one start.",
+      "optional": false
+    },
+    {
+      "name": "tie",
+      "indices": [
+        "g",
+        "l",
+        "s"
+      ],
+      "expression": "e[g,l] <= e[g,s] for lab l and its tied lecture s whenever (g,l) belongs to W, interpreting an unavailable lecture enrollment as zero. Empty without applicable ties.",
+      "optional": true
+    },
+    {
+      "name": "combined",
+      "indices": [
+        "g",
+        "i",
+        "j",
+        "d"
+      ],
+      "expression": "sum_t (u[g,i,d,t]+u[g,j,d,t]) <= 4 + 7(2-e[g,i]-e[g,j]) for distinct enrollable sections i<j sharing a nonempty tie. Empty without such pairs.",
+      "optional": true
+    },
+    {
+      "name": "break",
+      "indices": [
+        "g",
+        "i",
+        "j",
+        "d",
+        "t"
+      ],
+      "expression": "u[g,i,d,t]+u[g,j,d,t+1] <= 1 for both orders of each such pair and t in {1,2,3,5,6}. Empty without such pairs.",
+      "optional": true
+    },
+    {
+      "name": "workday",
+      "indices": [
+        "p",
+        "d"
+      ],
+      "expression": "y[p,d] <= sum_t P[p,d,t] <= 7 y[p,d]",
+      "optional": false
+    },
+    {
+      "name": "request",
+      "indices": [
+        "p",
+        "d",
+        "t"
+      ],
+      "expression": "For availability <= 0 let L contain M[s,d,t] for each distinct section involving p. Impose a >= m for each m in L and a <= sum L, including a=0 for empty L. Empty if all slots are available.",
+      "optional": true
+    },
+    {
+      "name": "endpoints",
+      "indices": [
+        "p",
+        "d"
+      ],
+      "expression": "2 f[p,d] <= P[p,d,1]+P[p,d,7] <= 1+f[p,d]",
+      "optional": false
+    },
+    {
+      "name": "tuesday",
+      "indices": [
+        "p"
+      ],
+      "expression": "v[p]+y[p,Tuesday]=1 for p in H. Empty if H is empty.",
+      "optional": true
+    },
+    {
+      "name": "spacing",
+      "indices": [
+        "s",
+        "d"
+      ],
+      "expression": "For each complete h-day window of a non-lab with h=h[s] in {2,3}, let Z sum M over its slots. h q[s,d] <= Z <= h-1+q[s,d]. Empty without qualifying sections.",
+      "optional": true
+    },
+    {
+      "name": "rest",
+      "indices": [
+        "p"
+      ],
+      "expression": "5 o[p] <= sum_d y[p,d] <= 4+o[p]",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "indexing": "Entity lists supply identifiers in positional order. Indexed attributes are aligned lists. Period labels are 1–7.",
+    "calendar_rooms": "days, periods, rooms, room_types. room_type[r] identifies the physical room's type and room_capacity[r] gives seats.",
+    "faculty": "professors, professor_is_adjunct[p], professor_availability[p][d][t-position] with codes 1, 0, -1, -2 in increasing order of restriction.",
+    "curriculum": "courses, course_periods[c] in weekly 55-minute periods, sections, section_course[s], section_professor[s], section_co_professors[s] (up to six), section_room_type[s], eligible_rooms[s], section_capacity[s] in students, section_is_lab[s], section_lab_tie[s], section_mandated_slots[s] (up to five day-period pairs), section_final_exam[s]. Empty identifiers denote absent ties or exams.",
+    "students": "students lists individual IDs in final subgroup order. subgroups, subgroup_size[g] and subgroup_required_courses[g] give the consecutive membership blocks, their student counts and their common requests.",
+    "weights": "availability_base_weight, first_last_weight, tuesday_weight, two_period_spacing_weight, three_period_spacing_weight, day_off_weight are scalar objective units per violation.",
+    "solution": "Exactly section_meeting and subgroup_enrollment, represented by lists of selected [s,d,t,r] and [g,s] identifiers respectively. Omitted entries are zero. Recover all auxiliaries by their indicator definitions, including each lab's first occupied period.",
+    "witness": "feasibility_witness gives every binary by exact model name, including zeros. Use integer positions in names and distinct row-kind suffixes or indices for multiple inequalities."
+  },
+  "parameter_schema": [
+    {
+      "name": "tracks",
+      "type": "integer",
+      "default": 6,
+      "minimum": 1,
+      "maximum": 48,
+      "role": "size",
+      "description": "Number of on-campus curriculum cohorts, scaling students, courses, faculty and rooms together."
+    },
+    {
+      "name": "requested_days",
+      "type": "integer",
+      "default": 1,
+      "minimum": 1,
+      "maximum": 3,
+      "role": "difficulty",
+      "description": "Distinct days per professor carrying time requests. Larger values restrict preferred teaching times."
+    }
+  ],
+  "data_recipe": [
+    "1. Create the requested number of curriculum tracks. [parameter: tracks]",
+    "2. Use Monday through Friday. [source: \"Each day has seven 55 minute periods reserved for classes T = {1, 2, 3, 4, 5, 6, 7} (lunch falls between period 4 and 5)\" https://arxiv.org/pdf/1612.08777]",
+    "3. Per track draw B uniformly from 2 through 7 and create 15+B individual students with identical requests. Use two parallel sections of capacities 15 and B for each private course. [fitted: positive integral enrollment coefficients, including small group sizes 2–7 and maximum magnitude 15]",
+    "4. Give each track navigation lecture (3 periods), separately requested tied simulator lab (2), operations (2), and nautical science (4). Neighboring tracks in pairs share a three-period mathematics course, with a singleton at the boundary. Offer one 30-seat mathematics section per contributing track and one single-period zero-capacity room reservation per track. [source: \"We first assume that enough sections are offered to meet demand.\" https://optimization-online.org/wp-content/uploads/2016/12/5787.pdf]",
+    "5. Preprocess intact request groups by exact minimum-overflow assignment. Here assigning each intact cohort to its larger private sections and its own mathematics section attains each course's minimum overflow. Keep corresponding lab and lecture choices together. At a most-overloaded section split its largest group by the excess B. Recompute the optimum by placing the two pieces in matching sections. Other cohorts' minima persist, so repeat once per remaining cohort. Use stable identifier tie-breaking. [source: \"That group is split into two smaller groups so that one of the new groups will contain only the unscheduled students. Next we re-run the IP with the new, finer, groups, and repeat the process until all students fit into classes.\" https://optimization-online.org/wp-content/uploads/2016/12/5787.pdf]",
+    "6. Give each track two 30-seat classrooms and two 15-seat simulators. Each parallel section has a home room of its type. Request both local rooms and one neighboring room of that type when available. Retain precisely requested rooms of matching type with seats at least section capacity. [source: \"We make sure that the rooms requested for s have enough capacity, so we do not explicitly check room capacity.\" https://optimization-online.org/wp-content/uploads/2016/12/5787.pdf]",
+    "7. Plant both parallel streams in distinct home rooms with distinct main instructors, one instructor per stream. Give mathematics a third instructor and use the first stream's instructor for the reservation. Randomly permute weekdays per track. On the first permuted day place both labs in periods 2–3. On the following three days place navigation in period 2. Sample distinct unused slots for operations, nautical science, mathematics and the reservation without replacement across course types, using the same slots in both streams. Use the first classroom for mathematics and the reservation. Pair lab ties by stream. Draw zero or one alternate from the other faculty per section. Mandate one planted reservation slot and one planted lab slot per track. Use the course ID for lecture exams and empty IDs otherwise. [assumed: shared teaching space, curricular blocks and registrar commitments provide a feasible weekly schedule independently of preferences]",
+    "8. Sample the requested number of distinct weekdays per professor. [parameter: requested_days]",
+    "9. Designate one stream instructor per track adjunct. On each requested day draw a morning or afternoon block, coding it -2 for adjuncts and uniformly 0 or -1 for others. Use 1 elsewhere. [assumed: clustered outside commitments give adjunct requests highest priority under the stated availability scale]",
+    "10. Set availability base, first/last, Tuesday, two-period spacing, three-period spacing and day-off weights respectively to 5, 1, 1, 1, 1 and 5. Apply the specified level multipliers. [fitted: 1 and 5 account for 230 of 255 original nonzero objective coefficients; their allocation to preferences is inferred]",
+    "11. Encode the planted meetings and split-group enrollments, then evaluate every auxiliary from those decisions for the flat witness. Keep every alternative enrollment and eligible meeting available to the MILP. [assumed: the planted assignment certifies feasibility while preserving joint optimization]"
+  ],
+  "boundary_conditions": "The week starts Monday and ends Friday. Windows stay within the week. Lunch separates periods 4 and 5. Each section conserves exactly h[s] meetings and each subgroup attends exactly the sum of its requested course periods. There is no interweek state or terminal obligation.",
+  "assumptions": {
+    "source_supported": "Physical room decisions, joint sectioning, pre-timetable subgroup splitting, main-instructor conflicts, alternate availability, tied lab conditions and six preference terms follow Friedman.",
+    "user_specified": "Use hard enrollment capacity and charge availability once per professor-slot. Synthetic academy instances are permitted.",
+    "synthetic_data": "Track curricula, parallel streams, rooms, requests, mandates, exams and witness placements are synthetic. Preprocessing has a closed-form optimum for these capacities.",
+    "inferred_model": "Legal lab starts and exact binary indicators implement the stated decisions. Only main teaching counts toward workload and teaching-day preferences. A shared tie conditions the four-period cap on taking both sections."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/1612.08777",
+    "https://optimization-online.org/wp-content/uploads/2016/12/5787.pdf",
+    "https://miplib.zib.de/instance_details_academictimetablesmall.html"
+  ],
+  "limitations": "The retrieved evidence identifies the small artificial benchmark by its dimensions but does not establish its exact roster or the mapping of its four observed objective coefficients to preferences. At default size the attendance family alone has 3,780 binaries and 11,340 linking rows. SCIP time to first incumbent has not been measured for this specification."
+}

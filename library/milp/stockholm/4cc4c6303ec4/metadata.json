@@ -1,0 +1,187 @@
+{
+  "id": "stockholm/4cc4c6303ec4",
+  "family_id": "stockholm",
+  "version": "4cc4c6303ec4",
+  "collection": "milp",
+  "title": "Toll booth placement",
+  "miplib_instance": "stockholm",
+  "description": "Generate new instances of the optimization problem behind MIPLIB instance stockholm (Toll booth placement). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+  "formulation_summary": "Given fixed commodity flows and the resulting arc delays, minimize the number of directed arcs selected for tolling. Every commodity faces the same arc charges. Commodity-specific node potentials certify that each arc carrying more than the flow threshold satisfies the submitted equilibrium tolerance. Traffic assignment takes place before the MILP is built.",
+  "problem_class": "location",
+  "tags": [],
+  "created_utc": "2026-11-24T04:26:34.349265+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "4cc4c6303ec4d601102418856cd6a7a1289912aa7afb5a45dd3eccee393b814b",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "junctions",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of road junctions. The street network and the number of distinct commuter markets grow with the city.",
+      "default": 36,
+      "minimum": 16,
+      "maximum": 1024,
+      "adjustable": true
+    },
+    {
+      "name": "relative_tolerance",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Used-arc allowance as a fraction of its experienced delay. Smaller values tighten the equilibrium certificate.",
+      "default": 0.0001,
+      "minimum": 0.0,
+      "maximum": 0.001,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "junctions": 128,
+      "relative_tolerance": 0.0001
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "hard": 2
+    },
+    "diversity": "ok",
+    "fidelity": {
+      "structure_score": 0.9276,
+      "label": "close"
+    },
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 4100,
+        "constraints": 12682,
+        "nonzeros": 37596,
+        "integer_variables": 450
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://miplib2010.zib.de/contrib/submission2010/paul_rubin/description.pdf",
+    "relation": "submitter",
+    "title": "MINTB: MINimize the number of Toll Booths",
+    "authors": [],
+    "year": null
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "coordinates",
+      "rule": "Initialize one Python Random stream with seed. Set n = int(junctions), w = floor(sqrt(n)), and h = ceil(n/w). Generate the east axis first and the north axis second, with w and h positions respectively. Each axis starts at 0. For each successive gap, draw an integer ticket uniformly from 0 through 56383. Test the following (gap in ticks, ticket mass) pairs in order: (371000,1454), (543000,827), (286000,540), (106000,516), (119000,470), (58000,458). Accept the first gap whose mass exceeds the remaining ticket, subtracting each skipped mass. If all six masses are skipped, draw a fresh U uniformly on [0,1). Use the first interval whose upper probability is at least U in the knot sequence [(0,1316),(0.05,36000),(0.25,108000),(0.5,240000),(0.75,498000),(0.95,1818000),(1,9507000)]. Linearly interpolate ticks at U between the interval endpoints and round to the nearest integer, with ties to even. Add the accepted or interpolated gap to the previous axis position. For v from 0 through n\u22121, return [east[v mod w]/200000, north[floor(v/w)]/200000] in kilometers.",
+      "basis": "fitted",
+      "evidence": "The fit applies to the gap sampler. Stockholm's 56384 general-linear rows have frequent RHS magnitudes 3.71, 5.43, 2.86, 1.06, 1.19 and 0.58 with respective counts 1454, 827, 540, 516, 470 and 458. Its minimum, p05, p25, median, p75, p95 and maximum magnitudes are 0.01316, 0.36, 1.08, 2.4, 4.98, 18.18 and 95.07. The sampler converts these magnitudes to ticks by multiplying by 100000. The grid geometry, coordinate conversion and use of the quantile interpolation for the residual tickets are synthetic assumptions. The combined mixture need not reproduce those quantiles exactly."
+    },
+    {
+      "field": "arcs",
+      "rule": "Visit u = 0,\u2026,n\u22121 in order, with row r = floor(u/w) and column c = u mod w. Consider the right neighbor first. Include it if c+1 < w, u+1 < n, and either c \u2260 floor(w/2)\u22121 or r mod 3 = 0. Next include the neighbor u+w if u+w < n. For each included neighbor v, append [u,v] immediately followed by [v,u]. Give both directions the same internal integer length L_a, equal to the difference of the adjacent east-axis ticks for a horizontal link or north-axis ticks for a vertical link. The list position is the zero-based arc index a.",
+      "basis": "parameter",
+      "evidence": "junctions determines n, w, the occupied cells and every endpoint. The axis positions underlying coordinates determine L_a. The bidirectional grid and the crossing every third row at the designated column boundary are assumed topology rules."
+    },
+    {
+      "field": "nodes",
+      "rule": "Collect both endpoints of every entry in arcs, remove duplicates, and sort the resulting integer identifiers in ascending order.",
+      "basis": "parameter",
+      "evidence": "arcs supplies all endpoint identifiers."
+    },
+    {
+      "field": "lanes",
+      "rule": "Traverse arcs in list order, recording each arc in its head's incoming list and its tail's outgoing list. Set lanes to 1 on (0,1) and (1,w+1), and to 3 on (0,w) and (w,w+1). These four directed arcs consume no draws. For every other directed arc, including the reverse of each fixed arc, draw a separate integer uniformly from {1,2,3}.",
+      "basis": "assumed",
+      "evidence": "The sources give no lane-count distribution. The generator plants two equal-length routes for the first market with different lane counts. Lanes subsequently determine the split of shortest-path traffic and the calibration of congestion costs."
+    },
+    {
+      "field": "od_pairs",
+      "rule": "For each node v let c = v mod w. Give it destination weight D_v = 4 if 2w \u2264 3(2c+1) \u2264 4w, otherwise 1. Give it origin weight O_v = 4 if c is 0 or w\u22121, otherwise 1. Set S = sum_v D_v. For each origin o, initially exclude destination o and set its remaining weight R_o = O_o(S\u2212D_o). Plant [0,w+1] as the first market, exclude w+1 for origin 0, and subtract O_0 D_(w+1) from R_0. Set K = floor(isqrt(121n\u22121)/5)+1, where isqrt is integer square root. Until the list contains K pairs, draw an origin o with weights R, then a destination d with weights D after setting weights of destinations excluded for o to zero. Each weighted choice draws an integer uniformly from 0 through the sum of the current weights minus 1, scans nodes by ascending index, and subtracts each skipped weight until a weight exceeds the remaining ticket. Append [o,d], exclude d for o, and subtract O_o D_d from R_o. This samples distinct ordered pairs without self-pairs or rejection draws.",
+      "basis": "assumed",
+      "evidence": "The problem defines commodities by entry and exit nodes. The market-count formula, planted first pair, geographic weights and weighted sampling without replacement are synthetic choices."
+    },
+    {
+      "field": "demand",
+      "rule": "After selecting all markets, draw one integer uniformly from 100 through 900 inclusive for each od_pairs entry, in list order. Use it as that commodity's demand in vehicles per hour.",
+      "basis": "assumed",
+      "evidence": "The sources supply no demand sampler for new markets. The integer range and uniform distribution are synthetic."
+    },
+    {
+      "field": "system_optimal_flows",
+      "rule": "Process od_pairs in order. For each commodity k, compute integer shortest-path distances d_k to its destination using incoming arcs and lengths L_a. Initialize the destination to 0 and all other distances to infinity. Pop the smallest (distance,node) heap entry, skip stale entries, record each accepted node in order, and push a predecessor only for a strict distance improvement. Initialize traffic at the origin to demand[k] and elsewhere to zero. Visit nodes in reverse accepted order, skipping the destination and nodes with zero traffic. At each remaining u, keep all outgoing arcs a=(u,v) satisfying d_k(u) = L_a+d_k(v) exactly. In outgoing-list order, assign each such arc traffic[u] \u00d7 lanes[a] divided by the sum of lanes over those exits, and add that amount to traffic[v]. Store assigned flows under stringified arc indices in commodity k's dictionary. Missing entries mean zero. Keep even positive flows at or below min_flow. Retain d_k/100000 for the witness. Starting with zero aggregate loads, add each commodity's stored arc volumes to obtain V_a for the latency calibration.",
+      "basis": "assumed",
+      "evidence": "Integer-length routing and lane-proportional splitting among tied exits are synthetic choices. For the planted market [0,w+1], they route one quarter of demand[0] through node 1 and three quarters through node w. Both amounts contribute to the loads used to calibrate slopes. The source specifies where the assignment is computed: \"Computation of both the user and system equilibrium \ufb02ows is external to the MINTB model.\" https://miplib2010.zib.de/contrib/submission2010/paul_rubin/description.pdf"
+    },
+    {
+      "field": "free_time, slope",
+      "rule": "Visit arcs in order. Set m_a = L_a/100000 minutes. If aggregate load V_a > 0, set g_a = 0.36/lanes[a], free_time[a] = m_a(1\u22122g_a), and slope[a] = g_a m_a/V_a. Otherwise set g_a = 0, free_time[a] = m_a(1\u22122g_a) = m_a, and slope[a] = m_a/900. Use the affine travel time free_time[a] + slope[a] \u00d7 volume. In both branches, compute the planted charge q_a = V_a \u00d7 slope[a].",
+      "basis": "parameter",
+      "evidence": "The axis gaps underlying coordinates supply L_a, system_optimal_flows supplies V_a, and lanes supplies the congestion divisor. The affine calibration, factor 0.36 and unused-arc divisor 900 are assumed. They make the marginal total travel time free_time[a] + 2 \u00d7 slope[a] \u00d7 V_a equal to m_a at the planted load, so the preceding shortest-path assignment minimizes total travel time."
+    },
+    {
+      "field": "arc_delays",
+      "rule": "After computing free_time[a] and slope[a], multiply the aggregate system-optimal load V_a by slope[a] to obtain q_a. Return free_time[a] + q_a minutes. On a loaded arc this gives m_a(1\u22120.36/lanes[a]), so a loaded one-lane arc has delay 0.64m_a. On a zero-load arc q_a is zero and the delay is m_a.",
+      "basis": "assumed",
+      "evidence": "The generator assumes the affine latency formula and calibrates its coefficients to the planted load. The source specifies the meaning of the value being evaluated: \"the travel delay on each arc in the system equilibrium solution\" https://miplib2010.zib.de/contrib/submission2010/paul_rubin/mintb.zpl"
+    },
+    {
+      "field": "min_flow",
+      "rule": "Set the threshold to the constant 0.001 vehicles per hour. The comparison for a used commodity-arc pair is strictly greater than this threshold.",
+      "basis": "source",
+      "evidence": "\"param minFlow := 0.001;  # minimum flow to count as nonzero\" https://miplib2010.zib.de/contrib/submission2010/paul_rubin/mintb.zpl"
+    },
+    {
+      "field": "epsilon",
+      "rule": "Read relative_tolerance as a float. For each commodity, visit its stored system_optimal_flows entries. Keep the string key for arc a only if its commodity volume is strictly greater than min_flow, and set its value to float(relative_tolerance) \u00d7 arc_delays[a]. A retained key can have value zero. Omitted keys represent zero allowance.",
+      "basis": "parameter",
+      "evidence": "relative_tolerance, arc_delays, system_optimal_flows and min_flow determine every key and value. The supplied parameter definition specifies an allowance proportional to experienced delay."
+    },
+    {
+      "field": "max_toll",
+      "rule": "Return the constant 1000 equivalent travel minutes for every generated network, independent of its size and traffic. The model bounds each arc charge by 0 \u2264 t_a \u2264 1000 y_a.",
+      "basis": "fitted",
+      "evidence": "All 962 Stockholm toll-link rows have a selection coefficient of \u22121000 and a charge coefficient of 1. The reported M values are 1 for Sioux Falls, 10 for Hull and 1000 for Stockholm. Reusing Stockholm's value for every synthetic network is a generator assumption. https://miplib2010.zib.de/contrib/submission2010/paul_rubin/description.pdf"
+    },
+    {
+      "field": "num_nodes, num_arcs, num_od_pairs",
+      "rule": "Return the lengths of nodes, arcs and od_pairs, respectively, after constructing those lists. Each direction of a road contributes separately to num_arcs.",
+      "basis": "parameter",
+      "evidence": "nodes, arcs and od_pairs are the three counted fields."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Return a flat mapping of model variable names to planted values. For each arc a, set y_a = 1 and t_a = q_a = V_a \u00d7 slope[a], including y_a = 1 on zero-charge arcs. For each commodity k and node position v, start with P_k(v) = d_k(v)/100000 and set p_k_v = P_k(v)\u2212P_k(destination), looking up the destination position in nodes. The destination potential is zero. Since arc_delays[a] + t_a equals L_a/100000 under the calibration, the potentials satisfy the shortest-path inequality on every arc and attain equality on every arc carrying that commodity's traffic. The code exports these values directly through model_from_solution.",
+      "basis": "parameter",
+      "evidence": "arcs, nodes, od_pairs, the lengths underlying coordinates, system_optimal_flows and slope determine the witness. Selecting all arcs is an assumed feasible construction. The MINTB objective subsequently minimizes the number selected."
+    }
+  ],
+  "data_fidelity": {
+    "objective": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.0,
+      "decades": 0.0
+    },
+    "matrix": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.0021,
+      "decades": 0.0
+    },
+    "rhs": {
+      "zero": 0.0187,
+      "integral": 0.0039,
+      "negative": 0.0001,
+      "decades": 0.067
+    },
+    "upper_bounds": null
+  },
+  "level": {
+    "level": 1,
+    "reason": "The generator builds a two-way road grid with random block lengths, fixes one origin\u2013destination pair and four lane counts, samples the other pairs and lane counts, and draws a traffic demand for each pair. At each junction, traffic splits among exits on shortest routes in proportion to their lane counts, and the resulting road loads give the delays that toll placement uses."
+  }
+}

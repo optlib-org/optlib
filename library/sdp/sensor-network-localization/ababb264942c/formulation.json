@@ -1,0 +1,168 @@
+{
+  "generator_sha256": "ababb264942c098feb48cdfc0f34148379257780051a4fee474af87f798c1d95",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-26T20:53:10+00:00",
+  "title": "Semidefinite relaxation of planar sensor network localization",
+  "summary": "The model estimates planar sensor positions using a positive semidefinite matrix with entries $Z_{p,q}$ and a two-dimensional identity block, given known anchor coordinates $a_{c,k}$. Relaxed squared distances must meet or exceed the measured values $b_t$ for sensor pairs in $S$ and $h_t$ for sensor\u2013anchor pairs in $A$. The objective minimizes the total excess $\\sum_{t\\in S}u_t+\\sum_{t\\in A}v_t$.",
+  "formulation_summary": "The matrix Z contains a relaxed sensor Gram matrix Y in its leading block and the two rows of estimated sensor coordinates X in its lower-left block. Three equalities fix the trailing block to the planar identity, so positive semidefiniteness of Z requires Y - X^T X to be positive semidefinite. Each retained reading contributes one equality and one nonnegative surplus measuring the excess of its relaxed squared distance over its measured squared distance. The objective gives every surplus unit weight.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{t in S} u[t] + sum_{t in A} v[t]"
+  },
+  "variables": [
+    {
+      "name": "Z",
+      "indices": [
+        "p",
+        "q"
+      ],
+      "type": "continuous",
+      "description": "Symmetric positive semidefinite matrix of order n+2, with p and q in P. Its leading n by n block is the relaxed Gram matrix. For sensor j, Z[n,j-1] and Z[n+1,j-1] are its estimated horizontal and vertical coordinates."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Nonnegative surplus in squared length units for sensor pair reading t in S, with no finite upper bound."
+    },
+    {
+      "name": "v",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Nonnegative surplus in squared length units for sensor-anchor reading t in A, with no finite upper bound."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "id",
+      "indices": [
+        "c",
+        "d"
+      ],
+      "expression": "Z[n+c,n+d] = delta[c,d] for 0 <= c <= d <= 1.",
+      "optional": false
+    },
+    {
+      "name": "ss",
+      "indices": [
+        "t",
+        "i",
+        "j"
+      ],
+      "expression": "Z[i-1,i-1] + Z[j-1,j-1] - 2 * Z[i-1,j-1] - u[t] = b[t] for t in S with sensor pair (i,j). This family is empty when no sensor pair is retained.",
+      "optional": true
+    },
+    {
+      "name": "sa",
+      "indices": [
+        "t",
+        "j",
+        "k"
+      ],
+      "expression": "Z[j-1,j-1] - 2 * a[0,k] * Z[j-1,n] - 2 * a[1,k] * Z[j-1,n+1] - v[t] = h[t] - a[0,k]^2 - a[1,k]^2 for t in A with sensor-anchor pair (j,k). This family is empty when no sensor-anchor pair is retained.",
+      "optional": true
+    }
+  ],
+  "data_recipe": "1. Use the supplied seed for all random draws. Set n = num_sensors (integer from 32 to 7840, default 320) and m = num_anchors (integer from 3 to 160, default 7). Sensors have labels 1 through n and anchors have separate labels 1 through m. Matrix indices are P = {0,...,n+1}. The two coordinate axes have indices 0 and 1, and delta[c,d] is 1 for equal axis indices and 0 otherwise.\n2. Generate a synthetic deployment of m+n points in the task's centered unit square. Draw all horizontal coordinates first, then all vertical coordinates, independently and uniformly on [-0.5,0.5]. The first m points are known anchors, with a[c,k] the coordinate on axis c of anchor k. The remaining n points give the sensor locations used to generate readings.\n3. Set r = radio_range (0.05 to 0.2, default 0.1). Use grid cells of width r to enumerate each sensor's nearby anchors and each unordered pair of nearby sensors once. A pair is eligible exactly when its true squared Euclidean separation is strictly less than r^2.\n4. Give each sensor D = max_sensor_degree slots (integer from 5 to 16, default 12). The generator uses an inferred retention policy that assigns anchor readings first. For each sensor, sample uniformly without replacement from its eligible anchors, selecting the smaller of their count and max_anchor_edges_per_sensor (integer from 1 to 2, default 2). Independently retain each selected reading with probability 0.8 and use one slot at that sensor for each retained reading.\n5. Visit eligible sensor pairs in a uniformly shuffled order. Retain a pair exactly when both endpoints have a remaining slot, then use one slot at each endpoint. Store the smaller sensor label first in each sensor pair and the sensor label first in each sensor-anchor pair. Sort each list lexicographically. Let S and A be the respective zero-based row index sets. Their sizes are the realized numbers of retained readings and depend on the draw.\n6. Set f = noise_factor (0 to 0.2, default 0.1). In sorted order, first for sensor pairs and then for sensor-anchor pairs, compute the true squared separation L as the sum of squared coordinate differences. Draw an independent standard normal g for each reading and store L * (1 + f * g)^2 as b[t] for t in S or h[t] for t in A. This applies the task's estimated multiplicative noise law to length before squaring. At zero noise the stored value is L. With positive noise and positive separation, the squared reading is nonnegative and has no finite upper bound. The radio test uses the true separation before this draw.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{t \\in S} u_{t} + \\sum_{t \\in A} v_{t}",
+    "variables": {
+      "Z": {
+        "symbol": "Z_{p,q}",
+        "domain": "Z \\succeq 0",
+        "forall": "p \\in P,\\ q \\in P"
+      },
+      "u": {
+        "symbol": "u_{t}",
+        "domain": "u_{t} \\ge 0",
+        "forall": "t \\in S"
+      },
+      "v": {
+        "symbol": "v_{t}",
+        "domain": "v_{t} \\ge 0",
+        "forall": "t \\in A"
+      }
+    },
+    "constraints": {
+      "id": {
+        "rows": [
+          "Z_{n+c,n+d} = \\delta_{c,d}"
+        ],
+        "forall": "c,d \\in \\{0,1\\} \\text{ with } c \\le d",
+        "condition": ""
+      },
+      "ss": {
+        "rows": [
+          "Z_{i-1,i-1} + Z_{j-1,j-1} - 2Z_{i-1,j-1} - u_{t} = b_{t}"
+        ],
+        "forall": "t \\in S \\text{ with } (i,j) = e_{t}",
+        "condition": "When at least one sensor pair is retained."
+      },
+      "sa": {
+        "rows": [
+          "Z_{j-1,j-1} - 2a_{0,k}Z_{j-1,n} - 2a_{1,k}Z_{j-1,n+1} - v_{t} = h_{t} - a_{0,k}^{2} - a_{1,k}^{2}"
+        ],
+        "forall": "t \\in A \\text{ with } (j,k) = f_{t}",
+        "condition": "When at least one sensor-anchor pair is retained."
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "S",
+        "meaning": "Zero-based row indices of retained sensor pairs",
+        "field": "sensor_pairs"
+      },
+      {
+        "symbol": "A",
+        "meaning": "Zero-based row indices of retained sensor-anchor pairs",
+        "field": "sensor_anchor_pairs"
+      },
+      {
+        "symbol": "P",
+        "meaning": "Matrix indices from zero through the sensor count plus one",
+        "field": ""
+      },
+      {
+        "symbol": "n",
+        "meaning": "Number of sensors",
+        "field": "num_sensors"
+      },
+      {
+        "symbol": "\\delta_{c,d}",
+        "meaning": "One when the two axis indices coincide, zero otherwise",
+        "field": ""
+      },
+      {
+        "symbol": "b_{t}",
+        "meaning": "Measured squared distance for sensor pair t",
+        "field": "sensor_pair_squared_distances"
+      },
+      {
+        "symbol": "e_{t}",
+        "meaning": "Sensor labels in row t, smaller label first",
+        "field": "sensor_pairs"
+      },
+      {
+        "symbol": "a_{c,k}",
+        "meaning": "Coordinate of anchor k on axis c",
+        "field": "anchor_positions"
+      },
+      {
+        "symbol": "h_{t}",
+        "meaning": "Measured squared distance for sensor-anchor pair t",
+        "field": "sensor_anchor_squared_distances"
+      },
+      {
+        "symbol": "f_{t}",
+        "meaning": "Sensor and anchor labels in row t, sensor first",
+        "field": "sensor_anchor_pairs"
+      }
+    ]
+  }
+}

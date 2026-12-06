@@ -1,0 +1,82 @@
+{
+  "semantic_checks": [
+    "Every labeled partition has exactly one assignment to the variables declared at L0035–L0041. Each input position gets its own binary decision, including positions with equal values.",
+    "The linear rows force the two parts of each entry to sum to its original value. Either set may be empty. Complementing every bit exchanges the set sums, reverses the signed difference, and preserves the objective.",
+    "For every binary assignment, L0049–L0050 minimize the exact squared discrepancy. The objective includes the specified constant implicitly and gives the correct value even when all entries are assigned to one set.",
+    "Eliminating the continuous auxiliaries gives the specified indefinite polynomial even on the continuous relaxation. Its Hessian has zero diagonal and off-diagonal entries 8a_i a_j. Since n is at least two and every entry is positive, each two-position principal block has eigenvalues of opposite signs.",
+    "There are no initial or terminal conditions. The partition is static. The balance row includes the final input position, and every declared auxiliary is determined once the membership bits are fixed."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign each input position to exactly one set and conserve its full value.",
+      "executable_code": "L0038 `for i, a in enumerate(data['numbers'], 1):` L0039 `x = model.addVar(name=f'x_{i}', vtype='B', lb=0, ub=1)` L0042 `model.addCons(first == a * x, name=f'assign_{i}')` L0043 `model.addCons(first + second == a, name=f'split_{i}')`",
+      "reason": "For x = 1 the two contributions are (a, 0). For x = 0 they are (0, a). Both choices satisfy the bounds at L0040–L0041 independently for every position."
+    },
+    {
+      "requirement": "Represent the full signed discrepancy with valid finite bounds.",
+      "executable_code": "L0034 `total = sum(data['numbers'])` L0035 `difference = model.addVar(name='difference', vtype='C', lb=-total, ub=total)` L0044 `contributions.append(first - second)` L0046 `model.addCons(difference == quicksum(contributions), name='balance')`",
+      "reason": "Writing T for total, the equality gives difference = 2Σa_i x_i − T. The all-zero and all-one assignments attain −T and T respectively. Every binary assignment lies within those bounds and gives a discrepancy of the same parity as T."
+    },
+    {
+      "requirement": "Minimize the specified quadratic objective for every partition.",
+      "executable_code": "L0045 `products.append(first * second)` L0049 `objective = difference * difference + 4 * quicksum(products)` L0050 `set_nonlinear_objective(model, objective, 'minimize')`",
+      "reason": "Substitution gives (2Σa_i x_i − T)² + 4Σa_i²x_i(1 − x_i). The added term vanishes at every binary assignment. Expanding the expression cancels the diagonal squares, leaves the linear coefficient −4a_i(T − a_i), and gives coefficient 8a_i a_j for each unordered pair."
+    },
+    {
+      "requirement": "Read and reconstruct the membership vector in input order.",
+      "executable_code": "L0055 `bits = [int(round(values[f'x_{i}'])) for i in range(1, data['n'] + 1)]` L0056 `return {'in_first_set': bits}` L0062 `for i, (a, bit) in enumerate(zip(data['numbers'], solution['in_first_set']), 1):`",
+      "reason": "Both mappings use the same one-based variable names. For a valid length-n vector, L0063–L0069 reconstruct every membership bit, both contributions for each entry, and their signed total."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies the inclusive sampling endpoints 1 and 2^b. L0023–L0027 generate the synthetic list in draw order using the supplied profile and a seed-local generator.",
+    "The alternating witness is a documented construction choice. It imposes no restriction on the partition or the sampled entries."
+  ],
+  "notes": "The implementation uses continuous auxiliaries and linear equalities to express the QUBO. Eliminating those auxiliaries recovers the specification's polynomial exactly, so this representation preserves both the feasible partitions and their objective values.",
+  "source_alignment": "The retrieved Mertens excerpt defines discrepancy by membership and complement in Eq. (1), gives the signed sum in Eq. (2), and gives its square in Eq. (3). These match the implemented assignment and objective. The retrieved Lucas excerpt supplies the spin-to-bit substitution in Eq. (12). Mertens also supports the independent uniform integer ensemble and the hardness parameter κ.",
+  "harness_checked_notes": [
+    "L0028 gives every binary variable its odd/even witness value. L0042–L0046 uniquely determine the omitted continuous auxiliaries.",
+    "This review used the supplied executable code and source excerpts. No solver timing or QPS roundtrip result was supplied, so default runtime and roundtrip behavior remain unverified here."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Number partitioning assigns each indexed positive integer to exactly one of two sets and minimizes the squared difference between their sums.",
+    "checks": [
+      {
+        "requirement": "Draw n independent uniform integers from 1 through 2^b, inclusive.",
+        "executable_code": "L0023–L0029 read n and b, set upper = 2**b, and call rng.randint(1, upper) once per position in range(n). Each draw uses the same inclusive range without filtering earlier values. The returned list preserves draw order and duplicates.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Represent every partition and assign each entry wholly to one set.",
+        "executable_code": "L0038–L0044 create a separate binary x for every list position. The equalities first = a*x and first + second = a force (first, second) = (0, a) when x = 0 and (a, 0) when x = 1. Both cases satisfy the bounds [0, a], including when another entry has the same value.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Compute the signed difference without restricting the partitions.",
+        "executable_code": "L0034–L0035 and L0044–L0046 set difference to the sum of first − second across all entries. Each contribution is −a or +a, so every bit vector gives a difference in [−total, total]. The all-zero and all-one vectors attain the respective endpoints.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the square of the signed difference for every assignment.",
+        "executable_code": "L0045 and L0049–L0050 minimize difference² + 4Σ(first_i·second_i). For x_i = 0 the product is 0·a_i, and for x_i = 1 it is a_i·0. Thus every product vanishes, and the objective equals (Σ a_i(2x_i − 1))² for every partition.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Let the data determine which partition minimizes the objective.",
+        "executable_code": "For the permitted draw [2, 1, 1], L0042–L0050 give value 16 for [0, 0, 0] and value 0 for [1, 0, 0]. Every optimum isolates the first entry. For [1, 2, 1], every optimum isolates the second entry. The two instances have no common optimal bit vector.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Return set membership in input order.",
+        "executable_code": "L0054–L0056 read x_1 through x_n in the order used by L0038–L0039. For a valid solution vector, L0062–L0070 reconstruct the same bits, the two contributions for each entry, and their signed total.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

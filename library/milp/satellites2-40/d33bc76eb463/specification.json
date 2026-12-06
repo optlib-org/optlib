@@ -1,0 +1,176 @@
+{
+  "ready": true,
+  "family": "Continuous-time multi-satellite point-target observation scheduling",
+  "title": "Satellite observation scheduling with visible windows and limited instrument usage",
+  "formulation_summary": "Let H be the horizon in seconds. For raw window k=[b,e] of mission i on resource j, set l_ijk=max(0,E_i,b) and u_ijk=min(H,L_i,e)-D_i. Keep its original index as an eligible assignment exactly when resource j provides the requested type and l_ijk<=u_ijk. Write a_ij=sum_k x_ijk over eligible windows, taking an empty sum as zero. This is an expression. For each resource j form P_j from all pairs i<h for which both missions have eligible assignments on j. Define g_j=2*alpha_j/theta_j+pi/phi_j+delta_j and M_ij=H+D_i+g_j. All times remain continuous.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j",
+        "k"
+      ],
+      "type": "binary",
+      "description": "One exactly when mission i is performed on resource j in eligible raw window k."
+    },
+    {
+      "name": "t",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Mission start in elapsed seconds, bounded by [0,H]. Use upper bound zero for a mission without eligible assignments."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "i",
+        "h",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For (i,h) in P_j, one selects i before h and zero selects h before i when both use j. Either value is immaterial otherwise."
+    }
+  ],
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_ijk w_i*x_ijk over eligible assignments"
+  },
+  "constraints": [
+    {
+      "name": "selection",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_j a_ij <= 1 for each mission with eligible assignments.",
+      "optional": false
+    },
+    {
+      "name": "opening",
+      "indices": [
+        "i"
+      ],
+      "expression": "t_i >= sum_jk l_ijk*x_ijk for each mission with eligible assignments.",
+      "optional": false
+    },
+    {
+      "name": "closing",
+      "indices": [
+        "i"
+      ],
+      "expression": "t_i <= sum_jk u_ijk*x_ijk for each mission with eligible assignments.",
+      "optional": false
+    },
+    {
+      "name": "usage",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_i D_i*a_ij <= A_j for each resource with eligible assignments.",
+      "optional": false
+    },
+    {
+      "name": "forward",
+      "indices": [
+        "i",
+        "h",
+        "j"
+      ],
+      "expression": "t_h-t_i >= D_i+g_j-M_ij*(3-a_ij-a_hj-y_ihj) for (i,h) in P_j.",
+      "optional": false
+    },
+    {
+      "name": "reverse",
+      "indices": [
+        "i",
+        "h",
+        "j"
+      ],
+      "expression": "t_i-t_h >= D_h+g_j-M_hj*(2-a_ij-a_hj+y_ihj) for (i,h) in P_j.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_missions": "Number of point-target requests.",
+    "num_satellites": "Number of host spacecraft.",
+    "num_resources": "Number of independently scheduled instruments or modes.",
+    "missions": "Unique request identifiers in mission index order.",
+    "satellite_instruments": "Per resource j, host satellite index and instrument or mode name.",
+    "mission_imaging_types": "Requested type per mission i.",
+    "resource_imaging_types": "List of supported types per resource j.",
+    "target_locations": "[latitude,longitude] in degrees per mission i.",
+    "scheduling_start": "UTC epoch string for elapsed time zero.",
+    "scheduling_horizon": "H, scheduling period length in seconds.",
+    "earliest_observation_times": "E_i, earliest start in elapsed seconds per mission.",
+    "latest_observation_times": "L_i, latest completion in elapsed seconds per mission.",
+    "observation_durations": "D_i, uninterrupted imaging seconds per mission.",
+    "mission_weights": "w_i, positive unitless reward per mission.",
+    "visible_time_windows": "[i][j][k]=[opening,closing] in elapsed seconds, chronological within each mission-resource pair. Empty lists denote no access.",
+    "maximum_usage_times": "A_j, available imaging seconds per resource over H.",
+    "maximum_swing_angles": "alpha_j, maximum absolute swing in radians per resource.",
+    "swing_rates": "theta_j, swing speed in radians/second per resource.",
+    "rotation_rates": "phi_j, rotation speed in radians/second per resource.",
+    "stabilization_times": "delta_j, settling seconds per resource.",
+    "orbit_altitudes": "Circular-orbit altitude in kilometres per satellite.",
+    "orbits_per_day": "Revolutions per 86400 seconds per satellite.",
+    "orbit_elements": "Per satellite, inclination, ascending-node longitude and argument of latitude at epoch, in radians in the specified ground-track convention.",
+    "cluster_centers": "Sampled inland cluster centers in [latitude,longitude] degrees.",
+    "feasibility_witness": "Flat map from exact model variable names to values for the single-observation schedule.",
+    "solution_fields": {
+      "window_selected": "Binary [i][j][k] aligned with every raw window. Ineligible entries are zero.",
+      "observation_start_times": "Map from selected mission index as a decimal string to its continuous start in elapsed seconds."
+    },
+    "solution_mapping": "Decode x and selected t directly. Encode the supplied selections and starts, set idle t to zero, and set y to one exactly for jointly assigned pairs ordered i before h. All indices are zero-based."
+  },
+  "parameter_schema": [
+    {
+      "name": "mission_count",
+      "type": "integer",
+      "default": 160,
+      "minimum": 4,
+      "maximum": 1280,
+      "role": "size",
+      "description": "Number of distinct point-target requests in the scheduling period."
+    },
+    {
+      "name": "usage_fraction",
+      "type": "number",
+      "default": 0.28,
+      "minimum": 0.05,
+      "maximum": 1.0,
+      "role": "difficulty",
+      "description": "Fraction of individually eligible mission demand budgeted on each instrument, with room for one observation."
+    }
+  ],
+  "data_recipe": [
+    "1. Generate mission_count distinct request IDs. [parameter: mission_count]",
+    "2. Set the epoch to 2016-06-01 06:00:00 and use the 48-hour experiment, H=172800. [source: \"The hypothetical start time of the scheduling period is 2016-06-01 06:00:00. The scheduling horizon is 24 or 48 hours.\" https://arxiv.org/pdf/1811.12114]",
+    "3. Use all three hosts and six instrument/mode resources in the printed order. [source: \"The satellite HJ-1A is equipped with a CCD scanner and a hyperspectral imager, HJ-1B is equipped with a CCD scanner and an infrared scanner, and HJ-1C is equipped with an s-wave band synthetic aperture radar that has two working modes.\" https://arxiv.org/pdf/1811.12114]",
+    "4. Set host altitudes to 650, 650 and 500 km and daily revolution counts to 14.737, 14.737 and 15.22. [source: \"The satellites HJ-1A and HJ-1B are located about 650km above the Earth's surface in a sun-synchronous orbit with 14.737 orbits per day. The satellite HJ-1C is located about 500km above the Earth's surface in a sun-synchronous orbit with 15.22 revolutions per day.\" https://arxiv.org/pdf/1811.12114]",
+    "5. Generate the C scenario with random point targets clustered over land. [source: \"All targets are randomly generated in clusters over the entire land-area on Earth.\" https://arxiv.org/pdf/1811.12114]",
+    "6. Use inland regional anchors in Kansas, central Brazil, the Sahara, central Spain, central Australia, Mongolia and East Antarctica. Use respective centers (39,-99), (-14,-52), (24,13), (40,-4), (-24,134), (46,104), (-78,90) in degrees. Jitter each center independently by up to 0.15 degrees per coordinate. Place the first two targets around the Kansas center and assign the others uniformly to centers. Add independent uniform offsets within ±0.12 degrees per coordinate. [assumed: inland neighborhoods give geographically separated demand clusters with competing observations on the same pass]",
+    "7. Draw each D_i independently and uniformly from integers 3 through 10. [source: \"The observation times D_i for the missions are integers that are generated uniformly from the interval [3, 10].\" https://arxiv.org/pdf/1811.12114]",
+    "8. Draw each w_i independently and uniformly from integers 1 through 10. [source: \"If weights w_i are taken into account, they are integers that are generated uniformly from [1, 10].\" https://arxiv.org/pdf/1811.12114]",
+    "9. Map the two CCDs to visible, the hyperspectral instrument to multispectral requests, the infrared scanner to infrared and both radar modes to SAR. Give the first two requests visible type. For others draw visible, multispectral, infrared or SAR with probabilities 0.50, 0.15, 0.15, 0.20. Set E_i=0 and L_i=H. Independently draw instrument swing limits uniformly in 40–48 degrees, swing speeds in 2–4 degrees/second, rotation speeds in 4–8 degrees/second and settling times in 2–5 seconds. Convert angular data to radians. [assumed: a visible-heavy monitoring workload, full-period releases and finite instrument maneuver speeds]",
+    "10. Use a sphere of radius 6371 km, inclinations of 98 degrees and a node regressing relative to Earth-fixed longitude by 2*pi per solar day. Advance argument of latitude uniformly using the host revolution count. Choose HJ-1A's node and phase analytically so its ascending ground track crosses the Kansas center at 600 seconds. For other hosts draw epoch nodes and phases uniformly around the circle. Define the synthetic ground track by shortest great-circle interpolation of propagated subpoints at 60-second knots. [assumed: circular near-polar tracks with approximate sun-synchronous node motion and a guaranteed opening pass]",
+    "11. For altitude h and swing limit alpha, use footprint angular radius gamma=asin((1+h/6371)*sin(alpha))-alpha. On each track arc with unit subpoint q(t) and unit target vector v, intersect q(t) dot v >= cos(gamma) with the arc, solving the sinusoidal inequality along the arc. Merge touching segments, clip to [0,H] and retain every positive-length connected interval on each compatible resource. Incompatible pairs have empty lists. [assumed: a steerable circular viewing cone defines continuous access between track knots]",
+    "12. For each resource sum the durations of distinct individually eligible missions to obtain B_j. Set A_j=max(longest such duration, floor(usage_fraction*B_j)), or zero for empty demand. [parameter: usage_fraction]",
+    "13. Reserve only mission 0 on HJ-1A's CCD, starting five seconds before the 600-second crossing in the containing window. Set its x to one, all other x and every y to zero. The first two targets lie within 0.2 degrees of the crossing center, the footprint exceeds 4 degrees, and ground motion over five seconds is under 0.4 degrees. Both missions therefore have an eligible window there and the budget admits the witness duration. [assumed: one legal observation supplies a reproducible incumbent witness at every profile size]"
+  ],
+  "boundary_conditions": "Observation occupies [t_i,t_i+D_i]. Equality is allowed at openings, deadlines, horizon and setup boundaries. Resources start available with no initial maneuver and have no terminal pointing requirement. Only imaging consumes the horizon-wide usage budget. Mission selection counts reward once across all passes. Since g_j is constant and nonnegative, enforcing separation on all jointly assigned pairs is equivalent to enforcing it on chronological neighbors.",
+  "assumptions": {
+    "source_supported": "Chen et al. supply the HJ scenario, target classes, integer draws, continuous starts, weighted objective, setup bound and instrument usage limits. Section 4 combines satellites, target sets and horizons.",
+    "user_specified": "Use the supplied problem definition and its two solution fields. Treat satellites2-40 as a size and structure reference. Synthetic inputs and documented formulation choices are permitted.",
+    "synthetic_data": "Regional coordinates, instrument performance, request mix, orbit phases, footprint approximation and usage budgets follow the stated recipe. The reference MPS statistics do not identify physical distributions for these quantities.",
+    "inferred_model": "One order bit per eligible mission pair and common resource implements the setup disjunction across all their windows. When a direction is inactive its right side is at most -H. Resources, including listed modes, have independent timelines as specified."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/1811.12114",
+    "https://miplib.zib.de/instance_details_satellites2-40.html"
+  ],
+  "limitations": [
+    "The MIPLIB entry gives no bibliographic attribution connecting its submitted matrix to the HJ experiments. Exact benchmark ephemerides, request records and instrument settings were not recovered from the supplied evidence.",
+    "The default size is an estimate. Generated model counts and validation-solver incumbent times have not been measured."
+  ]
+}

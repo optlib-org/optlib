@@ -1,0 +1,113 @@
+{
+  "id": "truss-topology-design/53b4915fda56",
+  "family_id": "truss-topology-design",
+  "version": "53b4915fda56",
+  "collection": "sdp",
+  "title": "Minimum-volume truss topology design under a compliance bound",
+  "miplib_instance": null,
+  "description": "Variables: the bar volumes t_i >= 0, one per bar of a ground structure. Minimize sum t_i subject to the LMI [gamma f^T; f K(t)] PSD, where K(t) = sum t_i (E/l_i^2) g_i g_i^T is the stiffness matrix (g_i holds the direction cosines on the free degrees of freedom), f is the load and gamma the compliance bound. In SDPA form there is one LMI block of order (number of free DOF + 1), plus a diagonal block for t >= 0. The benchmark instance trto4 of Hans Mittelmann's Several SDP codes on sparse and other SDP problems benchmark is an instance of this problem; its data: Kocvara's files, identical to Mittelmann's copies. The ground structure is a 49x7 node grid on an 8x1 domain (spacing about 1/6, coordinates rounded) with the left column clamped. Bars: the horizontal and vertical edges of every cell plus both diagonals, (a-1)(4b-3) = 1200 bars. There are 672 free DOF (LMI order 673). A unit vertical load acts at the middle node of the right edge; gamma = 0.5 and E = 1. The number in the name is the refinement level of the same geometry (trto5: 81x11 grid, 3280 bars).",
+  "formulation_summary": "Choose the material volume of every candidate bar in a planar, pin-jointed cantilever. One positive semidefinite block enforces equilibrium and the compliance limit for the prescribed tip load. At the trto4 setting, the model has 343 joints, 1,200 bar volumes, 672 free displacement coordinates and a compliance block of order 673.",
+  "problem_class": "engineering",
+  "tags": [],
+  "created_utc": "2026-11-26T20:54:35.719208+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "53b4915fda56162001a617c588d13f2995a12dc9449d88cfbf7850806ee409e5",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "free_joint_budget",
+      "type": "integer",
+      "role": "size",
+      "description": "Target number of joints outside the clamped column. Complete columns and an odd row count preserve the rectangular mesh and the mid-height load joint. Values 336 and 880 recover the specified trto4 and trto5 grid sizes.",
+      "default": 48,
+      "minimum": 48,
+      "maximum": 1024,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "free_joint_budget": 48
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "medium": 2
+    },
+    "diversity": "ok",
+    "fidelity": null,
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 4897,
+        "constraints": 4753,
+        "nonzeros": 5743,
+        "integer_variables": 0,
+        "matrices": 1,
+        "largest_matrix": 97,
+        "scalars": 144
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://arxiv.org/pdf/1311.5240",
+    "relation": "submitter",
+    "title": "PENLAB: A MATLAB solver for nonlinear semidefinite optimization",
+    "authors": [
+      "Jan Fiala",
+      "Michal Kočvara",
+      "Michael Stingl"
+    ],
+    "year": 2013
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "node_coordinates",
+      "rule": "Convert free_joint_budget to an integer B. Compute u = (1 + √(1 + B/2))/2, then set the row count R = 2 floor(u/2) + 1 and the bay count C = floor(B/R). This leaves B − CR budgeted free joints unused. Visit columns c = 0 through C from left to right and, within each column, rows r = 0 through R − 1 from bottom to top. For node p = cR + r, return the pair (8c/C, r/(R − 1)), rounding each component separately to six decimal places with Python’s round.",
+      "basis": "parameter",
+      "evidence": "free_joint_budget determines R and C. The problem statement specifies the 8-by-1 domain and rounded coordinates. The formula for R, the six-decimal precision and the node numbering are reconstruction choices."
+    },
+    {
+      "field": "bar_endpoints",
+      "rule": "Start with an empty list. Visit bays c = 0 through C − 1 and, within each bay, rows r = 0 through R − 1 in increasing order. Let p = cR + r and q = p + R. Always append the horizontal pair [p, q]. If r + 1 < R, append the right-column vertical [q, q + 1], then the diagonals [p, q + 1] and [p + 1, q], in that order. This generates each free-column vertical once and omits verticals wholly within the clamped column. Each pair already has its smaller endpoint first. Sort the complete list lexicographically to obtain the final bar order. The count is C(4R − 3).",
+      "basis": "parameter",
+      "evidence": "free_joint_budget determines R and C, and the endpoints use the node numbering of node_coordinates. The problem statement specifies cell edges, both diagonals and the bar-count formula. Omitting clamp-only verticals reconciles the edge description with that count. Lexicographic order is an implementation choice."
+    },
+    {
+      "field": "fixed_dofs",
+      "rule": "Visit nodes r = 0 through R − 1 in increasing order. For each node, append [r, 0] for its x displacement and then [r, 1] for its y displacement. These are the two zero-prescribed displacement components of every node in column zero.",
+      "basis": "parameter",
+      "evidence": "free_joint_budget determines R. In node_coordinates, the first R nodes form the left column, which the problem statement requires to be clamped. The generator uses axis indices 0 and 1 in x-before-y order."
+    },
+    {
+      "field": "load_vector",
+      "rule": "Initialize 2CR free-coordinate entries to 0.0. Compute the middle node of the rightmost column as p = CR + floor(R/2). Set the single zero-based entry 2(p − R) + 1 to −1.0. Subtracting R skips the clamped nodes, and the final offset of 1 selects the y component. Every other entry retains its initial zero.",
+      "basis": "parameter",
+      "evidence": "free_joint_budget determines R and C. node_coordinates identifies the load node, and fixed_dofs identifies the coordinates omitted from the vector. The problem statement specifies a unit vertical load at the midpoint of the right edge. The downward sign is an implementation assumption."
+    },
+    {
+      "field": "young_modulus",
+      "rule": "Return the constant 1.0 as the common Young’s modulus for all candidate bars.",
+      "basis": "assumed",
+      "evidence": "The problem statement explicitly requires E = 1. The value is a literal in the generator, and the source passages give no numerical modulus for this instance."
+    },
+    {
+      "field": "compliance_bound",
+      "rule": "Return the constant 0.5 as the upper bound on compliance.",
+      "basis": "assumed",
+      "evidence": "The problem statement explicitly requires γ = 0.5. The value is a literal in the generator, and the source passages give no numerical compliance bound for this instance."
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 1,
+    "reason": "The joint budget sets a regular grid on an 8-by-1 cantilever, and each cell supplies horizontal, vertical and diagonal bars, without vertical bars along the clamped left edge. The grid geometry gives each bar's length and direction, the downward unit load acts at the midpoint of the right edge, and the material and compliance values are fixed. Nothing is random."
+  },
+  "withdrawn": "Seeds 1 and 2 write the same model: the generator draws no data from the seed. Withdrawn on 2026-12-06 under the triviality criteria of library/triviality.json, until a new version replaces it."
+}

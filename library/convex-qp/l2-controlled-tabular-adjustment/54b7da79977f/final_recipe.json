@@ -1,0 +1,202 @@
+{
+  "problem": {
+    "title": "L2 minimum-distance controlled tabular adjustment (statistical disclosure control of tables)",
+    "description": "Given a statistical table with cell values a and additivity relations (marginal totals), find cell perturbations z that keep the table additive (A z = 0), shift every sensitive cell by at least its protection level in a prescribed direction and stay within per-cell bounds, while minimizing the weighted squared distance sum_i w_i z_i^2. Continuous variables, separable convex objective, equality constraints with the sparse structure of a multi-way table. TOYSARAH is a 3-D table: 2890 cells, 1649 additivity relations. The benchmark instance QPLIB_9002 of Hans Mittelmann's Convex Continuous QPLIB benchmark is an instance of this problem; its data: Castro's L2 instances were built from raw tables of CSPLIB (J.J. Salazar's cell-suppression library); Castro also distributes a random generator of 3-D tables for controlled tabular adjustment (Castro, Comput. Manag. Sci. 2(2) 2005). In QPLIB_9002 the linear objective and all right-hand sides are zero, most cells have weight 2 (objective coefficient) and a few have tiny weights, and 727 of the 2890 cells carry two-sided bounds.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. The benchmark instance QPLIB_9002 has 2,890 variables and 1,649 linear constraints. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://bitbucket.org/optrove/sif/raw/master/TOYSARAH.SIF",
+      "https://www-eio.upc.edu/~jcastro/mindist_sdc.html",
+      "https://www-eio.upc.edu/~jcastro/CTA_3Dtables.html",
+      "https://raw.githubusercontent.com/ralna/QPLIB/master/CUTEst/QPLIB_summary",
+      "https://qplib.zib.de/QPLIB_9002.html"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Continuous convex quadratic programming for controlled tabular adjustment",
+    "title": "L2 minimum-distance adjustment of a three-dimensional statistical table",
+    "formulation_summary": "Let a be the original table and z its signed perturbation. The released table is a+z. Preserving each supplied marginal relation requires A(a+z)=Aa, or equivalently Az=0. In the generated tables, each level has fixed row and column totals, and each row-column pair has a fixed total across levels. The default has 2,890 cells and 1,649 marginal equations.",
+    "variables": [
+      {
+        "name": "z",
+        "indices": [
+          "i"
+        ],
+        "type": "continuous",
+        "description": "Signed perturbation of modeled cell i in table units, named z_i for i=1,...,n. Start with bounds L_i-a_i and U_i-a_i, treating a null endpoint as absent. For a sensitive cell with direction +1, intersect this interval with [p_i,+infinity). For direction -1, intersect it with (-infinity,-p_i]. Generated instances have finite bounds on every cell."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_i w_i z_i^2. In the convention (1/2) z'Qz, Q=2 diag(w). The linear term and constant are zero."
+    },
+    "constraints": [
+      {
+        "name": "additivity",
+        "indices": [
+          "r"
+        ],
+        "expression": "sum_i A_ri z_i = 0 for each supplied relation r=1,...,m, including dependent relations. A fixed marginal contributes one slice sum. An adjustable marginal, when supplied, enters with the opposite sign to its contributors.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "indexing": "Cell and relation IDs start at 1. Dense JSON lists store ID i at position i-1. Protection lists share the order of sensitive_cells.",
+      "table_shape": "Three internal category counts [R,C,K] in region, industry, reporting-period order. Cell (u,v,k) has ID ((u-1)C+v-1)K+k, with all coordinates starting at 1.",
+      "num_cells": "Number n of modeled cells, including any adjustable marginal cells in supplied data.",
+      "num_relations": "Number m of supplied additivity equations, counting dependent equations.",
+      "cell_values": "Original table magnitudes a_i in table units, in cell order.",
+      "additivity_matrix": "Sparse dimensionless matrix A in relation order. Each row is a list of [cell ID, signed coefficient] pairs.",
+      "release_lower_bounds": "Lower limits L_i on released magnitudes in table units, in cell order. Null denotes an absent limit.",
+      "release_upper_bounds": "Upper limits U_i on released magnitudes in table units, in cell order. Null denotes an absent limit.",
+      "sensitive_cells": "Distinct IDs of protected cells, in protection-data order.",
+      "protection_directions": "Prescribed signs in protection-data order. +1 means increase and -1 means decrease.",
+      "protection_levels": "Required nonnegative displacements in table units, in protection-data order.",
+      "distance_weights": "Diagonal weights w_i in objective units per squared table unit, in cell order.",
+      "feasibility_witness": "Flat mapping from every z_i variable name to its signed feasible perturbation in table units.",
+      "solution_fields": {
+        "cell_perturbations": "The sole solution field is the list of signed real perturbations in cell order. Extraction reads z_i into position i-1. The inverse mapping assigns that entry to z_i."
+      }
+    },
+    "parameter_schema": [
+      {
+        "name": "protected_fraction",
+        "type": "number",
+        "role": "difficulty",
+        "description": "Count multiplier. Select ceil(protected_fraction * floor(R/2) * floor(C/2)) distinct cells uniformly from all internal cells.",
+        "default": 0.12,
+        "minimum": 0.02,
+        "maximum": 0.5,
+        "adjustable": true
+      },
+      {
+        "name": "regions",
+        "type": "integer",
+        "role": "size",
+        "description": "Number of regional categories in the table.",
+        "default": 85,
+        "minimum": 2,
+        "maximum": 680,
+        "adjustable": true
+      }
+    ],
+    "data_recipe": [
+      "Set R from regions, C to 17 industries, and K to two reporting periods. Use RCK internal cells with period varying fastest. The default has 2,890 cells and 1,649 marginal equations.",
+      "Set the protected count to ceil(protected_fraction * floor(R/2) * floor(C/2)). Draw this many distinct one-based IDs uniformly without replacement from the entire internal table. Keep their sampled order throughout the protection data.",
+      "Draw a provisional integer magnitude for each cell independently using the distribution in the supplied specification. Assign zero with probability 0.2 and otherwise draw uniformly from 1 through 1000.",
+      "Construct a feasible witness in integer tenths of a table unit. For each region-industry pair, give each first-period direction a budget equal to the smaller of its two provisional magnitudes. A first-period protected cell sets the downward budget to zero. A second-period protected cell sets the upward budget to zero.",
+      "Visit the protected IDs in sampled order. Enumerate rectangles through the selected region-industry pair in ascending other-region and other-industry order. Move in the selected period's upward direction at the selected and diagonally opposite corners and in the reverse direction at the other two corners. Consume the minimum remaining budget for those four moves. Apply the opposite shifts in the other period.",
+      "Keep each nonsensitive magnitude as drawn. Set each sensitive magnitude to its accumulated upward shift measured in integer tenths. This synthetic adjustment retains its provisional magnitude when the witness supplies its full provisional protection level. A selected cell with zero displacement has magnitude zero.",
+      "Construct the sparse marginal matrix from table coordinates. Emit one all-positive slice per region-period pair, then per industry-period pair, then per region-industry pair, in lexicographic order within each group. Set num_relations to (R+C)K+RC and compute marginal_totals from the final original magnitudes.",
+      "Set every release interval to [9a_i/10, 11a_i/10]. Assign direction +1 and level a_i/10 to each sampled sensitive cell. Assign unit distance weights and store every signed witness displacement in table units under its z_i variable name."
+    ],
+    "boundary_conditions": [
+      "The original fixed marginal vector is b=Aa. Every release must preserve b exactly. All three sets of marginal equations remain in force, including sums across reporting periods.",
+      "A zero-valued generated cell has release bounds [0,0] and perturbation zero. Its protection level is zero if selected.",
+      "Reporting periods are table categories. There is no initial state, terminal state, carryover, or terminal-zero condition. Protection directions are supplied data."
+    ],
+    "assumptions": {
+      "source_supported": "Castro's published minimum-distance benchmark instances use raw CSPLIB tables. His separate 2005 computational experiments use random tables with fixed marginals, including equality coupling across levels, unit weights, ten-percent release bounds and upward protection.",
+      "user_specified": "Use continuous signed perturbations, preserve every supplied relation, honor both release endpoints and the prescribed protection direction, and minimize weighted squared distance. Synthetic data are permitted.",
+      "synthetic_data": "The generated magnitudes follow the first published random generator. Regions, industries and reporting periods give the axes an application interpretation. Their labels and dimensions are synthetic.",
+      "inferred_model": "The default factorization 85 by 17 by 2 matches the published dimensions. Random protection is conditioned on disjoint blocks and their minima to guarantee a feasible witness. This changes the joint distribution of sensitivity and magnitude while preserving the published cell-value distribution."
+    },
+    "evidence_links": [
+      "https://www-eio.upc.edu/~jcastro/publications/papers/cms2005.pdf",
+      "https://www-eio.upc.edu/~jcastro/mindist_sdc.html",
+      "https://www-eio.upc.edu/~jcastro/CTA_3Dtables.html",
+      "https://bitbucket.org/optrove/sif/raw/master/TOYSARAH.SIF",
+      "https://qplib.zib.de/QPLIB_9002.html"
+    ],
+    "limitations": [
+      "The raw CSPLIB cell magnitudes and exact TOYSARAH marginal layout were not recovered. The synthetic default has 8,670 matrix nonzeros. QPLIB_9002 reports 9,690.",
+      "QPLIB_9002 reports 727 twice-bounded and 2,163 singly bounded variables. The task also reports a few tiny quadratic coefficients. The generated tables follow the 2005 experimental rules for bounds and weights, giving two finite endpoints and Hessian diagonal 2 throughout.",
+      "The default matches the reference dimensions. Its solve time on the validation solver has not been measured."
+    ],
+    "amendments": [
+      {
+        "attempt": 1,
+        "reason": "source_conflict",
+        "parameter_schema": [
+          {
+            "name": "protected_fraction",
+            "type": "number",
+            "role": "difficulty",
+            "description": "Count multiplier. Select ceil(protected_fraction * floor(R/2) * floor(C/2)) distinct cells uniformly from all internal cells.",
+            "default": 0.12,
+            "minimum": 0.02,
+            "maximum": 0.5,
+            "adjustable": true
+          },
+          {
+            "name": "regions",
+            "type": "integer",
+            "role": "size",
+            "description": "Number of regional categories in the table.",
+            "default": 85,
+            "minimum": 2,
+            "maximum": 680,
+            "adjustable": true
+          }
+        ],
+        "data_recipe": [
+          "Set R from regions, C to 17 industries, and K to two reporting periods. Use RCK internal cells with period varying fastest. The default has 2,890 cells and 1,649 marginal equations.",
+          "Set the protected count to ceil(protected_fraction * floor(R/2) * floor(C/2)). Draw this many distinct one-based IDs uniformly without replacement from the entire internal table. Keep their sampled order throughout the protection data.",
+          "Draw a provisional integer magnitude for each cell independently using the distribution in the supplied specification. Assign zero with probability 0.2 and otherwise draw uniformly from 1 through 1000.",
+          "Construct a feasible witness in integer tenths of a table unit. For each region-industry pair, give each first-period direction a budget equal to the smaller of its two provisional magnitudes. A first-period protected cell sets the downward budget to zero. A second-period protected cell sets the upward budget to zero.",
+          "Visit the protected IDs in sampled order. Enumerate rectangles through the selected region-industry pair in ascending other-region and other-industry order. Move in the selected period's upward direction at the selected and diagonally opposite corners and in the reverse direction at the other two corners. Consume the minimum remaining budget for those four moves. Apply the opposite shifts in the other period.",
+          "Keep each nonsensitive magnitude as drawn. Set each sensitive magnitude to its accumulated upward shift measured in integer tenths. This synthetic adjustment retains its provisional magnitude when the witness supplies its full provisional protection level. A selected cell with zero displacement has magnitude zero.",
+          "Construct the sparse marginal matrix from table coordinates. Emit one all-positive slice per region-period pair, then per industry-period pair, then per region-industry pair, in lexicographic order within each group. Set num_relations to (R+C)K+RC and compute marginal_totals from the final original magnitudes.",
+          "Set every release interval to [9a_i/10, 11a_i/10]. Assign direction +1 and level a_i/10 to each sampled sensitive cell. Assign unit distance weights and store every signed witness displacement in table units under its z_i variable name."
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "protected_fraction",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Count multiplier. Select ceil(protected_fraction * floor(R/2) * floor(C/2)) distinct cells uniformly from all internal cells.",
+      "default": 0.12,
+      "minimum": 0.02,
+      "maximum": 0.5,
+      "adjustable": true
+    },
+    {
+      "name": "regions",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of regional categories in the table.",
+      "default": 10880,
+      "minimum": 2,
+      "maximum": 10880,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "54b7da79977fd0a5cb2ab7125ac8e53364420c4c5ed8b7912fd7c3fdd1222d85",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/convex-qp/l2-controlled-tabular-adjustment/54b7da79977f/config.json --generator library/convex-qp/l2-controlled-tabular-adjustment/54b7da79977f/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

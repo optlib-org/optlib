@@ -1,0 +1,204 @@
+{
+  "generator_sha256": "abfcd0074de8454eb5a684b2d10164d33f00d42da5126a54fa8e73cfe48d95d5",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T17:59:49+00:00",
+  "title": "Controlled tabular adjustment for statistical disclosure control",
+  "summary": "The model chooses turnover increases $p_{i}$ and decreases $q_{i}$ to minimize the total weighted adjustment $\\sum_{i\\in I}w_{i}(p_{i}+q_{i})$. For each sensitive cell $s_{k}$, the binary decision $y_{k}$ selects an increase of at least $u_{k}$ or a decrease of at least $d_{k}$. Released values $a_{i}+p_{i}-q_{i}$ must lie between $L_{i}$ and $U_{i}$ and preserve consistency across geographic and industry totals.",
+  "formulation_summary": "The generator builds a synthetic geographic hierarchy with the same industry columns in every subtable. A cell shared by a parent and child subtable has one released value, a[i] + p[i] - q[i]. The model minimizes the weighted sum of increases and decreases while preserving the table equations and release bounds. At each sensitive cell, a binary choice enforces the minimum change in the selected direction and sets the opposite deviation to zero.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i in I} w[i] * (p[i] + q[i])"
+  },
+  "variables": [
+    {
+      "name": "p",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Increase at cell i in I, measured in turnover units, with 0 <= p[i] <= U[i] - a[i]."
+    },
+    {
+      "name": "q",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Decrease at cell i in I, measured in turnover units, with 0 <= q[i] <= a[i] - L[i]."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "k"
+      ],
+      "type": "binary",
+      "description": "Protection direction for sensitive position k in K. One selects an increase at cell S[k] and zero selects a decrease."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_{i in I} A[j,i] * (p[i] - q[i]) = b[j] - sum_{i in I} A[j,i] * a[i], for j in J",
+      "optional": false
+    },
+    {
+      "name": "upperprotection",
+      "indices": [
+        "k"
+      ],
+      "expression": "p[S[k]] >= u[k] * y[k], for k in K",
+      "optional": false
+    },
+    {
+      "name": "uppercapacity",
+      "indices": [
+        "k"
+      ],
+      "expression": "p[S[k]] <= (U[S[k]] - a[S[k]]) * y[k], for k in K",
+      "optional": false
+    },
+    {
+      "name": "lowerprotection",
+      "indices": [
+        "k"
+      ],
+      "expression": "q[S[k]] >= d[k] * (1 - y[k]), for k in K",
+      "optional": false
+    },
+    {
+      "name": "lowercapacity",
+      "indices": [
+        "k"
+      ],
+      "expression": "q[S[k]] <= (a[S[k]] - L[S[k]]) * (1 - y[k]), for k in K",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the seed for all random draws. Start with the whole territory as the root subtable at depth zero and process subtables breadth first. For each subtable, draw its row count uniformly from the integers mean_rows - 1 through mean_rows + 1. Identify each row by appending its zero-based local row number to its parent's geographic path. The root path is empty. The integer parameter mean_rows ranges from 4 to 320 and defaults to 40. 2. 2. Below tree_depth, draw the number of rows to expand uniformly from the integers min_expanded through max_expanded, inclusive. Select that many distinct rows uniformly and process them in row order as child subtables at the next depth. At tree_depth, expand zero rows. The integer parameters tree_depth, min_expanded and max_expanded range from 1 to 8, 1 to 2 and 2 to 3 respectively, with defaults 4, 1 and 2. At least one row expands in every subtable below the limit, so the hierarchy attains tree_depth. 3. 3. Let T be the number of subtables and G be one plus the sum of their row counts, including the territory itself as a geography. Set the number of industries to C = max(2, round(target_cells / G) - 1), rounding to the nearest integer with ties to even. The integer parameter target_cells ranges from 128 to 88000 and defaults to 11000. Every subtable uses the same ordered industry labels I0 through I followed by the index C - 1, then a TOTAL column. Pair each geography with each of these C + 1 labels in order. The resulting n = G * (C + 1) cells have index set I = {0, ..., n - 1}. An expanded geography's cells also serve as the marginals of its child subtable. 4. 4. Draw one independent uniform rank on [0, 1) per leaf geography and one per industry. At each leaf and industry crossing, let t be the sum of their ranks. Compute v = t^2 / 2 when t <= 1 and v = 1 - (2 - t)^2 / 2 otherwise. Reusing each rank across its row or column makes the synthetic turnover values dependent. 5. 5. Assign leaf turnover from the ordered values 1, 3, 8, 30, 59, 97, 123, 194 and 213. Select the first value when v < 0.06 and advance one position at each threshold 0.06, 0.11, 0.25, 0.50, 0.59, 0.82, 0.95 and 0.995, including equality in the higher interval. The respective marginal probabilities are 0.06, 0.05, 0.14, 0.25, 0.09, 0.23, 0.13, 0.045 and 0.005. 6. 6. Aggregate turnover from children to parents within each industry and sum industries at every geography to obtain the original cell values a[i]. Add one industry-sum equation per geography and one child-sum equation per subtable and column, including TOTAL. Let J index these G + T * (C + 1) equations. In each row j, A[j,i] is +1 for each contributing cell, -1 for its marginal and zero elsewhere. Set b[j] = 0. The original values satisfy all rows, so the balance equations have zero right-hand side on the deviations. 7. 7. Set e = n * sensitivity_probability. Draw the sensitive count m as floor(e) + 1 with probability e - floor(e), and floor(e) otherwise. Sample m distinct cells uniformly from all cells, including marginals, and sort their positions. Let K = {0, ..., m - 1} and let S[k] be the cell index at sensitive position k. Each cell has marginal inclusion probability sensitivity_probability, which ranges from 0.05 to 0.45 and defaults to 0.22. 8. 8. Set the release bounds to L[i] = 0 and U[i] = max(161040, 1.25 * a[i]) for every cell. For each k in K, set the minimum decrease d[k] and minimum increase u[k] both to 0.16104 * min(a[S[k]], 213). These bounds and symmetric protection levels are synthetic design choices. Set the objective weight w[i] = 1 / a[i] for every cell, including marginals, so a given proportional change has the same cost at any cell.",
+  "changes": [
+    "The model builder skips a supplied relation with no entries. Every generated relation has entries, so all generated table equations appear in the model."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in I} w_{i}\\left(p_{i}+q_{i}\\right)",
+    "variables": {
+      "p": {
+        "symbol": "p_{i}",
+        "domain": "0 \\le p_{i} \\le U_{i}-a_{i}",
+        "forall": "i \\in I"
+      },
+      "q": {
+        "symbol": "q_{i}",
+        "domain": "0 \\le q_{i} \\le a_{i}-L_{i}",
+        "forall": "i \\in I"
+      },
+      "y": {
+        "symbol": "y_{k}",
+        "domain": "y_{k} \\in \\{0,1\\}",
+        "forall": "k \\in K"
+      }
+    },
+    "constraints": {
+      "balance": {
+        "rows": [
+          "\\sum_{i \\in I} A_{j,i}\\left(p_{i}-q_{i}\\right) = b_{j}-\\sum_{i \\in I} A_{j,i}a_{i}"
+        ],
+        "forall": "j \\in J",
+        "condition": ""
+      },
+      "upperprotection": {
+        "rows": [
+          "p_{s_{k}} \\ge u_{k}y_{k}"
+        ],
+        "forall": "k \\in K",
+        "condition": ""
+      },
+      "uppercapacity": {
+        "rows": [
+          "p_{s_{k}} \\le \\left(U_{s_{k}}-a_{s_{k}}\\right)y_{k}"
+        ],
+        "forall": "k \\in K",
+        "condition": ""
+      },
+      "lowerprotection": {
+        "rows": [
+          "q_{s_{k}} \\ge d_{k}\\left(1-y_{k}\\right)"
+        ],
+        "forall": "k \\in K",
+        "condition": ""
+      },
+      "lowercapacity": {
+        "rows": [
+          "q_{s_{k}} \\le \\left(a_{s_{k}}-L_{s_{k}}\\right)\\left(1-y_{k}\\right)"
+        ],
+        "forall": "k \\in K",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Set of cell indices",
+        "field": "cells"
+      },
+      {
+        "symbol": "w_{i}",
+        "meaning": "Deviation weight for cell i",
+        "field": "cell_weights"
+      },
+      {
+        "symbol": "U_{i}",
+        "meaning": "Upper release bound for cell i",
+        "field": "upper_bounds"
+      },
+      {
+        "symbol": "a_{i}",
+        "meaning": "Original turnover in cell i",
+        "field": "original_values"
+      },
+      {
+        "symbol": "L_{i}",
+        "meaning": "Lower release bound for cell i",
+        "field": "lower_bounds"
+      },
+      {
+        "symbol": "K",
+        "meaning": "Set of positions in the sensitive cell list",
+        "field": "sensitive_cells"
+      },
+      {
+        "symbol": "A_{j,i}",
+        "meaning": "Coefficient of cell i in table equation j",
+        "field": "relations"
+      },
+      {
+        "symbol": "b_{j}",
+        "meaning": "Right-hand side of table equation j",
+        "field": "relation_rhs"
+      },
+      {
+        "symbol": "J",
+        "meaning": "Set of table equation indices",
+        "field": "relations"
+      },
+      {
+        "symbol": "s_{k}",
+        "meaning": "Cell index at sensitive position k",
+        "field": "sensitive_cells"
+      },
+      {
+        "symbol": "u_{k}",
+        "meaning": "Minimum increase when an increase is selected at position k",
+        "field": "upper_protection_levels"
+      },
+      {
+        "symbol": "d_{k}",
+        "meaning": "Minimum decrease when a decrease is selected at position k",
+        "field": "lower_protection_levels"
+      }
+    ]
+  }
+}

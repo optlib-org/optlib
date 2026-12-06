@@ -1,0 +1,82 @@
+{
+  "semantic_checks": [
+    "Each modeled cell has one signed continuous perturbation. L0083–L0084 assign one-based cell IDs with period varying fastest. L0132–L0135 and L0143–L0149 use the same indexing for variables, matrix coefficients and both solution mappings.",
+    "The generated matrix contains RK region-period rows, CK industry-period rows and RC region-industry rows. Each cell occurs once in each family. The default therefore has 2,890 cells and 1,649 marginal equalities, including dependent rows.",
+    "Both release limits apply to the released value a_i + z_i. Intersecting the resulting perturbation interval with the prescribed protection bound fixes each generated sensitive release at 1.1a_i. A zero-valued cell has z_i = 0, including when sensitive.",
+    "Reporting periods are table categories. The specification defines no initial state, terminal state or carryover. For each region-industry pair, the across-period equality forces the second perturbation to equal the negative of the first.",
+    "The minimization objective has Hessian 2 diag(w), zero linear term and zero constant. Generated weights are one, so the objective is strictly convex in the cell perturbations. All generated perturbations have finite bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Preserve the original value of every supplied marginal relation.",
+      "executable_code": "L0092: totals = [sum(coef * values[i - 1] for i, coef in row) for row in rows]\nL0134: for r, row in enumerate(data['additivity_matrix'], 1):\nL0135:     terms = [coef * z[i - 1] for i, coef in row]\nL0136:     if terms:\nL0137:         model.addCons(quicksum(terms) == 0, name=f'additivity_{r}')",
+      "reason": "The stored totals are Aa. The equality uses every supplied coefficient with its sign, so A(a+z) = Aa. All generated rows are nonempty, and the loop retains dependent rows."
+    },
+    {
+      "requirement": "Include the linking equality for every region-industry pair through the final reporting period.",
+      "executable_code": "L0090: rows.extend([[cell_id(r, c, k), 1] for k in range(periods)]\nL0091:             for r in range(regions) for c in range(industries))",
+      "reason": "With two periods, each such row contains both cell IDs with coefficient +1. L0137 enforces their perturbation sum at zero for every pair, including the last."
+    },
+    {
+      "requirement": "Apply each available release endpoint to a continuous cell decision.",
+      "executable_code": "L0123: lower = [_offset(limit, a, -1) for limit, a in zip(data['release_lower_bounds'], magnitudes)]\nL0124: upper = [_offset(limit, a, 1) for limit, a in zip(data['release_upper_bounds'], magnitudes)]\nL0132: z = [model.addVar(name=f'z_{i}', vtype='C', lb=lower[i - 1], ub=upper[i - 1])\nL0133:      for i in range(1, data['num_cells'] + 1)]",
+      "reason": "L0111–L0117 preserve an absent endpoint and subtract the original magnitude from a finite endpoint. For the generated limits at L0101–L0102, the offsets are exactly the intended −a_i/10 and +a_i/10 in table units."
+    },
+    {
+      "requirement": "Enforce the prescribed protection direction and level for the corresponding sensitive cell.",
+      "executable_code": "L0125: for i, direction, level in zip(data['sensitive_cells'], data['protection_directions'], data['protection_levels']):\nL0126:     j = i - 1\nL0127:     if direction == 1:\nL0128:         lower[j] = level if lower[j] is None else max(lower[j], level)\nL0129:     else:\nL0130:         upper[j] = -level if upper[j] is None else min(upper[j], -level)",
+      "reason": "An increase imposes z_i ≥ level and a decrease imposes z_i ≤ −level. Both intersections preserve any tighter release limit. L0104–L0105 supply upward protection of a_i/10 in sensitive-cell order."
+    },
+    {
+      "requirement": "Minimize the weighted sum of squared perturbations over all cells.",
+      "executable_code": "L0138: objective = quicksum(w * var * var for w, var in zip(data['distance_weights'], z))\nL0139: set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "Each cell contributes its own weight times its squared signed perturbation once. This gives the specified objective value for every feasible release."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic original magnitudes. The default 85 × 17 × 2 shape is an inferred factorization of the reference dimensions.",
+    "The amended recipe samples sensitive IDs from all internal cells and sets their final magnitudes from planted upward shifts. The initial random draw describes provisional magnitudes. The adjustment can change the distribution of final sensitive magnitudes."
+  ],
+  "notes": "L0075 samples protected IDs directly without replacement, consistent with the amendment. The specification's earlier description of selection from disjoint blocks is superseded. The planted shifts occur only in data generation and impose no additional restrictions on model solutions.",
+  "source_alignment": "Castro (2005), equations (3)–(8) and the Section 3 experiments, supports the three marginal families, prescribed directions, ten-percent release bounds, upward sensitive releases and unit experimental weights. The retrieved CSPLIB provenance applies to the published benchmark data. The synthetic default matches the TOYSARAH dimensions. Its 8,670 matrix entries and two finite endpoints per cell follow the specified experimental construction, while the retrieved QPLIB_9002 page reports 9,690 entries and 727 twice-bounded variables.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Solver runtime, witness validation, QPS roundtrip and incumbent checks were not executed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "L2 minimum-distance controlled tabular adjustment chooses continuous cell perturbations that preserve every fixed marginal total, respect release bounds and prescribed sensitive-cell displacements, and minimize the weighted sum of squared perturbations.",
+    "checks": [
+      {
+        "requirement": "Generate an additive three-dimensional table with every fixed marginal relation.",
+        "executable_code": "L0070–L0073 and L0083–L0092 index all R × 17 × 2 internal cells. The three row families sum over all 17 industries for each region-period pair, all R regions for each industry-period pair, and both periods for each region-industry pair. L0092 computes every marginal total from the final cell values, so the original table satisfies A a = totals. At the default R = 85, this gives 2,890 cells and 170 + 34 + 1,445 = 1,649 relations.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use permitted synthetic magnitudes and select distinct sensitive cells randomly from the internal cells.",
+        "executable_code": "L0074–L0075 sample distinct IDs from the full internal-cell range. L0076 draws initial integer magnitudes from 0 through 1,000. L0077–L0081 overwrite each selected magnitude with its constructed upward change. For a selected cell, L0034–L0039 disable the opposite direction, and L0058–L0065 limit the change to the smaller initial magnitude in its two-period pair. The final values are therefore nonnegative integers in the same range. The overwrite makes sensitive magnitudes depend on their neighbors. These are synthetic table values, as the task permits.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve every supplied marginal in the released table.",
+        "executable_code": "L0132–L0137 create one continuous perturbation per cell and impose sum(coef × z[i−1]) = 0 for every nonempty generated row. All generated rows are nonempty. Thus each released slice sums to its original total, including for rows linearly dependent on others.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply release bounds to every cell and the prescribed displacement to every sensitive cell.",
+        "executable_code": "L0101–L0105 generate release limits 0.9a and 1.1a and prescribe an increase of 0.1a for every sensitive cell. L0111–L0124 translate the limits to perturbation bounds [−0.1a, 0.1a]. L0125–L0133 intersect those bounds with z ≥ level for an increase or z ≤ −level for a decrease. On generated data this fixes each sensitive release at 1.1a, including zero when a = 0. Direction is input data, so the branch requires no binary decision or logical linearization.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the weighted squared displacement over all cells and retain a data-dependent optimization problem.",
+        "executable_code": "L0106 supplies one unit weight per cell. L0138–L0139 minimize the sum of w × z × z over all cells, with no linear term. The objective can vary on a generated instance. For R = 2, one selected cell, and all initial magnitudes equal to 10, its required increase is 1. A unit alternating-sign adjustment on two regions, two industries and two periods has cost 8. Splitting the compensation equally across two other industries preserves the same marginals and gives cost 6. Changing all initial magnitudes to 20 changes the required increase to 2.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 2
+}

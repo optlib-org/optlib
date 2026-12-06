@@ -1,0 +1,160 @@
+{
+  "ready": true,
+  "family": "Big-bucket multilevel capacitated lot sizing with item setups and machine overtime",
+  "title": "Multilevel lot sizing for a plant with shared components and machine overtime",
+  "formulation_summary": "Use the set D specialization of the Akartunalı–Miller production model. In each period the plant chooses lot sizes and setups. Producing an assembly consumes its immediate components in that period. Items compete for machine time through both processing and setups. At the documented scale of 40 items, 16 periods and 6 machines, this formulation has 2,016 variables, including 640 binaries, and 1,376 rows.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Production of item i in period t, in item units, between zero and M[i,t]."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "binary",
+      "description": "One authorizes production of item i in period t and incurs its setup cost and setup time. A setup may authorize a zero lot."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Closing inventory in item units, between zero and initial_inventory[i] + sum_{u<=t} M[i,u]."
+    },
+    {
+      "name": "o",
+      "indices": [
+        "k",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Additional machine time in period t, between zero and U[k,t], the maximum useful overtime defined below."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i,t}(setup_costs[i] * y[i,t] + holding_costs[i] * s[i,t]) + sum_{k,t} overtime_costs[k] * o[k,t]"
+  },
+  "constraints": [
+    {
+      "name": "service",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "For each end item i, opening[i,t] + x[i,t] - s[i,t] = demand[i,t].",
+      "optional": false
+    },
+    {
+      "name": "material",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "For each component i, opening[i,t] + x[i,t] - s[i,t] = sum_j r[i,j] * x[j,t], where r is component_requirements.",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "k",
+        "t"
+      ],
+      "expression": "sum_i(processing_times[i,k] * x[i,t] + setup_times[i,k] * y[i,t]) <= machine_capacities[k] + o[k,t].",
+      "optional": false
+    },
+    {
+      "name": "link",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "x[i,t] <= M[i,t] * y[i,t].",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "indexing": "Use zero-based item, period and machine indices. Periods are chronological. Dense arrays follow the index order given below.",
+    "num_items": "Number of manufactured items, including end items, modules and parts.",
+    "num_periods": "Number of consecutive planning periods.",
+    "num_machines": "Number of separately capacitated machines.",
+    "end_items": "List of finished-product item indices with external demand.",
+    "demand": "Dictionary keyed by the decimal string of each end-item index, containing its external units due by period.",
+    "component_requirements": "One list per component or end item i. Each entry [j,r] gives units of i installed in one unit of immediate successor j. Omitted links have multiplicity zero.",
+    "initial_inventory": "Available units of each item before period zero.",
+    "setup_costs": "Monetary units per setup, by item.",
+    "holding_costs": "Monetary units per unit of closing inventory per period, by item.",
+    "processing_times": "Time units per item unit, by item and machine.",
+    "setup_times": "Time units per setup, by item and machine.",
+    "machine_capacities": "Regular time units available in each period, by machine.",
+    "overtime_costs": "Monetary units per additional time unit, by machine.",
+    "item_attributes": "Records by item of cell, stage, assigned machine, cycle time, fixture-change duration, setup crew rate, carrying tariff and opening stock fraction. End-item records also contain baseline order volume, peak phase and period order deviations.",
+    "feasibility_witness": "Flat mapping from exact indexed variable names to the lot-for-lot plan in step 12.",
+    "solution_fields": "Exactly production[i][t], setup[i][t], inventory[i][t] and overtime[k][t], in the units of x, y, s and o. Both solution maps transfer these four arrays directly, including reported overtime and zero-lot setups."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_items",
+      "type": "integer",
+      "default": 40,
+      "minimum": 8,
+      "maximum": 320,
+      "role": "size",
+      "description": "Manufactured catalog size. Larger catalogs add production cells, machines and component-sharing relationships."
+    },
+    {
+      "name": "regular_time_ratio",
+      "type": "number",
+      "default": 0.95,
+      "minimum": 0.75,
+      "maximum": 1.25,
+      "role": "difficulty",
+      "description": "Regular capacity as a share of mean lot-for-lot machine load. Lower values tighten the regular-time budget."
+    }
+  ],
+  "data_recipe": [
+    "1. Use 16 periods. At the default catalog size use six machines. [source: \"sets C and D involve problems with 40 items, 16 periods and 6 machines.\" https://strathprints.strath.ac.uk/18806/6/strathprints018806.pdf]",
+    "2. Divide num_items as evenly as possible among ceil(num_items/20) cells, each with a parts machine, a module machine and a final assembly machine. In a cell of n items designate floor(n/4) finished products, floor(n/3) modules and the rest parts. Route each item to its stage machine. [assumed: repeating production cells scale the catalog while preserving competition for specialist equipment]",
+    "3. Within each cell, at each adjacent pair of stages, shuffle both item lists and assign every lower-stage item cyclically to an upper-stage product. Add a second distinct successor for the first lower-stage item and, independently, for each remaining lower-stage item with probability 1/4 whenever two successors exist. With multiple cells, also install one part from each cell in a module of its next cyclic neighbor. Store each installation once. [assumed: this produces complete assemblies and shared components in an acyclic general bill of materials]",
+    "4. For each installation specify one physical unit with probability 3/4 and a matched pair otherwise. [fitted: unit matrix magnitudes predominate and 2 is the next frequent small positive multiplicity]",
+    "5. For each finished product choose an integer baseline uniformly from 18 through 60 units and a peak phase uniformly from the four positions of a repeating four-period order cycle. Draw integer order deviations uniformly from -8 through 8. Demand is the rounded baseline times the phased multiplier (1.5, 1, 0.7, 1), plus the deviation. [fitted: positive integral material-balance RHS magnitudes span 8–110 with median 29; the recurring peak is synthetic]",
+    "6. Give every routed item a fixture change. Apply its duration once per setup on its assigned machine. All off-route time entries are zero. [source: \"Sets B+ and D include setup times.\" https://strathprints.strath.ac.uk/18806/6/strathprints018806.pdf]",
+    "7. Choose an item's fixture duration uniformly from 20, 30, 40 and 50 time units. Its unit cycle takes one time unit with probability 3/4 and two otherwise. Copy these operation attributes to the routed time entries. [fitted: mixed capacity-row coefficients frequently have magnitudes 1, 2, 20, 40 and 50; 30 is frequent across the matrix]",
+    "8. Choose each setup crew's rate uniformly from 40, 60 and 80 monetary units per time unit. Setup cost equals rate times fixture duration. Choose carrying tariffs uniformly by stage from {1,2} for parts, {2,3,6} for modules and {3,6,12} for finished products. [fitted: positive integral objective coefficients have frequent values 1, 2, 3, 1200 and 1600, with upper quartile 2400]",
+    "9. Give every machine a purchasable overtime input. [source: \"These include overtime variables.\" https://strathprints.strath.ac.uk/18806/6/strathprints018806.pdf]",
+    "10. Assign each machine a synthetic overtime tariff of 10000 monetary units per extra time unit. [fitted: 10000 is a frequent upper-tail objective coefficient; its assignment to overtime is inferred]",
+    "11. Compute gross requirements g[i,t] from finished products downwards: external demand at the top and sum_j r[i,j]*g[j,t] below it. Draw each item's opening stock fraction uniformly from {0, 1/4, 1/2} and take the floor of that fraction times g[i,0]. [assumed: some first-period requirements are covered by existing stock]",
+    "12. Plant a lot-for-lot plan. Each period, traverse finished products down to parts. For each item let need be demand or actual consumption by successor lots already computed. Set x=max(0,need-opening), s=opening+x-need and y=1 exactly for positive lots. Carry s forward. Compute each machine's period loads L from both time arrays. Set its regular capacity to ceil(regular_time_ratio * mean_t L[k,t]) and o=max(0,L-capacity). Record all four variable families in the witness. [parameter: regular_time_ratio]"
+  ],
+  "boundary_conditions": [
+    "opening[i,0] = initial_inventory[i]. For t>0, opening[i,t] = s[i,t-1]. Nonnegative closing stock enforces on-time service. Final stock remains a decision and incurs the final period's holding cost.",
+    "Same-period component consumption follows actual successor production, including production for future periods. The acyclic bill of materials permits this calculation in successor-first order.",
+    "Set M[i,t] = sum_{u>=t} g[i,u], the remaining gross requirement. This authorizes advance production without treating regular capacity as a hard ceiling when overtime is available.",
+    "Set U[k,t] = max(0, sum_i(processing_times[i,k]*M[i,t] + setup_times[i,k]) - machine_capacities[k]). Every permitted production and setup plan can cover its full machine load within U. In the witness, x[i,t] <= g[i,t] by successor-first induction, so both the setup links and the overtime bounds hold."
+  ],
+  "assumptions": {
+    "source_supported": "Section 2 supplies the two inventory balances, setup link, machine load and setup and holding costs. The computational section identifies the set D dimensions, overtime and setup times.",
+    "user_specified": "Generate new instances behind dg012142. Use its MPS statistics for scale and calibration. Preserve the four specified solution fields and the priced overtime extension.",
+    "synthetic_data": "Cell layout, bills of materials, orders, opening stocks, operation durations, tariffs and installed regular capacities are generated plant data.",
+    "inferred_model": "Use a positive linear overtime tariff, remaining gross requirements as period lot limits, and a finite upper bound on useful overtime. Positive tariffs make any purchase beyond useful overtime strictly dominated."
+  },
+  "evidence_links": [
+    "https://strathprints.strath.ac.uk/18806/6/strathprints018806.pdf",
+    "https://optimization-online.org/wp-content/uploads/2006/10/1482.pdf",
+    "https://miplib.zib.de/instance_details_dg012142.html"
+  ],
+  "limitations": [
+    "The retrieved excerpts establish overtime for set D but do not identify dg012142's machine tariffs or its complete overtime-specific lot-limit formula. Aggregate coefficient statistics do not uniquely identify individual plant inputs.",
+    "The default dimensions and witness feasibility follow algebraically. Solver time to an incumbent has not been measured."
+  ]
+}

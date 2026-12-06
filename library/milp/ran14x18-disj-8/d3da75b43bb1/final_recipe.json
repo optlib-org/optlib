@@ -1,0 +1,209 @@
+{
+  "problem": {
+    "title": "Fixed charge transportation problem",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance ran14x18-disj-8 (Fixed charge transportation problem). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://arxiv.org/pdf/2504.18037",
+      "https://s2.smu.edu/~barr/pubs/2021ghost.pdf",
+      "https://arxiv.org/pdf/1511.08179"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "ran14x18-disj-8"
+  },
+  "specification": {
+    "ready": true,
+    "family": "fixed_charge_transportation",
+    "title": "Balanced single-commodity fixed-charge transportation",
+    "formulation_summary": "Ship one commodity directly from sources i to sinks j on a complete directed bipartite graph. Write a[i] for supplies[i], b[j] for demands[j], and U[i,j] = min(a[i], b[j]). Exact source and sink balances make U a valid route capacity. The MILP charges for each activated route. Since every fixed charge is strictly positive, every optimum activates exactly the routes carrying positive flow. The default 10-by-30 case is a documented Barr test dimension and gives 600 variables, 340 rows, and 1,200 constraint nonzeros before presolve.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "continuous",
+        "description": "Commodity units shipped from source i to sink j, with bounds 0 through U[i,j]. Fractional shipments are permitted."
+      },
+      {
+        "name": "y",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "binary",
+        "description": "Route activation. A value of 1 permits shipment and incurs the fixed charge. A value of 0 closes the route."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_{i,j} (unit_costs[i][j] * x[i,j] + fixed_costs[i][j] * y[i,j])"
+    },
+    "constraints": [
+      {
+        "name": "supply",
+        "indices": [
+          "i"
+        ],
+        "expression": "sum_j x[i,j] = a[i]",
+        "optional": false
+      },
+      {
+        "name": "demand",
+        "indices": [
+          "j"
+        ],
+        "expression": "sum_i x[i,j] = b[j]",
+        "optional": false
+      },
+      {
+        "name": "activation",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "expression": "x[i,j] <= U[i,j] * y[i,j]",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "DATA_FIELDS": {
+        "n_sources": "Number of sources, indexed by i from 0 through n_sources minus 1.",
+        "n_sinks": "Number of sinks, indexed by j from 0 through n_sinks minus 1.",
+        "supplies": "supplies[i] is the positive integer quantity available at source i, in commodity units.",
+        "demands": "demands[j] is the positive integer quantity required by sink j, in commodity units. Total demand equals total supply.",
+        "routes": "All directed [i,j] source-to-sink pairs, once each, ordered first by source and then by sink.",
+        "unit_costs": "unit_costs[i][j] is the shipping rate on route [i,j], in currency units per commodity unit.",
+        "fixed_costs": "fixed_costs[i][j] is the one-time charge for positive shipment on route [i,j], in currency units."
+      },
+      "SOLUTION_FIELDS": {
+        "shipments": "shipments[i][j] is the nonnegative continuous quantity shipped from source i to sink j, in commodity units.",
+        "route_used": "route_used[i][j] equals 1 exactly when shipments[i][j] is positive, and equals 0 otherwise."
+      },
+      "solution_mapping": "Decode shipments from x and compute route_used from the positive support of shipments. Encode any valid application solution by assigning every x_i_j its shipment and every y_i_j its route_used value. This encoding preserves the objective for every application solution, including fractional ones.",
+      "feasibility_witness": "Flat dictionary containing every x_i_j and y_i_j under its exact model variable name, including zero entries."
+    },
+    "parameter_schema": [
+      {
+        "name": "n_sources",
+        "type": "integer",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 80,
+        "role": "size",
+        "description": "Number of distinct supply origins."
+      },
+      {
+        "name": "n_sinks",
+        "type": "integer",
+        "default": 30,
+        "minimum": 1,
+        "maximum": 240,
+        "role": "size",
+        "description": "Number of distinct demand destinations."
+      },
+      {
+        "name": "charge_type",
+        "type": "integer",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 7,
+        "role": "data",
+        "description": "Instance-wide fixed-charge type, with 0 through 7 denoting A through H in order. Type A was used in Barr et al.'s smaller computational cases."
+      }
+    ],
+    "data_recipe": [
+      "1. Create the specified number of indexed sources. [parameter: n_sources]",
+      "2. Create the specified number of indexed sinks. [parameter: n_sinks]",
+      "3. Form one directed route for every source-sink pair and retain the pairs in source-major order. [source: \"The FCT problem can be seen as a special case of this problem on complete bipartite directed graphs from sources to sinks.\" https://arxiv.org/pdf/2504.18037]",
+      "4. For the seven tabulated dimensions use the following total Q in commodity units. Use 10000 for 10×10, 15000 for 10×20, 15×15 and 10×30, 50000 for 50×50 and 50×100, and 30000 for 30×100. [source: \"Problem dimensions Total supply Fixed-charge type Fixed-charge range 10× 10 10 000 A [50, 200] 10× 20 15 000 B [100, 400] 15× 15 15 000 C [200, 800] 10× 30 15 000 D [400, 1600] 50× 50 50 000 E [800, 3200] 30× 100 30 000 F [1600, 6400] 50× 100 50 000 G [3200, 12 800]\" https://s2.smu.edu/~barr/pubs/2021ghost.pdf]",
+      "5. At other dimensions use Q = 1000 * n_sources. This supplies at least one unit per sink throughout the declared ranges. [assumed: five of the seven tabulated dimensions use 1000 units per source on average]",
+      "6. Generate both sets of positive integer margins randomly at the prescribed total Q. [source: \"Each test problem is a totally dense capacitated fixed-charge transportation problem with randomly distributed supplies and demands per Table 1(A)\" https://s2.smu.edu/~barr/pubs/2021ghost.pdf]",
+      "7. On the interval [0,Q), independently sample n_sources−1 and n_sinks−1 distinct cut positions uniformly without replacement from the integers 1 through Q−1, without requiring the two samples to be disjoint. Sort each sample and append the interval endpoints to its partition. Consecutive interval lengths in index order give supplies and demands. For a side with one entity its sole interval has length Q. [assumed: uniform positive integer compositions implement random margins at a fixed total without retries]",
+      "8. Set witness x_i_j to the length of the intersection of source interval i and sink interval j, and y_i_j to 1 exactly for positive length. Each partition covers the same interval, so the intersections exhaust every margin and each intersection length is at most U[i,j]. [assumed: interval overlap gives an exact integer witness independent of route prices]",
+      "9. Assign each route a discrete unit cost from 3 through 8 inclusive. [source: \"each arc randomly assigned a discrete variable cost between 3 and 8\" https://s2.smu.edu/~barr/pubs/2021ghost.pdf]",
+      "10. Select type A through H once for the entire instance using the supplied type index k. [parameter: charge_type]",
+      "11. Assign each route a random fixed charge in the selected inclusive interval [50 * 2^k, 200 * 2^k], covering type A [50,200] through type H [6400,25600]. The type applies at every dimension. [source: \"These Test Set 1 problems have seven problem dimensions, eight fixed-cost ranges (or types, labeled A-H), and 17 randomly generated instances of each combination.\" https://s2.smu.edu/~barr/pubs/2021ghost.pdf]",
+      "12. For both cost draws use discrete uniform sampling over the stated endpoints, independently across routes and between the two charges. Store both realized route attributes. [assumed: uniform integer draws complete the specified random ranges and agree with the reference instance's integral objective coefficients]"
+    ],
+    "boundary_conditions": [
+      "Initially source i has a[i] units to dispatch and sink j requires b[j] units. After shipment, each source has zero undispatched units and each sink has zero unmet units.",
+      "Each unit leaves one source and arrives at one sink. Total dispatch and total receipt both equal Q. There are no intermediate nodes or interperiod states.",
+      "The application indicator is the positive support of shipment. For any fixed shipment plan, its least-cost model representation sets precisely those activation binaries to 1."
+    ],
+    "assumptions": {
+      "source_supported": "Chen, Li and Liang define balanced FCT with positive integer margins and both cost components. Barr et al. document the Test Set 1 quantities and cost ranges. Angulo and Van Vyve give the endpoint-minimum route bound and discuss equality balances.",
+      "user_specified": "Use continuous shipments, exact balances, all directed source-sink pairs, and the two specified solution fields. The named MIPLIB instance supplies a structural reference.",
+      "synthetic_data": "The interval partitions, route prices and witness are newly generated. Uniform composition sampling, independent uniform price draws and the total at unlisted dimensions are generation choices.",
+      "inferred_model": "Use the endpoint-minimum capacity implied by conservation. Strictly positive fixed charges make the binary activation formulation exact for minimization while preserving arbitrarily small positive shipments."
+    },
+    "evidence_links": [
+      "https://arxiv.org/pdf/2504.18037",
+      "https://s2.smu.edu/~barr/pubs/2021ghost.pdf",
+      "https://arxiv.org/pdf/1511.08179",
+      "https://miplib.zib.de/instance_details_ran14x18-disj-8.html"
+    ],
+    "limitations": [
+      "At a nonoptimal MILP point an idle route can have y=1. Clearing that binary preserves every shipment and strictly decreases cost. Requiring a positive minimum shipment for activation would exclude valid continuous solutions.",
+      "The specification reconstructs the transportation problem. The retrieved MIPLIB statistics do not identify the equations for the additional rows of ran14x18-disj-8.",
+      "The default has a constructive feasible incumbent. SCIP time to find an incumbent independently under the configured limit has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "charge_type",
+      "type": "integer",
+      "role": "data",
+      "description": "Instance-wide fixed-charge type, with 0 through 7 denoting A through H in order. Type A was used in Barr et al.'s smaller computational cases.",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 7,
+      "adjustable": true
+    },
+    {
+      "name": "n_sinks",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of distinct demand destinations.",
+      "default": 30,
+      "minimum": 1,
+      "maximum": 240,
+      "adjustable": true
+    },
+    {
+      "name": "n_sources",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of distinct supply origins.",
+      "default": 10,
+      "minimum": 1,
+      "maximum": 80,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "d3da75b43bb136f769cf75775d00aac39e86701e4acc72fb226b0c24ac677992",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/ran14x18-disj-8/d3da75b43bb1/config.json --generator library/milp/ran14x18-disj-8/d3da75b43bb1/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

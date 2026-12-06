@@ -1,0 +1,215 @@
+{
+  "problem": {
+    "title": "Peg solitaire board game",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance peg-solitaire-a3 (Peg solitaire board game). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://hugues-talbot.github.io/files/Peg_Solitaire_1.pdf",
+      "https://www.csplib.org/Problems/prob037/",
+      "https://www.kurims.kyoto-u.ac.jp/~kyodo/kokyuroku/contents/pdf/1185-11.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "peg-solitaire-a3"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Sequential peg-solitaire reachability",
+    "title": "Peg solitaire with prescribed starting and finishing configurations",
+    "formulation_summary": "Let H index the playable holes and J index all directed geometric jumps. Write (a_j,b_j,c_j) for the departure, jumped-over and landing holes of jump j. Let D = sum(start_occupancy) - sum(finish_occupancy) and T = max(0,D). Model states t = 0,...,T and turns t = 0,...,T-1. Select one legal jump per turn, update each hole, and impose both endpoint configurations. The objective is constant because every feasible sequence solves the problem.",
+    "variables": [
+      {
+        "name": "p",
+        "indices": [
+          "h",
+          "t"
+        ],
+        "type": "binary",
+        "description": "Equals 1 exactly when hole h contains a peg after t jumps. State 0 is the starting board."
+      },
+      {
+        "name": "x",
+        "indices": [
+          "j",
+          "t"
+        ],
+        "type": "binary",
+        "description": "Equals 1 exactly when directed jump j takes state t to state t+1."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "0"
+    },
+    "constraints": [
+      {
+        "name": "start",
+        "indices": [
+          "h"
+        ],
+        "expression": "p[h,0] = start_occupancy[h] for every h in H.",
+        "optional": false
+      },
+      {
+        "name": "finish",
+        "indices": [
+          "h"
+        ],
+        "expression": "p[h,T] = finish_occupancy[h] for every h in H.",
+        "optional": false
+      },
+      {
+        "name": "turn",
+        "indices": [
+          "t"
+        ],
+        "expression": "sum_{j in J} x[j,t] = 1 for each turn. Empty when T=0 or J is empty. With J empty, balance preserves every hole, so distinct endpoints are already infeasible.",
+        "optional": true
+      },
+      {
+        "name": "legal",
+        "indices": [
+          "j",
+          "t"
+        ],
+        "expression": "p[a_j,t] + p[b_j,t] - p[c_j,t] - 3 x[j,t] >= -1 for each jump and turn. Empty when T=0 or J is empty.",
+        "optional": true
+      },
+      {
+        "name": "balance",
+        "indices": [
+          "h",
+          "t"
+        ],
+        "expression": "p[h,t+1] - p[h,t] = sum_{j:c_j=h} x[j,t] - sum_{j:a_j=h} x[j,t] - sum_{j:b_j=h} x[j,t] for every hole and turn. A hole with no incident jump has right-hand side zero. Empty when T=0.",
+        "optional": true
+      }
+    ],
+    "data_schema": {
+      "DATA_FIELDS": {
+        "holes": "holes[h] is the integer [column,row] coordinate of playable hole h in grid spacings, ordered by increasing row then column. All list indices are zero-based.",
+        "start_occupancy": "start_occupancy[h] is the initial number of pegs in hole h, either 0 or 1.",
+        "finish_occupancy": "finish_occupancy[h] is the required final number of pegs in hole h, either 0 or 1.",
+        "jump_triples": "jump_triples[j] contains three hole indices in [departure,jumped_over,landing] order for directed geometric jump j. Its index is stable throughout play."
+      },
+      "SOLUTION_FIELDS": {
+        "jump_sequence": "Ordered list of indices into jump_triples, with entry t giving the jump played from state t."
+      },
+      "solution_mapping": "Decode by reading the unique selected jump at each turn in chronological order. Encode by replaying jump_sequence from start_occupancy, assigning every x_j_t and every p_h_t, including the final state.",
+      "feasibility_witness": "Flat dictionary of the complete replay assignment under the exact names x_j_t and p_h_t with numeric indices substituted. The witness is separate from the puzzle inputs."
+    },
+    "parameter_schema": [
+      {
+        "name": "arm_length",
+        "type": "integer",
+        "default": 2,
+        "minimum": 0,
+        "maximum": 16,
+        "role": "size",
+        "description": "Number of grid spacings each of the four arms extends beyond the central 3-by-3 square. Zero gives nine holes, two gives the 37-hole French board, and sixteen gives 205 holes."
+      },
+      {
+        "name": "jump_budget",
+        "type": "integer",
+        "default": 8,
+        "minimum": 1,
+        "maximum": 35,
+        "role": "difficulty",
+        "description": "Maximum number of legal jumps used to construct the finish. Increasing it permits endpoints farther apart in peg count. The MILP horizon always comes from the actual endpoints."
+      }
+    ],
+    "data_recipe": [
+      "1. Read arm_length as r and jump_budget as B. Use the supplied seed for all random choices. [parameter: arm_length, jump_budget; user requirement: reproducible generation]",
+      "2. At r=2 use the 37-hole French board with centered row widths 3,5,7,7,7,5,3. [source: French board geometry attributed in the supplied specification to https://www.csplib.org/Problems/prob037/]",
+      "3. For every r, enumerate integer coordinates within |column|,|row| <= 1+r. Retain those with |column| <= 1 or |row| <= 1, plus those with |column|=|row|=2. Order the holes by increasing row, then column. [assumed: the supplied arm-extension rule reproduces the default board and retains the central 3-by-3 square at every size]",
+      "4. Visit each departure in board order and test east, south, west, then north, with south increasing row. Append the departure, midpoint and landing indices when all three consecutive holes exist. Include both directions independently of occupancy. [source: directed geometric jump definition in the supplied problem, https://www.kurims.kyoto-u.ac.jp/~kyodo/kokyuroku/contents/pdf/1185-11.pdf]",
+      "5. Simulate six games. For each game choose its sole initial vacancy uniformly from the distinct landing holes in increasing index order. Fill every other hole. This guarantees a legal opening even at r=0. [fitted: the supplied reference statistics motivated a one-vacancy game opening; assumed: the published puzzle endpoints may be sampled later in that game, and six games provide a bounded selection pool]",
+      "6. Play until there is no legal jump. At each turn list the legal jumps in geometric enumeration order. If any share a hole with the preceding jump, use that subset with probability 3/4 and the full legal list otherwise. Choose uniformly from the selected list. Save the occupancies and played jump. Every turn removes one peg and leaves at least one, so a game has at most n-2 turns. [source: supplied legal jump and peg-update rules; assumed: a synthetic player tends to continue play around recently changed holes]",
+      "7. In each game consider every consecutive passage of length min(B, game length). Compare passages first by length, then by the smaller of the number of legal openings at the passage start and legal undos at its finish. Break remaining ties by the sum of per-turn conflict counts. For each turn, count other legal jumps sharing a hole with the played jump before play and other legal undos sharing a hole with its undo after play, and take the smaller count. A legal undo restores two empty holes from their occupied landing. Keep the first passage in game and turn order on an exact tie. [assumed: puzzle selection favors alternatives at both endpoints and turns where choosing a peg or vacancy disables another available action]",
+      "8. Return the selected passage's first and last occupancies as the prescribed endpoints. Replay its jumps to assign every p and x witness value. Each recorded move changes (1,1,0) to (0,0,1), so the endpoint peg-count difference equals the witness length. [user requirement: exact endpoints and a complete discrete feasibility witness; source: supplied move semantics, https://hugues-talbot.github.io/files/Peg_Solitaire_1.pdf]"
+    ],
+    "boundary_conditions": [
+      "Both endpoints fix every hole, including empty holes. The finishing configuration may still admit jumps.",
+      "A selected jump requires p[a_j,t]+p[b_j,t]-p[c_j,t] >= 2, attained only by (1,1,0). An unselected jump requires only the natural binary lower bound of -1.",
+      "Each turn removes exactly one peg in total. Every unaffected hole retains its occupancy. Thus sum_h p[h,t] = sum(start_occupancy)-t.",
+      "Identical endpoints admit the empty sequence. Different endpoints of equal peg count impose conflicting conditions on state 0. A larger finishing count likewise makes the model infeasible."
+    ],
+    "assumptions": {
+      "source_supported": "Kiyomi and Matsui define feasibility through an ordered jump sequence and binary intermediate occupancies. Their computational method couples aggregate jump-count bounds with backtracking to establish reachability. Jefferson et al. give an explicit state-and-action formulation and also study multi-peg goal patterns. CSPLib supplies the French board geometry.",
+      "user_specified": "Enforce the exact supplied finish, accept any feasible jump sequence, expose only jump_sequence as the solution, and use peg-solitaire-a3 for size and structure.",
+      "synthetic_data": "Arm scaling, opening placement, and the bounded random continuation specify the generated puzzle distribution. Each generated instance includes a legal witness.",
+      "inferred_model": "Combine the three jump preconditions into one binary inequality. Its coefficient -3 and right-hand side -1 agree with the reference statistics. Use a zero objective with hard endpoint equalities."
+    },
+    "evidence_links": [
+      "https://www.kurims.kyoto-u.ac.jp/~kyodo/kokyuroku/contents/pdf/1185-11.pdf",
+      "https://hugues-talbot.github.io/files/Peg_Solitaire_1.pdf",
+      "https://www.csplib.org/Problems/prob037/",
+      "https://miplib.zib.de/instance_details_peg-solitaire-a3.html"
+    ],
+    "limitations": [
+      "The retrieved MIPLIB page identifies the board game and reports its dimensions. The exact a3 endpoint coordinates and generating procedure are unconfirmed.",
+      "The default has 37 holes, 92 directed jumps and 4–8 turns, giving 553–1,069 binary variables and 594–1,114 rows. The short horizon is chosen for incumbent discovery. SCIP runtime under the configured limit has not been measured."
+    ],
+    "amendments": [
+      {
+        "attempt": 1,
+        "reason": "trivial",
+        "data_recipe": [
+          "1. Read arm_length as r and jump_budget as B. Use the supplied seed for all random choices. [parameter: arm_length, jump_budget; user requirement: reproducible generation]",
+          "2. At r=2 use the 37-hole French board with centered row widths 3,5,7,7,7,5,3. [source: French board geometry attributed in the supplied specification to https://www.csplib.org/Problems/prob037/]",
+          "3. For every r, enumerate integer coordinates within |column|,|row| <= 1+r. Retain those with |column| <= 1 or |row| <= 1, plus those with |column|=|row|=2. Order the holes by increasing row, then column. [assumed: the supplied arm-extension rule reproduces the default board and retains the central 3-by-3 square at every size]",
+          "4. Visit each departure in board order and test east, south, west, then north, with south increasing row. Append the departure, midpoint and landing indices when all three consecutive holes exist. Include both directions independently of occupancy. [source: directed geometric jump definition in the supplied problem, https://www.kurims.kyoto-u.ac.jp/~kyodo/kokyuroku/contents/pdf/1185-11.pdf]",
+          "5. Simulate six games. For each game choose its sole initial vacancy uniformly from the distinct landing holes in increasing index order. Fill every other hole. This guarantees a legal opening even at r=0. [fitted: the supplied reference statistics motivated a one-vacancy game opening; assumed: the published puzzle endpoints may be sampled later in that game, and six games provide a bounded selection pool]",
+          "6. Play until there is no legal jump. At each turn list the legal jumps in geometric enumeration order. If any share a hole with the preceding jump, use that subset with probability 3/4 and the full legal list otherwise. Choose uniformly from the selected list. Save the occupancies and played jump. Every turn removes one peg and leaves at least one, so a game has at most n-2 turns. [source: supplied legal jump and peg-update rules; assumed: a synthetic player tends to continue play around recently changed holes]",
+          "7. In each game consider every consecutive passage of length min(B, game length). Compare passages first by length, then by the smaller of the number of legal openings at the passage start and legal undos at its finish. Break remaining ties by the sum of per-turn conflict counts. For each turn, count other legal jumps sharing a hole with the played jump before play and other legal undos sharing a hole with its undo after play, and take the smaller count. A legal undo restores two empty holes from their occupied landing. Keep the first passage in game and turn order on an exact tie. [assumed: puzzle selection favors alternatives at both endpoints and turns where choosing a peg or vacancy disables another available action]",
+          "8. Return the selected passage's first and last occupancies as the prescribed endpoints. Replay its jumps to assign every p and x witness value. Each recorded move changes (1,1,0) to (0,0,1), so the endpoint peg-count difference equals the witness length. [user requirement: exact endpoints and a complete discrete feasibility witness; source: supplied move semantics, https://hugues-talbot.github.io/files/Peg_Solitaire_1.pdf]"
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "arm_length",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of grid spacings each of the four arms extends beyond the central 3-by-3 square. Zero gives nine holes, two gives the 37-hole French board, and sixteen gives 205 holes.",
+      "default": 2,
+      "minimum": 0,
+      "maximum": 16,
+      "adjustable": true
+    },
+    {
+      "name": "jump_budget",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Maximum number of legal jumps used to construct the finish. Increasing it permits endpoints farther apart in peg count. The MILP horizon always comes from the actual endpoints.",
+      "default": 8,
+      "minimum": 1,
+      "maximum": 35,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "ca0e0593fb0313abd43a35d4a0da2456f13aaed19b3c7608ce709aedce9584b7",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/peg-solitaire-a3/ca0e0593fb03/config.json --generator library/milp/peg-solitaire-a3/ca0e0593fb03/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

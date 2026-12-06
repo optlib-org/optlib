@@ -1,0 +1,69 @@
+{
+  "ready": true,
+  "family": "Single-load minimum-volume truss topology optimization by linear SDP",
+  "title": "Minimum-volume cantilever truss under a compliance bound",
+  "formulation_summary": "Choose the material volume of every candidate bar in a planar, pin-jointed cantilever. One positive semidefinite block enforces equilibrium and the compliance limit for the prescribed tip load. At the trto4 setting, the model has 343 joints, 1,200 bar volumes, 672 free displacement coordinates and a compliance block of order 673.",
+  "variables": {
+    "bar_volumes": "The physical solution field bar_volumes[i] is the continuous scalar t_i in volume units, in bar_endpoints order. Its lower bound is zero and its upper bound is unbounded. A zero volume omits the bar.",
+    "S": "Auxiliary symmetric positive semidefinite matrix of order d+1, where d is the number of free coordinates. Index 0 is the compliance coordinate. Indices 1 through d follow load_vector order."
+  },
+  "objective": {
+    "sense": "minimize",
+    "expression": "Σ_i t_i",
+    "meaning": "Total material volume. Each variable already measures volume, so its objective coefficient is 1."
+  },
+  "constraints": [
+    "For bar i with endpoints p and q, compute Δ_i = x_q − x_p, ℓ_i = ‖Δ_i‖₂ and e_i = Δ_i/ℓ_i. Place −e_i at p and +e_i at q, then delete fixed coordinates to obtain g_i. Assemble K(t) = Σ_i t_i (E/ℓ_i²) g_i g_iᵀ.",
+    "Require S = [[γ, fᵀ], [f, K(t)]] and S ⪰ 0. This is equivalent to the existence of u satisfying K(t)u = f and fᵀu ≤ γ, including designs with singular K(t).",
+    "Emit one equality for every upper-triangular entry of S. Set S[0,0] = γ and S[0,1+j] = f[j]. For 0 ≤ j ≤ k < d, set S[1+j,1+k] − Σ_i (E/ℓ_i²)g_i[j]g_i[k]t_i = 0. Use each entry coefficient once. Structurally zero entries also require equalities fixing them to zero. Accumulate bar contributions from the sparse endpoint directions.",
+    "Use the scalar lower bounds t_i ≥ 0 for the benchmark's diagonal nonnegativity block."
+  ],
+  "data_schema": {
+    "node_coordinates": "node_coordinates[p][s] is joint p's position in length units, with axis 0 for x and 1 for y. Number nodes by increasing column, then increasing row from bottom to top, starting at zero.",
+    "bar_endpoints": "bar_endpoints[i] is the pair of zero-based joint indices joined by bar i, smaller index first. Sort pairs lexicographically to define volume order.",
+    "fixed_dofs": "fixed_dofs[k] is a [node, axis] pair with prescribed zero displacement, ordered by node and then axis.",
+    "load_vector": "load_vector[j] is the applied force in force units on free coordinate j. Enumerate all [node, axis] pairs in node order, x before y, skipping fixed pairs.",
+    "young_modulus": "Common Young's modulus E of the bars, in force per area.",
+    "compliance_bound": "Maximum permitted load times displacement γ, in force times length."
+  },
+  "parameter_schema": [
+    {
+      "name": "free_joint_budget",
+      "type": "integer",
+      "default": 128,
+      "minimum": 48,
+      "maximum": 1024,
+      "role": "size",
+      "description": "Target number of joints outside the clamped column. Complete columns and an odd row count preserve the rectangular mesh and the mid-height load joint. Values 336 and 880 recover the specified trto4 and trto5 grid sizes."
+    }
+  ],
+  "data_recipe": [
+    "1. Read N = free_joint_budget. Choose the odd integer b ≥ 3 closest to (1 + √(1 + N/2))/2, breaking ties upward. Set h = floor(N/b) and a = h+1. There are b rows and h longitudinal bays. The sizing equation N = 8b(b−1) corresponds to square cells on the prescribed rectangle. [parameter: free_joint_budget]",
+    "2. Place joint cb+r at (8c/h, r/(b−1)) for columns c = 0,…,h and rows r = 0,…,b−1. Round each coordinate to the nearest six decimal places. Derive all lengths and directions from these stored coordinates. [assumed: the task specifies an 8 by 1 regular grid with rounded coordinates and leaves decimal precision unspecified]",
+    "3. Join horizontal neighbors in every row, vertical neighbors in columns 1 through h, and both opposite-corner pairs of every cell. Each diagonal spans the whole cell. This gives hb horizontal, h(b−1) vertical and 2h(b−1) diagonal bars, totaling h(4b−3). [fitted: the task's cell connectivity and count formula give exactly 1,200 and 3,280 bars on its two named grids when vertical bars wholly inside the clamp are omitted]",
+    "4. Fix both coordinates of every joint in column zero. Enumerate the remaining d = 2hb coordinates in the declared order. [source: \"We omit these ﬁxed components from the problem formulation\" https://arxiv.org/pdf/1311.5240]",
+    "5. Set the vertical load at joint hb+(b−1)/2 to −1 and every other free component to zero. Use young_modulus = 1 and compliance_bound = 0.5 throughout. [assumed: the task prescribes the unit vertical tip load, E and γ, and downward is the chosen vertical sign convention]",
+    "6. Return these six primitive fields deterministically for each mesh size. Feasibility follows from the braced cells: once a column is fixed, horizontal and diagonal bars restrain each joint in the next column in two independent directions. Thus equal positive volumes give positive definite reduced stiffness. Scaling all volumes by a common factor divides compliance by that factor, so a sufficiently large factor satisfies γ. [source: \"The design variables in the system are the bar volumes\" https://arxiv.org/pdf/1311.5240]"
+  ],
+  "boundary_conditions": {
+    "supports": "Both translations vanish along the entire left edge. All other joint coordinates are free, including the loaded coordinate.",
+    "conservation": "At every free coordinate the assembled internal elastic force equals the external force. The clamp supplies the support reactions. Each bar transmits equal and opposite axial forces at its endpoints.",
+    "initial_and_final_state": "The problem is static and has no time index, initial state or terminal state.",
+    "indicators": "There are no discrete indicators. Bar presence is represented by positive volume."
+  },
+  "assumptions": {
+    "source_supported": "PENLAB §7.2, equations (17)–(19), gives reduced equilibrium, stiffness per unit volume and the single-load compliance SDP. The benchmark catalogue identifies trto as single-load topology design and lists trto4 as 1200 variables with block sizes 673+1200. The paper's later buckling example concerns a separate model.",
+    "user_specified": "The two reference grid sizes, rectangle, local bars, clamped edge, load location and magnitude, E = 1, γ = 0.5 and deterministic generation come from the task.",
+    "synthetic_data": "Coordinates and endpoint lists are reconstructed deterministically. Other mesh sizes use the same domain, supports, material and loading.",
+    "inferred_model": "Omitting vertical bars between clamped joints reconciles the stated connectivity with the stated bar counts. Such bars have zero reduced direction. The mesh-budget rule, coordinate precision, indexing and downward load convention are reconstruction choices."
+  },
+  "evidence_links": [
+    "https://web.mat.bham.ac.uk/kocvara/pennon/problems.html",
+    "https://arxiv.org/pdf/1311.5240"
+  ],
+  "limitations": [
+    "The archive was not retrieved. The reference dimensions can be reproduced, but original coordinate precision, bar ordering and coefficient normalization remain unverified.",
+    "The catalogue reports a trto4 objective of 1.276582. The prescribed physical data imply a different scale. Taking the virtual displacement v(x,y) = (0,x) gives |fᵀv| = 8 and vᵀK(t)v ≤ E Σ_i t_i/4, since |e_x e_y| ≤ 1/2 for each bar. The compliance LMI requires (fᵀv)² ≤ γ vᵀK(t)v, hence Σ_i t_i ≥ 512. The specification preserves the task's physical inputs.",
+    "The minimum profile gives 144 bars and block order 97. The default gives 425 bars, block order 251 and 31,626 upper-triangular equalities. Solver time at the default has not been measured."
+  ]
+}

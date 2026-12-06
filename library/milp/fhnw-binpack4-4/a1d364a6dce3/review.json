@@ -1,0 +1,91 @@
+{
+  "semantic_checks": [
+    "Every box has one binary orientation and one three-dimensional continuous position. All boxes must fit simultaneously in the single container.",
+    "The model builds all four specified row families. Each horizontal separation row contains two coordinates and two binaries. Each vertical separation row contains two coordinates and one binary. The disjunction, precedence and horizontal containment rows have six, two and two entries respectively.",
+    "The objective is constant zero and has minimization sense. Every feasible packing therefore attains the specified objective.",
+    "The packing is static. The specification has no initial state, terminal state or flow balance. Spatial bounds apply to every box, including the last indexed box."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Enforce all six container faces and allow the two specified horizontal orientations.",
+      "executable_code": "L0082–L0092 use `items = range(n)`, `axes = range(3)`, `vtype='B', lb=0, ub=1` for each rotation, and `minimum_extent = [short, short, height]` with `vtype='C', lb=0` and `ub=dims[a] - minimum_extent[a]` for each coordinate. L0096–L0099 use `delta = [long - short, short - long]` and `model.addCons(p[i][a] + delta[a]*r[i] <= dims[a] - boxes[i][a],` for `a in range(2)`.",
+      "reason": "The three zero lower bounds enforce the near faces. The two containment rows enforce the far horizontal faces with extents (short, long) at rotation zero and (long, short) at rotation one. The vertical upper bound directly enforces p[i,2] + height <= H. All coordinates have finite bounds."
+    },
+    {
+      "requirement": "Link each directional separation certificate to the oriented upper face of its source box.",
+      "executable_code": "L0094–L0109 visit every `i`, every `j` except `i == j`, and every axis. L0104 declares `release` binary. L0106–L0109 use `lhs = p[j][a] - p[i][a] + dims[a]*release`, `lhs = lhs - delta[a]*r[i]` when `a < 2`, and `model.addCons(lhs >= boxes[i][a], name=f'separation_{i}_{j}_{a}')`.",
+      "reason": "A zero bit requires the upper face of i to lie at or before the lower face of j. Equality permits contact. A one bit releases this ordering even at the extreme placement where the upper face of i equals the container dimension and the lower face of j is zero. Containment makes that dimension a sufficient big-M on every axis."
+    },
+    {
+      "requirement": "Every unordered pair must separate in at least one of six directions.",
+      "executable_code": "L0110–L0113 use `for j in range(i + 1, n):` and `model.addCons(quicksum(b[i, j, a] + b[j, i, a] for a in axes) <= 5,`.",
+      "reason": "The six binary terms cover both orders on all three axes. Interior overlap would require all six bits to equal one, violating the row. Any pair with disjoint interiors has at least one valid zero certificate."
+    },
+    {
+      "requirement": "Order orientations within every identical-triple class while preserving its physical packings.",
+      "executable_code": "L0111 and L0114–L0115 use `for j in range(i + 1, n):`, `if boxes[i] == boxes[j]:` and `model.addCons(r[i] - r[j] <= 0, name=f'precedence_{i}_{j}')`. L0132–L0136 group by the full triple and assign `source[i] = original` in nondecreasing orientation order.",
+      "reason": "Every equal-shape pair receives the required precedence row. Stable sorting keeps the destination indices increasing within each class. L0139–L0147 take the orientation and coordinates from the same original placement, preserving the occupied volume when labels change."
+    },
+    {
+      "requirement": "Represent a packing by positions and rotations and give it the feasibility objective.",
+      "executable_code": "L0122–L0123 return `positions` from p and `rotated` from r. L0143–L0150 compute the oriented extent and set `values[f'b_{i}_{j}_{a}'] = int(upper > positions[source[j]][a])`. L0116 uses `model.setObjective(0, 'minimize')`.",
+      "reason": "Encoding uses the relabeled position of both boxes and assigns zero on a shared face. Decoding yields the required physical decisions. Auxiliary certificate choices cannot change their objective."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The supplied structural problem definition governs the reconstruction. The specification interprets the binaries as horizontal rotations and directional separation indicators and interprets precedence as ordering interchangeable boxes.",
+    "The stock dimensions, container dimensions, heights and planted layouts are synthetic. The specification permits generated loads to be feasible."
+  ],
+  "notes": "A separated pair can admit several assignments of its six certificate bits. Each feasible assignment certifies at least one actual separation and decodes to the same packing when positions and rotations are fixed.",
+  "source_alignment": "The retrieved MIPLIB entry identifies fhnw-binpack4-4 as an infeasible, feasibility-only 3D packing instance and reports the four row classes. It lists no bibliographic reference. Allen, Burke and Mareček describe axis-relative placement indicators. The air-cargo paper studies a distinct multiple-container problem with a used-volume objective. The specific rotation and precedence meanings come from the documented reconstruction.",
+  "harness_checked_notes": [
+    "This was a static semantic review. No solver run, witness validation, MPS roundtrip, instance-size measurement or incumbent timing was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The fhnw-binpack4-4 task is a feasibility-only three-dimensional packing problem that places every box inside one container, separates every pair along at least one axis, and includes binary precedence constraints.",
+    "checks": [
+      {
+        "requirement": "Build the model over packing entities using synthetic data within the specified numerical ranges.",
+        "executable_code": "L0024–L0057 and L0062–L0080 generate box dimensions and a container. L0086–L0095 shuffle the boxes and store a witness separately. L0100–L0105 read the box count, dimensions and container into the model. The generated horizontal side pairs are (110,400), (144,250) and (110,250). Their differences give rotation coefficients of magnitude 290, 106 or 140. Generated box heights stay within 30–400, and every container dimension is at most 560. The two load layouts are synthetic. Upright boxes with two horizontal orientations are the generator's inferred interpretation of the structure.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Provide V1 binary decisions and V2 continuous coordinates with valid bounds.",
+        "executable_code": "L0105–L0111 create one binary rotation and three nonnegative continuous coordinates per box. L0119–L0124 create three binary release decisions per ordered pair of distinct boxes. The horizontal coordinate upper bound is the container dimension minus the shorter horizontal side, so it accommodates either orientation. The vertical upper bound is container height minus box height. L0044–L0051 preserve at least 67 units of vertical coordinate range in the pinwheel loads. In the stacked loads at least one stack has ten or more boxes, each box is 30 or 33 units high, and L0071–L0079 cap each stack at 480. Across both recipes the coordinate upper bounds stay within 67–450.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "R4 must link one binary and one coordinate in each horizontal containment row.",
+        "executable_code": "For both horizontal axes of every box, L0113–L0118 impose p[a] + delta[a]·r <= D[a] - box[a]. With r=0 the occupied extents are (short,long). With r=1 they are (long,short). In both cases the far face must lie inside the container. Substitution of the generated dimensions gives only the specified right-hand sides −40, 110, 416 and 450. L0109–L0111 enforce vertical containment through the coordinate bound.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "R1 must implement each directed separation with a valid release bound.",
+        "executable_code": "L0119–L0128 visit every ordered pair i != j and every axis. Writing e for box i's extent on that axis, each row is p[j] - p[i] + D·b >= e. For (r,b)=(0,0) it enforces separation by the unrotated extent. For (1,0) it enforces separation by the rotated extent. For (0,1) and (1,1), containment gives p[i]+e <= D and p[j] >= 0, so every contained placement satisfies the released row. Vertically, e is the fixed height in both rotation states. Each horizontal row has two coordinates and two binaries, and each vertical row has two coordinates and one binary.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "R2 must enforce non-overlap for every unordered pair.",
+        "executable_code": "L0129–L0132 sum all six directed release bits for each i < j and impose an upper bound of five. Six ones violate the row. Setting any one of the six bits to zero activates its corresponding R1 separation, including the case where the boxes touch face to face. Multiple zeros enforce all selected separations. Conversely, any non-overlapping pair has a separating direction whose bit can be zero with the other five set to one.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "R3 must provide binary precedence rows consistent with the packing decisions.",
+        "executable_code": "L0129–L0134 impose r[i] - r[j] <= 0 for every i < j with equal dimension triples. The row accepts (0,0), (0,1) and (1,1), and excludes (1,0). Equal triples have identical containment and separation geometry, so exchanging their complete placements preserves the packing. L0150–L0169 perform that exchange when encoding a solution.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize with zero objective coefficients for both variable groups.",
+        "executable_code": "L0135 sets the minimization objective to zero. Every feasible packing therefore has the specified objective value. Finding one still requires satisfying the pairwise separations: with all coordinates and binaries zero, L0128 fails because every box extent is positive.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 1
+}

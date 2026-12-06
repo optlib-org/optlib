@@ -1,0 +1,225 @@
+{
+  "problem": {
+    "title": "State-task network scheduling of a multipurpose batch plant (Kondili network)",
+    "description": "A multipurpose batch plant runs tasks i (mixing, reaction, separation) in the units j able to perform them ((i, j) in IJ); an execution of task i in unit j takes tau_ij time points and processes a batch between beta^min_ij and beta^max_ij, consuming fractions rho^-_ik of its input states and producing fractions rho^+_ik of its output states; the states k (raw materials, intermediates, products) have initial stocks and storage bounds. Liñán, Stinchfield, Laird and Kronqvist (Set-based formulations for the state task network scheduling problem, ESCAPE 36, Systems & Control Transactions 5, 2026) state the discrete-time MIP over time points t = 0, ..., n_t with binary x_ijt (task i starts in unit j at time t), batch sizes b_ijt and stocks s_kt: at most one task running in each unit at each time (4), beta^min_ij x_ijt <= b_ijt <= beta^max_ij x_ijt (5), material balances of every state (6)-(7) within its storage bounds (8), and every task finished by the end of the horizon (9); their second case study fixes the number of executions of each task in each unit (11) and maximizes sum_k omega_k s_k,n_t - sum alpha_ij psi_ij (26), the value of the final stocks minus the task costs. This task keeps (4)-(9) and maximizes the value of the final product stocks minus the cost alpha_ij of every task execution, with the execution counts free. Data: Their case study 2 is the Kondili et al. STN as adapted by Velez and Maravelias for long-term scheduling: one mixing task, three reaction tasks scheduled in two reactors and one separation task with its separation unit, three inputs with purchase costs and two products with revenues, a physical horizon of 120 hours discretized into 2 to 121 time points (parameters in the paper's supplementary material); case study 1 (Hirn and Grapendal) schedules 15 devices of different sizes for electromagnetic compatibility tests in 3 test chambers. Synthetic: STNs in the style of Kondili's, with a few raw materials, intermediates and products, tasks of 1 to 3 time points, two or three units per task family with capacities of tens to hundreds of units, finite intermediate storage, product values and task costs; horizons of 24 to 120 time points.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://psecommunity.org/wp-content/plugins/wpor/includes/file/2606/LAPSE-2026.0479-1v1.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Discrete-time state-task network batch scheduling MILP",
+    "title": "Profit-maximizing scheduling of the Kondili multipurpose batch plant with free execution counts",
+    "formulation_summary": "Use the modified Case Study 2 on page 8. Let E be the eligible task-unit pairs, N the number of grid points, H=N−1, and T={0,…,H}. A start reserves a unit for p[i,j] intervals, consumes inputs immediately, and releases all outputs at completion. Shared reactors, intermediate tanks, and the separation recycle couple the scheduling decisions. The execution count for a pair is the sum of its starts. Equations (4)–(9) and the requested per-start form of objective (26) give a bounded linear MILP.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i",
+          "j",
+          "t"
+        ],
+        "type": "binary",
+        "description": "For (i,j) in E and t in T, 1 means a batch starts in unit j at t. Set the upper bound to zero whenever t+p[i,j]>H, implementing (9)."
+      },
+      {
+        "name": "b",
+        "indices": [
+          "i",
+          "j",
+          "t"
+        ],
+        "type": "continuous",
+        "description": "Material quantity charged to that start, bounded between zero and max_batch_sizes[i,j]. Defined on E × T."
+      },
+      {
+        "name": "s",
+        "indices": [
+          "k",
+          "t"
+        ],
+        "type": "continuous",
+        "description": "Stock of state k after all events at t, with lower bound min_stocks[k] and upper bound max_stocks[k] at every point, implementing (8)."
+      }
+    ],
+    "objective": {
+      "sense": "maximize",
+      "expression": "sum_k product_values[k]*s[k,H] − sum_{(i,j) in E,t in T} execution_costs[i,j]*x[i,j,t]"
+    },
+    "constraints": [
+      {
+        "name": "occupancy",
+        "indices": [
+          "j",
+          "t"
+        ],
+        "expression": "sum_{i:(i,j) in E} sum_{u in T:u<=t<u+p[i,j]} x[i,j,u] <= 1 for each unit and grid point.",
+        "optional": false
+      },
+      {
+        "name": "minload",
+        "indices": [
+          "i",
+          "j",
+          "t"
+        ],
+        "expression": "b[i,j,t] >= min_batch_sizes[i,j]*x[i,j,t] on E × T.",
+        "optional": false
+      },
+      {
+        "name": "maxload",
+        "indices": [
+          "i",
+          "j",
+          "t"
+        ],
+        "expression": "b[i,j,t] <= max_batch_sizes[i,j]*x[i,j,t] on E × T.",
+        "optional": false
+      },
+      {
+        "name": "initial",
+        "indices": [
+          "k"
+        ],
+        "expression": "s[k,0] = initial_stocks[k] − sum_{(i,j) in E} input_fractions[i,k]*b[i,j,0].",
+        "optional": false
+      },
+      {
+        "name": "balance",
+        "indices": [
+          "k",
+          "t"
+        ],
+        "expression": "For 1<=t<=H, s[k,t] = s[k,t−1] + sum_{(i,j) in E:p[i,j]<=t} output_fractions[i,k]*b[i,j,t−p[i,j]] − sum_{(i,j) in E} input_fractions[i,k]*b[i,j,t].",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "indexing": "Use zero-based positions in the identifier lists. Pair-indexed vectors use the order of eligible_task_units. All quantities use a common material unit.",
+      "tasks": "Task identifiers in process order, T1 through T5.",
+      "units": "Equipment identifiers indexed by j, including the mixer, available reactors, and separator.",
+      "states": "Material identifiers S1 through S9 indexed by k, in numerical order.",
+      "num_time_points": "N, the integer number of grid points including both endpoints.",
+      "eligible_task_units": "List of distinct [i,j] pairs, ordered by task position then unit position.",
+      "input_fractions": "Sparse [i,k,fraction] records giving material withdrawn per unit of batch started. Omitted entries are zero.",
+      "output_fractions": "Sparse [i,k,fraction] records giving material released per unit of batch completed. Omitted entries are zero.",
+      "physical_processing_times": "Hours per execution, indexed by eligible pair.",
+      "time_step_hours": "Hours per grid interval.",
+      "processing_times": "p[i,j], positive integer grid intervals per execution, indexed by eligible pair.",
+      "min_batch_sizes": "Minimum material quantity per execution, indexed by eligible pair.",
+      "max_batch_sizes": "Maximum material quantity per execution, indexed by eligible pair.",
+      "initial_stocks": "Material available before time-zero events, indexed by state.",
+      "min_stocks": "Minimum post-event material in storage, indexed by state.",
+      "max_stocks": "Maximum post-event material in storage, indexed by state.",
+      "product_values": "Terminal currency value per material unit, indexed by state.",
+      "execution_costs": "Fixed currency charge per actual start, indexed by eligible pair.",
+      "feasibility_witness": "Flat mapping from every x_i_j_t name to zero. The continuous completion has zero batch sizes and stocks equal to their initial levels.",
+      "solution_fields": {
+        "task_starts": "Binary array [eligible pair position][t] giving every start indicator.",
+        "batch_sizes": "Continuous array [eligible pair position][t] giving material charged at each point.",
+        "stocks": "Continuous array [k][t] giving post-event material in each state."
+      },
+      "solution_mapping": "Read and write x, b, and s directly using the index correspondence above. Round binary solver values to the nearest integer on extraction. Preserve continuous quantities, including terminal stocks."
+    },
+    "parameter_schema": [
+      {
+        "name": "reactor_count",
+        "type": "integer",
+        "default": 2,
+        "minimum": 1,
+        "maximum": 16,
+        "role": "size",
+        "description": "Number of physical reactors competing for the same feeds and intermediate tanks. Two reproduces Appendix B equipment."
+      },
+      {
+        "name": "grid_id",
+        "type": "integer",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 20,
+        "role": "data",
+        "description": "IDs 1–20 select the corresponding Table B6 discretization. Zero selects a seeded draw from IDs 16–19, giving 25, 31, 41, or 61 grid points."
+      }
+    ],
+    "data_recipe": [
+      "1. Read reactor_count and grid_id. For grid_id zero draw one ID uniformly from 16 through 19 using the supplied seed. These grids allow repeated production cycles at the default plant size. [assumed: default selection among published grids]",
+      "2. In ascending ID order, use the Table B6 (H, time_step_hours) pairs (1,120), (2,60), (3,40), (4,30), (5,24), (6,20), (7,17), (8,15), (9,13), (10,12), (12,10), (13,9), (15,8), (17,7), (20,6), (24,5), (30,4), (40,3), (60,2), (120,1). Set num_time_points=H+1. Preserve the reported rounded steps. [source: \"Table B6. Sensitivity analysis parameters varying discretization quality.\" https://psecommunity.org/wp-content/plugins/wpor/includes/file/2601/LAPSE-2026.0003-1v1.pdf]",
+      "3. Build the reference plant with T1 on U1, T2–T4 each on U2 and U3, and T5 on U4. Form every eligible pair from those equipment capabilities. [source: \"Eqs. (B.1)-(B.3) show the sets that define the connectivity of the STN shown in figure B1.\" https://psecommunity.org/wp-content/plugins/wpor/includes/file/2601/LAPSE-2026.0003-1v1.pdf]",
+      "4. Construct the material arcs from these recipes. T1 converts S1 to S4. T2 combines equal parts S2 and S3 into S5. T3 combines 0.4 S4 and 0.6 S5 and yields 0.6 S6 and 0.4 S8. T4 combines 0.8 S6 and 0.2 S3 into S7. T5 separates S7 into 0.1 S6 and 0.9 S9. Each single input or output has fraction one. [source: \"Table B1. Fraction of materials consumed and produced by different tasks.\" https://psecommunity.org/wp-content/plugins/wpor/includes/file/2601/LAPSE-2026.0003-1v1.pdf]",
+      "5. In B.1 pair order, assign physical hours 0.5, 0.5, 1.5, 1, 2.5, 1, 5, 1.5. Every minimum batch is 10. Maximum loads by unit U1 through U4 are 100, 50, 80, 200. [source: \"Table B2. Tasks-unit pairs and their corresponding processing times and capacities.\" https://psecommunity.org/wp-content/plugins/wpor/includes/file/2601/LAPSE-2026.0003-1v1.pdf]",
+      "6. Assign fixed start costs in the same B.1 order: 10, 15, 30, 5, 25, 5, 20, 20. [source: \"Table B4. Objective function cost coefficients.\" https://psecommunity.org/wp-content/plugins/wpor/includes/file/2601/LAPSE-2026.0003-1v1.pdf]",
+      "7. For one reactor retain U2 and remove U3. Above two reactors append U5 onward in numerical order, each capable of T2–T4. Draw each new reactor's maximum load C uniformly from integers 50–80 and retain its minimum of 10. For each reaction interpolate its physical hours and start cost between the corresponding U2 and U3 values with weight (C−50)/30 on U3. Keep the reference tanks and material network shared. [assumed: additional reactor designs follow the documented capacity, speed, and cost tradeoffs between the two reference reactors]",
+      "8. For every eligible pair set processing_times to the ceiling of physical_processing_times divided by time_step_hours. Evaluate exact rational quotients before taking ceilings so integral durations stay integral. [source: \"Based on table B6, the processing time used for each instance can be calculated as shown in Eq. (B.4).\" https://psecommunity.org/wp-content/plugins/wpor/includes/file/2601/LAPSE-2026.0003-1v1.pdf]",
+      "9. Set all stock minima to zero. S1–S3 each start at 4000, and all other states start empty. Maximum stocks are 4000 except S5 at 150, S6 at 500, and S7 at 1000. [source: \"Table B3. State storage capacities and initial levels.\" https://psecommunity.org/wp-content/plugins/wpor/includes/file/2601/LAPSE-2026.0003-1v1.pdf]",
+      "10. Assign terminal values 3 to S8, 4 to S9, and zero to S1–S7. [source: \"Table B5. Objective function revenue coefficients.\" https://psecommunity.org/wp-content/plugins/wpor/includes/file/2601/LAPSE-2026.0003-1v1.pdf]",
+      "11. Emit the idle schedule as the feasibility witness. All starts and loads are zero, so each balance preserves its initial stock within the tabulated bounds. [assumed: use the feasible idle schedule to certify every generated profile]"
+    ],
+    "boundary_conditions": [
+      "All units are idle before point zero. There is no opening work in process. A completion at t releases its unit and supplies material to starts at that same t. Storage bounds apply after the net events.",
+      "Each recipe conserves mass. Stored material plus the loads of running batches equals total initial material after each grid point. The S6 output from separation is available for a later T4 batch, including one starting at the separation completion point.",
+      "A batch may finish exactly at H. Every start must finish by H, so terminal work in process is zero. Terminal stocks remain within their state-specific bounds and enter the objective at their stated values."
+    ],
+    "assumptions": {
+      "source_supported": "Appendix B supplies the reference network, numerical data, and all 20 grids. The modified experiment removes equation (11), which fixed counts in the original Case Study 2.",
+      "user_specified": "Charge each actual start once and allow the optimizer to choose execution counts. The objective contains terminal material value and fixed execution costs.",
+      "synthetic_data": "Changing reactor_count from two changes the equipment fleet. Only added reactors use synthetic nameplate capacities and interpolated operating data.",
+      "inferred_model": "Storage limits and late-start exclusions are implemented as variable bounds. The grid selector and shared-tank reactor scaling are generator choices."
+    },
+    "evidence_links": [
+      "https://psecommunity.org/wp-content/plugins/wpor/includes/file/2606/LAPSE-2026.0479-1v1.pdf",
+      "https://psecommunity.org/wp-content/plugins/wpor/includes/file/2601/LAPSE-2026.0003-1v1.pdf"
+    ],
+    "limitations": [
+      "The target physical horizon is 120 hours. The reported rounded B6 steps give 119, 117, 117, and 119 hours for IDs 7, 9, 12, and 14 respectively.",
+      "The idle witness establishes feasibility. SCIP incumbent timing at the proposed defaults has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "grid_id",
+      "type": "integer",
+      "role": "data",
+      "description": "IDs 1–20 select the corresponding Table B6 discretization. Zero selects a seeded draw from IDs 16–19, giving 25, 31, 41, or 61 grid points.",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 20,
+      "adjustable": true
+    },
+    {
+      "name": "reactor_count",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of physical reactors competing for the same feeds and intermediate tanks. Two reproduces Appendix B equipment.",
+      "default": 2,
+      "minimum": 1,
+      "maximum": 16,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "dec0ccb3d6b327b384b030b86570c7547c22d1facfebcd0243dcb242186f0a93",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "inconclusive",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/state-task-network-batch-scheduling/dec0ccb3d6b3/config.json --generator library/milp/state-task-network-batch-scheduling/dec0ccb3d6b3/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

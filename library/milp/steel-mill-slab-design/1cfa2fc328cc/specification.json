@@ -1,0 +1,161 @@
+{
+  "ready": true,
+  "family": "Variable-sized bin packing with a limit on distinct colours per bin",
+  "title": "Steel mill slab design (CSPLib 038, Type 1)",
+  "formulation_summary": "Minimize the total weight of steel cast while assigning every order intact to one slab. Let i index d orders, s index d interchangeable slab slots, and j index the allowed sizes, all starting at 0. Order i has weight w[i] and route colour c[i]. Size j has capacity a[j]. Let C be the set of colours occurring in the order book and I[c] the orders of colour c. Write L[s] = sum_i w[i] x[i,s] for the assigned load. L is an expression. Slab slots are ordered by nonincreasing load.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "type": "binary",
+      "description": "1 exactly when order i is assigned to slab slot s."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "s",
+        "j"
+      ],
+      "type": "binary",
+      "description": "1 exactly when slot s casts a slab of size j."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "s",
+        "c"
+      ],
+      "type": "binary",
+      "description": "For c in C, 1 exactly when at least one order of route colour c is assigned to slot s. The index c is the original one-based route identifier."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_s sum_j a[j] y[s,j]"
+  },
+  "constraints": [
+    {
+      "name": "assign",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_s x[i,s] = 1",
+      "optional": false
+    },
+    {
+      "name": "choice",
+      "indices": [
+        "s"
+      ],
+      "expression": "sum_j y[s,j] <= 1",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "s"
+      ],
+      "expression": "L[s] <= sum_j a[j] y[s,j]",
+      "optional": false
+    },
+    {
+      "name": "nonempty",
+      "indices": [
+        "s"
+      ],
+      "expression": "sum_j y[s,j] <= sum_i x[i,s]",
+      "optional": false
+    },
+    {
+      "name": "presence",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "expression": "x[i,s] <= z[s,c[i]]",
+      "optional": false
+    },
+    {
+      "name": "support",
+      "indices": [
+        "s",
+        "c"
+      ],
+      "expression": "z[s,c] <= sum_{i in I[c]} x[i,s] for c in C",
+      "optional": false
+    },
+    {
+      "name": "colourlimit",
+      "indices": [
+        "s"
+      ],
+      "expression": "sum_{c in C} z[s,c] <= max_colours_per_slab",
+      "optional": false
+    },
+    {
+      "name": "loadorder",
+      "indices": [
+        "s"
+      ],
+      "expression": "L[s] >= L[s+1] for s = 0,...,d-2",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "DATA_FIELDS": {
+      "num_orders": "Number d of indivisible orders in the order book, measured in orders.",
+      "num_slab_sizes": "Number of distinct casting capacity options.",
+      "slab_sizes": "slab_sizes[j] is the capacity of option j in order-weight units, in increasing order.",
+      "num_colours": "Number of available mill route labels, including routes absent from this order book.",
+      "orders": "orders[i] is [weight, colour] for order i. Weight is a positive integer in slab-capacity units. Colour is a route identifier from 1 through num_colours.",
+      "max_colours_per_slab": "Maximum number of distinct order route colours allowed on one slab."
+    },
+    "feasibility_witness": "Flat dictionary giving every generated x_i_s, y_s_j and z_s_c variable a binary value, including zeros.",
+    "SOLUTION_FIELDS": {
+      "order_to_slab": "order_to_slab[i][s] is 1 if slab s receives the entire order i, and 0 otherwise.",
+      "slab_size_choice": "slab_size_choice[s][j] is 1 if slab s is cast at size option j, and 0 otherwise. The sum of all entries counts the slabs produced.",
+      "colour_used": "colour_used[s][c-1] is 1 if slab s contains an order of colour c, and 0 otherwise. Each row covers all num_colours route labels."
+    },
+    "solution_mapping": "Decode x and y directly and expand z to the full colour matrix with zeros for absent routes. To encode a feasible solution with arbitrary slab labels, sort slots by decreasing assigned weight, breaking ties by original slot index. Apply the same permutation to the assignment columns, size-choice rows and colour rows, then return all three binary families."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_orders",
+      "type": "integer",
+      "default": 20,
+      "minimum": 20,
+      "maximum": 120,
+      "role": "size",
+      "description": "Number of orders in the synthetic mill order book. Each order adds one candidate slab slot."
+    }
+  ],
+  "data_recipe": [
+    "1. Set d to num_orders and create d order positions. [parameter: num_orders]",
+    "2. Use the 20 capacities in the reference header, in file order. [source: \"20 12 14 17 18 19 20 23 24 25 26 27 28 29 30 32 35 39 42 43 44\" https://www.csplib.org/Problems/prob038/data/111Orders.txt]",
+    "3. Keep the reference mill's full route catalogue of 88 labels. [source: \"88\" https://www.csplib.org/Problems/prob038/data/111Orders.txt]",
+    "4. Set max_colours_per_slab to the requested value 2. [source: \"Each slab can contain at most p of k total colours (p is usually 2).\" https://www.csplib.org/Problems/prob038/]",
+    "5. Embed the 111 reference order records in file order, retaining duplicate records. Using the supplied seed, draw d rows independently and uniformly with replacement and copy each complete [weight, colour] pair into orders. [fitted: the exact empirical joint distribution of integer weights 2 through 30 and route labels 1 through 88, including repeated pairs, in 111Orders.txt]",
+    "6. Construct the feasibility witness by sorting orders by decreasing weight, breaking ties by order index. Assign the order of rank s to slot s, select capacity 44 there, and mark only that order's route present. Set every other binary entry to zero. Each load is at most 30 and each slab has one colour. [assumed: one full-capacity slab per order gives a feasible witness for every draw without optimizing the packing]"
+  ],
+  "boundary_conditions": [
+    "Every order is assigned once, so total assigned load equals total order weight. Total steel cast equals that weight plus the sum of unused capacity on cast slabs.",
+    "Positive order weights force each occupied slot to select a size. The nonempty row forces each empty slot to select none. At most d occupied slots are needed because each contains at least one order.",
+    "This is a single order book with no inventory state, initial stock or terminal target. The last slot may carry positive load."
+  ],
+  "assumptions": {
+    "source_supported": "CSPLib Type 1 minimizes total steel cast subject to order assignment, capacity and distinct-colour limits. The retrieved reference file supplies the size menu and paired order observations.",
+    "user_specified": "Use 20 to 120 synthetic orders, the reference size menu, a two-colour limit and load ordering to break slab-label symmetry. Total cast capacity is the sole objective.",
+    "synthetic_data": "Sampling reference rows with replacement treats historical orders as equally likely and preserves their observed weight–route association. Each sampled occurrence is a separate order.",
+    "inferred_model": "Slab slots are interchangeable and each size can be cast repeatedly. A route absent from the order book has a fixed solution indicator of zero on every slab, so it needs no model variable."
+  },
+  "evidence_links": [
+    "https://www.csplib.org/Problems/prob038/",
+    "https://www.csplib.org/Problems/prob038/data/111Orders.txt"
+  ],
+  "limitations": [
+    "The explicit 20–120 order range allows sixfold growth from the smallest permitted default. The default of 20 is a conservative choice for incumbent discovery. SCIP runtime under the harness limit has not been measured."
+  ]
+}

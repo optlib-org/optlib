@@ -1,0 +1,239 @@
+{
+  "id": "map10/884e3ea37418",
+  "family_id": "map10",
+  "version": "884e3ea37418",
+  "collection": "milp",
+  "title": "Land parcel selection for Red-Cockaded Woodpecker conservation",
+  "miplib_instance": "map10",
+  "description": "Generate new instances of the optimization problem behind MIPLIB instance map10 (Land parcel selection for Red-Cockaded Woodpecker conservation). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+  "formulation_summary": "Choose one upfront purchase plan. Evaluate it on S equally weighted, fixed cascades, each with H annual transitions. Let p(r) be the parcel containing territory r, a[p] equal 1 on already-owned land and y[p] elsewhere, and D[s,t,r] be the origins with a sampled edge into r from year t−1. The MILP enforces exact reachability at every census. With integral purchases, induction from the observed census makes every continuous occupancy variable either zero or one.",
+  "problem_class": "production",
+  "tags": [],
+  "created_utc": "2026-11-24T16:58:03.965631+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "884e3ea37418c284ef95efaa2e07f77522f33aa1625b3f12de7ac00978ffe317",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "budget_fraction",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Share of total acquisition cost available for purchases. Smaller shares tighten the budget.",
+      "default": 0.25,
+      "minimum": 0.0,
+      "maximum": 0.5,
+      "adjustable": true
+    },
+    {
+      "name": "num_parcels",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of landscape blocks. Territory count and geographic extent scale with the number of blocks.",
+      "default": 20,
+      "minimum": 6,
+      "maximum": 512,
+      "adjustable": true
+    },
+    {
+      "name": "survival_probability",
+      "type": "number",
+      "role": "data",
+      "description": "Annual probability of a survival edge, spanning the experimental rates.",
+      "default": 0.8,
+      "minimum": 0.65,
+      "maximum": 0.8,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "budget_fraction": 0.1,
+      "num_parcels": 64,
+      "survival_probability": 0.75
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "medium": 2
+    },
+    "diversity": "ok",
+    "fidelity": {
+      "structure_score": 0.7364,
+      "label": "similar"
+    },
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 37859,
+        "constraints": 131291,
+        "nonzeros": 338667,
+        "integer_variables": 59
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://www.cs.cornell.edu/~kiyan/papers/cp2010-diffusion-networks.pdf",
+    "relation": "cited",
+    "title": "An Empirical Study of Optimization for Maximizing Diffusion in Networks",
+    "authors": [
+      "Kiyan Ahmadizadeh",
+      "Bistra Dilkina",
+      "Carla P. Gomes",
+      "Ashish Sabharwal"
+    ],
+    "year": 2010
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "num_parcels, budget_fraction, survival_probability",
+      "rule": "Read num_parcels from the profile and convert it to an integer P. Read budget_fraction and survival_probability from the profile and convert each to a floating-point number. Return all three values without sampling or clipping.",
+      "basis": "parameter",
+      "evidence": "The inputs are the profile parameters num_parcels, budget_fraction and survival_probability, respectively."
+    },
+    {
+      "field": "num_territories",
+      "rule": "Set R = round(411 × num_parcels / 146). Rounding uses the nearest integer with ties to even.",
+      "basis": "parameter",
+      "evidence": "The only input is num_parcels. The generator fixes the territory-to-parcel scaling ratio at 411/146."
+    },
+    {
+      "field": "num_scenarios, planning_horizon",
+      "rule": "Set num_scenarios to 10 equally weighted training cascades and planning_horizon to 20 annual transitions. Each cascade starts from the same year-zero census.",
+      "basis": "assumed",
+      "evidence": "The publications describe sampling cascades and evaluating occupancy at a horizon. The generator fixes these two counts independently of the profile."
+    },
+    {
+      "field": "block_bounds",
+      "rule": "Set the number of columns C = ceil(√P) and rows M = ceil(P/C). Start the east boundary list at 0 km and successively add C independent Uniform(0.8, 2.0) km widths. Then start the north boundary list at 0 km and successively add M independent Uniform(0.8, 2.0) km heights. For parcel p from 0 through P−1, take row i = floor(p/C) and column j = p mod C. Return [east[j], north[i], east[j+1], north[i+1]] in west, south, east, north order. Stop after parcel P−1 even if the last row is incomplete.",
+      "basis": "assumed",
+      "evidence": "The rectangular grid, shared row and column boundaries, and uniform increments construct a synthetic substitute for census-block geometry."
+    },
+    {
+      "field": "pine_stands",
+      "rule": "Sample ceil(P/5) distinct parcel identifiers uniformly without replacement from 0 through P−1. Return them in sample order. Use the midpoint of each selected parcel's block_bounds as a pine-stand center.",
+      "basis": "assumed",
+      "evidence": "The stand count, uniform parcel sampling and midpoint placement are synthetic landscape choices."
+    },
+    {
+      "field": "land_cover",
+      "rule": "Divide each block into 4 rows and 4 columns of equal-sized cells. For zero-based row i from south to north and column j from west to east, evaluate the cell center at x = west + (east−west)(j+0.5)/4 and y = south + (north−south)(i+0.5)/4. Find its minimum Euclidean distance d in km to the pine-stand centers. Assign pine for d ≤ 1, mixed forest for 1 < d ≤ 2, and other for d > 2. Return the classes by parcel, row and column.",
+      "basis": "parameter",
+      "evidence": "Computed from block_bounds and pine_stands without another draw. The grid resolution, distance thresholds and cover classes are assumed features of the synthetic map."
+    },
+    {
+      "field": "territory_locations",
+      "rule": "Give pine, mixed forest and other cells placement weights 4, 2 and 1, respectively. Set each block's weight to its area times the sum of its 16 cell weights divided by 16. First assign territory r to parcel r for r = 0 through P−1, guaranteeing one territory per parcel. Draw all R−P remaining parcel assignments with replacement, each with probability proportional to block weight. Then visit territories in assignment order. Draw one of the assigned block's 16 cells with probability proportional to its cell weight, enumerating cells by row and then column. For column j, draw a uniform 32-bit integer Kx from 0 through 2³²−1 and set x = west + (east−west)(j + (Kx+0.5)/2³²)/4. Next draw an independent integer Ky by the same rule and set y = south + (north−south)(i + (Ky+0.5)/2³²)/4 for row i. Return [x,y] in km. For each territory, record its parcel and generate its two suitability scores before drawing the next territory's cell.",
+      "basis": "assumed",
+      "evidence": "The guaranteed first assignment, area and cover weighting, sampling with replacement, and within-cell midpoint draws are synthetic placement rules."
+    },
+    {
+      "field": "parcel_territories",
+      "rule": "Initialize one empty list per parcel. Immediately after generating each territory location [x,y], find the insertion index to the right of y in the north boundary list and subtract 1 to get its block row. Apply the same operation to x in the east boundary list to get its block column. Append the territory identifier to parcel C × row + column. This groups territories by the block containing each point and preserves ascending territory identifiers within each parcel. The block boundaries used here are synthetic.",
+      "basis": "source",
+      "evidence": "\"ﬂarcels\nRcorresponding to node setsS were constructed using the US qensus pureau’s\n“census block” divisions\" https://www.cs.cornell.edu/~kiyan/papers/cp2010-diffusion-networks.pdf"
+    },
+    {
+      "field": "base_suitability",
+      "rule": "For each newly located territory, give pine, mixed forest and other cells scores 9, 5 and 1, respectively. In the identified block, take the selected cell and every cell within one row and one column of it, including diagonals. Clip the neighborhood at that block's edges. Give each included cell equal weight and round the arithmetic mean to the nearest integer, with ties to even.",
+      "basis": "parameter",
+      "evidence": "Computed from land_cover, the selected cell of territory_locations and its block in parcel_territories. The cover scores and neighborhood averaging are assumed substitutes for estimating base suitability from observed land-cover data."
+    },
+    {
+      "field": "habitat_suitability",
+      "rule": "Immediately after computing each base_suitability score b, form the ordered steps [−1,+1] for the source-supported one-unit perturbation. The generator makes two assumptions. First, discard each step δ for which b+δ falls outside [0,9]. Second, choose δ uniformly from the remaining steps and return b+δ. For 1 ≤ b ≤ 8, each direction has probability 1/2. At b = 9, including an all-pine neighborhood, the sole remaining step gives 8 with probability 1. The same filter would give 1 at b = 0, although the base-score calculation produces scores of at least 1.",
+      "basis": "source",
+      "evidence": "The passage supports the signed one-unit perturbation. The endpoint filter and the equal probabilities among admissible steps are generator assumptions. \"perturbing the suitability value by ±“\" https://www.cs.cornell.edu/~kiyan/papers/cp2010-diffusion-networks.pdf"
+    },
+    {
+      "field": "territory_distances",
+      "rule": "After placing and scoring all territories, compute the full ordered-pair matrix. For origin u and destination r, return hypot(xu−xr, yu−yr) in km, including a zero self-distance.",
+      "basis": "parameter",
+      "evidence": "Both coordinate pairs come from territory_locations."
+    },
+    {
+      "field": "cluster_centers",
+      "rule": "Uniformly shuffle all R territory identifiers. Stably sort them by decreasing habitat_suitability so equal scores retain their shuffled order. Keep the first ceil(R/4) identifiers as candidates. From those candidates sample ceil(P/50) distinct identifiers uniformly without replacement and return them in sample order.",
+      "basis": "assumed",
+      "evidence": "The suitability filter, shuffled tie order, center count and uniform sampling within the candidate set are synthetic choices for planting the initial population."
+    },
+    {
+      "field": "initially_occupied",
+      "rule": "Remove cluster_centers from the candidate list while preserving candidate order. Stably sort the remaining candidates by increasing distance to their nearest center, preserving candidate order on distance ties. Prepend the centers in sample order. Initialize all R occupancy flags to false and set the flags for the first max(1, round(0.06 × R)) identifiers of the combined list to true, using ties-to-even rounding. Use this planted census in every scenario.",
+      "basis": "parameter",
+      "evidence": "Computed without another draw from num_territories, the ordered habitat_suitability candidates retained during cluster_centers generation, cluster_centers and territory_distances. The occupancy share and nearest-center selection rule are assumed."
+    },
+    {
+      "field": "initially_owned",
+      "rule": "Set a parcel's flag to true exactly when at least one territory in its parcel_territories list is initially_occupied. All other parcels begin unowned. This makes every planted occupied territory accessible at year zero.",
+      "basis": "source",
+      "evidence": "\"node sets containing an initially active node are assumed\nto be already owned\" https://www.cs.cornell.edu/~kiyan/papers/cp2010-diffusion-networks.pdf"
+    },
+    {
+      "field": "parcel_costs",
+      "rule": "Compute each block's area as (east−west)(north−south). Filter to initially unowned parcels and sort by increasing area, breaking ties by increasing parcel identifier. Initialize every cost to zero, leaving owned parcels at zero. For each unowned parcel of zero-based rank k among A unowned parcels, set q = 100k/(A−1). Use percentile knots [0,5,25,50,75,95,100] and corresponding costs [1107080,2886440,4847330,6643780,8600250,10358100,10986600]. Take the first knot at or above q as the upper knot, using the 5th-percentile knot as upper at q = 0. Linearly interpolate between that knot and its predecessor at q, then round to the nearest integer with ties to even.",
+      "basis": "fitted",
+      "evidence": "The seven cost anchors reproduce the supplied map10 knapsack coefficient magnitudes at the minimum, 5th, 25th, 50th, 75th and 95th percentiles and maximum, respectively. Assigning costs by synthetic area rank and interpolating between anchors are generator assumptions."
+    },
+    {
+      "field": "dispersal_probabilities",
+      "rule": "For each origin u and destination r, read d = territory_distances[u,r] in km. If u differs from r and d ≤ 4, set the annual probability to 0.32 × exp(−d/0.8) × habitat_suitability[r]/9. Otherwise set it to 0.0. Suitability belongs to the destination, so reverse directions can have different probabilities. Self-survival is sampled separately.",
+      "basis": "parameter",
+      "evidence": "Computed from territory_distances and habitat_suitability. The amplitude, exponential distance scale, cutoff and linear destination-score factor are assumed specifications of the synthetic dispersal law."
+    },
+    {
+      "field": "budget",
+      "rule": "Set the upfront budget to budget_fraction × sum(parcel_costs), including the zero costs of initially owned parcels. Retain the floating-point product without rounding or a minimum-purchase adjustment.",
+      "basis": "source",
+      "evidence": "\"under diﬀerent budgets\nexpressed as a fraction of the total cost of all parcels in the instanceX\" https://www.cs.cornell.edu/~kiyan/papers/cp2010-diffusion-networks.pdf"
+    },
+    {
+      "field": "scenario_transitions",
+      "rule": "For each origin, first list destinations with strictly positive dispersal_probabilities in ascending identifier order. Iterate through scenarios, departure years and origins in that order. For each origin u, draw U uniformly on [0,1) and append [u,u] if U < survival_probability. Then visit its listed destinations r, drawing a fresh independent uniform value on [0,1) for each and appending [u,r] if the draw is below dispersal_probabilities[u,r]. Store the resulting edge list for that scenario and year, including an empty list if every trial fails. Sample edges independently of ownership, purchases and occupancy. Keep the sampled lists without repair or resampling.",
+      "basis": "source",
+      "evidence": "\"In other words, to simulate a cascade in G(y), one\ncan ﬁrst ﬂip coins for all edges in G to construct a\nsubgraph G′ (the cascade graph), and then compute\nreachability in G′(y).\" https://www.cs.cornell.edu/gomes/papers/UAI2010-cascades.pdf"
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Visit parcels in ascending identifier order. For each initially unowned parcel p, include the key y_p, with p replaced by its decimal identifier, and set its value to integer zero. Omit owned parcels because their access is already fixed to one. The witness buys no parcels and spends zero. Its implied occupancy starts from initially_occupied and follows scenario_transitions into owned parcels each year. The returned dictionary contains only the purchase assignments.",
+      "basis": "parameter",
+      "evidence": "The dictionary depends on num_parcels and initially_owned. Nonnegative budget makes its zero expenditure feasible. The initial census and sampled transitions determine its occupancy completion without constraining the edge draws."
+    }
+  ],
+  "data_fidelity": {
+    "objective": {
+      "zero": 0.0,
+      "integral": 1.0,
+      "negative": 1.0,
+      "decades": 1.0
+    },
+    "matrix": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.2233,
+      "decades": 0.0
+    },
+    "rhs": {
+      "zero": 0.4183,
+      "integral": 0.0,
+      "negative": 0.9981,
+      "decades": 0.0
+    },
+    "upper_bounds": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.0,
+      "decades": 0.0
+    }
+  },
+  "level": {
+    "level": 1,
+    "reason": "Woodpecker territories are placed on a map, favoring pine habitat, and their locations group them into parcels and cluster the starting population. Parcel costs follow area rank, and ten possible futures are sampled year by year with a fixed survival probability and dispersal probabilities that depend on distance and the habitat quality of the destination."
+  },
+  "withdrawn": "SCIP solves the default instances at the root node, without branching. Withdrawn on 2026-12-06 under the triviality criteria of library/triviality.json, until a new version replaces it."
+}

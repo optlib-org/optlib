@@ -1,0 +1,137 @@
+{
+  "problem": {
+    "title": "Shor plus RLT (Lovász-Schrijver) SDP relaxation of box-constrained QP",
+    "description": "Relaxation of the box-constrained QP max (1/2)x^T Q x + c^T x over x in [0,1]^n. The PSD matrix variable is Y = [1 x^T; x X] of order n+1, with Y_00 = 1. The RLT (McCormick) inequalities X_ij >= 0, X_ij <= x_i and X_ij >= x_i + x_j - 1 are added with slacks, and the objective is linear in (x, X). For n = 60: 1830 + 3600 + 1830 = 7260 inequality rows plus Y_00 = 1, i.e. m = 7261. The benchmark instance spar060 of Hans Mittelmann's Several SDP codes on sparse and other SDP problems benchmark is an instance of this problem; its data: BoxQP instance spar060-020-1 of Vandenbussche & Nemhauser: n = 60, density 20%, seed 1, with the nonzeros of Q and c uniform integers in [-50,50] (naming spar{n}-{density}-{seed}). The relaxation was verified constraint by constraint from the file. Reading the suffix 'LS' as Lovász-Schrijver is an inference.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://arxiv.org/html/2211.08911v2",
+      "https://optimization-online.org/wp-content/uploads/2006/08/1456.pdf",
+      "https://plato.asu.edu/ftp/sdp/spar060-020-1_LS.dat-s.gz"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Shor SDP relaxation with full pairwise RLT for continuous box-constrained quadratic programming",
+    "title": "Shor plus RLT upper bound for BoxQP, with the spar060 benchmark structure",
+    "formulation_summary": "Lift the continuous box vector x into a single moment matrix Y = [[1, xᵀ], [x, X]]. Impose Y ⪰ 0 and the McCormick inequalities on every pair, including diagonal pairs and pairs with zero objective coefficient. Each box point admits the lift X = xxᵀ with the same objective value, so the SDP maximum is an upper bound on the BoxQP maximum. At n = 60 the model has one PSD block of order 61, 7,260 nonnegative scalar slacks, and 7,261 equality rows.",
+    "variables": {
+      "moment_matrix": "Y is a real symmetric PSD matrix of order n+1, indexed 0 through n. For i,j ≥ 1, x_i denotes Y[0,i] and X_ij denotes Y[min(i,j),max(i,j)]. Both are entries of Y. The x_i are continuous.",
+      "nonnegativity_slacks": "One nonnegative scalar a_i_j per 1 ≤ i ≤ j ≤ n, equal to X_ij.",
+      "upper_bound_slacks": "One nonnegative scalar b_i_j per ordered pair 1 ≤ i,j ≤ n, equal to x_i − X_ij. For i ≠ j, b_i_j and b_j_i are distinct.",
+      "lower_bound_slacks": "One nonnegative scalar d_i_j per 1 ≤ i ≤ j ≤ n, equal to 1 − x_i − x_j + X_ij. All three slack families have no explicit upper bound."
+    },
+    "objective": {
+      "sense": "maximize",
+      "constant": 0.0,
+      "expression": "Σ_i c_i Y[0,i] + ½ Σ_i Q_ii Y[i,i] + Σ_{i<j} Q_ij Y[i,j]. Each off-diagonal entry appears once with the displayed coefficient. Slacks have zero objective coefficient.",
+      "sign_convention": "The equivalent paper-style minimization uses coefficients −Q and −c. Negating its optimum gives the requested upper bound."
+    },
+    "constraints": [
+      "norm_0 fixes Y[0,0] = 1. With this normalization, Y ⪰ 0 is equivalent by the Schur complement to X − xxᵀ ⪰ 0.",
+      "nonneg_i_j imposes X_ij − a_i_j = 0 for every i ≤ j.",
+      "upper_i_j imposes x_i − X_ij − b_i_j = 0 for every ordered pair (i,j). Each diagonal pair contributes one upper row.",
+      "lower_i_j imposes X_ij − x_i − x_j − d_i_j = −1 for every i ≤ j. On the diagonal the coefficient on Y[0,i] is −2.",
+      "The diagonal rows give 0 ≤ X_ii ≤ x_i and 2x_i − 1 ≤ X_ii ≤ x_i, hence 0 ≤ x_i ≤ 1. This gives the box bounds with zero additional rows.",
+      "The equality count is 1 + n(n+1)/2 + n² + n(n+1)/2 = 2n²+n+1. At n = 60 the three slack families contribute 1,830, 3,600, and 1,830 rows respectively."
+    ],
+    "data_schema": {
+      "n": "Positive integer count of dimensionless continuous box coordinates. Mathematical indices run from 1 to n. Coordinate 0 belongs only to the moment matrix.",
+      "quadratic_coefficients": "Symmetric n-by-n numeric matrix Q in objective units, stored as rows with both triangles present. List entry [i−1][j−1] gives Q_ij.",
+      "linear_coefficients": "Length-n numeric list in objective units. Entry [i−1] gives the linear coefficient c_i of box coordinate i."
+    },
+    "parameter_schema": [
+      {
+        "name": "n",
+        "type": "integer",
+        "default": 60,
+        "minimum": 4,
+        "maximum": 480,
+        "role": "size",
+        "description": "Number of continuous box coordinates. The default reproduces the reference block order and row counts."
+      },
+      {
+        "name": "density_percent",
+        "type": "integer",
+        "default": 20,
+        "minimum": 1,
+        "maximum": 100,
+        "role": "data",
+        "description": "Target percentage of nonzero independent quadratic coefficients, counting each diagonal or unordered off-diagonal pair once. This changes the objective support. All pairwise constraints apply at every density."
+      }
+    ],
+    "data_recipe": [
+      "1. Create n labeled unit-box coordinates. Fix the origin as a feasible box point before generating the objective. Its rank-one lift guarantees feasibility for every choice of coefficients. [parameter: n]",
+      "2. Set the target quadratic support fraction p = density_percent/100. [parameter: density_percent]",
+      "3. Among the N = n(n+1)/2 upper-triangular positions, select floor(pN + ½) distinct positions uniformly without replacement using the harness-seeded local generator. Initialize the remaining positions to zero. [assumed: a fixed-size sample realizes the stated nominal density to the nearest independent coefficient and gives each position the same inclusion probability]",
+      "4. Give each selected position an independent uniform integer value from {−50,…,−1,1,…,50}. Copy each off-diagonal value to its transposed position. [fitted: the task specifies symmetric Q, 20% reference density, and uniform nonzero integer coefficients in [−50,50]]",
+      "5. Draw each c_i independently and uniformly from the integers −50 through 50. Conditional on being nonzero, c_i has exactly the stated uniform signed-integer distribution. [assumed: the task specifies the nonzero value distribution and gives no separate linear support fraction, so zero receives the same probability as each other integer]"
+    ],
+    "boundary_conditions": {
+      "initial_state": "This is a static optimization problem with no initial state.",
+      "final_state": "There is no terminal state or terminal constraint.",
+      "conservation_laws": "None. Y[0,0] = 1 normalizes the lift.",
+      "indicators": "None. A zero slack denotes equality in its corresponding McCormick inequality."
+    },
+    "assumptions": {
+      "source_supported": "Qiu and Yıldırım, equations (2) and (3), give the full McCormick envelope for 1 ≤ i ≤ j ≤ n and the strengthening X − xxᵀ ⪰ 0. Locatelli, Piccialli, and Sudoso give the normalized block-matrix representation.",
+      "user_specified": "Use maximization and explicit nonnegative slacks. The task identifies spar060-020-1 as the Vandenbussche–Nemhauser instance with n = 60, density 20%, seed 1, and uniform signed integer nonzeros in [−50,50]. It supplies the benchmark row counts and reports verification against the file.",
+      "synthetic_data": "Q and c are the primitive BoxQP inputs. The recipe samples them using the reported coefficient statistics. The support rounding rule, treatment of diagonal positions, independence of draws, and probability of a zero linear coefficient are synthetic choices.",
+      "inferred_model": "The interpretation of the filename suffix LS as Lovász–Schrijver is inferred. The equations and row counts determine the model independently of the suffix."
+    },
+    "evidence_links": [
+      "https://link.springer.com/content/pdf/10.1007/s10898-024-01407-y.pdf",
+      "https://arxiv.org/pdf/2211.08911v2"
+    ],
+    "limitations": [
+      "The supplied retrieved evidence contains no coefficient dump from spar060-020-1_LS.dat-s.gz or original generator random stream. Seed 1 therefore identifies a reproducible synthetic draw under this recipe. Exact recovery of the benchmark coefficients remains unverified.",
+      "The size default matches the benchmark dimensions. COPT runtime at that setting remains unmeasured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "density_percent",
+      "type": "integer",
+      "role": "data",
+      "description": "Target percentage of nonzero independent quadratic coefficients, counting each diagonal or unordered off-diagonal pair once. This changes the objective support. All pairwise constraints apply at every density.",
+      "default": 20,
+      "minimum": 1,
+      "maximum": 100,
+      "adjustable": true
+    },
+    {
+      "name": "n",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of continuous box coordinates. The default reproduces the reference block order and row counts.",
+      "default": 28,
+      "minimum": 4,
+      "maximum": 480,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "b7433e76a696030b143411390c700e747ca0cf81765aec5056c1bea0b92b8475",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "not_provided",
+    "feasibility_witnesses_checked": 0,
+    "feasibility_witnesses_not_provided": 2,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": "Fix the origin as a feasible point. Its lift has only Y[0,0] = 1 nonzero.",
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/sdp/boxqp-shor-rlt/b7433e76a696/config.json --generator library/sdp/boxqp-shor-rlt/b7433e76a696/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

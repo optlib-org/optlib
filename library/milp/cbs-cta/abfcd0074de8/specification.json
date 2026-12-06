@@ -1,0 +1,205 @@
+{
+  "ready": true,
+  "family": "controlled_tabular_adjustment",
+  "title": "Minimum weighted absolute adjustment of a statistical magnitude table",
+  "formulation_summary": "Let a be the original table, A its signed relation matrix, b its relation_rhs, and L and U its release bounds. Sensitive position k refers to cell i=S[k], with downward and upward protection levels d[k] and u[k]. Use the split-deviation MILP of Baena and Castro, equation (3). The released table is r=a+p−q. The model accepts general sparse table equations. The generator constructs a two-dimensional geography-by-industry table with a geographic hierarchy and shared marginal cells.",
+  "variables": [
+    {
+      "name": "p",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Increase in cell i, in table units, between 0 and U[i]−a[i]."
+    },
+    {
+      "name": "q",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Decrease in cell i, in table units, between 0 and a[i]−L[i]."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "k"
+      ],
+      "type": "binary",
+      "description": "Protection direction for sensitive position k. Zero selects a decrease and one selects an increase."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_i cell_weights[i] (p[i]+q[i])"
+  },
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_i A[j,i](p[i]−q[i]) = b[j]−sum_i A[j,i]a[i], for every supplied relation j. The right side is zero for a consistent original table.",
+      "optional": false
+    },
+    {
+      "name": "upperprotection",
+      "indices": [
+        "k"
+      ],
+      "expression": "p[i] >= u[k] y[k], i=S[k].",
+      "optional": false
+    },
+    {
+      "name": "uppercapacity",
+      "indices": [
+        "k"
+      ],
+      "expression": "p[i] <= (U[i]−a[i]) y[k], i=S[k].",
+      "optional": false
+    },
+    {
+      "name": "lowerprotection",
+      "indices": [
+        "k"
+      ],
+      "expression": "q[i] >= d[k](1−y[k]), i=S[k].",
+      "optional": false
+    },
+    {
+      "name": "lowercapacity",
+      "indices": [
+        "k"
+      ],
+      "expression": "q[i] <= (a[i]−L[i])(1−y[k]), i=S[k].",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "cells": "Ordered unique cell identifiers [geography_path, industry_id]. Use an empty path for the whole territory, a list of local row positions for other geographies, and a distinct TOTAL industry identifier for all industries. A shared marginal has one identifier and one position.",
+    "original_values": "a[i], original turnover in table units at cell position i.",
+    "relations": "Ordered sparse table equations. Each row is a list of [cell_position, signed_coefficient] pairs with distinct positions and dimensionless coefficients.",
+    "relation_rhs": "b[j], right-hand side in table units for relation j.",
+    "lower_bounds": "L[i], lowest permitted released turnover in table units.",
+    "upper_bounds": "U[i], highest permitted released turnover in table units.",
+    "sensitive_cells": "Ordered list of identifiers drawn from cells. Resolve each identifier to its position S[k].",
+    "lower_protection_levels": "d[k], minimum downward change in table units for sensitive position k.",
+    "upper_protection_levels": "u[k], minimum upward change in table units for sensitive position k.",
+    "cell_weights": "Information-loss cost per table unit of absolute change, in cell order.",
+    "subtable_column_ids": "Industry identifiers by breadth-first subtable position and categorical column position, excluding TOTAL.",
+    "subtable_row_counts": "Number of geographic detail rows directly inside each subtable, in breadth-first order.",
+    "hierarchical_rows_per_subtable": "Number of those rows expanded into child subtables, in the same order.",
+    "feasibility_witness": "Flat mapping from exact model names p_i, q_i and y_k with numeric indices to planted values.",
+    "solution_fields": {
+      "released_values": "Published real turnover by cell position. Decode as a+p−q. To encode a release r, set p[i]=max(r[i]−a[i],0) and q[i]=max(a[i]−r[i],0).",
+      "protection_directions": "Binary choices in sensitive_cells order. Decode and encode y[k] directly."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "target_cells",
+      "type": "integer",
+      "default": 11000,
+      "minimum": 128,
+      "maximum": 88000,
+      "role": "size",
+      "description": "Approximate number of distinct published cells. Scales the industry classification at the chosen geographic resolution."
+    },
+    {
+      "name": "mean_rows",
+      "type": "integer",
+      "default": 40,
+      "minimum": 4,
+      "maximum": 320,
+      "role": "data",
+      "description": "Mean number of geographic rows per subtable. Controls table shape at the chosen cell target."
+    },
+    {
+      "name": "tree_depth",
+      "type": "integer",
+      "default": 4,
+      "minimum": 1,
+      "maximum": 8,
+      "role": "data",
+      "description": "Maximum and attained number of parent-to-child subtable links from the root."
+    },
+    {
+      "name": "min_expanded",
+      "type": "integer",
+      "default": 1,
+      "minimum": 1,
+      "maximum": 2,
+      "role": "data",
+      "description": "Minimum number of rows expanded at each branching subtable."
+    },
+    {
+      "name": "max_expanded",
+      "type": "integer",
+      "default": 2,
+      "minimum": 2,
+      "maximum": 3,
+      "role": "data",
+      "description": "Maximum number of rows expanded at each branching subtable."
+    },
+    {
+      "name": "sensitivity_probability",
+      "type": "number",
+      "default": 0.22,
+      "minimum": 0.05,
+      "maximum": 0.45,
+      "role": "difficulty",
+      "description": "Marginal probability that each published cell requires directional protection. Higher values protect more cells in expectation."
+    }
+  ],
+  "data_recipe": [
+    "1. Use the configured mean row count, tree depth and inclusive per-subtable expansion limits to construct the geographic hierarchy. The supplied source excerpt identifies these as generator controls.",
+    "2. Use the root subtable as depth zero and process subtables in breadth-first order. Draw each subtable's row count uniformly from mean_rows−1 through mean_rows+1. For every subtable at depth less than tree_depth, draw its expansion count uniformly from min_expanded through max_expanded, select that many distinct rows uniformly and create a child subtable for each selected row. Record zero expansions at tree_depth. The uniform draws are synthetic assumptions. The declared parameter ranges ensure that every subtable has at least three rows and every expansion draw fits.",
+    "3. Let G be one plus the sum of subtable row counts, including the whole territory. Choose C=max(2,round(target_cells/G)−1) named industries. The table has G(C+1) distinct cells including all-industry totals. The two-industry minimum can make the realized count exceed the approximate target for large geographic hierarchies.",
+    "4. Give every child its parent's ordered industry identifiers, as required by the supplied generation rule. Use the corresponding parent row cell as the child's geographic total for each industry, including TOTAL.",
+    "5. Draw independent uniform ranks on [0,1] for each leaf geography and each industry. For a leaf-industry crossing, let t be the sum of its ranks. Use percentile t²/2 for t≤1 and 1−(2−t)²/2 otherwise. This synthetic dependence represents common geographic and industry effects.",
+    "6. Map the percentile to the ordered positive turnover magnitudes 1, 3, 8, 30, 59, 97, 123, 194 and 213 with probabilities 0.06, 0.05, 0.14, 0.25, 0.09, 0.23, 0.13, 0.045 and 0.005. These synthetic magnitudes retain the supplied numerical fit to the protection-level distribution.",
+    "7. Aggregate leaf turnover upward by industry and sum industries at every geography. Store one industry-sum equation per geography and one child-geography sum per subtable and column, including TOTAL. Each equation has right-hand side zero, coefficient +1 for each contributor and −1 for the marginal.",
+    "8. For n cells and configured sensitivity probability h, randomly round nh to an adjacent integer with expectation nh. Select that many distinct cells uniformly. Each cell then has inclusion probability h.",
+    "9. Plant the synthetic release r*=1.25a. Set L[i]=0 and U[i]=max(161040,r*[i]). Give each sensitive cell equal directional levels of 0.16104 min(a[i],213), retaining the supplied protection and bound fit.",
+    "10. Apply the reciprocal weighting rule in the supplied problem definition. Set cell_weights[i]=1/a[i] for every detail and marginal cell.",
+    "11. Record p[i]=a[i]/4, q[i]=0 and y[k]=1 in the feasibility witness. Scaling preserves every homogeneous table equation, each upper bound contains the planted release, and a[i]/4 exceeds 0.16104 min(a[i],213) for every positive original value."
+  ],
+  "boundary_conditions": "This is a single publication with original table Aa=b and L≤a≤U. Every release conserves all supplied signed sums, including sums across hierarchy levels. Marginals can move within their own bounds. There are no initial or terminal time states.",
+  "assumptions": {
+    "source_supported": "The published CTA MILP jointly selects protection directions and continuous deviations. The computational study uses both general tables and synthetic hierarchical tables. Castro's earlier experiments supply the reciprocal weighting rule and used fixed upward directions in those experiments.",
+    "user_specified": "Generate synthetic instances of the stated CTA problem, retain both direction choices, and use cbs-cta as a size and structure reference.",
+    "synthetic_data": "Geographic paths, industry identifiers, branching choices, turnover ranks, sensitivity selections and the planted release are generated. The numerical fit uses protection and bound statistics as indirect evidence about magnitude scales.",
+    "inferred_model": "The generator uses a selectively expanded geographic hierarchy, symmetric capped protection levels and a finite upper bound enlarged where necessary for its witness. Canonical split deviations realize the absolute-change cost for every release. With positive weights, simultaneous increase and decrease at a nonsensitive cell strictly raises cost and cannot occur at optimum."
+  },
+  "evidence_links": [
+    "https://miplib.zib.de/instance_details_cbs-cta.html",
+    "https://www-eio.upc.edu/~jcastro/publications/reports/dr2010-06.pdf",
+    "https://optimization-online.org/wp-content/uploads/2010/11/2794.pdf",
+    "https://optimization-online.org/wp-content/uploads/2013/07/3974.pdf",
+    "https://upcommons.upc.edu/bitstreams/c6045c6e-3755-4688-a5f9-8a92684c6f3b/download",
+    "http://www-eio.upc.es/~jcastro/publications/reports/dr2003-14.pdf"
+  ],
+  "limitations": [
+    "The retrieved excerpts establish the CTA formulation and a synthetic hierarchy family. The original cbs-cta geographic structure, cell values and field-by-field coefficient provenance remain unresolved.",
+    "At default settings, about 11000 cells and 2420 sensitive cells give about 24420 variables and 9680 directional rows plus the table equations. SCIP time to first incumbent has not been measured. The specified witness provides a feasible incumbent for validation."
+  ],
+  "amendments": [
+    {
+      "attempt": 1,
+      "reason": "source_conflict",
+      "data_recipe": [
+        "1. Use the configured mean row count, tree depth and inclusive per-subtable expansion limits to construct the geographic hierarchy. The supplied source excerpt identifies these as generator controls.",
+        "2. Use the root subtable as depth zero and process subtables in breadth-first order. Draw each subtable's row count uniformly from mean_rows−1 through mean_rows+1. For every subtable at depth less than tree_depth, draw its expansion count uniformly from min_expanded through max_expanded, select that many distinct rows uniformly and create a child subtable for each selected row. Record zero expansions at tree_depth. The uniform draws are synthetic assumptions. The declared parameter ranges ensure that every subtable has at least three rows and every expansion draw fits.",
+        "3. Let G be one plus the sum of subtable row counts, including the whole territory. Choose C=max(2,round(target_cells/G)−1) named industries. The table has G(C+1) distinct cells including all-industry totals. The two-industry minimum can make the realized count exceed the approximate target for large geographic hierarchies.",
+        "4. Give every child its parent's ordered industry identifiers, as required by the supplied generation rule. Use the corresponding parent row cell as the child's geographic total for each industry, including TOTAL.",
+        "5. Draw independent uniform ranks on [0,1] for each leaf geography and each industry. For a leaf-industry crossing, let t be the sum of its ranks. Use percentile t²/2 for t≤1 and 1−(2−t)²/2 otherwise. This synthetic dependence represents common geographic and industry effects.",
+        "6. Map the percentile to the ordered positive turnover magnitudes 1, 3, 8, 30, 59, 97, 123, 194 and 213 with probabilities 0.06, 0.05, 0.14, 0.25, 0.09, 0.23, 0.13, 0.045 and 0.005. These synthetic magnitudes retain the supplied numerical fit to the protection-level distribution.",
+        "7. Aggregate leaf turnover upward by industry and sum industries at every geography. Store one industry-sum equation per geography and one child-geography sum per subtable and column, including TOTAL. Each equation has right-hand side zero, coefficient +1 for each contributor and −1 for the marginal.",
+        "8. For n cells and configured sensitivity probability h, randomly round nh to an adjacent integer with expectation nh. Select that many distinct cells uniformly. Each cell then has inclusion probability h.",
+        "9. Plant the synthetic release r*=1.25a. Set L[i]=0 and U[i]=max(161040,r*[i]). Give each sensitive cell equal directional levels of 0.16104 min(a[i],213), retaining the supplied protection and bound fit.",
+        "10. Apply the reciprocal weighting rule in the supplied problem definition. Set cell_weights[i]=1/a[i] for every detail and marginal cell.",
+        "11. Record p[i]=a[i]/4, q[i]=0 and y[k]=1 in the feasibility witness. Scaling preserves every homogeneous table equation, each upper bound contains the planted release, and a[i]/4 exceeds 0.16104 min(a[i],213) for every positive original value."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,277 @@
+{
+  "ready": true,
+  "family": "rolling_stock_circulation",
+  "title": "Efficient Circulation of Railway Rolling Stock",
+  "provenance_basis": "mixed",
+  "formulation_summary": "Integer multicommodity flow model on a time-space network with composition constraints. Variables x[t][j] (number of units of type j on trip t), y[t][c] (binary composition assignment), z[s][j] (station inventory), and ytot[j] (total fleet). Flow conservation at stations, seat cover constraints per trip and class, train length limits, composition selection and transition constraints, and fixed cost minimization.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "t",
+        "j"
+      ],
+      "type": "integer",
+      "description": "Number of train units of type j allocated to trip t."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "t",
+        "c"
+      ],
+      "type": "binary",
+      "description": "Binary variable indicating whether composition c is used for trip t."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "s",
+        "j"
+      ],
+      "type": "integer",
+      "description": "Number of train units of type j stored at station s before an event."
+    },
+    {
+      "name": "ytot",
+      "indices": [
+        "j"
+      ],
+      "type": "integer",
+      "description": "Total number of train units of type j used in the fleet."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_j fixed_cost[j] * ytot[j]"
+  },
+  "constraints": [
+    {
+      "name": "flow_balance",
+      "indices": [
+        "t",
+        "j"
+      ],
+      "expression": "z[O_t][j] + x[t][j] = z[D_t][j] + x[n(t)][j] (for all arrivals and departures, with cycle closure)",
+      "optional": false
+    },
+    {
+      "name": "seat_cover",
+      "indices": [
+        "t",
+        "c"
+      ],
+      "expression": "sum_j seat_capacity[j][c] * x[t][j] >= demand[t][c]",
+      "optional": false
+    },
+    {
+      "name": "length_limit",
+      "indices": [
+        "t"
+      ],
+      "expression": "sum_j length[j] * x[t][j] <= min_platform_length[t]",
+      "optional": false
+    },
+    {
+      "name": "composition_selection",
+      "indices": [
+        "t"
+      ],
+      "expression": "sum_c y[t][c] = 1",
+      "optional": false
+    },
+    {
+      "name": "composition_link",
+      "indices": [
+        "t",
+        "c",
+        "j"
+      ],
+      "expression": "x[t][j] >= order_count[c][j] * y[t][c]",
+      "optional": false
+    },
+    {
+      "name": "transition",
+      "indices": [
+        "t",
+        "c1",
+        "c2"
+      ],
+      "expression": "y[t][c1] + y[n(t)][c2] <= 1 for incompatible transitions",
+      "optional": true
+    },
+    {
+      "name": "fleet_definition",
+      "indices": [
+        "j"
+      ],
+      "expression": "ytot[j] >= max_t x[t][j] (or sum over station inventories at cycle period)",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "trips": "list of dicts: {origin, destination, start_time, end_time, length, demand1, demand2}",
+    "stations": "list of station IDs",
+    "types": "list of dicts: {length, seat1, seat2, fixed_cost}",
+    "compositions": "list of lists of type indices (ordered sequence) eligible per trip",
+    "transition_pairs": "list of (trip_idx, next_trip_idx) pairs",
+    "incompatible_transitions": "list of (trip_idx, comp_idx1, comp_idx2) triples"
+  },
+  "parameter_defaults": {
+    "num_trips": 20,
+    "num_stations": 5,
+    "num_types": 2,
+    "max_units_per_train": 12
+  },
+  "parameter_schema": [
+    {
+      "name": "num_trips",
+      "type": "integer",
+      "default": 20,
+      "minimum": 5,
+      "maximum": 160,
+      "role": "size",
+      "description": "Number of trips in the timetable (cyclically ordered)."
+    },
+    {
+      "name": "num_stations",
+      "type": "integer",
+      "default": 5,
+      "minimum": 2,
+      "maximum": 20,
+      "role": "size",
+      "description": "Number of stations on the line."
+    },
+    {
+      "name": "num_types",
+      "type": "integer",
+      "default": 2,
+      "minimum": 1,
+      "maximum": 5,
+      "role": "size",
+      "description": "Number of train unit types."
+    },
+    {
+      "name": "max_units_per_train",
+      "type": "integer",
+      "default": 12,
+      "minimum": 3,
+      "maximum": 12,
+      "role": "difficulty",
+      "description": "Maximum train length in carriages (hard cap 12)."
+    }
+  ],
+  "data_recipe": [
+    "stations: Create stations = list(range(num_stations)): integer station IDs 0,...,num_stations-1 in linear order. [parameter: num_stations is the only parameter; no random draw.]",
+    "types.length and fixed_cost: For type index i=0..num_types-1, set length L = 3 + i and fixed_cost = L. This gives types 3,4,5,6,7 when num_types=5. [source: \"we consider single-deck train units for which two types are available: train units with 3 carriages (type \u201c3\u201d) and train units with 4 carriages (type \u201c4\u201d). On all trips, the maximum train length is 12 carriages.\" https://homepages.cwi.nl/~lex/files/RollingStock_V6.pdf]",
+    "types.seat1 and seat2: For i=0 (L=3) use seat1=47, seat2=238; for i=1 (L=4) use seat1=59, seat2=322; for extra types use the same linear increments, seat1=47+12*(L-3), seat2=238+84*(L-3). [fitted: Original MIPLIB instance coefficient pairs: first-class 47.0 and 59.0; second-class 238.0 and 322.0 for types 3 and 4.]",
+    "compositions: A recursive enumeration builds every non-empty ordered sequence of type indices whose total carriage length is <= max_units_per_train. No pruning beyond the length bound. [source: \"On all trips, the maximum train length is 12 carriages.\" https://homepages.cwi.nl/~lex/files/RollingStock_V6.pdf]",
+    "feasibility_witness: A planted composition is selected uniformly among compositions with total length >= max(3, max_units//2) and <= max_units. Counts per type are counts[j]. Then witness values are ytot_j=counts[j], z_{s,j}=counts[j] if s==visits[0] else 0, x_{t,j}=counts[j], and y_{t,c}=1 iff compositions[c]==planted_comp. This is a complete feasible integer solution by construction. [assumed: No source gives a feasibility witness; the planted composition and initial inventories are a synthetic recipe used to certify that the generated data are feasible.]",
+    "trips.origin, destination, length, next_trip: A closed walk visits list is built from num_stations and num_trips by _closed_walk_visits. For each i=0..T-1: origin=visits[i], destination=visits[i+1], length=abs(o-d), next_trip=(i+1)%T. [parameter: num_stations and num_trips determine the walk; no random draw.]",
+    "trips.start_time, end_time: Maintain current_time: start=current_time; dur=5 if origin==destination else 10; end=start+dur; after each trip current_time=end+5. This creates a sequential timetable. [assumed: Retrieved sources describe a cyclic timetable but do not give numeric station-to-station travel times for synthetic instances.]",
+    "trips.demand1, demand2: Each trip draws demand1=rng.randint(0, seat1_cap) and demand2=rng.randint(0, seat2_cap), where seat1_cap and seat2_cap are the total first/second class seats of the planted composition. [assumed: The retrieved source does not publish passenger demand numbers; bounds are the planted capacity to ensure seat-cover feasibility and tightness.]",
+    "trips.min_platform_length: Set min_platform_length to max_units_per_train for every trip. [parameter: max_units_per_train is the maximum train length in carriages.]",
+    "transition_pairs: transition_pairs = [[i, (i+1) % num_trips] for i in range(num_trips)]. [parameter: num_trips defines the cyclic ordering of trips.]",
+    "incompatible_transitions: For each trip i and each ordered pair of composition indices (c1_idx,c2_idx), if not compatible(c1,c2), append [i,c1_idx,c2_idx]. compatibility: identical; coupling at the front (len(c2)=len(c1)+1 and c2[1:]==c1); uncoupling from the rear (len(c1)=len(c2)+1 and c1[:-1]==c2). [assumed: The source describes shunting restrictions but not a numeric pairwise compatibility list; the one-unit front-coupling/rear-uncoupling rule is inferred from the problem's data recipe.]"
+  ],
+  "boundary_conditions": "The timetable is cyclic: the last trip's next trip is the first trip. Station inventories at the cycle boundary must match (conservation of units). Train units cannot be created or destroyed.",
+  "assumptions": {
+    "source_supported": [
+      "Problem is integer multicommodity flow with train unit types and compositions.",
+      "Types '3' and '4' with seat capacities linearly related to length.",
+      "Maximum train length 12 carriages.",
+      "Objective is fixed cost minimization equal to number of carriages per unit."
+    ],
+    "user_specified": [
+      "Generate synthetic instances for the roll3000 benchmark problem."
+    ],
+    "synthetic_data": [
+      "Trip timetable, station locations, demand forecasts are randomly generated.",
+      "Platform lengths set to 12 for all stations."
+    ],
+    "inferred_model": [
+      "Composition transition constraints approximated by pairwise compatibility list.",
+      "Fleet size defined as maximum over all time of total units in circulation.",
+      "Seat cover constraints are linear inequalities using unit type capacities."
+    ]
+  },
+  "evidence_links": [
+    "https://homepages.cwi.nl/~lex/files/RollingStock_V6.pdf",
+    "https://homepages.cwi.nl/~lex/files/1526-5447-2006-40-03-0378.pdf",
+    "https://miplib.zib.de/instance_details_roll3000.html"
+  ],
+  "limitations": [
+    "Exact composition transition rules from the paper (e.g., detailed shunting preconditions) are simplified to pairwise compatibility lists.",
+    "Original MPS instance may include additional constraints not captured (e.g., specific station restrictions).",
+    "Demand distribution is synthetic and may not reflect realistic peak patterns."
+  ],
+  "validation_plan": "Check model feasibility with planted witness; verify all constraints are linear and dimensions match declarations; test on small instances with known optimal solutions; compare objective value of planted solution against solver optimum for sanity.",
+  "data_rules": [
+    {
+      "field": "stations",
+      "rule": "Create stations = list(range(num_stations)): integer station IDs 0,...,num_stations-1 in linear order.",
+      "basis": "parameter",
+      "evidence": "num_stations is the only parameter; no random draw."
+    },
+    {
+      "field": "types.length and fixed_cost",
+      "rule": "For type index i=0..num_types-1, set length L = 3 + i and fixed_cost = L. This gives types 3,4,5,6,7 when num_types=5.",
+      "basis": "source",
+      "evidence": "\"we consider single-deck train units for which two types are available: train units with 3 carriages (type \u201c3\u201d) and train units with 4 carriages (type \u201c4\u201d). On all trips, the maximum train length is 12 carriages.\" https://homepages.cwi.nl/~lex/files/RollingStock_V6.pdf"
+    },
+    {
+      "field": "types.seat1 and seat2",
+      "rule": "For i=0 (L=3) use seat1=47, seat2=238; for i=1 (L=4) use seat1=59, seat2=322; for extra types use the same linear increments, seat1=47+12*(L-3), seat2=238+84*(L-3).",
+      "basis": "fitted",
+      "evidence": "Original MIPLIB instance coefficient pairs: first-class 47.0 and 59.0; second-class 238.0 and 322.0 for types 3 and 4."
+    },
+    {
+      "field": "compositions",
+      "rule": "A recursive enumeration builds every non-empty ordered sequence of type indices whose total carriage length is <= max_units_per_train. No pruning beyond the length bound.",
+      "basis": "source",
+      "evidence": "\"On all trips, the maximum train length is 12 carriages.\" https://homepages.cwi.nl/~lex/files/RollingStock_V6.pdf"
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "A planted composition is selected uniformly among compositions with total length >= max(3, max_units//2) and <= max_units. Counts per type are counts[j]. Then witness values are ytot_j=counts[j], z_{s,j}=counts[j] if s==visits[0] else 0, x_{t,j}=counts[j], and y_{t,c}=1 iff compositions[c]==planted_comp. This is a complete feasible integer solution by construction.",
+      "basis": "assumed",
+      "evidence": "No source gives a feasibility witness; the planted composition and initial inventories are a synthetic recipe used to certify that the generated data are feasible."
+    },
+    {
+      "field": "trips.origin, destination, length, next_trip",
+      "rule": "A closed walk visits list is built from num_stations and num_trips by _closed_walk_visits. For each i=0..T-1: origin=visits[i], destination=visits[i+1], length=abs(o-d), next_trip=(i+1)%T.",
+      "basis": "parameter",
+      "evidence": "num_stations and num_trips determine the walk; no random draw."
+    },
+    {
+      "field": "trips.start_time, end_time",
+      "rule": "Maintain current_time: start=current_time; dur=5 if origin==destination else 10; end=start+dur; after each trip current_time=end+5. This creates a sequential timetable.",
+      "basis": "assumed",
+      "evidence": "Retrieved sources describe a cyclic timetable but do not give numeric station-to-station travel times for synthetic instances."
+    },
+    {
+      "field": "trips.demand1, demand2",
+      "rule": "Each trip draws demand1=rng.randint(0, seat1_cap) and demand2=rng.randint(0, seat2_cap), where seat1_cap and seat2_cap are the total first/second class seats of the planted composition.",
+      "basis": "assumed",
+      "evidence": "The retrieved source does not publish passenger demand numbers; bounds are the planted capacity to ensure seat-cover feasibility and tightness."
+    },
+    {
+      "field": "trips.min_platform_length",
+      "rule": "Set min_platform_length to max_units_per_train for every trip.",
+      "basis": "parameter",
+      "evidence": "max_units_per_train is the maximum train length in carriages."
+    },
+    {
+      "field": "transition_pairs",
+      "rule": "transition_pairs = [[i, (i+1) % num_trips] for i in range(num_trips)].",
+      "basis": "parameter",
+      "evidence": "num_trips defines the cyclic ordering of trips."
+    },
+    {
+      "field": "incompatible_transitions",
+      "rule": "For each trip i and each ordered pair of composition indices (c1_idx,c2_idx), if not compatible(c1,c2), append [i,c1_idx,c2_idx]. compatibility: identical; coupling at the front (len(c2)=len(c1)+1 and c2[1:]==c1); uncoupling from the rear (len(c1)=len(c2)+1 and c1[:-1]==c2).",
+      "basis": "assumed",
+      "evidence": "The source describes shunting restrictions but not a numeric pairwise compatibility list; the one-unit front-coupling/rear-uncoupling rule is inferred from the problem's data recipe."
+    }
+  ]
+}

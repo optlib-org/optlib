@@ -1,0 +1,95 @@
+{
+  "semantic_checks": [
+    "L0458–L0468 implement the specified minimum-cost set cover. Each supplied duty has one bounded binary variable. Each surviving task has a coverage lower bound of one, and multiple selected duties may cover it.",
+    "Every route by which a duty enters the pool enforces depot closure, transfer continuity, the 12-task cap, the 570-minute elapsed-time limit and both 330-minute limits around one 30-minute break. Some of these bounds follow from the timetable arithmetic.",
+    "The task network and rolling stock are fixed inputs to duty construction. The master needs no crew-flow, stock-capacity, interday inventory, indicator or big-M constraints."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Select duties by ID and minimize their supplied costs.",
+      "executable_code": "L0458 uses `vtype='B', lb=0, ub=1` for `j in range(data['num_duties'])`. L0468 uses `quicksum(c * var for c, var in zip(data['column_costs'], x))` with `'minimize'`.",
+      "reason": "Each selected duty contributes its cost exactly once. L0473 and L0477 decode and encode the sole solution field, `selected_duties`, in the same order."
+    },
+    {
+      "requirement": "Cover every surviving task at least once.",
+      "executable_code": "L0392–L0396 assign dense IDs to surviving tasks. L0459–L0465 allocate one row per task, apply `rows[k].append(x[j])` for each task in duty j, and impose `pyscipopt.quicksum(terms) >= 1`.",
+      "reason": "The coefficient is one for membership because all duty paths advance in time and cannot repeat a task. L0407–L0421 include a duty for each survivor, using its certified path when the reverse pairs leave it uncovered."
+    },
+    {
+      "requirement": "Start at the recorded eligible base, follow valid transfers, and finish at that same base.",
+      "executable_code": "L0405 records `tasks[path[0]]['origin']` as the base. L0397 makes every large station eligible, and L0286–L0288 create matching source and sink arcs. L0194–L0206 look up successors at the arrival station and allow gaps of 0–120 minutes, with at least 10 minutes for a stock change.",
+      "reason": "The two-task pairs reverse the same service at L0412. The four-task paths reverse direction three times on the same corridor at L0317–L0321. Both therefore return to their starting station. Certified paths use the depot origin and destination predicates at L0265–L0271. Sampled network paths use actual adjacency at L0338–L0350 and require `last['destination'] == first['origin']` at L0367. These conditions establish both endpoints for each column."
+    },
+    {
+      "requirement": "Enforce duration, task count and one qualifying meal on certified and sampled network duties.",
+      "executable_code": "L0389 sets `limit, meal, side = 570, 30, 330`. L0203–L0204 place the meal at arrival plus five minutes on gaps of at least 40. L0241–L0251 use `required = max(bs - side, end - limit)`, `end - be <= side` and `start[head[-1]] >= needs[i]`. L0362–L0369 test the length, count and meal for sampled subpaths.",
+      "reason": "The certificate joins a prefix of at most `12 - h` tasks to a continuation of at most `h` tasks. Its two side tests refer to the same break. The reverse pass maps that interval to `[-be, -bs]` at L0260. For sampled paths, `latest_end` belongs to a meal already within 330 minutes of the candidate start, and the terminal test measures from that meal's end."
+    },
+    {
+      "requirement": "Apply the same labour limits to duties stored directly from the timetable.",
+      "executable_code": "L0164 sets `run = math.ceil(length) + len(route) - 2`. L0411–L0415 pair opposite departures two hours apart. L0322–L0325 choose the nearest hourly trip leaving a gap of at least 40 minutes in the chosen direction.",
+      "reason": "The placement rule and spanning tree bound operated corridors by 50 minutes, and five-unit stop separation allows at most nine interior stops, so running time is at most 59 minutes. A reverse pair has a qualifying gap of 61–119 minutes and lasts at most 179 minutes. A four-task duty has three gaps of 40–99 minutes and lasts at most 533 minutes. Its middle transfer supplies a meal with at most 222 minutes before it and 281 minutes after it. These bounds hold for backward-generated paths in chronological order as well."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification defines the optimization domain as the supplied feasible duty pool. The user permits synthetic instances.",
+    "Station layouts, services, timetable phases, stock assignments and candidate pools are synthetic. The corridor timetable substitutes for the paper's upstream planning models.",
+    "Earliest meal placement and the productivity ranking at L0440–L0447 are documented inferences. The retrieved OR-Library excerpt supports costs of one or two and the 12-task cap. It does not establish the discount fraction or an operational rule for assigning individual costs."
+  ],
+  "notes": "Single-depot filtering at L0265–L0278 precedes creation of multi-depot endpoints at L0397–L0398. The specification's 512-task default figure describes the raw timetable. The executable row count uses the survivors. The paper's separate experimental tariff and MIPLIB's additional continuous variables do not impose further requirements on this supplied-duty master.",
+  "source_alignment": "Van Rossum §2, equations (1a)–(1c), supports binary duty selection, minimum total cost and coverage of at least one. Sections 4.1 and 5.1 support the transfer rules and labour limits. OR-Library supplies the Italian rail column characteristics, and the MIPLIB excerpt supplies reference statistics.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Witness acceptance, generated dimensions, SCIP incumbent timing and MPS roundtrip were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Railway crew scheduling is a minimum-cost set covering problem that selects supplied same-base duties satisfying the connection, duration, meal-break and 12-task limits so that every scheduled task is covered at least once.",
+    "checks": [
+      {
+        "requirement": "Use one binary decision per supplied duty and enforce coverage for every scheduled task, allowing multiple coverage.",
+        "executable_code": "L0451–L0452 set the dimensions from the actual lists. L0458 creates one binary x[j] per duty. L0459–L0467 allocate one row per task, append x[j] to the row for each task in duty j, and require each row sum to be at least one. Generated duties advance strictly in time, so each duty contributes at most once to each row. A row with all incident variables zero fails, one selected incident duty satisfies it, and additional selected duties remain feasible. L0472–L0477 preserve the duty index in both solution conversions.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the supplied selection costs, charging each selected duty once.",
+        "executable_code": "L0437–L0447 compute each count from the set of task IDs, initialize every cost to 2, and assign cost 1 to a subset of duties with at least four tasks. L0468 minimizes the sum of one cost times one binary variable per duty. A zero contributes zero and a one contributes its column cost. The cost ranking is synthetic. L0407–L0436 can add distinct alternatives after a cover already exists, so selecting an additional alternative preserves coverage and increases cost. The planted cover is never fixed in the model. There are no products of decision variables, auxiliary logical variables or big-M rows.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate stations on the specified grid and place small stations on tracks with the required separation.",
+        "executable_code": "L0377–L0381 construct all 500 by 500 grid cells. L0039–L0052 sample the first cell uniformly and each later cell uniformly among unoccupied cells whose squared distance to at least one earlier station is between 100 and 2500. L0079–L0115 construct a Euclidean minimum spanning tree and add noncrossing shortcuts by total distance reduction. L0123–L0147 project each grid cell onto its nearest segment, sample among cells whose projection is 5 to 15 units from the nearest existing station, and update that distance after each placement. L0148–L0155 split the tracks at the stops in along-track order.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Expand periodic services over the operating day, assign rolling stock and extract positive-duration tasks between consecutive large stations.",
+        "executable_code": "L0161–L0169 use a synthetic timetable with four hourly services per tree corridor and one departure phase in each quarter-hour. L0171–L0182 repeat each service in both directions for 16 hours, giving departures from 06:00 through 21:59. Each route joins two large stations through its intermediate small stops, so each trip yields one task. Arrival equals departure plus the positive rounded-up track length and intermediate-stop time. A unit becomes available at the opposite endpoint five minutes after arrival, and the queue supplies an available unit before a new one is allocated.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use the specified bases, transfer rules, break intervals and time limits.",
+        "executable_code": "L0382–L0391 select a highest-degree large station for single-depot filtering and set the three limits to 570, 30 and 330 minutes. L0397–L0398 use every large station as a base for the returned counterpart. L0186–L0206 examine every onward departure at the arrival station with a gap from 0 through 120 minutes. For gaps below 10, only unchanged stock qualifies. For gaps from 10 through 120, either stock case qualifies. A gap of at least 40 gets a break from arrival plus 5 to arrival plus 35, leaving at least five minutes before departure. L0286–L0304 emit endpoint base arcs and retain every transfer and break between surviving tasks.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Filter tasks by single-depot duty feasibility before constructing the multi-depot counterpart.",
+        "executable_code": "L0210–L0226 find the earliest return within each task budget. Applied backward at L0267–L0268, the same calculation finds the latest feasible departure from the depot. L0233–L0252 combine a head of at most 12−h tasks with a continuation of at most h tasks. A break qualifies only if the return is within 330 minutes of its end and the head starts late enough to satisfy both the pre-break and total-duration bounds. L0270–L0272 check both time directions, so a task can be certified on either side of the break. L0273–L0278 repeatedly remove tasks lacking a retained predecessor or source arc, or a retained successor or sink arc. L0392–L0398 reindex the survivors.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Ensure that the directly constructed two-task and four-task columns are feasible, including those stored without a separate validation call.",
+        "executable_code": "L0045–L0051 connect each new large station to an earlier one within 50 units, so the minimum spanning tree at L0085–L0091 has no edge longer than 50. The five-unit stop separation at L0140–L0147 allows at most nine interior stops on such an edge. Thus the one-way running time r at L0163–L0164 is between 1 and 59 minutes. The reverse-direction partner at L0408–L0416 departs 120 minutes after the first departure. Its transfer gap is 120−r, its duty length is at most 179, and the break leaves r+5 minutes before it and 85 minutes after it. L0311–L0332 alternate directions on the same corridor and choose each gap between 40 and 99 minutes. These four-task duties return to their origin within 4×59+3×99 = 533 minutes. Their middle transfer supplies one break with at most 222 minutes before it and 281 minutes after it. Both constructions use surviving task IDs.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Ensure every remaining candidate is a feasible duty and apply the covering model to the supplied candidate pool.",
+        "executable_code": "L0417–L0421 supply a certified path for each task still uncovered. L0335–L0351 extend paths along actual transfers up to 12 tasks. For each possible start, L0354–L0369 enforce elapsed time at most 570 and retain the latest break end among breaks starting within 330 minutes of that start. An interval is accepted only if it returns to its origin and ends within 330 minutes of that same break end. A missing break or a failure on either side cannot qualify it. L0401–L0405 deduplicate ordered task lists. Sampling at L0423–L0436 determines which legal columns are supplied, while L0458–L0465 use every supplied column and every task row.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "semantic_checks": [
+    "Every feasible account selection has exactly one model representation. Its binary membership indicators determine all product sales, and each product balance fixes its shortfall. Conversely, every feasible model assignment decodes to a selection whose sales respect every target.",
+    "The objective is bounded between zero and the sum of the targets. It equals the specified total shortfall for every feasible selection.",
+    "Initial conditions: none apply to this single-period allocation. Terminal conditions: none apply. The last product has the same balance as every other product, so its shortfall is fully determined."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign each account's entire basket to one distributor and conserve purchases across both distributors.",
+      "executable_code": "L0071: accounts = range(data['n_accounts'])\nL0074: x = [model.addVar(name=f'x_{j}', vtype='B', lb=0, ub=1) for j in accounts]\nL0078: terms.extend(sales[j][i] * x[j] for j in accounts if sales[j][i] > 0)",
+      "reason": "Every product bought by account j uses the same binary x[j]. The designated distributor receives sales[j][i] times x[j], and the complementary selection receives sales[j][i] times (1 − x[j]). These quantities sum to the account's purchase."
+    },
+    {
+      "requirement": "Enforce one equality per product with a nonnegative continuous shortfall and the corresponding product target.",
+      "executable_code": "L0072: products = range(data['n_products'])\nL0075: s = [model.addVar(name=f's_{i}', vtype='C', lb=0, ub=None) for i in products]\nL0076: for i in products:\nL0077:     terms = [s[i]]\nL0078:     terms.extend(sales[j][i] * x[j] for j in accounts if sales[j][i] > 0)\nL0079:     model.addCons(pyscipopt.quicksum(terms) == data['target'][i], name=f'balance_{i}')",
+      "reason": "Each row fixes s[i] to target[i] minus selected sales of product i. Its lower bound prohibits overselling. Nonnegative purchases imply s[i] ≤ target[i]. The positive-coefficient filter skips only zero purchases on generated data, and terms always contains s[i]."
+    },
+    {
+      "requirement": "Minimize total shortfall with unit weight per product and zero direct cost per account.",
+      "executable_code": "L0080: model.setObjective(pyscipopt.quicksum(s), 'minimize')",
+      "reason": "Every product shortfall enters once with coefficient one. All account decisions have objective coefficient zero."
+    },
+    {
+      "requirement": "Decode an ascending list of selected accounts and encode the same decisions and residuals.",
+      "executable_code": "L0085: selected = [j for j in range(data['n_accounts']) if values[f'x_{j}'] > 0.5]\nL0086: return {'selected_accounts': selected}\nL0090: selected = set(solution['selected_accounts'])\nL0091: values = {f'x_{j}': int(j in selected) for j in range(data['n_accounts'])}\nL0092: for i, target in enumerate(data['target']):\nL0093:     values[f's_{i}'] = target - sum(data['sales'][j][i] for j in selected)",
+      "reason": "Decoding visits each zero-based account index once in ascending order. Encoding uses the same account and product indices as the balance rows, preserving feasibility and objective value."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification interprets binary columns as indivisible customer accounts, rows as products, and the two complementary account sets as distributors.",
+    "The synthetic generator sets each target to half the product's total purchases rounded down at L0063. Account baskets, omitted purchases, volume parity and pairwise redistributions are documented sampling choices."
+  ],
+  "notes": "An exact hit on any product target forces its shortfall to zero. An excess on even one product forces a negative residual in that row, so spare capacity on another product cannot conceal the violation.",
+  "source_alignment": "The retrieved MIPLIB entry identifies a market sharing problem and reports 30 binary variables, four continuous variables, four mixed-binary rows, 123 nonzeros and a best known objective of 1 for the reference instance. The supplied problem definition establishes the equality sense and objective coefficients. Louveaux and Wolsey describe a related portfolio allocation variant in Sections 4.1–4.2. The supplied excerpts do not establish a historical sampling recipe for markshare_4_0.",
+  "harness_checked_notes": [
+    "L0042 and L0065 encode the empty selection as the witness. L0091–L0093 consequently give every x[j] value zero and every s[i] its target, which satisfies each balance directly.",
+    "This review inspected the supplied executable expressions. Solver runtime, incumbent discovery and MPS roundtrip were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The markshare_4_0 market split problem assigns whole accounts to either of two distributors so that the designated distributor stays within every product target and minimizes the sum of its shortfalls.",
+    "checks": [
+      {
+        "requirement": "Use the two variable groups specified for markshare_4_0.",
+        "executable_code": "L0071–L0075 create one binary x[j] per account and one nonnegative continuous s[i] per product with no explicit upper bound. L0005–L0008 declare both size parameters, with defaults of 30 accounts and 4 products.",
+        "verdict": "Pass. A single binary decision assigns the whole account across all products."
+      },
+      {
+        "requirement": "Build one mixed-binary balance equality for every product.",
+        "executable_code": "L0076–L0079 iterate over every product i and impose s[i] + sum_j sales[j][i] * x[j] = target[i], skipping only zero sales. For x[j] = 0 the account contributes zero to every row. For x[j] = 1 it contributes its full sales quantity to each row. The equality fixes s[i] to the residual, and its lower bound makes a selection feasible exactly when sales stay within every target.",
+        "verdict": "Pass. The loop covers the full row family. Every multiplication uses a data coefficient, and the model needs no logical auxiliary or big-M bound."
+      },
+      {
+        "requirement": "Minimize total shortfall with unit weight on each product and zero direct cost on accounts.",
+        "executable_code": "L0080 minimizes sum_i s[i]. Substituting L0077–L0079 gives sum_i target[i] minus the total sales of the selected accounts. At the defaults, every account sells a positive quantity of at least one product, each quantity is at most 99, and every target is at least 649. Selecting any single account is therefore feasible and strictly improves on the empty selection.",
+        "verdict": "Pass. The objective measures the required shortfall and varies across feasible selections."
+      },
+      {
+        "requirement": "Generate synthetic sales and targets consistent with the specified coefficient range, default right-hand sides and size scaling.",
+        "executable_code": "L0044–L0049 shuffle the four reference targets in blocks and set each product volume to twice its scaled target plus zero or one. L0023–L0035 distribute that volume among buyers while preserving the sum and keeping positive sales in 1–99. L0063 takes the floor of half the resulting sales total. At 30 accounts and 4 products this recovers 649, 759, 786 and 888 in shuffled order. At other account counts the targets scale in proportion to the number of accounts, with integer rounding.",
+        "verdict": "Pass. The reference target values come from the supplied structure. The sales allocation and half-volume construction are synthetic choices."
+      },
+      {
+        "requirement": "Preserve the incidence of account and shortfall variables in product rows.",
+        "executable_code": "At the defaults, the four intervals in L0056–L0059 have lengths 0, 0, 0 and 1. L0055–L0061 therefore leave exactly one account-product sale at zero. L0077–L0079 give three rows with 30 account terms and one with 29, each with its own shortfall term. This yields 119 account coefficients and 4 shortfall coefficients, or 123 nonzeros.",
+        "verdict": "Pass. One account appears in three rows, the other 29 appear in all four, and each shortfall appears exactly once."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "ready": true,
+  "family": "Periodic lattice ion allocation with a binary quadratic energy",
+  "title": "Minimum-energy allocation of a fixed oxide composition on a cubic P1 grid",
+  "formulation_summary": "Assign one element or a void to each of the g³ sites in a fixed periodic cell. Element counts are exact. Every pair of occupied sites contributes to the energy, including interactions across cell boundaries. Section 6.1 uses P1 for the computational benchmark. The sparse graphs used for neural message passing do not restrict the energy sum.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "p",
+        "l"
+      ],
+      "type": "binary",
+      "description": "x[p,l] is 1 exactly when site p has label l. Labels 0 through k−1 follow elements order. Label k denotes a void. Bounds are 0 and 1."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "E = Σ_{p,q=0}^{n−1} Σ_{t,u=0}^{k−1} α[p,q,t,u] x[p,t] x[q,u], in eV per cell. The sum is ordered and α already includes the half weight. An equivalent assembly uses α[p,q,t,u]+α[q,p,u,t] for p<q and retains each diagonal α[p,p,t,t] once. Void labels have zero energy."
+  },
+  "constraints": [
+    {
+      "name": "occupancy",
+      "indices": [
+        "p"
+      ],
+      "expression": "Σ_{l=0}^{k} x[p,l] = 1 for every site p.",
+      "optional": false
+    },
+    {
+      "name": "stoichiometry",
+      "indices": [
+        "t"
+      ],
+      "expression": "Σ_{p=0}^{n−1} x[p,t] = c[t] for every chemical element t.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "elements": "Ordered list of chemical symbols. Its length is k. The void has its own allocation label.",
+    "formula_counts": "Positive integer ions per formula unit, in elements order.",
+    "formula_units": "Positive integer Z, the number of formula units in the cell.",
+    "stoichiometry": "Integer ions per cell in elements order, c[t] = Z × formula_counts[t].",
+    "cell_edge_angstrom": "Fixed cubic cell edge a in Å.",
+    "grid_resolution": "Integer g, the number of sites along each axis.",
+    "fractional_positions": "Dimensionless coordinates [p][axis] in x,y,z order. For grid indices i,j,h, site p=(ig+j)g+h.",
+    "ionic_charges": "Formal charges z[t] in elementary-charge units, in elements order.",
+    "buckingham_parameters": "One record with fields t,u,A,rho,C per unordered pair 0≤t≤u<k, in lexicographic order. Units are eV, Å and eV·Å⁶ for A, rho and C respectively.",
+    "pair_energy_coefficients": "Ordered tensor [p][q][t][u] of half-weighted interaction energies in eV. The diagonal includes the energy of one ion interacting with its periodic copies and its Ewald self correction.",
+    "feasibility_witness": "Flat map from every exact x_p_l variable name to its binary value in a feasible allocation.",
+    "solution_fields": {
+      "site_allocation": "Binary matrix [p][l] in site and label order, with void last. Decode x_p_l into the corresponding entry and encode each entry back into that same variable."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "site_budget",
+      "type": "integer",
+      "default": 64,
+      "minimum": 8,
+      "maximum": 512,
+      "role": "size",
+      "description": "Maximum number of candidate sites. Use the largest integer g satisfying g³≤site_budget so the cell always has a complete cubic grid. Budgets 64 and 512 reproduce the two published grid sizes."
+    }
+  ],
+  "data_recipe": [
+    "1. Derive g and n=g³ from the site budget using integer cube comparisons. [parameter: site_budget]",
+    "2. Form a catalogue from Table 1. Record (formula, Z, a in Å) as (SrTiO3,1,3.9), (SrTiO3,8,7.8), (SrTiO3,27,11.7), (Y2O3,16,10.7), (Y2Ti2O7,8,10.2), (MgAl2O4,8,8.2), and (Ca3Al2Si3O12,8,11.9). Read symbols in formula order and parse their subscripts. For the last four cells, Z follows by dividing the tabulated ion count by the formula-unit ion count. [source: \"Table 1: The list of compositons used in our computational experiments and the parameters of atom allocation problems.\" https://arxiv.org/pdf/2604.23921]",
+    "3. Add a one-formula-unit variant for each composition lacking one, with edge a/Z^(1/3) from its reference cell. Keep distinct catalogue entries with total ions ≤n and, for g<8, ≤40. Select uniformly among eligible entries with the supplied seed. Store its elements, formula counts, Z, edge and derived stoichiometry. Even the smallest grid admits SrTiO3. [assumed: fixed volume per formula unit provides smaller neutral cells and the 40-ion limit preserves the requested small-instance regime]",
+    "4. Generate every fractional position (i/g,j/g,h/g) for 0≤i,j,h<g in lexicographic order. [source: \"all g3 lattice positions are unique, where g defines the number of lattice positions per side of the unit cell\" https://arxiv.org/pdf/2604.23921]",
+    "5. Use formal charges Sr +2, Ti +4, Y +3, Mg +2, Al +3, Ca +2, Si +4 and O −2. Every catalogue formula then has zero net charge. [assumed: conventional oxidation states for the specified oxides]",
+    "6. The benchmark designates a composition-specific pairwise force field. Keep one Buckingham record for every unordered species pair, including pairs with zero short-range interaction. [source: \"These compositions were modeled using classical pairwise force-fields, with their parameters provided in Gusev et al. [2023].\" https://arxiv.org/pdf/2604.23921]",
+    "7. For the synthetic force-field realization, use fixed (A,rho,C) triples. For O–O use (22764,0.149,27.88). For Sr–O, Ti–O, Y–O, Mg–O, Al–O, Ca–O and Si–O respectively use (1952,0.337,0), (754,0.387,0), (1345,0.349,0), (1429,0.295,0), (1460,0.299,0), (2152,0.309,0) and (1284,0.321,10.66). For cation–cation pairs use (0,1,0). [assumed: explicit synthetic oxide parameters in the declared units supply a reproducible fallback for the unrecovered Gusev numerical tables]",
+    "8. Compute the energy for each displacement and element pair. Reuse the result for every translation-equivalent pair of sites, retaining all ordered tensor entries. [source: \"each possible ion pair allocation can be computed independently\" https://arxiv.org/pdf/2604.23921]",
+    "9. Let d be the wrapped Cartesian displacement, V=a³, η=5/a, R=|d+a m| for integer image vector m, and K=2πh/a for integer reciprocal vector h. Compute G(d)=Σ_{0<R≤8/η} erfc(ηR)/R + (4π/V)Σ_{0<|K|≤16η} exp(−|K|²/(4η²))cos(K·d)/|K|² − π/(Vη²) − 1[d=0]2η/√π. Include both signs of reciprocal vectors. Compute B(d,t,u)=Σ_{0<R≤12 Å}(A exp(−R/rho)−C/R⁶) using the pair's parameters. Set α=(14.39964548 z[t]z[u]G(d)+B(d,t,u))/2. For p=q and t≠u set α=0 since those labels cannot coexist. [assumed: conducting-boundary Ewald convention with exponentially small truncation tails, a 12 Å spherical Buckingham cutoff and Coulomb conversion in eV·Å]",
+    "10. Shuffle a multiset containing c[t] copies of each element and n−Σ_t c[t] voids. Assign one label per site and store the complete one-hot witness. The shuffle preserves every count, and catalogue eligibility makes the void count nonnegative. [assumed: uniform feasible initialization requires no energy optimization or rejection sampling]"
+  ],
+  "boundary_conditions": [
+    "The cell repeats by translations a m in all three dimensions. Opposite faces are identified. The fractional grid includes zero and excludes one on each axis.",
+    "At zero displacement, omit the singular zero-distance interaction and retain nonzero periodic images and the Ewald self correction. The neutral-cell charge makes the constant electrostatic background term cancel in the total energy.",
+    "Exactly Σ_t c[t] sites hold ions and exactly n−Σ_t c[t] hold voids. No ion position is fixed. The problem is static and has no initial or terminal state."
+  ],
+  "assumptions": {
+    "source_supported": "Section 6.1 specifies the five oxide compositions, cubic cell sizes, P1 sites and classical pairwise force fields referenced to Gusev et al. Table 1 gives the benchmark geometries.",
+    "user_specified": "Use the ordered quadratic energy, explicit void label, site exclusivity and exact element counts. Synthetic data are permitted where original inputs are unavailable.",
+    "synthetic_data": "The numerical Buckingham fallback, smaller volume-scaled cells, catalogue sampling and shuffled witness are generator choices. A published cell geometry can therefore have synthetic interaction coefficients.",
+    "inferred_model": "The Ewald boundary convention, numerical cutoffs, self-energy bookkeeping and zero same-site cross-label coefficients specify how to construct a finite, reproducible energy tensor."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/2604.23921"
+  ],
+  "limitations": [
+    "The supplied excerpts identify the Gusev force field by reference. Its numerical tables and benchmark summation conventions were not recovered. Exact reproduction of published energies requires those inputs.",
+    "The default gives 64 sites, matching the smaller published grid. Solver runtime at this setting has not been measured."
+  ]
+}

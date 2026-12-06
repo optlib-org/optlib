@@ -1,0 +1,173 @@
+{
+  "ready": true,
+  "family": "Cardinality-constrained least-squares regression MIQP",
+  "title": "Best subset selection in linear regression with data-derived coefficient bounds",
+  "formulation_summary": "Use the big-M selection constraints of Bertsimas, King and Mazumder, equation (5). An exact linear lift gives the harness an indefinite quadratic objective while preserving the paper's squared-error loss at every feasible point. The default represents the overdetermined Example 1 design with 500 observations and 100 candidate features.",
+  "variables": [
+    {
+      "name": "beta",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Regression coefficient of feature j, in response units per standardized feature unit, with bounds [-big_m, big_m]."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "j"
+      ],
+      "type": "binary",
+      "description": "Feature selection indicator. One consumes one unit of budget and permits beta[j] to take any value within its bounds, including zero. Zero forces beta[j] to zero."
+    },
+    {
+      "name": "h",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Inner product of feature column j with the fitted response. For G = xᵀx, bound h[j] by ±big_m times the sum of the k largest absolute entries in row j of G. The empty sum is zero."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "0.5 Σ_j beta[j] h[j] − Σ_j c[j] beta[j] + 0.5 Σ_i y[i]², where c = xᵀy. On the defining rows h = G beta, this equals 0.5 Σ_i (y[i] − Σ_j x[i,j] beta[j])², including its constant. The ambient Hessian on (beta,h) has eigenvalues +0.5 and −0.5."
+  },
+  "constraints": [
+    {
+      "name": "budget",
+      "indices": [],
+      "expression": "Σ_j z[j] ≤ k.",
+      "optional": false
+    },
+    {
+      "name": "lowerlink",
+      "indices": [
+        "j"
+      ],
+      "expression": "beta[j] ≥ −big_m z[j] for each feature j.",
+      "optional": false
+    },
+    {
+      "name": "upperlink",
+      "indices": [
+        "j"
+      ],
+      "expression": "beta[j] ≤ big_m z[j] for each feature j.",
+      "optional": false
+    },
+    {
+      "name": "projection",
+      "indices": [
+        "j"
+      ],
+      "expression": "h[j] = Σ_l G[j,l] beta[l] for each feature j, with G[j,l] = Σ_i x[i,j] x[i,l].",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "n": "Integer number of observations.",
+    "p": "Integer number of candidate features.",
+    "xi": "xi[i][j] is the dimensionless raw Gaussian measurement of feature j for observation i.",
+    "x": "x[i][j] is the dimensionless standardized measurement of feature j for observation i. Each column has mean zero and Euclidean norm one.",
+    "y": "y[i] is the observed response for observation i, in response units.",
+    "k": "Integer maximum number of selected features, from zero through p.",
+    "big_m": "Common absolute coefficient bound in response units per standardized feature unit, derived from x and y.",
+    "rho": "Dimensionless population correlation between adjacent raw features.",
+    "k0": "Number of nonzero generating coefficients.",
+    "true_beta": "true_beta[j] is the generating coefficient of feature j, in response units per standardized feature unit.",
+    "snr": "Dimensionless ratio of linear signal variance to Gaussian error variance.",
+    "feasibility_witness": "Flat map from exact indexed model variable names to numeric values for the empty selection."
+  },
+  "parameter_schema": [
+    {
+      "name": "p",
+      "type": "integer",
+      "default": 100,
+      "minimum": 10,
+      "maximum": 800,
+      "role": "size",
+      "description": "Number of candidate features."
+    },
+    {
+      "name": "extra_observations",
+      "type": "integer",
+      "default": 400,
+      "minimum": 8,
+      "maximum": 3200,
+      "role": "size",
+      "description": "Number of observations in excess of p. Set n = p + extra_observations."
+    },
+    {
+      "name": "k",
+      "type": "integer",
+      "default": 10,
+      "minimum": 0,
+      "maximum": 10,
+      "role": "difficulty",
+      "description": "Selection budget. Increasing it permits larger fitted supports."
+    },
+    {
+      "name": "rho",
+      "type": "number",
+      "default": 0.9,
+      "minimum": 0,
+      "maximum": 0.95,
+      "role": "data",
+      "description": "Correlation of adjacent raw features."
+    },
+    {
+      "name": "ten_active",
+      "type": "boolean",
+      "default": true,
+      "minimum": false,
+      "maximum": true,
+      "role": "data",
+      "description": "Use ten true signal features when true and five when false."
+    },
+    {
+      "name": "snr",
+      "type": "number",
+      "default": 2.18,
+      "minimum": 1,
+      "maximum": 10,
+      "role": "data",
+      "description": "Target ratio of signal variance to error variance."
+    }
+  ],
+  "data_recipe": [
+    "1. Set p from the feature count and n = p + extra_observations. The positive excess keeps centered designs in the overdetermined regime across the profile range. [parameter: p, extra_observations]",
+    "2. Set k and rho to their profile values. [parameter: k, rho]",
+    "3. Generate independent rows of xi. Within each row, start with a standard normal first feature. Each subsequent feature equals rho times its predecessor plus √(1−rho²) times a fresh independent standard normal. This gives Cov(xi[i,a],xi[i,b]) = rho^|a−b|. [source: \"We consider a collection of problems where xi∼ N(0, Σ),i = 1,...,n are independent realizations from a p-dimensional multivariate normal distri- bution with mean zero and covariance matrix Σ := (σij). ... We took σij = ρ|i−j|\" https://arxiv.org/pdf/1507.03133]",
+    "4. Subtract each raw column's arithmetic mean and divide the centered column by its Euclidean norm to obtain x. [source: \"the columns of X have been standardized to have zero means and unit 𝓁2-norm\" https://arxiv.org/pdf/1507.03133]",
+    "5. Use ten_active to choose k0 from {5,10}. In zero-based storage, set true_beta to one at indices floor(t(p−1)/(k0−1)+0.5) for t from 0 through k0−1 and zero elsewhere. Both endpoint features are active. [source: \"k0 ∈ {5, 10} and β⁰ᵢ = 1 for k0 equi-spaced values ... rounded the indices to the nearest large integer value\" https://arxiv.org/pdf/1507.03133]",
+    "6. Set snr from the profile. For s = x true_beta, take V = Σ_i(s[i]−mean(s))²/n, the variance of the signal at a uniformly chosen observed row. Draw independent Gaussian errors with mean zero and variance V/snr, then store y[i] = s[i] + error[i]. [source: \"y = Xβ⁰ + ϵ, where ϵᵢ iid∼ N(0, σ²) ... (SNR) of the problem, which is defined as: SNR = var(x′β⁰)/σ²\" https://arxiv.org/pdf/1507.03133]",
+    "7. Compute d, the smallest singular value of the full standardized x, directly from x. Set big_m = ‖y‖₂/d, rounded outward for floating-point evaluation. Every column submatrix has smallest singular value at least d. Thus the least-squares coefficients on any nonempty support have Euclidean norm at most big_m, including those on an optimal support. The empty support also satisfies the bound. [source: \"‖ˆβI‖∞≤ 1√ηk ‖y‖2\" https://arxiv.org/pdf/1507.03133]",
+    "8. Store the empty-selection witness with beta_j, z_j and h_j all zero for each zero-based feature index j. It satisfies both links, the projection equations and every allowed budget. [assumed: the empty support gives a reproducible feasibility certificate independent of the generating support]"
+  ],
+  "boundary_conditions": {
+    "indexing": "Observations and features use zero-based storage. Each regression uses all n observations and has no intercept.",
+    "selection": "At k = 0 all coefficients, indicators and projections are zero, and the loss is 0.5‖y‖₂².",
+    "initial_final_state": "The regression is static. Initial and terminal state conditions do not apply.",
+    "conservation": "There are no flow or inventory conservation laws.",
+    "solution_fields": {
+      "beta": "Length-p array of fitted real coefficients in feature order.",
+      "z": "Length-p array of binary selection indicators in feature order. Preserve the reported indicator even when its fitted coefficient is zero."
+    },
+    "solution_mapping": "Read beta and z directly from their indexed model variables. In the reverse direction assign both arrays as supplied and compute h = xᵀ(x beta)."
+  },
+  "assumptions": {
+    "source_supported": "Equation (5) supplies the squared loss, the two coefficient links and the at-most-k budget. Table 6 reports Example 1 with n = 500, p = 100, k0 = 10 and includes rho = 0.9 with SNR = 2.18. Later high-dimensional experiments also study local bounding boxes in formulation (37).",
+    "user_specified": "Use the common data-derived bound and the global subset budget. Synthetic Example 1 data are permitted. The mathematical solution fields are exactly beta and z.",
+    "synthetic_data": "Each seed determines a fresh Gaussian design and independent response errors. The SNR fixes the error distribution's variance. Realized noise energy can vary by seed.",
+    "inferred_model": "The generator selects the paper's overdetermined regime so the full-design singular value supplies a computable positive bound almost surely. The finite-design variance uses divisor n. The h equations are an algebraic lift for the harness. After substitution, the coefficient Hessian is xᵀx, as in the paper."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/1507.03133"
+  ],
+  "limitations": [
+    "The default matches a published experimental setting. Its solve time under the validation solver has not been measured.",
+    "The singular-value bound can be loose for nearly collinear features. Its justification requires full column rank, so this generator covers the overdetermined branch of Example 1. The paper's p ≫ n experiments require a different bound construction.",
+    "Negative curvature occurs in the lifted objective before imposing h = G beta. On that equality space the loss is convex, and binary feature selection provides the original problem's nonconvexity."
+  ]
+}

@@ -1,0 +1,144 @@
+{
+  "id": "mean-variance-portfolio-min-buy-in/719596436968",
+  "family_id": "mean-variance-portfolio-min-buy-in",
+  "version": "719596436968",
+  "collection": "miqp",
+  "title": "Mean-variance portfolio selection with minimum buy-in and cardinality constraints",
+  "miplib_instance": null,
+  "description": "Choose holdings x of 400 assets and binary selection indicators z minimizing the portfolio variance x'Qx subject to a budget constraint, a minimum expected return, semicontinuity l_i z_i <= x_i <= u_i z_i (minimum buy-in) and a cardinality limit on sum z_i. The QPLIB instance is the approximated projected-perspective (project-and-lift) reformulation of Frangioni, Furini and Gentile, which adds 800 continuous variables: 1600 variables (400 binary), 1603 linear constraints. The benchmark instance QPLIB_4270 of Hans Mittelmann's Convex Discrete QPLIB benchmark is an instance of this problem; its data: Frangioni-Gentile random MV instances: 30 instances each for n = 200, 300, 400, in three diagonal-dominance classes, generated as described in Frangioni & Gentile (Math. Prog. 106, 2006; Oper. Res. Lett. 35, 2007); the instance files and .lp versions are distributed at CommaLAB.",
+  "formulation_summary": "Allocate one unit of wealth across n assets. Write Q for covariance_matrix, D = diag(d) for the extracted diagonal, l and u for the buy-in bounds, \u03bc for expected returns, \u03c1 for minimum_return, and K for max_assets. Use a two-piece projected-perspective lift of each d_i x_i\u00b2 at the minimum buy-in l_i. The cardinality row counts the same binary indicators that control holdings. The model has 4n variables, including n binaries, and 4n+3 linear rows. At n=400 these are the QPLIB_4270 dimensions.",
+  "problem_class": "data",
+  "tags": [],
+  "created_utc": "2026-11-26T14:16:37.101181+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "719596436968295b5f347cfb8093433e602d4abfd722c303e272fd8349bf0647",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "max_assets",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Maximum portfolio cardinality. Smaller values tighten the selection limit.",
+      "default": 8,
+      "minimum": 6,
+      "maximum": 16,
+      "adjustable": true
+    },
+    {
+      "name": "n_assets",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of distinct issuers available for investment.",
+      "default": 48,
+      "minimum": 16,
+      "maximum": 3200,
+      "adjustable": true
+    },
+    {
+      "name": "risk_class",
+      "type": "integer",
+      "role": "data",
+      "description": "Increasing levels of issuer-specific variance relative to common risk, producing progressively stronger covariance diagonals.",
+      "default": 3,
+      "minimum": 1,
+      "maximum": 3,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "max_assets": 8,
+      "n_assets": 400,
+      "risk_class": 2
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "hard": 2
+    },
+    "diversity": "ok",
+    "fidelity": null,
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 1600,
+        "constraints": 1603,
+        "nonzeros": 4800,
+        "integer_variables": 400,
+        "quadratic_nonzeros": 80600
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://link.springer.com/content/pdf/10.1007/s10589-015-9787-8.pdf",
+    "relation": "cited",
+    "title": "Approximated perspective relaxations: a project and lift approach",
+    "authors": [
+      "Antonio Frangioni",
+      "Fabio Furini",
+      "Claudio Gentile"
+    ],
+    "year": 2016
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "n_assets, max_assets, risk_class",
+      "rule": "Initialize one Python random.Random stream with seed. Read n_assets, max_assets and risk_class from profile, convert each to an integer in that order, and return the converted values. Write n = n_assets and k = max_assets.",
+      "basis": "parameter",
+      "evidence": "Each field copies its namesake profile parameter after integer conversion."
+    },
+    {
+      "field": "asset_attributes",
+      "rule": "The first random operation is rng.sample(range(n_assets), max_assets). It draws an ordered sample S of exactly max_assets distinct zero-based asset indices uniformly without replacement. Initialize all indicators z_i to zero, set z_i = 1 for each i in S, then compute every planted holding h_i = z_i / max_assets. Next, assign sector label 1 + (i mod 8) to each zero-based position i from 0 through n_assets \u2212 1. Shuffle that list in place using the same seeded stream. Visit the shuffled labels in order and create one record per asset. Set sector_id to its label, then draw market_sensitivity from Uniform(0.65, 1.35), sector_sensitivity from Uniform(0.6, 1.4), issuer_volatility from Uniform(12.0, 24.0), issuer_return from Uniform(\u22123.0, 3.0), and liquidity from Uniform(0.0, 1.0), in that order. Finish each record before drawing values for the next asset.",
+      "basis": "assumed",
+      "evidence": "The support sampler, sector cycle, shuffle, uniform distributions and endpoints are synthetic choices. The sources do not specify these generation rules."
+    },
+    {
+      "field": "expected_returns",
+      "rule": "For each asset i in record order, let m_i be market_sensitivity and s_i be sector_sensitivity. Compute r_i = 2.0 + 5.0 m_i + 1.5 s_i + issuer_return_i. Return the r_i values in asset order, in annual percentage points.",
+      "basis": "parameter",
+      "evidence": "The calculation uses asset_attributes.market_sensitivity, asset_attributes.sector_sensitivity and asset_attributes.issuer_return. The intercept and coefficients are assumed constants."
+    },
+    {
+      "field": "covariance_matrix",
+      "rule": "Map risk_class values 1, 2 and 3 to multipliers 0.5, 1.0 and 2.0, respectively. For each asset compute issuer variance v_i = multiplier \u00d7 issuer_volatility_i\u00b2. Initialize an n_assets by n_assets matrix Q with zeros. In increasing asset order, set Q_ii = 81.0 m_i\u00b2 + 49.0 s_i\u00b2 + v_i. For each j < i, start with 81.0 m_i m_j, add 49.0 s_i s_j if the sector_id values match, and assign the result to both Q_ij and Q_ji.",
+      "basis": "parameter",
+      "evidence": "The calculation uses n_assets, risk_class and the sector_id, market_sensitivity, sector_sensitivity and issuer_volatility fields of asset_attributes. The factor structure, factor variances and class multipliers are assumed."
+    },
+    {
+      "field": "min_buy_in, max_buy_in",
+      "rule": "Compute the full min_buy_in vector first, setting l_i = 0.05 \u2212 0.03 \u00d7 liquidity_i. Then compute the full max_buy_in vector, setting u_i = 0.18 + 0.12 \u00d7 liquidity_i. Both use asset order and express fractions of total wealth. The same formulas apply to every asset regardless of planted selection.",
+      "basis": "parameter",
+      "evidence": "Both fields are deterministic functions of asset_attributes.liquidity. The two intercepts and two slopes are assumed."
+    },
+    {
+      "field": "minimum_return",
+      "rule": "Reuse the ordered support S drawn before the sector shuffle. Traverse S in sample order, sum expected_returns[i] for its indices using math.fsum, and divide the sum by max_assets. The result is the expected return of the same equal-weight portfolio recorded in feasibility_witness.",
+      "basis": "assumed",
+      "evidence": "The uniform sample without replacement determines which returns enter the average. Setting the floor to the planted portfolio's return is a synthetic feasibility choice."
+    },
+    {
+      "field": "extracted_diagonal",
+      "rule": "Return d_i = v_i / 2.0 in asset order, using the class-scaled issuer variances computed for covariance_matrix. Each d_i is positive. With D = diag(d), Q \u2212 D is the sum of the market covariance, the sector covariances and a diagonal with entries v_i / 2.0, so it is positive semidefinite.",
+      "basis": "assumed",
+      "evidence": "The generator assumes the fraction one half. CommaLAB gives the admissibility condition: \"requires finding a diagonal non-negative matrix D such that Q \u2013 D is still SDP.\" https://commalab.di.unipi.it/datasets/MV/"
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Use the indicators and holdings computed from the same support S that determines minimum_return. Each sampled asset has z_i = 1 and h_i = 1 / max_assets, and every other asset has z_i = 0 and h_i = 0. After assembling the other fields, visit each zero-based asset i in order and use t = i + 1 as its key suffix. Compute first = min_buy_in[i] \u00d7 z_i, then store x_t = h_i, z_t = z_i, a_t = first and b_t = h_i \u2212 first, in that order.",
+      "basis": "assumed",
+      "evidence": "The witness inherits the synthetic uniform support draw and equal-weight allocation. Its auxiliary values are determined by those holdings, indicators and min_buy_in."
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 2,
+    "reason": "Sector labels are shuffled and asset characteristics drawn at random, and from them follow expected returns, covariances and holding bounds, the coefficients of a fixed portfolio model. The return target is the average expected return of a randomly chosen group of assets."
+  }
+}

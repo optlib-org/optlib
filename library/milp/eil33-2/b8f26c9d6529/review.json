@@ -1,0 +1,78 @@
+{
+  "semantic_checks": [
+    "The model selects whole routes from the supplied pool. Each selected route contributes one visit to each interior customer and its full travel cost to the minimization objective. Customer coverage is the only coupling between selections.",
+    "L0091–L0093 read both profile parameters as integers and seed a local generator from seed. L0102–L0106 choose among four centers with equal probability, use a square-root radius and uniform angle to sample uniformly within each disk, and draw integer demands from 4 through 8. Model construction contains no sampling.",
+    "L0056–L0087 use the nearest 16 available neighbors, excluding the anchor and breaking distance ties by node ID. The count table and rank sampler draw distinct feasible subsets within each batch. Counting 5 through min(12, n−1)−1 neighbors gives the specified 6 through min(12, n−1) customers after including the anchor.",
+    "L0113–L0135 implement both pricing rounds. First-round scores use singleton prices. Each admitted tour is improving and disjoint from earlier admissions, so rescaling its customer prices makes its dual inequality tight while preserving all singleton inequalities. The admitted tours and remaining singletons attain the resulting dual value. Round two uses those updated prices, and extras enter regardless of reduced cost.",
+    "L0137–L0141 use a common positive scale. Every customer is at least 0.55 distance units from the depot, so every closed tour has length at least 1.10 and the median denominator is positive. Subset counts per anchor are bounded by 2^16, within the integer table's range. All decision variables are bounded binaries and all model expressions are linear."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each route starts at depot 0 with its full delivery load at most 72.",
+      "executable_code": "L0096 `routes = [[0, i, 0] for i in customers]`; L0099 `demands = [0]`; L0100 `capacity = 72`; L0106 `demands.append(rng.randint(4, 8))`; L0044 `route = [0, anchor, 0]`; L0059 `budget = capacity - demands[anchor]`; L0062–L0068 and L0076–L0086.",
+      "reason": "Singletons fit directly. For alternatives, the recurrence counts only subsets fitting the residual capacity after the anchor. Unranking includes a neighbor only in a counted inclusion branch and subtracts its demand. The departure load is therefore the sum of the route's deliveries and fits the vehicle."
+    },
+    {
+      "requirement": "Visit each interior customer at most once per route, deliver its demand there, and return to depot 0 empty.",
+      "executable_code": "L0056 excludes `j != anchor` from being false by selecting only `j for j in customers if j != anchor`. L0078–L0086 scan those neighbors once. L0044–L0051 start from `[0, anchor, 0]` and use `pos = min(range(2, len(route)), key=increase)` followed by `route.insert(pos, node)`.",
+      "reason": "Each sampled customer appears once. Insertion preserves both depot endpoints and the first-stop anchor. Consecutive entries specify continuous travel through every stop. After any prefix, the remaining load equals the sum of demands in the unvisited suffix. After the last delivery that suffix is empty, so the return load is zero by construction."
+    },
+    {
+      "requirement": "Select routes integrally and cover customers 1 through n exactly once, with unrestricted fleet availability.",
+      "executable_code": "L0158–L0159 create `x` over `range(data['num_routes'])` with `vtype='B', lb=0, ub=1`. L0161–L0167 append `r` for each `i in route[1:-1]`, iterate over `data['nodes'][1:]`, and impose `model.addCons(pyscipopt.quicksum(terms) == 1, name=f'visit_{i}')`.",
+      "reason": "Every generated customer has an incident singleton. The equality excludes both omitted and multiply covered customers, including customer n. Depot occurrences contribute to no row. Every partition of the pool satisfies these equalities, with one vehicle per selected route."
+    },
+    {
+      "requirement": "Minimize the sum of selected route costs, including each return arc, and expose the selection in pool order.",
+      "executable_code": "L0030 `return sum(arcs[i][j] for i, j in zip(route, route[1:]))`; L0151 `'route_costs': [_length(route, arc_costs) for route in routes],`; L0171 `model.setObjective(pyscipopt.quicksum(data['route_costs'][r] * x[r] for r in indices), 'minimize')`; L0176 and L0180 map `route_selected[r]` to and from `x_{r}`.",
+      "reason": "The last consecutive pair is the final customer and depot. Each route's coefficient is its complete scaled arc sum. Both solution conversions preserve the same binary selection and objective."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification fixes a finite candidate pool and sufficient vehicle availability. The approximation comes from restricting the available routes.",
+    "The clustered coordinates, demand distribution, capacity, neighborhood, insertion rule, tour-length window, pricing batches and extra-route budget are documented synthetic choices.",
+    "The specification supplies 266.417 as the calibration target. The retrieved excerpts identify the benchmark dimensions and structure but do not independently establish that median."
+  ],
+  "notes": "Different ordered tours can visit the same customer set. Keeping both preserves their individual travel costs and the specified pool-order decisions. L0168–L0170 correctly make an uncovered customer's row infeasible, although the generated singletons always provide coverage.",
+  "source_alignment": "Linderoth, Lee and Savelsbergh define binary minimum-cost set partitioning in Section 1. Munari, Dollevoet and Spliet give the route objective, exact visits, binary domain and arc-sum costs in equations (2.10)–(2.14), and allow omission of the fleet row when vehicles suffice. The COR@L submitter describes early LP pricing plus extra routes. MIPLIB reports 32 partition rows and 4,516 binary columns for eil33-2. These excerpts support the restricted-route model and distinguish its documented origin from the synthetic pool-generation details.",
+  "harness_checked_notes": [
+    "L0152 assigns every route variable a witness value. It selects exactly the singleton routes at L0096, which together cover each customer once.",
+    "This review inspected the supplied executable expressions. Solver timing, MPS roundtrip and measured instance sizes were not tested here."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The set partitioning approximation of the capacitated vehicle routing problem selects a minimum-travel-cost subset of a supplied pool of capacity-feasible depot-to-depot routes such that every customer is visited exactly once.",
+    "checks": [
+      {
+        "requirement": "Select whole routes and cover every customer exactly once, as in equations (2.11) and (2.13).",
+        "executable_code": "L0138 and L0149–L0151 align the route count, route list and cost list. L0158–L0167 create one binary x[r] per route, append r to the incidence list of each interior stop, and impose sum(x[r] for r in incident[i]) == 1 for every customer i. Each generated route visits an interior stop at most once, so the sum counts selected visits exactly. L0096 supplies a singleton route for every customer, making the empty-incidence branch at L0168–L0170 unreachable on generated data. L0175–L0180 preserve pool order in both solution mappings.",
+        "verdict": "Pass. Every exact cover of the supplied pool gives a feasible binary vector, and every feasible binary vector gives an exact cover. The model adds no fleet-size restriction."
+      },
+      {
+        "requirement": "Build each candidate route from distinct customers, with a departure from and return to the depot and total demand within vehicle capacity.",
+        "executable_code": "L0094–L0106 assign node 0 demand zero, customers 1 through n demands from 4 through 8, and capacity 72. Every singleton therefore fits. For a longer route, L0056–L0068 exclude the anchor from the neighbor list and count subsets whose demand fits the remaining budget of 72 minus the anchor demand. L0071–L0087 decode a rank by scanning each neighbor once and subtracting its demand when included. L0043–L0052 insert those distinct stops between the anchor and the final depot in [0, anchor, 0].",
+        "verdict": "Pass. Every stored route fits the vehicle and has a successor for every customer arrival. The neighbor and stop-count limits shape the input pool."
+      },
+      {
+        "requirement": "Retain routes from a few pricing rounds on the initial LP relaxation and add extra routes, as described by the COR@L submitter.",
+        "executable_code": "L0096 and L0113 start with singleton columns and give each customer a price equal to its singleton cost. These prices are optimal dual values for the singleton master. L0115–L0127 compute each first-batch route's cost minus its customer prices and admit negative-cost differences on mutually disjoint customer sets. Within each admitted set, L0125–L0127 scale prices downward until their sum equals that route's cost. The updated prices satisfy every retained column's dual inequality. Selecting the admitted routes and the remaining singletons attains the sum of those prices, establishing dual optimality for the updated master. L0129–L0135 use that dual for the second negative-reduced-cost filter, then add unseen extras without a price test.",
+        "verdict": "Pass. The code implements two root-LP pricing rounds. Disjointness makes the intermediate dual update exact, and the final batch supplies the extra routes."
+      },
+      {
+        "requirement": "Provide a cost for every ordered pair and minimize the sum of traversed arc costs over selected routes, as in equations (2.10) and (2.14).",
+        "executable_code": "L0107 computes distances for every origin and destination. L0137–L0141 multiply the entire matrix by one positive factor. Every route has positive length because customer coordinates are at least 0.55 units from the depot, so the median divisor is positive. L0029–L0030 and L0151 sum consecutive arc costs through the final return to node 0. L0171 minimizes route_costs[r] * x[r] over all route indices. A zero bit contributes zero and a one bit contributes the full route cost. The common scaling also preserves the signs of the reduced costs used during generation.",
+        "verdict": "Pass. The objective charges exactly the selected travel. Its coefficients are data, and the formulation uses no linked logical variables, product linearizations or big-M bounds."
+      },
+      {
+        "requirement": "Retain a genuine cost choice among feasible route partitions.",
+        "executable_code": "L0096 makes the all-singleton partition feasible. Whenever L0122–L0124 admit a first-batch route, replacing its customers' singletons with that route preserves every coverage equality and strictly lowers cost. The strict inequality follows directly from L0113–L0118, where the first-batch score is the route length minus those singleton lengths. L0129–L0135 retain further alternatives whose customer sets can overlap, and L0171 compares them using their generated travel costs.",
+        "verdict": "Pass. The singleton witness does not fix the optimum. Route membership and travel costs determine which compatible routes minimize the objective."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

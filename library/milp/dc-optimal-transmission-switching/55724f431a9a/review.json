@@ -1,0 +1,107 @@
+{
+  "semantic_checks": [
+    "The model minimizes hourly generation cost. Dispatch, signed flow and voltage angle are bounded continuous variables. Each switchable line has one binary status, and every fixed line stays energized.",
+    "The bus balances enforce demand at every bus. Summing them cancels every line flow and gives total dispatch equal to total demand.",
+    "The fixed-tree angle bounds and both directional big-M constants follow from the fixed-line DC equations and ratings. They preserve every feasible open-line angle difference.",
+    "Bus 1 has voltage angle fixed at zero. The problem has one operating snapshot and specifies no initial or terminal operating state.",
+    "Both solution mappings preserve all four required fields. They use actual line IDs for switch statuses, bus order for dispatch and angles, and line order for signed flows (L0188-L0191, L0196-L0201)."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Fixed lines connect every bus for every switch configuration.",
+      "executable_code": "L0052-L0057 join distinct components until the tree has num_buses - 1 edges. L0074-L0079 retain the first spanning tree in the completed network. L0081-L0083 select the fixed tree and compute its complement.",
+      "reason": "The completed network contains a spanning tree, so the second traversal connects every bus. L0166-L0169 impose fixed-line DC flow and create a switch variable only for a line outside the fixed tree."
+    },
+    {
+      "requirement": "Outgoing flow minus incoming flow equals dispatch minus demand at each bus.",
+      "executable_code": "L0163 `incidence[i - 1].append(f[e])`; L0164 `incidence[j - 1].append(-f[e])`; L0178-L0181 `for n in buses:`, `k = n - 1`, `terms = [p[k]] + [-flow for flow in incidence[k]]`, `model.addCons(pyscipopt.quicksum(terms) == data['demand'][k], name=f'balance_{n}')`.",
+      "reason": "A positive flow subtracts from the sending bus's dispatch and adds to the receiving bus's dispatch. The equality fixes the balance residual to zero at both endpoints."
+    },
+    {
+      "requirement": "Dispatch obeys the generator bounds, and the objective minimizes total generation cost.",
+      "executable_code": "L0158-L0159 create continuous `p` with `lb=data['min_generation'][n - 1]` and `ub=data['max_generation'][n - 1]` for every bus. L0182 `model.setObjective(pyscipopt.quicksum(cost * output for cost, output in zip(data['marginal_cost'], p)), 'minimize')`.",
+      "reason": "Each dispatch uses its own bus's bounds and marginal cost. The objective charges every generated MWh once."
+    },
+    {
+      "requirement": "Fixed lines obey the DC equality and directional ratings.",
+      "executable_code": "L0160 creates each continuous flow with `lb=-reverse[e], ub=forward[e]`. L0165 `dc_flow = coefficient[e] * (theta[i - 1] - theta[j - 1])`. L0166-L0167 apply `model.addCons(f[e] == dc_flow, name=f'fixedflow_{e}')` to each fixed line.",
+      "reason": "Positive flow follows the stored orientation. Negative flow is bounded by the reverse rating."
+    },
+    {
+      "requirement": "Big-M bounds remain valid when a switchable line is open.",
+      "executable_code": "L0150-L0154 use only fixed edges, with `ahead = forward[e] / coefficient[e]`, `back = reverse[e] / coefficient[e]`, and reversed weights at the opposite endpoint. L0134-L0135 accumulate `outward[j] = outward[i] + forward` and `inward[j] = inward[i] + reverse`. L0170-L0172 compute `m_forward = coefficient[e] * outward[j]` and `m_reverse = coefficient[e] * inward[j]` from start bus `i`.",
+      "reason": "Summing the fixed-edge inequalities along the unique path gives theta[i] − theta[j] ≤ D(i,j) and theta[j] − theta[i] ≤ D(j,i). Multiplication by the positive line coefficient bounds both signs of the disconnected line's DC expression."
+    },
+    {
+      "requirement": "Each switchable line carries zero flow when open and obeys the DC equality and ratings when closed.",
+      "executable_code": "L0169 creates `x` with `vtype='B', lb=0, ub=1`. L0173-L0176 impose `f[e] >= dc_flow - m_forward * (1 - x)`, `f[e] <= dc_flow + m_reverse * (1 - x)`, `f[e] <= forward[e] * x`, and `f[e] >= -reverse[e] * x`.",
+      "reason": "At x = 0 the rating inequalities force f = 0, and the two path bounds accommodate the endpoint angles. At x = 1 the DC inequalities force equality, and the directional ratings apply."
+    },
+    {
+      "requirement": "Fix the reference angle at bus 1 and preserve all feasible angles at other buses.",
+      "executable_code": "L0127-L0129 initialize both length arrays to zero and start at the reference. L0132-L0136 visit tree neighbors excluding the parent. L0156 `from_ref, to_ref = _path_lengths(tree, 1)`. L0157 sets `lb=-from_ref[n], ub=to_ref[n]` for every bus.",
+      "reason": "The tree traversal leaves both reference entries at zero, explicitly fixing theta[1] through its variable bounds. For every other bus the interval is [−D(1,n), D(n,1)], as required."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic grids of 50 to 300 buses. Locations, customers, plant technologies, fuel costs, conductor properties and symmetric physical ratings follow the specification's synthetic recipe.",
+    "The specification selects the paper's SP-OC benchmark. Its fixed-tree path inequalities also supply the finite bus-angle bounds relative to bus 1."
+  ],
+  "notes": "The directed path computation is valid even when a path traverses a fixed line against its stored orientation. L0154 swaps the two weights at the reverse endpoint, so correctness does not depend on the generated ratings being symmetric.",
+  "source_alignment": "The model matches equations (1a)-(1i), (2a)-(2b) and the path bounds (5a)-(5b) in the supplied excerpts. Section IV supports the random fixed tree and independent uniform demand perturbations implemented at L0080-L0083 and L0090. At 118 buses, the code gives 186 lines, 117 fixed and 69 switchable. The topology and electrical inputs are synthetic.",
+  "harness_checked_notes": [
+    "The witness at L0118-L0121 sets local dispatch equal to demand, all switches closed, and all flows and angles to zero. This satisfies the model algebraically, including the generation bounds from L0096-L0097 and L0113.",
+    "This was a static semantic audit. No harness execution, MPS roundtrip or SCIP incumbent timing was measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "DC optimal transmission switching chooses binary line statuses and continuous generator dispatch to minimize total generation cost while meeting demand at every bus, enforcing generator and directional line limits, imposing DC flow on energized lines and zero flow on open lines, and fixing the voltage angle at bus 1.",
+    "checks": [
+      {
+        "requirement": "Generate a connected synthetic transmission grid with 50 to 300 buses and a randomly chosen fixed spanning tree.",
+        "executable_code": "L0007 and L0063–L0069 give N = 50 + additional_buses, bus IDs 1 through N, and L = round(186N/118) lines. L0049–L0058 accept an edge only when it joins two different components. L0072–L0079 apply this to all bus pairs in distance order, retain the resulting spanning tree, and add distinct edges until there are L. L0080–L0083 shuffle all L line IDs, construct a second spanning tree on this grid, and designate every line outside that tree as switchable. At N = 118 this gives 117 fixed and 69 switchable lines.",
+        "verdict": "Pass. The fixed lines connect every bus under every switch configuration. The grid geometry is synthetic, as permitted by the task."
+      },
+      {
+        "requirement": "Generate one load and one generator per bus, independent uniform demand perturbations, and positive line coefficients with symmetric physical ratings.",
+        "executable_code": "L0085–L0090 compute each baseline from a synthetic customer count and make a separate uniform draw between 0.9 and 1.1 times that bus's baseline. L0092–L0099 and L0111–L0114 give every bus zero minimum output, a capacity above its maximum possible demand, and a linear marginal cost. L0101–L0108 compute each susceptance as 115² divided by line length times the positive reactance coefficient, and each rating from a positive ampacity and rating factor. Distinct positions on the 25 km grid remain distinct under the ±6 km coordinate jitter. L0114 assigns the same rating to both directions.",
+        "verdict": "Pass. The demand draws follow the specified rule conditional on the baselines. Customer counts, plant characteristics, and conductor parameters supply the permitted synthetic inputs."
+      },
+      {
+        "requirement": "Enforce generator bounds and exact signed power balance at every bus.",
+        "executable_code": "L0158–L0159 create one continuous dispatch variable per bus with its supplied minimum and maximum. For every stored line (i, j), L0161–L0164 append +f to bus i and −f to bus j. L0178–L0181 negate those incidence terms and impose p − outgoing flow + incoming flow = demand at every bus. Rearrangement gives outgoing flow − incoming flow = p − demand.",
+        "verdict": "Pass. Each line contributes at both endpoints with the required signs, and every bus has an equality with zero balance residual."
+      },
+      {
+        "requirement": "Apply directional ratings to every fixed line and enforce its DC flow equation.",
+        "executable_code": "L0160 bounds each signed flow by −reverse[e] and forward[e]. L0162–L0168 visit every line, compute g = b[e](theta[i] − theta[j]) in stored endpoint order, and impose f[e] = g on every line outside the switchable set.",
+        "verdict": "Pass. Every fixed line obeys both its directional limits and its DC equation."
+      },
+      {
+        "requirement": "Fix the reference angle at zero and preserve every feasible angle when deriving variable bounds and big-M constants.",
+        "executable_code": "L0148–L0154 give each fixed edge directed weights F_forward/b and F_reverse/b, swapping them for reverse traversal. A directed weight from u to v bounds theta[u] − theta[v] by the fixed-line equation and rating. L0127–L0137 sum these weights along the unique fixed-tree path in each direction. Writing D(u,v) for the directed sum gives theta[u] − theta[v] ≤ D(u,v) by telescoping. L0156–L0157 therefore impose −D(1,n) ≤ theta[n] ≤ D(n,1), with both bounds exactly zero at bus 1. L0170–L0172 compute M_forward = b[e]D(i,j) and M_reverse = b[e]D(j,i).",
+        "verdict": "Pass. The angle bounds follow from the fixed tree, and the two big-M values bound g and −g respectively regardless of which switchable lines are open."
+      },
+      {
+        "requirement": "Enforce the binary flow product and status-dependent ratings on every switchable line.",
+        "executable_code": "For every switchable line, L0169 and L0173–L0176 create a binary x and impose g − M_forward(1 − x) ≤ f ≤ g + M_reverse(1 − x) together with −reverse[e]x ≤ f ≤ forward[e]x. At x = 1 the first pair forces f = g and the second applies both ratings. At x = 0 the second pair forces f = 0 and the first reduces to −M_reverse ≤ g ≤ M_forward, already implied by the fixed tree.",
+        "verdict": "Pass. Both binary cases give exactly the required flow, and opening a line preserves every angle difference allowed by the rest of the network."
+      },
+      {
+        "requirement": "Minimize total linear generation cost over dispatch and switching decisions, with a nonconstant objective.",
+        "executable_code": "L0182 minimizes the sum of marginal_cost[n] times dispatch[n] over the full equal-length bus arrays. L0092–L0099 give steam generation a marginal cost of 22.5–27.5 and peaker generation a cost of 70–98. Consider all switchable lines open and each bus serving its own demand. A 1 MW transfer from a steam bus to a peaker bus increases steam output and decreases peaker output by 1 MW. Generated demands exceed 1 MW, steam units have at least 140 MW of headroom above demand, and all fixed-line ratings exceed 1 MW. Sending that transfer along the unique tree path gives consistent DC angles and strictly lowers cost.",
+        "verdict": "Pass. The objective is precisely the generation cost in equation (1a), and feasible dispatches on the generated data attain different costs."
+      },
+      {
+        "requirement": "Represent and return the named solution fields over their full index sets.",
+        "executable_code": "L0186–L0192 read one status per switchable line, one dispatch and voltage angle per bus, and one signed flow per line. L0195–L0202 map those fields back to the same variable IDs. L0118–L0122 store one feasible assignment in the data. L0140–L0183 build the model independently of that assignment.",
+        "verdict": "Pass. The solution fields cover all named decisions, and the stored witness imposes no restriction on them."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

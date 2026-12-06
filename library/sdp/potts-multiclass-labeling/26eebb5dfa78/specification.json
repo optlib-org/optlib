@@ -1,0 +1,82 @@
+{
+  "ready": true,
+  "family": "Lifted semidefinite relaxation of multiclass image labelling with a Potts prior",
+  "title": "SDP relaxation of multiclass image labelling with a Potts prior",
+  "formulation_summary": "One PSD matrix couples all pixels and labels. Its first row gives relaxed label indicators, and its same-label moments determine the cost of disagreement across each image edge. A single equality lifts the sum of squared one-label residuals. The default synthetic diamond has 169 pixels, four labels, a matrix of order 677 and 678 affine equalities.",
+  "variables": {
+    "lifted_label_matrix": "Y is a real symmetric PSD matrix of order 1+NK, where N=HW. Coordinate 0 represents the constant 1. Pixel p=rW+s and label c use i(p,c)=1+pK+c. The first moment x_pc=Y[0,i(p,c)] relaxes the indicator that p takes label c. The entry Y[i(p,c),i(q,d)] relaxes the product x_pc x_qd. The first moments may be fractional.",
+    "scalars": []
+  },
+  "objective": {
+    "sense": "minimize",
+    "constant": 0.0,
+    "expression": "Σ_{p,c} d_pc Y[0,i(p,c)] + Σ_{e=(p,q)} w_e (Y[0,0] − Σ_c Y[i(p,c),i(q,c)]), where d_pc=Σ_k(g_pk−u_ck)².",
+    "entry_coefficients": "Accumulate Σ_e w_e on Y[0,0]. Use d_pc on each first moment and −w_e once per edge and label on the corresponding upper-triangular pair entry. For an integral labelling, matching endpoints cost zero and different endpoints cost exactly w_e."
+  },
+  "constraints": [
+    "Y ⪰ 0.",
+    "The row norm_0 imposes Y[0,0]=1.",
+    "For every p,c, the row bin_p_c imposes Y[i,i]−Y[0,i]=0 with i=i(p,c).",
+    "The single row one_label imposes Σ_p a_pᵀY a_p=0, where a_p=−e_0+Σ_c e_i(p,c). Its upper-triangular coefficients are N on Y[0,0], −2 on each Y[0,i], +1 on each Y[i,i], and +2 on each Y[i(p,c),i(p,d)] for c<d."
+  ],
+  "data_schema": {
+    "grid_height": "H, the number of pixel rows.",
+    "grid_width": "W, the number of pixel columns.",
+    "num_labels": "K, the number of candidate labels, indexed from 0 to K−1.",
+    "feature_dimension": "D, the number of components per observation and prototype.",
+    "pixel_features": "g[r][s][k], the observed value of component k at row r and column s. Diamond values are in grey levels. Texture values are oriented filter energies in synthetic feature units.",
+    "label_prototypes": "u[c][k], the prototype for label c in the same units and component order as g.",
+    "neighbor_pairs": "Undirected grid edges [p,q] with p<q, each present once. Both endpoints are zero-based row-major pixel indices.",
+    "potts_weights": "w[e], the cost of a label disagreement on neighbor_pairs[e], in unary objective units.",
+    "scene_center": "Two normalized image coordinates in row, column order locating the diamond centre or the centre of the curved texture bands."
+  },
+  "parameter_schema": [
+    {
+      "name": "pixel_budget",
+      "type": "integer",
+      "default": 169,
+      "minimum": 16,
+      "maximum": 1369,
+      "role": "size",
+      "description": "Target pixel count. The grid uses whole rows and columns. A budget of 1369 gives the 37×37 diamond grid, and 600 gives the 20×30 texture grid."
+    },
+    {
+      "name": "texture",
+      "type": "boolean",
+      "default": false,
+      "minimum": false,
+      "maximum": true,
+      "role": "data",
+      "description": "False selects a noisy four-prototype grey diamond. True selects a three-prototype synthetic striped texture."
+    }
+  ],
+  "data_recipe": [
+    "1. With B=pixel_budget, use H=W=floor(√B) for diamond. For texture use H=floor(√(2B/3)) and W=floor(B/H). Index pixel centres by y=(r+0.5)/H and z=(s+0.5)/W. [parameter: pixel_budget]",
+    "2. Select K=4 and D=1 for diamond. Select K=3 for texture. The task describes the reference cases as “a 37x37 patch of the noisy 'diamond' image” and “a 20x30 grid of texture feature vectors, with K = 3 and Potts weight 0.06.” [parameter: texture]",
+    "3. Draw the row and column coordinates of scene_center independently and uniformly on [0.45,0.55]. Construct a latent label for every pixel before drawing observations. For diamond, let t=|y−center_row|+|z−center_column|. Its label is the number of thresholds in {0.21,0.43,0.65} exceeded by t. For texture, set h=z−center_column+0.10 sin(2π(y−center_row)). The label is floor(6h) modulo 3, using residues 0,1,2. These give nested diamond regions or curved adjoining bands. [assumed: explicit spatial scenes for synthetic observations and a feasible integral labelling]",
+    "4. For diamond, set the darkest prototype to 40 grey levels and construct the next three by cumulative addition of 34, 65 and 62. [fitted: the task reports “prototypes 34, 65 and 62 grey levels apart”; the assumed absolute origin of 40 leaves headroom for noise in an 8-bit image]",
+    "5. At each diamond pixel with latent label c, independently draw the observed grey level uniformly from the integers from u_c−32 through u_c+32, inclusive. Store it as the sole feature component. [assumed: bounded sensor noise preserves the grey range and gives overlap between neighbouring prototype classes]",
+    "6. For texture use D=3 oriented energy channels ordered by angles 0, π/3 and 2π/3. Prototype c has energy 1.5 in channel c and 0.5 in the other two. At a pixel with latent label c, set θ=cπ/3 and m=0.20 cos(8π(z cos θ+y sin θ)). Independently draw each observed component k uniformly on [u_ck+m−0.25,u_ck+m+0.25]. [assumed: textured bands have a dominant orientation, spatially varying response and measurement noise in common feature units]",
+    "7. For diamond, enumerate every in-bounds neighbour at offsets (0,1), (1,−1), (1,0) and (1,1). Assign each edge its weight as it is emitted. [fitted: the task specifies exactly “the Potts weight is 0.01 between axial 8-neighbours and 0.01/sqrt(2) between diagonal ones.”]",
+    "8. For texture, enumerate every in-bounds neighbour at offsets (0,1) and (1,0), and assign each the task-specified weight 0.06. [assumed: axial adjacency supplies the texture neighbourhood; the task fixes the weight but leaves the stencil unspecified]"
+  ],
+  "boundary_conditions": {
+    "image_boundary": "Use open image boundaries. Discard offsets outside the grid. Border pixels obey the same moment equalities as interior pixels.",
+    "initial_and_final_state": "The image is static. Initial and terminal states do not apply.",
+    "conservation": "PSD makes every a_pᵀY a_p nonnegative. Their zero sum forces Y a_p=0 for every pixel. Thus Σ_c Y[j,i(p,c)]=Y[j,0] for every coordinate j. At j=0 this gives one unit of label mass per pixel. The N independent kernel vectors a_p force every feasible Y to be singular.",
+    "feasibility": "The latent scene gives a feasible point for every draw. Append its one-hot indicators to the leading 1 to form v. Then Y=vvᵀ satisfies all equalities. The generator can use this construction without storing a dense matrix."
+  },
+  "assumptions": {
+    "source_supported": "Mittelmann's retrieved index lists both dia_patch and tiger_texture as communicated by Jens Keuchel.",
+    "user_specified": "The task supplies the attribution to Keuchel's equation (6.10), the full singular lift, the objective, the benchmark dimensions and label counts, the diamond prototype gaps and edge weights, and the texture weight.",
+    "synthetic_data": "Both images are generated. The scene geometry, absolute diamond brightness, noise distributions, texture orientations and energy levels are synthetic.",
+    "inferred_model": "Texture mismatch uses squared Euclidean distance across equally scaled feature components. The synthetic texture uses an axial neighbourhood. The diamond uses the stated eight-neighbour coupling."
+  },
+  "evidence_links": [
+    "https://plato.asu.edu/ftp/sdp/00README"
+  ],
+  "limitations": [
+    "The supplied retrievals do not include the thesis or the diamond coefficient file. The specification reproduces the stated formulation, prototype gaps and diamond edge weights. The original observations and texture feature extraction remain unverified.",
+    "The default matrix order targets a multi-second interior-point solve. Actual COPT runtime at the default is unmeasured."
+  ]
+}

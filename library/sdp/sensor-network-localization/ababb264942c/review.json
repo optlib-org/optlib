@@ -1,0 +1,86 @@
+{
+  "semantic_checks": [
+    "One PSD matrix of order n+2 couples every measurement. Its trailing identity block implies Y − XᵀX is PSD, as required by the relaxation. Estimated sensor coordinates have no deployment-square bounds.",
+    "Each retained edge produces one equality and one continuous nonnegative surplus. The two edge lists have separate surplus names and use their own row indices to retrieve measurements. Each surplus contributes exactly once to the minimization objective.",
+    "The generator enforces measurement capacities before model construction. Anchor readings debit the sensor's shared slots at L0088–L0092. Each sensor pair requires a positive slot count at both endpoints and debits both at L0100–L0103. The largest allowed anchor cap is 2 and the smallest total cap is 5.",
+    "The deployment is static. There are no initial conditions, transitions, terminal conditions, flow balances, indicators, integer decisions or big-M bounds. The three fixed spatial entries are accounted for below."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use a single full PSD lift and fix all three independent entries of its trailing block.",
+      "executable_code": "L0158: 'sense': 'minimize', 'matrices': [{'name': 'Z', 'size': n + 2}],\nL0137: for c in range(2):\nL0138: for d in range(c, 2):\nL0139: rows.append(_equality(f'id_{c}_{d}', [_entry(n + c, n + d, 1.0)], float(c == d)))\nL0122: return {'name': name, 'terms': terms, 'lower': rhs, 'upper': rhs}",
+      "reason": "The matrix declaration supplies the PSD domain. The loop visits (0,0), (0,1) and (1,1), fixing Z[n,n] to 1, Z[n,n+1] to 0 and Z[n+1,n+1] to 1. Symmetry fixes the fourth entry."
+    },
+    {
+      "requirement": "For every measured sensor pair, equate its lifted squared separation minus its own surplus to its measured squared distance.",
+      "executable_code": "L0147: for t, (i, j) in enumerate(data['sensor_pairs']):\nL0148: p, q = i - 1, j - 1\nL0149: terms = [_entry(p, p, 1.0), _entry(q, q, 1.0), _entry(p, q, -2.0)]\nL0150: add_reading(f'ss_{t}_{i}_{j}', f'u_{t}', terms, float(data['sensor_pair_squared_distances'][t]))",
+      "reason": "The one-based labels become zero-based Gram indices. The single upper-triangular coefficient −2 accounts for both cross terms. The shared helper at L0144–L0145 subtracts u_t and imposes equality."
+    },
+    {
+      "requirement": "For every measured sensor-anchor pair, use the known coordinates of that anchor in the lifted distance equality.",
+      "executable_code": "L0151: for t, (j, k) in enumerate(data['sensor_anchor_pairs']):\nL0152: q = j - 1\nL0153: ax, ay = anchors[0][k - 1], anchors[1][k - 1]\nL0154: terms = [_entry(q, q, 1.0), _entry(q, n, -2.0 * ax), _entry(q, n + 1, -2.0 * ay)]\nL0155: rhs = float(data['sensor_anchor_squared_distances'][t]) - (ax * ax + ay * ay)\nL0156: add_reading(f'sa_{t}_{j}_{k}', f'v_{t}', terms, rhs)",
+      "reason": "By symmetry the two cross-block entries are the estimated coordinates of sensor j. Moving the subtracted anchor norm from the right to the left gives Y[q,q] − 2a_kᵀX[:,q] + ‖a_k‖² − v_t = d_t²."
+    },
+    {
+      "requirement": "Minimize the unit-weight sum of all surpluses, each continuous with lower bound zero and no finite upper bound.",
+      "executable_code": "L0142: scalars.append({'name': surplus, 'lower': 0.0, 'upper': None})\nL0143: objective.append([surplus, 1.0])\nL0144: terms.append([surplus, -1.0])\nL0145: rows.append(_equality(name, terms, rhs))\nL0159: 'scalars': scalars, 'objective': {'constant': 0.0, 'terms': objective},",
+      "reason": "Each call creates, links and prices the same scalar. Its value is exactly the lifted squared distance minus the reading, so the lower bound enforces the required one-sided residual. L0158 sets minimization."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task specifies the one-sided surplus objective, centered deployment square and estimated multiplicative noise law. Each seed generates synthetic positions, retained edges and readings.",
+    "The specification identifies 0.8 anchor-reading retention as fitted and random priority for competing sensor pairs as assumed. The reported benchmark edge counts are calibration targets."
+  ],
+  "notes": "The identity rows and measurement equalities establish correspondence in both directions. Every feasible model assignment yields the specified Y, X and edge residuals by reading the blocks of Z. Conversely, assembling any feasible specified lift and its surpluses satisfies every emitted row with the same objective. This also covers empty edge lists and isolated sensors.",
+  "source_alignment": "Ye's retrieved Readme supports the first m input columns as anchors, sparse noisy measurements and a per-sensor degree cap. The Biswas–Ye paper excerpt supports uniform unit-square deployments, radio eligibility and the anchor squared-distance expansion. Mittelmann's catalog attributes the sensor family to Ye. The problem definition supplies the exact surplus sign and objective used for this review.",
+  "harness_checked_notes": [
+    "L0008–L0009 declare defaults of 320 sensors and 7 anchors. The specification gives benchmark-scale defaults of 980 and 20. L0057–L0058 use the supplied profile counts directly. This discrepancy concerns default instance size.",
+    "This was a semantic review of the supplied code. Solver runtime, SDPA roundtrip and numerical solution checks were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Biswas–Ye planar sensor localization SDP minimizes the sum of nonnegative surpluses over all measured edges, with each surplus equal to the lifted squared distance minus its measurement and the full PSD lift constrained to have a trailing 2-by-2 identity block.",
+    "checks": [
+      {
+        "requirement": "Generate uniform sensor locations in a unit square and use the first m point columns as anchors.",
+        "executable_code": "L0056–L0065 draw two coordinates for each of m+n points uniformly on [-0.5, 0.5]. Each axis is sliced at m, giving the first m columns to anchors and the remaining n to sensors. L0107–L0108 return both arrays. L0132–L0156 use only the known anchor coordinates and measured edge data to form the rows.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Determine eligibility from true distance before noise and retain each measured pair once within both sensor degree caps.",
+        "executable_code": "L0067–L0093 use cells of side r. Any pair at distance below r lies in the same or neighboring cells, which the loops search before inserting the current point. L0082 tests dx²+dy² < r². L0088–L0092 sample up to the anchor cap without replacement, retain each sampled edge with probability 0.8, and debit one sensor slot. The anchor cap is at most 2 and the total capacity is at least 5 under L0012–L0013. L0095–L0105 visit the sensor candidates in shuffled order and debit both endpoints only when each has a slot. Earlier-point enumeration gives each sensor pair once with increasing labels.",
+        "verdict": "Pass. Anchor thinning and shuffled priority are synthetic choices for selecting the sparse measurement pool. Every retained edge satisfies the stated eligibility and capacity rules."
+      },
+      {
+        "requirement": "Apply multiplicative Gaussian noise to each retained length before squaring and preserve the edge-to-reading correspondence.",
+        "executable_code": "L0038–L0051 compute (dx²+dy²)(1+nf·g)² for each pair in order, with a standard normal draw g per reading. L0104–L0111 sort the two edge lists before measuring them and use sensor coordinates or anchor coordinates for the second endpoint as appropriate.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Use a full PSD lift of order n+2 and fix its trailing block to the planar identity.",
+        "executable_code": "L0157–L0160 declare one SDP matrix block Z of size n+2. L0137–L0139 visit exactly (c,d) = (0,0), (0,1), (1,1). L0121–L0122 set equal lower and upper bounds, fixing Z[n,n]=1, Z[n,n+1]=0, and Z[n+1,n+1]=1. Symmetry fixes the fourth entry. With this block fixed, the PSD condition gives Y−XᵀX ⪰ 0.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce the sensor–sensor distance equation for every measured sensor pair.",
+        "executable_code": "L0147–L0150 enumerate every row t, convert its labels to zero-based p and q, and assign coefficients 1, 1, and −2 to Z[p,p], Z[q,q], and Z[p,q]. L0142–L0145 subtract a distinct u_t ≥ 0 and impose equality to reading t. Thus u_t is exactly Y[p,p]+Y[q,q]−2Y[p,q] minus the measured squared distance.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce the sensor–anchor distance equation for every measured sensor–anchor pair.",
+        "executable_code": "L0151–L0156 enumerate every row t, retrieve both coordinates of its anchor, and form Z[q,q]−2ax·Z[q,n]−2ay·Z[q,n+1]. L0142–L0145 subtract a distinct v_t ≥ 0. The right side is reading t minus ax²+ay², so the equality gives v_t = Y[q,q]−2aᵀX[:,q]+‖a‖² minus the measured squared distance.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize every measured-edge surplus once with unit weight.",
+        "executable_code": "L0141–L0145 append one objective coefficient of 1 per call. L0147–L0156 call the helper once per row of each measurement list, and L0158–L0160 minimize the resulting sum with zero constant. For any feasible lift, adding δI to Y for δ>0 preserves PSD and increases each sensor-pair surplus by 2δ and each anchor surplus by δ. The objective therefore varies whenever there is a reading. With both lists empty, the required sum is zero.",
+        "verdict": "Pass. All measurement rows are affine in the decisions. The products use known data, so there are no binary cases or linearization bounds to verify."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

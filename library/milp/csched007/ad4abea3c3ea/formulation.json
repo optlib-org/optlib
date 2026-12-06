@@ -1,0 +1,199 @@
+{
+  "generator_sha256": "ad4abea3c3ea0962a93b46d86a09bc4ff9150ee155dc94f5d8d8f0cc64a56023",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T07:06:30+00:00",
+  "title": "Cumulative scheduling with minimum total weighted waiting time",
+  "summary": "Choose an integer start time $s_j$ for each job $j \\in J$ to minimize total weighted waiting time $\\sum_{j \\in J} w_j \\delta_j$, where $\\delta_j$ measures the delay from release $r_j$ to start $s_j$. Each job runs without interruption for $p_j$ time units and finishes by its deadline $d_j$. The combined demand $c_j$ of jobs running at any time must stay within machine capacity $C$.",
+  "formulation_summary": "A binary variable selects one legal start for each job, and a weighted sum of its start choices gives its start time. A load balance adds demand when a job starts and subtracts it when the job finishes, with an upper bound on load enforcing machine capacity. The objective minimizes weighted release-to-start delay. Every generated weight is one, so each unit of waiting has the same cost.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{j in J} w_j * delay_j"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "j",
+        "t"
+      ],
+      "type": "binary",
+      "description": "For j in J and t in A_j, equals one if job j starts at t. That choice occupies c_j capacity units from t up to but excluding t + p_j."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Machine load after all starts and completions at time t, for t from 0 through T. Its bounds are 0 and Cap."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Selected start time of job j in J, bounded from r_j through d_j - p_j. Selecting one integer start makes its value integral."
+    },
+    {
+      "name": "delay",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Charged waiting time for job j in J, bounded from 0 through d_j - p_j - r_j. Its positive objective weight makes it equal to s_j - r_j at optimum."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "choose",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_{t in A_j} x_{j,t} = 1 for j in J",
+      "optional": false
+    },
+    {
+      "name": "start",
+      "indices": [
+        "j"
+      ],
+      "expression": "s_j = sum_{t in A_j} t * x_{j,t} for j in J",
+      "optional": false
+    },
+    {
+      "name": "charge",
+      "indices": [
+        "j"
+      ],
+      "expression": "delay_j >= s_j - r_j for j in J",
+      "optional": false
+    },
+    {
+      "name": "initial",
+      "indices": [],
+      "expression": "z_0 = sum_{j in J with 0 in A_j} c_j * x_{j,0}",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "t"
+      ],
+      "expression": "z_t - z_{t-1} = sum_{j in J with t in A_j} c_j * x_{j,t} - sum_{j in J with t - p_j in A_j} c_j * x_{j,t-p_j} for t = 1, ..., T",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set n to the integer size parameter num_jobs, which defaults to 50 and ranges from 4 through 400. The job set is J = {1, ..., n}, with job j at list position j - 1. Fix the horizon T at 200, giving 200 processing periods and 201 load observations. Use the supplied seed for all random choices. 2. 2. Set b = ceil(n / 50), machine capacity Cap = 25 * b, and q = floor(Cap * floor(20 / b) / 100). To generate synthetic job data, use 5 * b lanes, each with five ordered slots and two positions per slot. Assign the jobs in label order to a uniform ordered sample of n distinct positions drawn without replacement from the 50 * b positions. 3. 3. For each lane, draw a and k independently and uniformly from the integers 0 through 60. Set h = (k + 30) mod 61. Randomly permute the five widths 20 + a, 80 - a, 20 + k, 20 + h, and 20 + (90 - k - h) among the slots. Each slot width is marginally uniform on the integers 20 through 80, and the five widths sum to 250. Each job j in a slot receives that slot's width W_j. 4. 4. For each occupied slot, draw K uniformly from the integers 0 through q. A job at the first position receives demand c_j = K, and a job at the second receives c_j = q - K. Each demand is marginally uniform from 0 through q. For each job, independently draw duration p_j uniformly from the integers ceil(W_j / 5) through floor(3 * W_j / 4), conditional on its width. Fix its delay weight w_j at one. 5. 5. Construct fallback start times for use in placing execution windows. Begin each lane at time zero and visit its occupied slots in order. Start the jobs in each slot together, then advance the lane clock by the longest duration in that slot. Empty slots take no time. 6. 6. Uniformly shuffle the jobs. If n <= 30 * b, give every job nominal arrival v_j = 0. Otherwise, give the first ceil(n / 2) jobs nominal arrival zero. Let F be the sum of c_j * p_j over those first jobs and give every remaining job nominal arrival floor(3 * F / (4 * Cap)). 7. 7. Process jobs by increasing nominal arrival, then by increasing slack W_j - p_j, retaining shuffled order for ties. Set u_j to the earliest start at or after v_j with enough unused machine capacity for all p_j consecutive periods before T. Reserve that capacity before placing the next job. If any job cannot fit, use the fallback starts from step 5 for all jobs. 8. 8. Set L_j = max(0, u_j + p_j - W_j) and U_j = min(u_j, T - W_j). Set release r_j = min(U_j, max(L_j, v_j)) and deadline d_j = r_j + W_j. This keeps the release as close as possible to the nominal arrival while fitting the chosen execution inside the window. The model allows every integer start in A_j = {r_j, ..., d_j - p_j}.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{j \\in J} w_{j} \\delta_{j}",
+    "variables": {
+      "x": {
+        "symbol": "x_{j,t}",
+        "domain": "x_{j,t} \\in \\{0,1\\}",
+        "forall": "j \\in J,\\ t \\in A_{j}"
+      },
+      "z": {
+        "symbol": "z_{t}",
+        "domain": "0 \\le z_{t} \\le C",
+        "forall": "t \\in \\{0,\\ldots,T\\}"
+      },
+      "s": {
+        "symbol": "s_{j}",
+        "domain": "r_{j} \\le s_{j} \\le d_{j} - p_{j}",
+        "forall": "j \\in J"
+      },
+      "delay": {
+        "symbol": "\\delta_{j}",
+        "domain": "0 \\le \\delta_{j} \\le d_{j} - p_{j} - r_{j}",
+        "forall": "j \\in J"
+      }
+    },
+    "constraints": {
+      "choose": {
+        "rows": [
+          "\\sum_{t \\in A_{j}} x_{j,t} = 1"
+        ],
+        "forall": "j \\in J",
+        "condition": ""
+      },
+      "start": {
+        "rows": [
+          "s_{j} = \\sum_{t \\in A_{j}} t x_{j,t}"
+        ],
+        "forall": "j \\in J",
+        "condition": ""
+      },
+      "charge": {
+        "rows": [
+          "\\delta_{j} \\ge s_{j} - r_{j}"
+        ],
+        "forall": "j \\in J",
+        "condition": ""
+      },
+      "initial": {
+        "rows": [
+          "z_{0} = \\sum_{j \\in J\\,\\text{ with } 0 \\in A_{j}} c_{j} x_{j,0}"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "z_{t} - z_{t-1} = \\sum_{j \\in J\\,\\text{ with } t \\in A_{j}} c_{j} x_{j,t} - \\sum_{j \\in J\\,\\text{ with } t-p_{j} \\in A_{j}} c_{j} x_{j,t-p_{j}}"
+        ],
+        "forall": "t \\in \\{1,\\ldots,T\\}",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "J",
+        "meaning": "Jobs indexed from one through the job count",
+        "field": "num_jobs"
+      },
+      {
+        "symbol": "w_{j}",
+        "meaning": "Waiting cost per time unit for job j",
+        "field": "job_weights"
+      },
+      {
+        "symbol": "A_{j}",
+        "meaning": "All integer starts from job j's release date through its due date minus its duration, inclusive",
+        "field": ""
+      },
+      {
+        "symbol": "C",
+        "meaning": "Machine capacity",
+        "field": "machine_capacity"
+      },
+      {
+        "symbol": "T",
+        "meaning": "Scheduling horizon",
+        "field": "time_horizon"
+      },
+      {
+        "symbol": "r_{j}",
+        "meaning": "Release date of job j",
+        "field": "release_dates"
+      },
+      {
+        "symbol": "d_{j}",
+        "meaning": "Due date of job j",
+        "field": "due_dates"
+      },
+      {
+        "symbol": "p_{j}",
+        "meaning": "Processing duration of job j",
+        "field": "job_durations"
+      },
+      {
+        "symbol": "c_{j}",
+        "meaning": "Capacity required while job j runs",
+        "field": "job_sizes"
+      }
+    ]
+  }
+}

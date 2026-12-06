@@ -1,0 +1,131 @@
+{
+  "ready": true,
+  "family": "Single-line bidirectional trip timetabling with minimum fleet",
+  "title": "Trip timetable optimization",
+  "formulation_summary": "Choose an integer departure minute for each trip and an initial vehicle count at each terminus. At every minute, cumulative departures from a terminus may use only its initial vehicles and vehicles that have become ready there after an opposite-direction trip. This couples the two timetables and permits exact recovery of vehicle assignments. Let d be direction 0 or 1, m=Nf, i=1,...,m, p(i)=floor((i−1)/f), and j(i)=(i−1) mod f. The candidate minute offsets for event i are K(i)={j(i)ℓ,...,T−1−(f−1−j(i))ℓ}. These bounds reserve the minimum headway for the other departures in the same period.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "d",
+        "i",
+        "k"
+      ],
+      "type": "binary",
+      "description": "For k in K(i), equals 1 exactly when departure i in direction d occurs at minute p(i)T+k."
+    },
+    {
+      "name": "fleet",
+      "indices": [
+        "d"
+      ],
+      "type": "integer",
+      "description": "Number of distinct vehicles whose first trip is in direction d, initially available at its origin. Bounds are 0 through m, since each such vehicle operates at least one of that direction's m departures."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "fleet[0]+fleet[1]"
+  },
+  "constraints": [
+    {
+      "name": "departure",
+      "indices": [
+        "d",
+        "i"
+      ],
+      "expression": "Σ_{k∈K(i)} x[d,i,k] = 1. Write t[d,i]=p(i)T+Σ_{k∈K(i)} k x[d,i,k] as a linear expression.",
+      "optional": false
+    },
+    {
+      "name": "mingap",
+      "indices": [
+        "d",
+        "i"
+      ],
+      "expression": "t[d,i+1]−t[d,i] ≥ ℓ for i=1,...,m−1. Since ℓ≥0, this also orders the events.",
+      "optional": false
+    },
+    {
+      "name": "maxgap",
+      "indices": [
+        "d",
+        "i"
+      ],
+      "expression": "t[d,i+1]−t[d,i] ≤ u for i=1,...,m−1, including adjacent events in different periods.",
+      "optional": false
+    },
+    {
+      "name": "availability",
+      "indices": [
+        "d",
+        "s"
+      ],
+      "expression": "C(d,s) ≤ fleet[d]+C(1−d,s−r[1−d]) for every integer minute s=0,...,NT−1. Here r[d] is the directional running time. Define C(d,s)=0 for s<0. Otherwise set q=floor(s/T) and use C(d,s)=qf+Σ_{i:p(i)=q} Σ_{k∈K(i), k≤s−qT} x[d,i,k]. Completed periods contribute the constant qf by the departure equations.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "stations": "Two terminus identifiers in order, A and B.",
+    "directions": "Two ordered station pairs in direction order, [[A,B],[B,A]], using the station identifiers.",
+    "num_periods": "N, the positive integer number of consecutive service periods.",
+    "period_minutes": "T, the integer duration of each period in minutes.",
+    "trips_per_period": "f, the integer number of required departures per direction per period. It divides T.",
+    "min_headway_minutes": "ℓ, the minimum integer gap in minutes between consecutive same-direction departures.",
+    "max_headway_minutes": "u, the maximum integer gap in minutes between consecutive same-direction departures.",
+    "running_times_minutes": "r[d], two positive integer durations in direction order, measured from departure until ready for reuse at the destination, including minimum turnaround.",
+    "feasibility_witness": "Flat mapping from every x_d_i_k and fleet_d variable name to its integer witness value."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_periods",
+      "type": "integer",
+      "default": 24,
+      "minimum": 1,
+      "maximum": 192,
+      "role": "size",
+      "description": "Number of hours of continuous service. Each additional hour introduces six individually scheduled trip events and their vehicle requirements."
+    },
+    {
+      "name": "headway_slack",
+      "type": "integer",
+      "default": 12,
+      "minimum": 0,
+      "maximum": 20,
+      "role": "difficulty",
+      "description": "Allowed shortening in minutes from the nominal 20-minute gap. Increasing it also expands the permitted upper headway. Zero forces periodic spacing."
+    }
+  ],
+  "data_recipe": [
+    "1. Create stations A and B and form both directed services by taking their ordered pairs in opposite orders. [source: \"We consider the timetabling problem for a single, bidirectional line between two stations A and B.\" https://opus4.kobv.de/opus4-zib/files/915/ZR_07_29.pdf]",
+    "2. Set N to num_periods and create the corresponding consecutive periods. [parameter: num_periods]",
+    "3. Select one example-family index c uniformly from the integers 1 through 10. The selected index is recoverable as 60−r[0]. [assumed: equal sampling gives each published example-family member the same probability]",
+    "4. Set T=60, f=3 and r[0]=r[1]=60−c. Give each direction three chronological departure events per hour. [source: \"Let the balancing intervalequal T = 60 minutes, and let the number of re- quired trips within this interval be f = 3. We consider a parameterized one- way running time tab = tba = 60 − c, which includes the minimum turnaround times, for c ∈ {1, 2, . . . ,10}.\" https://opus4.kobv.de/opus4-zib/files/915/ZR_07_29.pdf]",
+    "5. Construct the witness with departures at offsets 0, 20 and 40 in both directions every hour. Assign a fresh vehicle to each departure. Set both fleet counts to m and set each x to the indicator of its witness offset. [assumed: regular service and one vehicle per trip give a feasible, deliberately fleet-intensive assignment for every horizon]",
+    "6. With h=headway_slack, set ℓ=20−h and draw integer u uniformly from 20+h through 20+2h inclusive. Thus 0≤ℓ≤20≤u≤60, and every witness gap of 20 is legal, including across hours. [assumed: headway variation around the example's nominal interval supplies synthetic service standards within the report's bounds]"
+  ],
+  "boundary_conditions": {
+    "initial": "All fleet[d] vehicles start available at the origin of d. There are no trips in progress before minute zero. The first departure at each terminus may occur anywhere its period and headways permit.",
+    "conservation": "At the end of minute s, available vehicles at the origin of d equal fleet[d]+C(1−d,s−r[1−d])−C(d,s). Each departure consumes one vehicle and makes that same vehicle available at the opposite terminus exactly r[d] minutes later. It may depart at that minute or wait.",
+    "final": "The final event in each direction belongs to period N−1. Trips may finish after NT−1. Final vehicle locations and idle counts are unrestricted. Headways apply through the last consecutive pair, with no wraparound.",
+    "solution_fields": {
+      "departure_times": "Two lists of integer departure minutes in direction order, with event i at list position i−1.",
+      "vehicle_assignment": "Two lists in the same order containing one integer vehicle label per event, drawn from 1 through 2m. The fleet size is the number of distinct labels."
+    },
+    "solution_mapping": "To encode a solution, set x from its departure times and count each vehicle once in fleet at the origin of its first trip. To decode, give the two initial fleets disjoint consecutive labels. Process departures chronologically, admitting all vehicles ready at that minute before dispatch. At each origin use a previously unused initial label first, then any ready label, breaking ties by label and event index. Availability guarantees a label at every departure. Since fleet[d]≤m, the first fleet[d] departures there use all its initial labels, so the decoded assignment uses exactly the objective value."
+  },
+  "assumptions": {
+    "source_supported": "Section 2 specifies frequency in each period, chronological integer departures, consecutive headway bounds and minimum fleet. Section 4 specializes the periods, frequencies and running times and analyzes reuse of a vehicle for opposite-direction trips. Its five-vehicle example illustrates how feasibility depends on the horizon.",
+    "user_specified": "Implement the supplied problem definition, including period membership for the last departure at both termini and the two specified solution fields. Use triptim1 as a size and structure reference.",
+    "synthetic_data": "The horizon, sampling probabilities, headway variation and witness follow the recipe. The two directions share the published example family's running time.",
+    "inferred_model": "Minute-indexed departure indicators and cumulative terminus balances are an exact formulation under homogeneous vehicles and unrestricted waiting. Several valid assignments can share these variable values. Decoding preserves the timetable and the exact number of vehicles."
+  },
+  "evidence_links": [
+    "https://opus4.kobv.de/opus4-zib/files/915/ZR_07_29.pdf",
+    "https://miplib.zib.de/instance_details_triptim1.html"
+  ],
+  "limitations": [
+    "The retrieved MIPLIB page reports 30,055 variables, 15,706 constraints, 515,436 nonzeros and objective 22.8681. It gives no bibliographic reference or service-period count. The specified integer fleet objective comes from the supplied problem definition. The benchmark coefficients do not identify physical headways or running times.",
+    "The defaults give 144 trips, 6,338 variables and 3,308 rows before presolve. Incumbent timing has not been measured. The explicit witness supplies a feasible assignment independently of solver timing."
+  ]
+}

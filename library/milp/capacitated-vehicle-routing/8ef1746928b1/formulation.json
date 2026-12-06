@@ -1,0 +1,134 @@
+{
+  "generator_sha256": "8ef1746928b16aab61f06e41113ab68e25a9d95f4e7f9d72ef3eeab2b19a9947",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-03T02:34:29+00:00",
+  "title": "Capacitated vehicle routing",
+  "summary": "Choose travel legs $x_{i,j}$ to form routes that start and end at depot $0$ and visit each customer $i \\in C$ exactly once. Minimize total travel cost $\\sum_{(i,j) \\in A} c_{i,j} x_{i,j}$, where $c_{i,j}$ is the Euclidean distance rounded to the nearest integer. On each route, the sum of customer demands $q_i$ must stay within vehicle capacity $Q$.",
+  "formulation_summary": "The model selects directed legs between the depot and customers, with one arrival and one departure per customer. On each selected leg between customers, a cumulative delivery label must increase by at least the next customer's demand. Positive demands rule out customer-only cycles, and the label bounds enforce vehicle capacity. The objective sums the rounded costs of selected legs, and the number of selected depot departures determines the route count.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{(i,j) in A} c_ij * x_ij"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For each (i,j) in A, equals one if a vehicle travels directly from i to j. A route serving only customer i selects both depot legs, x_0i and x_i0."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "For each i in C, a cumulative delivery label between q_i and Q, inclusive. It may exceed the actual demand delivered through i on its route."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "arrival",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{j in V, j != i} x_ji = 1 for each i in C",
+      "optional": false
+    },
+    {
+      "name": "departure",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{j in V, j != i} x_ij = 1 for each i in C",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "u_j >= u_i + q_j - Q * (1 - x_ij) for each i,j in C with i != j",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set num_customers to n = 10 * customer_tens. The integer size parameter customer_tens ranges from 2 to 100 and defaults to 5, giving 20 to 1000 customers and 50 by default. Define C = {1,...,n}, V = {0} union C with depot 0, and A = {(i,j) in V \u00d7 V with i != j}. 2. 2. Initialize a PCG64 random stream with seed. The integer parameter batch_rank selects a one-based position k from 1 to 100 and defaults to 1. Build a separate sequence for each attribute by concatenating fresh uniform permutations of its category list until at least 100 entries are available. Take entry k from each sequence. The lists are central, eccentric and random for depot_positioning, random, clustered and random-clustered for customer_positioning, and U, 1-10, 5-10, 1-100, 50-100, Q and SL for demand_distribution. 3. 3. Draw 100 values from a triangular distribution with minimum 3, mode 6 and maximum 25. Sort them, divide them into five consecutive groups of 20 and shuffle each group uniformly. Deal one value at a time by cycling through groups from lowest to highest, taking the next value from each. Store the value at position k as target_route_size, denoted by r, without rounding. After constructing this shared attribute plan, advance the random stream by k * 2^64 steps before drawing locations and demands. 4. 4. Use the integer grid {0,...,1000} \u00d7 {0,...,1000}. Set coordinates[0] to (500,500) for a central depot, (0,0) for an eccentric depot or a uniformly drawn grid point for a random depot. Each subsequent location draw excludes all occupied points. 5. 5. For random customer positioning, draw all n customer locations uniformly without replacement. For clustered positioning, designate all n customers as clustered. For random-clustered positioning, designate the first n/2 as clustered. Draw the number of seed customers uniformly from the integers 3 through 8 and place them uniformly without replacement. Give each vacant point p weight sum_s exp(-distance(p,s)/40), using unrounded Euclidean distance to each original seed s. Draw an independent exponential clock with that rate for each vacant point and take the earliest clocks in order until the clustered count, including seeds, is reached. Place any remaining customers uniformly without replacement. Store locations in placement order as coordinates[1] through coordinates[n]. 6. 6. Write q_i for customer i's entry in demands. Under U, set every q_i to 1. For each numeric demand category, assign every customer the inclusive integer interval named by the category. Under the quadrant category Q, assign [51,100] when both coordinates are at least 500 or both are below 500, and [1,50] otherwise. Under SL, draw the small-demand count m uniformly from the integers from 0.70*n through floor(0.95*n) satisfying ceil(r * (100*(n-m) + 11*floor(m/2) + (m mod 2)) / n) >= 100. Choose m customers uniformly without replacement for [1,10] and assign [50,100] to the others. 7. 7. For nonunit demands, construct a table with one row per customer. Its column count is the least common multiple of the assigned interval sizes. For each row, independently permute all integers in its interval uniformly and repeat that permutation to fill the row. For each column, compute ceil(r * column sum / n). If every column maximum is at most its computed capacity, retain the table. 8. 8. If any column fails the test, draw a uniform random ordering of the customers and modify the table before choosing a column. For SL, copy the first large-demand row in that order to all large-demand rows. Pair successive small-demand customers in their relative order and set the second row of each pair to 11 minus the first, column by column. For a quadrant instance containing both intervals, draw a fresh uniform permutation t of 1 through 50. Set every high-demand row to 50 + t. In each successive triple of low-demand customers, set the first row to t, keep the second row and set the third to 51 minus the second. Set any leftover low-demand rows to t. In every other case, all customers share one interval. Pair them in the random order and set each second row to the sum of the interval endpoints minus the first row. Unpaired rows in the pair constructions retain their initial values. 9. 9. For nonunit demands, choose one column uniformly from the resulting table and use it for all q_i. Each demand is uniform on its assigned interval, and demands can be dependent. For every demand category, set the common vehicle_capacity to Q = ceil(r * sum_{i in C} q_i / n). Thus r scales capacity through mean demand, while route count is decided by the model. 10. 10. Set c_ij = travel_costs[i][j] to floor(distance(coordinates[i], coordinates[j]) + 0.5) for distinct nodes, using Euclidean distance. Copy the same integer cost to the reverse direction and set diagonal costs to zero. The objective uses these individually rounded leg costs.",
+  "changes": [
+    "After building the shared attribute plan, the code advances PCG64 by batch_rank * 2^64 steps before sampling instance-specific data. The specification did not describe this rank-dependent advance.",
+    "When the demand table fails its capacity test, the code modifies selected rows of the existing table. The specification described replacing the entire table."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{(i,j) \\in A} c_{i,j} x_{i,j}",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,j}",
+        "domain": "x_{i,j} \\in \\{0,1\\}",
+        "forall": "(i,j) \\in A"
+      },
+      "u": {
+        "symbol": "u_{i}",
+        "domain": "q_{i} \\le u_{i} \\le Q",
+        "forall": "i \\in C"
+      }
+    },
+    "constraints": {
+      "arrival": {
+        "rows": [
+          "\\sum_{j \\in V,\\, j \\ne i} x_{j,i} = 1"
+        ],
+        "forall": "i \\in C",
+        "condition": ""
+      },
+      "departure": {
+        "rows": [
+          "\\sum_{j \\in V,\\, j \\ne i} x_{i,j} = 1"
+        ],
+        "forall": "i \\in C",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "u_{j} \\ge u_{i} + q_{j} - Q (1 - x_{i,j})"
+        ],
+        "forall": "i,j \\in C \\text{ with } i \\ne j",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "A",
+        "meaning": "All ordered pairs of distinct nodes in the node set",
+        "field": ""
+      },
+      {
+        "symbol": "c_{i,j}",
+        "meaning": "Rounded travel cost from node i to node j",
+        "field": "travel_costs"
+      },
+      {
+        "symbol": "C",
+        "meaning": "Customer indices from 1 through the number of customers",
+        "field": "num_customers"
+      },
+      {
+        "symbol": "q_{i}",
+        "meaning": "Demand of customer i",
+        "field": "demands"
+      },
+      {
+        "symbol": "Q",
+        "meaning": "Vehicle capacity",
+        "field": "vehicle_capacity"
+      },
+      {
+        "symbol": "V",
+        "meaning": "Customer set together with depot 0",
+        "field": ""
+      }
+    ]
+  }
+}

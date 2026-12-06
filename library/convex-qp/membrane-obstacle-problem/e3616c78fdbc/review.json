@@ -1,0 +1,81 @@
+{
+  "semantic_checks": [
+    "The feasible deflections coincide with the specified box at every node. Every feasible deflection extends to the model by setting each edge variable to its signed endpoint difference. Conversely, projecting a feasible model assignment onto its node heights preserves every required bound.",
+    "The objective minimizes the specified elastic energy minus the work of the load. Each squared difference has a positive coefficient, so the quadratic form is positive semidefinite. Fixing the perimeter makes the energy strictly convex in the interior heights because a perturbation with zero difference on every contributing edge must vanish throughout the interior.",
+    "As a rectangular-grid check, take px=7, py=4 and set every interior height to 1. The ten row-direction edges touching the boundary each contribute 1/2, and the four column-direction edges touching it each contribute 1/8. Interior differences vanish. Subtracting the load of 10/18 gives 89/18 in both the code and the specified node sum.",
+    "L0108–L0123 map the sole solution field, deflection, to and from the full py-by-px grid in row-column order. The inverse mapping reconstructs every edge difference with the sign used by its linking equality."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Fix the first row, last row, first column and last column to zero, including all four corners.",
+      "executable_code": "L0035 `return i == 0 or j == 0 or i == py - 1 or j == px - 1`; L0042 `boundary_height = 0.0`; L0062–L0063 `if _perimeter(i, j, data['py'], data['px']):` followed by `return data['boundary_height'], data['boundary_height']`; L0089–L0090 pass both bounds to `model.addVar`.",
+      "reason": "Each of the four edge tests independently selects equal lower and upper bounds of zero. L0086–L0091 create one continuous height per node, including each corner once. The grid is static and has no temporal initial or final condition."
+    },
+    {
+      "requirement": "Bound each interior height below by its sine obstacle and above by 2000.",
+      "executable_code": "L0043–L0046 compute the sine product from `[i * hy, j * hx]` over `points[1:-1]` and `row[1:-1]`. L0056 sets `'upper_height': 2000.0`. L0064 returns `data['obstacle_height'][i - 1][j - 1], data['upper_height']`. L0090 creates the variable with `vtype='C', lb=lower, ub=upper`.",
+      "reason": "Zero-based interior node (1,1) uses obstacle entry [0][0], and the last interior node uses the last entry on each axis. L0041 and L0045 apply 3.2 to the row coordinate and 3.3 to the column coordinate. Explicit lower bounds preserve negative obstacle heights."
+    },
+    {
+      "requirement": "Represent each contributing squared difference with its specified directional weight and endpoint multiplicity.",
+      "executable_code": "L0070–L0075 use `data['hy'] / (4.0 * data['hx'])` for `(i, j)` to `(i + 1, j)` and `count = 1 if i == 0 or i == py - 2 else 2`. L0076–L0079 use the weight from L0071, `data['hx'] / (4.0 * data['hy'])`, for `(i, j)` to `(i, j + 1)` and `count = 1 if j == 0 or j == px - 2 else 2`.",
+      "reason": "Row-direction edges use only interior columns, and column-direction edges use only interior rows. The loops therefore omit perimeter-to-perimeter edges, count an edge touching the boundary once, and give each interior-to-interior edge twice its directional weight."
+    },
+    {
+      "requirement": "Link each auxiliary difference exactly without excluding feasible heights.",
+      "executable_code": "L0095–L0098 obtain both endpoint bounds, create `delta` with `lb=next_lower - upper, ub=next_upper - lower`, and impose `model.addCons(delta == v[ni][nj] - v[i][j], name='link_' + name)`.",
+      "reason": "The limits are the minimum and maximum possible signed differences of the two endpoint intervals. The linear equality uniquely determines the auxiliary for every feasible pair, including pairs with a fixed boundary endpoint."
+    },
+    {
+      "requirement": "Minimize elastic energy minus uniform-load work, with one load term per interior node.",
+      "executable_code": "L0101 computes `quicksum(weight * delta ** 2 for weight, delta in weighted_differences)`. L0102–L0103 multiply `data['force_constant'] * data['hx'] * data['hy']` by the height sum over `range(1, py - 1)` and `range(1, px - 1)`. L0104 calls `set_nonlinear_objective(model, elastic_energy - work, 'minimize')`.",
+      "reason": "Both ranges cover exactly the interior. L0054 sets the force constant to 1.0, and subtracting the work gives the required negative linear coefficient."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification permits px and py to vary independently from 4 through 600. Additional rectangular grids use the source formulas deterministically, with no sampled coefficients.",
+    "Compact interior storage for obstacle_height and one signed auxiliary per contributing edge are representation choices. Both preserve the specified deflections and energy."
+  ],
+  "notes": "Starting point E is witness data only. The executable height bounds leave interior deflections free throughout their specified intervals.",
+  "source_alignment": "The implementation matches the supplied OBSTCLAE.SIF excerpt for grid spacing, coordinate order, obstacle frequencies, boundary values, upper bounds, load and all four neighbor terms. In particular, its row and column weights follow the SIF element assignments even when hx and hy differ.",
+  "harness_checked_notes": [
+    "L0048–L0051 assign zero to perimeter heights and one to interior heights. Every sine product is at most one, and L0098 determines the omitted continuous edge variables.",
+    "This was a static semantic review. Solver timings, QPS roundtrip and numerical comparisons with the recorded benchmark optima were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "CUTEst OBSTCLAE minimizes the membrane’s weighted squared differences minus the work of a unit force on a unit-square grid, with zero boundary deflection and interior deflections bounded below by the sine obstacle and above by 2000.",
+    "checks": [
+      {
+        "requirement": "Generate the complete grid and deterministic benchmark data.",
+        "executable_code": "L0039–L0047 compute hx = 1/(px-1) and hy = 1/(py-1), then enumerate (i*hy, j*hx) for every zero-based row i and column j. Slicing off the first and last rows and columns gives exactly the interior nodes, where the code computes sin(3.2*i*hy)*sin(3.3*j*hx). L0042 and L0052–L0057 supply boundary height 0, force 1 and upper height 2000. None of these computations uses the seed.",
+        "verdict": "Pass. The generated coordinates, obstacle values and constants follow the specified rules for square and rectangular grids."
+      },
+      {
+        "requirement": "Represent every node by one real deflection with its prescribed bounds.",
+        "executable_code": "L0086–L0091 create one continuous height for each of the py*px index pairs. L0034–L0035 and L0061–L0064 give bounds [0, 0] whenever either index is at an endpoint, including corners. Every remaining node gets bounds [obstacle_height[i-1][j-1], 2000], where the offsets select that node in the interior-only array. L0108–L0112 return all heights in row and column order.",
+        "verdict": "Pass. The height variables cover the whole grid and enforce exactly the boundary and obstacle conditions, including negative lower bounds where the sine product is negative."
+      },
+      {
+        "requirement": "Count each squared neighbor difference once per interior endpoint with the prescribed directional coefficient.",
+        "executable_code": "L0070–L0075 enumerate every edge from (i,j) to (i+1,j) in an interior column. Its weight is hy/(4*hx) at the first and last row intervals and twice that elsewhere. L0076–L0079 enumerate every edge from (i,j) to (i,j+1) in an interior row, with weight hx/(4*hy) at the first and last column intervals and twice that elsewhere. L0101 sums each emitted weight times its squared difference.",
+        "verdict": "Pass. An edge joining two interior nodes contributes twice, an edge joining an interior node to the boundary contributes once, and an edge joining two boundary nodes contributes zero. The coefficient stays attached to the specified index direction when hx and hy differ."
+      },
+      {
+        "requirement": "Auxiliary differences must preserve every feasible deflection and yield its exact energy.",
+        "executable_code": "L0094–L0099 impose delta = v[next] - v[current]. For endpoint intervals [L,U] and [Ln,Un], L0097 gives delta the exact range [Ln-U, Un-L]. The minimum pairs the next lower endpoint with the current upper endpoint, and the maximum pairs the next upper endpoint with the current lower endpoint. Substituting [0,0] for either boundary endpoint gives the same result. L0101 squares delta directly.",
+        "verdict": "Pass. Each feasible deflection has a unique consistent edge difference on every contributing edge. The formulation uses no binary products or logical linearizations."
+      },
+      {
+        "requirement": "Minimize the complete elastic energy minus the work of the force.",
+        "executable_code": "L0102–L0104 multiply the sum over i = 1 through py-2 and j = 1 through px-2 by force_constant*hx*hy, subtract it from the weighted sum of squares, and request minimization. On the supported 4-by-4 grid, a uniform interior height t with zero boundary gives eight boundary-adjacent differences of magnitude t and four loaded nodes, so the objective is 2*t^2 - 4*t/9. The feasible choices t = 1 and t = 2 give different values.",
+        "verdict": "Pass. The objective has the specified sign, coefficients and summation ranges and varies over feasible membrane deflections."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "semantic_checks": [
+    "For a retained positive edge, the rows admit exactly the color pairs 00 and 11. For a retained negative edge, they admit exactly 01 and 10. Deleting an edge admits all four pairs for either sign.",
+    "Every vertex has one shared binary color. Isolated vertices can take either color, either color class may be empty, and complementing all colors in a connected component preserves feasibility and cost.",
+    "Each input edge occurrence has its own binary deletion decision and unit cost. Reversing its endpoints preserves both rows as a system. Parallel occurrences remain independently deletable.",
+    "The graph is static. There are no initial conditions, final conditions, capacities, or flow balances. All decision variables have explicit bounds of zero and one, so the objective lies between zero and num_edges."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign one binary color per vertex and one binary deletion decision per edge occurrence.",
+      "executable_code": "L0075: s = [model.addVar(name=f's_{v}', vtype='B', lb=0, ub=1) for v in range(data['num_vertices'])]\nL0076: c = [model.addVar(name=f'c_{e}', vtype='B', lb=0, ub=1) for e in range(data['num_edges'])]",
+      "reason": "The ranges cover every vertex and edge identifier. Creating colors over the vertex count includes isolated vertices."
+    },
+    {
+      "requirement": "Enforce equal endpoint colors on every retained positive edge.",
+      "executable_code": "L0077: for e, (u, v) in enumerate(data['edge_endpoints']):\nL0078:     if data['edge_signs'][e] == 1:\nL0079:         model.addCons(s[u] - s[v] + c[e] >= 0, name=f'agree_{e}_0')\nL0080:         model.addCons(s[v] - s[u] + c[e] >= 0, name=f'agree_{e}_1')",
+      "reason": "The same index selects the endpoints, sign, and deletion decision. Together the rows give |s[u] - s[v]| <= c[e]. Retention forces equality, and deletion allows the full binary difference."
+    },
+    {
+      "requirement": "Enforce different endpoint colors on every retained negative edge.",
+      "executable_code": "L0081: else:\nL0082:     model.addCons(s[u] + s[v] + c[e] >= 1, name=f'differ_{e}_0')\nL0083:     model.addCons(s[u] + s[v] - c[e] <= 1, name=f'differ_{e}_1')",
+      "reason": "For sign -1, retention forces the color sum to equal one. Deletion allows sums from zero through two. For a negative self-loop, retention would require twice a binary color to equal one, so deletion is forced. A positive self-loop can be retained under L0079–L0080."
+    },
+    {
+      "requirement": "Minimize the number of deleted input edges, counting each occurrence once.",
+      "executable_code": "L0084: model.setObjective(pyscipopt.quicksum(c), 'minimize')",
+      "reason": "The sum includes each variable created at L0076 exactly once. A color-consistent edge may be deleted, and doing so costs one."
+    },
+    {
+      "requirement": "Preserve both decision arrays in input order through both solution mappings.",
+      "executable_code": "L0090: 'vertex_colors': [round(values[f's_{v}']) for v in range(data['num_vertices'])],\nL0091: 'deleted_edges': [round(values[f'c_{e}']) for e in range(data['num_edges'])]\nL0096: values = {f's_{v}': solution['vertex_colors'][v] for v in range(data['num_vertices'])}\nL0097: values.update({f'c_{e}': solution['deleted_edges'][e] for e in range(data['num_edges'])})",
+      "reason": "On binary assignments the mappings are inverses. Both preserve an explicit deletion even when the endpoint colors would permit retention."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic graphs and requires toll-like as a reference for scale and structure. The specification fits 679 vertices, 2,204 edges, and the sign totals to the reference statistics.",
+    "The module layout, regulator weights, sampled endpoints, and placement of signs are documented synthetic choices. The edge constraints and objective come directly from the published ILP."
+  ],
+  "notes": "The derived graph_density field describes the input graph. L0028–L0029 cap the generated edge count at one twenty-fifth of the number of unordered vertex pairs, and L0066 records the realized density. Deletion decisions do not change this input field.",
+  "source_alignment": "Section 4, page 16 of the retrieved Hüffner, Betzler, and Niedermeier paper gives both binary variable families, all four inequalities, and the unit-cost minimization objective implemented at L0075–L0084. The retrieved README confirms minimum edge deletion, and Böcker et al., pages 3–4, explicitly allow multiple edges. Aref et al., section 6.1, report the 0.04 density ceiling for the cited random-graph experiments.",
+  "harness_checked_notes": [
+    "L0027 and L0068–L0069 construct a complete witness through L0095–L0098. All colors are zero, every negative edge is deleted, and every positive edge is retained. At the default size its deletion count is 1,155.",
+    "The default dimensions follow algebraically from the code: 2,883 binary variables, 4,408 rows, and 13,224 nonzeros because each generated edge has distinct endpoints. This review used static inspection. Solver timing and MPS roundtrip results were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Balanced Subgraph problem minimizes the number of edges deleted from an undirected signed graph so that every retained positive edge joins vertices of the same color and every retained negative edge joins vertices of different colors in a binary coloring.",
+    "checks": [
+      {
+        "requirement": "Generate an undirected signed graph with one sign per edge and density at most 0.04.",
+        "executable_code": "L0028–L0029 set P = n(n−1)/2 and m = min(floor(2204n/679), floor(P/25)). L0031–L0046 store distinct candidate pairs by smaller endpoint. Across the declared size range, each module has at least 16 vertices, so within-module pairs alone supply at least 15n/2 candidates, enough to select m. L0048–L0059 select m pairs by randomized priority and assign one sign per selected index. L0062–L0066 return the actual edge count and its ratio to P, which is at most 1/25 = 0.04. The module structure, sampling weights and sign count are synthetic choices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent every vertex color and every edge deletion, and enforce the sign rule for every input edge.",
+        "executable_code": "L0075–L0076 create one binary s[v] for each vertex, including isolated vertices, and one binary c[e] for each edge index. L0077–L0083 visit every endpoint entry and use its matching sign and deletion variable. The two rows for each edge are invariant as a pair under endpoint reversal. L0088–L0097 map both variable arrays to and from solution fields in input order.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "A retained positive edge must have equal endpoint colors.",
+        "executable_code": "L0078–L0080 impose c[e] ≥ s[v]−s[u] and c[e] ≥ s[u]−s[v]. For endpoint colors 00, 01, 10 and 11, the respective minimum deletion values are 0, 1, 1 and 0. Thus exactly 00 and 11 permit retention, and all four pairs permit deletion.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "A retained negative edge must have different endpoint colors.",
+        "executable_code": "L0081–L0083 impose c[e] ≥ 1−s[u]−s[v] and c[e] ≥ s[u]+s[v]−1. For endpoint colors 00, 01, 10 and 11, the respective minimum deletion values are 1, 0, 0 and 1. Thus exactly 01 and 10 permit retention, and all four pairs permit deletion.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the number of deleted input edges, counting each occurrence once.",
+        "executable_code": "L0076 and L0084 minimize the sum of all binary deletion variables with coefficient one. For any coloring, its least feasible cost is exactly the number of inconsistent edges. The witness at L0068–L0069 imposes no model rows. For example, at n = 32 the generator assigns 10 negative and 9 positive signs. The all-zero coloring costs 10 at best. Since total negative incidence exceeds total positive incidence, some vertex has more negative than positive incident edges. Flipping that vertex strictly reduces the deletion count, so the witness does not fix the optimum.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

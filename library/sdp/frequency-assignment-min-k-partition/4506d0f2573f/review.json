@@ -1,0 +1,81 @@
+{
+  "semantic_checks": [
+    "The model has one continuous symmetric PSD matrix of order n and one continuous nonnegative slack per soft pair. The planted channel labels impose no rank or integrality restriction on X.",
+    "Every unordered pair, including those incident to transceiver n, receives exactly one hard or soft row. Both endpoints use the same one-based to zero-based conversion in the constraints and objective.",
+    "For a soft pair of weight w, the objective charges w at X_ij = 1 and zero at X_ij = −1/(k−1). Hard pairs contribute zero. The model minimizes this cost.",
+    "The network is static. There are no initial states, final states, flow balances, channel capacities or big-M bounds to enforce."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "X is symmetric PSD of order n, with a unit diagonal for every transceiver.",
+      "executable_code": "L0160: 'matrices': [{'name': 'X', 'size': n}]. L0144: rows = [_equality(f'diag_{i}', [_x_term(i, i, 1.0)], 1.0) for i in range(1, n + 1)]. L0133 sets 'lower': value, 'upper': value. L0138 returns [['X', i - 1, j - 1], coefficient].",
+      "reason": "The matrix declaration supplies the PSD domain. The equal lower and upper sides fix every diagonal entry from X[0,0] through X[n−1,n−1] to 1. PSD then implies |X_ij| ≤ 1."
+    },
+    {
+      "requirement": "Every hard pair has correlation exactly −1/(k−1).",
+      "executable_code": "L0143: distinct = -1.0 / (k - 1). L0145–L0146: for i, j in data['hard_pairs']:\n        rows.append(_equality(f'hard_{i}_{j}', [_x_term(i, j, 1.0)], distinct))",
+      "reason": "Each hard record fixes its upper-triangular entry on both sides. For k = 2 the equality fixes that entry to −1, as required."
+    },
+    {
+      "requirement": "Every other pair has an explicit slack equal to its excess correlation above −1/(k−1).",
+      "executable_code": "L0086–L0092 enumerate range(1, n + 1) and range(i + 1, n + 1), append to hard or soft in mutually exclusive branches, and increment edge once. L0150 iterates over every soft record. L0152: scalars.append({'name': slack, 'lower': 0.0, 'upper': None}). L0153: rows.append(_equality(f'soft_{i}_{j}', [_x_term(i, j, 1.0), [slack, -1.0]], distinct))",
+      "reason": "The equality uniquely gives s_ij = X_ij + 1/(k−1). Its lower bound enforces the soft inequality, including for the smallest weight. Conversely, every X satisfying that inequality admits exactly this slack."
+    },
+    {
+      "requirement": "Minimize ⟨C,X⟩ with zero constant and each soft weight counted once.",
+      "executable_code": "L0154–L0156: incident[i - 1] += weight\n        incident[j - 1] += weight\n        terms.append(_x_term(i, j, (k - 1) * weight / k)). L0157–L0159 append _x_term(i, i, total / (2 * k)) for each nonzero incident total. L0160–L0161 set 'sense': 'minimize' and 'constant': 0.0.",
+      "reason": "With unit diagonals, the two endpoint terms sum to w/k. The single off-diagonal term adds (k−1)wX_ij/k, giving the required pair cost throughout the relaxation. Only soft records enter either coefficient."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user supplies the 50-channel benchmark setting, hard marker 1000, soft-weight anchors and reference minimum of 10.7978.",
+    "Site locations, powers, planting, exposure scores, hard-pair identities and individual soft weights are synthetic. They determine the input graph. Once the graph is built, the specified SDP depends on its hard pairs and soft weights."
+  ],
+  "notes": "The reference minimum applies to the measured fap09 instance. Matching its dimensions and weight anchors does not fix the optimum of a synthetic instance.",
+  "source_alignment": "In Burer, Monteiro and Zhang, equation (3) uses Eij • X = 2X_ij. Dividing its pair rows by −2 gives exactly the implemented hard equality and soft lower bound. Negating its maximization objective gives the implemented minimization matrix. Table 6 reports 174 transceivers, 1,026 hard pairs and 14,025 soft pairs. The GSM survey supports sectorization and the dependence of interference on location, power and direction.",
+  "harness_checked_notes": [
+    "L0008 declares a default of 76 transceivers; the specification lists 174. L0105 and L0142 use the supplied size throughout. At n = 174 the loops yield 15,225 equality rows and 14,025 slacks. The default-size difference falls under the harness size check.",
+    "L0098–L0101 construct the planted simplex Gram matrix and its soft slacks. This review inspected the executable expressions. No solver runtime or numerical harness result was measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The minimum-interference frequency assignment SDP minimizes relaxed co-channel interference over a positive semidefinite transceiver correlation matrix with unit diagonal, correlation fixed at −1/(k−1) on hard pairs, and nonnegative slack above that bound on every soft pair.",
+    "checks": [
+      {
+        "requirement": "Generate the complete graph and classify each unordered transceiver pair exactly once.",
+        "executable_code": "L0061–L0068 score every pair with zero-based indices i<j. L0070–L0077 select hard pairs from distinct planted channels. The cyclic assignment at L0108–L0111 balances the channel groups, so there are enough eligible pairs to reach the rounded target of 1026/15051 times the pair count. L0084–L0093 traverse the same pairs in the same order using one-based IDs and emit each pair as either hard or soft. At n=174 this gives 1,026 hard pairs and 14,025 soft pairs, matching Table 6 of the supplied study.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Model the unavailable measurements synthetically while preserving the task's soft-weight statistics.",
+        "executable_code": "L0112–L0126 generate synthetic sites, sectors and radio powers. L0027–L0040 compute pair exposure from those attributes. L0079–L0082 rank every soft pair by exposure, and L0043–L0054 map those ranks to weights with minimum 0.000146, median 0.1335 and maximum 1.384. For an even count, both middle ranks receive 0.1335. The exposure formula and interpolation are synthetic assumptions.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use one real symmetric PSD matrix of order n and fix every diagonal entry to one.",
+        "executable_code": "L0160 declares one SDP matrix variable X of size n. L0136–L0138 map transceiver IDs to its zero-based coordinates. For every i from 1 through n, L0144 places coefficient 1 on X[i,i], and L0132–L0133 set both row bounds to 1. The planted channels enter the witness at L0129 and impose no rank or channel-assignment restriction in L0141–L0162.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Fix every hard correlation and enforce the lower bound with an exact slack on every soft correlation.",
+        "executable_code": "L0143 computes d=−1/(k−1), well-defined throughout the declared k range of 2 through 64. L0145–L0146 impose X[i,j]=d for every generated hard pair. For every generated soft pair, L0150–L0153 create a separate scalar s≥0 and impose X[i,j]−s=d. Thus X[i,j]=d forces s=0, X[i,j]>d forces s=X[i,j]−d, and X[i,j]<d is infeasible. These are affine equalities with no binary products or logical linearizations.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the specified matrix inner product, counting each soft pair once.",
+        "executable_code": "For each soft pair of weight w, L0154–L0159 contribute w/(2k) to each endpoint's diagonal coefficient and (k−1)w/k to one off-diagonal entry. With both diagonals fixed to 1, the pair contributes w(1+(k−1)X[i,j])/k. This is w at X[i,j]=1 and zero at X[i,j]=−1/(k−1). The loop includes only soft weights, and L0160–L0161 minimize their sum with zero additional constant. This equals the requested ⟨C,X⟩.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve variation in interference among feasible solutions.",
+        "executable_code": "At the declared defaults n=76 and k=50, L0108–L0111 plant 49 channels, so some channel is shared and one is unused. Move one transceiver from a shared channel to the unused channel and form the simplex correlations as in L0098–L0100. Every hard pair still uses distinct channels. Every former channel mate was a soft neighbor by L0066–L0068, so the move removes its positive interference charge and adds none. The two feasible matrices have different objective values.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

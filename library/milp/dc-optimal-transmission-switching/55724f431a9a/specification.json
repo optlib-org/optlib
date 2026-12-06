@@ -1,0 +1,175 @@
+{
+  "ready": true,
+  "family": "DC optimal transmission switching",
+  "title": "Optimal transmission switching under DC power flow with fixed-tree angle bounds",
+  "formulation_summary": "Use the paper’s MILP (3) with its Section IV SP-OC benchmark. Let N be the buses, E the oriented lines, S the switchable lines and T = E \\ S the fixed spanning tree. For e = (i,j), write g(e) = b[e](theta[i] - theta[j]). On each fixed line assign directed lengths Fplus[e]/b[e] from i to j and Fminus[e]/b[e] from j to i. Let D(i,j) be the sum of these lengths along the fixed-tree path from i to j. The fixed-line DC equations and ratings imply theta[i] - theta[j] <= D(i,j) by summation. Thus Mplus[e] = b[e]D(i,j) and Mminus[e] = b[e]D(j,i) are valid for every switch configuration, including when e is open. Compute these constants from the input when building the model.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "e"
+      ],
+      "type": "binary",
+      "description": "For e in S, 1 means the line is in service and 0 means it is open."
+    },
+    {
+      "name": "p",
+      "indices": [
+        "n"
+      ],
+      "type": "continuous",
+      "description": "Generation in MW at bus n, bounded by min_generation[n] and max_generation[n]."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "e"
+      ],
+      "type": "continuous",
+      "description": "Signed MW flow on each line in endpoint order, with lower bound -Fminus[e] and upper bound Fplus[e]. These bounds enforce the fixed-line ratings."
+    },
+    {
+      "name": "theta",
+      "indices": [
+        "n"
+      ],
+      "type": "continuous",
+      "description": "Voltage phase angle in radians. Set lower bound -D(1,n) and upper bound D(n,1). Both bounds are zero at bus 1."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum(n in N) marginal_cost[n] * p[n], in currency units per hour"
+  },
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "n"
+      ],
+      "expression": "sum(e leaving n) f[e] - sum(e entering n) f[e] = p[n] - demand[n], for n in N",
+      "optional": false
+    },
+    {
+      "name": "fixedflow",
+      "indices": [
+        "e"
+      ],
+      "expression": "f[e] = g(e), for e in T",
+      "optional": false
+    },
+    {
+      "name": "dclower",
+      "indices": [
+        "e"
+      ],
+      "expression": "f[e] >= g(e) - Mplus[e] * (1 - x[e]), for e in S",
+      "optional": false
+    },
+    {
+      "name": "dcupper",
+      "indices": [
+        "e"
+      ],
+      "expression": "f[e] <= g(e) + Mminus[e] * (1 - x[e]), for e in S",
+      "optional": false
+    },
+    {
+      "name": "forward",
+      "indices": [
+        "e"
+      ],
+      "expression": "f[e] <= forward_limit[e] * x[e], for e in S",
+      "optional": false
+    },
+    {
+      "name": "reverse",
+      "indices": [
+        "e"
+      ],
+      "expression": "f[e] >= -reverse_limit[e] * x[e], for e in S",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "indexing": "Bus IDs are 1 through num_buses. A bus array stores bus n at position n-1. Line IDs are zero-based positions in lines. Switchable IDs are sorted. All ordered collections are JSON lists.",
+    "fields": {
+      "num_buses": "Number of substations modeled as buses.",
+      "num_lines": "Number of transmission circuits.",
+      "buses": "Bus identifiers in ascending order.",
+      "lines": "Endpoint bus IDs [i,j] by line ID. Positive flow goes from i to j.",
+      "switchable_lines": "IDs of circuits eligible for disconnection.",
+      "baseline_demand": "Nominal active load in MW by bus.",
+      "demand": "Realized active load in MW by bus.",
+      "min_generation": "Minimum active output in MW by bus.",
+      "max_generation": "Maximum active output in MW by bus.",
+      "marginal_cost": "Linear generation cost in currency units per MWh by bus.",
+      "susceptance": "Positive DC transfer coefficient in MW per radian by line.",
+      "forward_limit": "Fplus, the positive-direction capacity in MW by line.",
+      "reverse_limit": "Fminus, the reverse-direction capacity magnitude in MW by line.",
+      "location": "Planar substation coordinates [east,north] in km by bus.",
+      "customers": "Number of equivalent customer connections served by each bus.",
+      "plant_type": "Generating technology by bus, either steam or peaker.",
+      "heat_rate": "Fuel consumed in GJ per MWh of electrical output by bus.",
+      "conductor": "Circuit conductor class by line, either standard or heavy.",
+      "feasibility_witness": "Flat mapping from exact model variable names to feasible numeric values."
+    },
+    "solution_fields": {
+      "line_in_service": "Binary operating statuses in switchable_lines order.",
+      "dispatch": "Generated MW in bus order.",
+      "flow": "Signed MW in line order.",
+      "voltage_angle": "Phase angles in radians in bus order."
+    },
+    "solution_mapping": "Read or assign x_e using the actual line ID at each switchable-list position. Map dispatch, flow and voltage_angle directly to p_n, f_e and theta_n in their respective orders. Round binary solver values to the nearest integer when exporting."
+  },
+  "parameter_schema": [
+    {
+      "name": "additional_buses",
+      "type": "integer",
+      "default": 30,
+      "minimum": 0,
+      "maximum": 250,
+      "role": "size",
+      "description": "Number of substations beyond a 50-bus regional grid. The default gives 80 buses, 68 gives the published bus count, and the range covers 50–300 buses."
+    },
+    {
+      "name": "rating_factor",
+      "type": "number",
+      "default": 1.0,
+      "minimum": 0.6,
+      "maximum": 1.5,
+      "role": "difficulty",
+      "description": "Multiplier on usable circuit ampacity. Lower values tighten transmission limits while preserving the local-generation witness."
+    }
+  ],
+  "data_recipe": [
+    "1. Set num_buses = 50 + additional_buses and assign consecutive bus IDs starting at 1. [parameter: additional_buses]",
+    "2. Set num_lines to the nearest integer to num_buses * 186/118. At 118 buses this gives exactly 186 circuits. [source: \"a realistic 118-bus network, which consists of 186 lines\" https://arxiv.org/pdf/2306.02784]",
+    "3. Lay out buses in row-major order on a square lattice of width ceil(sqrt(num_buses)), with 25 km spacing. Jitter the two coordinates independently by uniform offsets in [-6,6] km. Connect a Euclidean minimum spanning tree, then add unused unordered pairs by increasing distance until num_lines is reached. Break ties by bus IDs, orient from lower to higher ID and sort the final pairs. [assumed: geographically short corridors give a connected regional mesh with local loops]",
+    "4. Shuffle the completed circuit list’s IDs and run Kruskal’s algorithm in that order, ignoring distance. Keep its tree fixed and place every other ID in switchable_lines. [source: \"the spanning subgraph of 117 non-switchable lines is randomly chosen and therefore, the 69 switchable lines are different for each instance.\" https://arxiv.org/pdf/2306.02784]",
+    "5. Place town centers at occupied lattice cells whose two zero-based coordinates are multiples of four. For each bus let r be its distance in km to the nearest such center’s jittered location. Draw an integer customer count uniformly from 4000 through floor(12000 + 55000 exp(-r/35)). Set baseline_demand to 0.0015 MW per customer. [assumed: towns concentrate load, with smaller service territories measured by customer count in outlying areas]",
+    "6. Independently draw each demand from Uniform(0.9 baseline_demand, 1.1 baseline_demand). [source: \"the nodal demand is randomly sampled using independent uniform distributions in the range [0.9 ˆdn, 1.1 ˆdn], where ˆdn is the baseline demand.\" https://arxiv.org/pdf/2306.02784]",
+    "7. Design the local standby dispatch p[n] = demand[n] with all circuits closed. In each consecutive block of six bus IDs, designate the bus farthest from a town center as a steam station, breaking ties by lowest ID. Other buses have peakers. Set minimum output to zero. Set maximum output to ceil(1.1 baseline_demand) MW plus 140 MW for steam or 5 MW for peakers. Draw heat rate uniformly in [9,11] GJ/MWh for steam or [10,14] for peakers. Derive marginal cost as heat rate times fuel price, respectively 2.5 or 7 currency units/GJ. [assumed: local standby capacity covers the full demand interval, while cheaper outlying stations create incentives to transfer power]",
+    "8. Give each circuit a heavy conductor with probability 0.35 and a standard conductor otherwise. Use respective series reactances of 0.32 and 0.42 ohm/km and ampacities of 0.55 and 0.30 kA. With line length L in km and nominal voltage 115 kV, set susceptance = 115²/(reactance per km * L). [assumed: a single-voltage grid with two conductor classes and length-dependent reactance]",
+    "9. Set both directional limits to sqrt(3) * 115 * conductor ampacity * rating_factor MW, using a unity power-factor rating convention. [parameter: rating_factor]",
+    "10. Record x_e = 1 for every switchable circuit, p_n = demand[n], and all f_e and theta_n equal to zero in feasibility_witness. Each nodal injection and angle difference is zero, and each local plant covers the largest permitted demand draw. [assumed: local standby operation provides a feasible dispatch even at the smallest rating factor]"
+  ],
+  "boundary_conditions": [
+    "The model represents one operating snapshot. Bus 1 defines the zero-angle reference. There are no initial or terminal operating states.",
+    "Each fixed line stays energized. An open switchable line carries zero flow and its endpoints may have different angles. A closed line obeys the DC flow equality.",
+    "Power is conserved at every bus. Summing the balances cancels each line flow once in each direction, giving total generation equal to total demand."
+  ],
+  "assumptions": {
+    "source_supported": "Sections II–IV support the DC equations, directional bounds, fixed spanning tree and independent demand draws. Section IV compares SP-OC with iterative tightening methods on 100 instances.",
+    "user_specified": "Synthetic grids of 50–300 buses are permitted. The big-M values must preserve every feasible open-line angle difference.",
+    "synthetic_data": "Locations, corridors, customer populations, generating technologies, plant capacities, fuel prices and conductor characteristics follow the stated synthetic recipe. Original physical ratings are symmetric.",
+    "inferred_model": "Select the published SP-OC variant. Its fixed-path bounds preserve the entire feasible set. The same path inequalities supply finite bounds on individual angles relative to bus 1."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/2306.02784"
+  ],
+  "limitations": [
+    "The retrieved excerpts identify the published network and its dimensions but do not supply its bus and circuit tables. At 118 buses the recipe reproduces the counts of 186 lines, 117 fixed lines and 69 switchable lines. The electrical data and topology are synthetic.",
+    "The witness establishes feasibility algebraically. SCIP incumbent timing at the proposed default has not been measured."
+  ]
+}

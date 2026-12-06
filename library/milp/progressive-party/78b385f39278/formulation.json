@@ -1,0 +1,293 @@
+{
+  "generator_sha256": "78b385f39278b213f0891d92d4c9db51ba17abba0e83b73bfcbdc8602f0472c8",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T02:43:51+00:00",
+  "title": "Progressive party scheduling",
+  "summary": "Choose host boats ($h_{b}$) and assign each guest crew to one host per period ($x_{g,j,t}$) while minimizing the number of hosts $\\sum_{b \\in B} h_{b}$. Each host crew stays aboard, leaving $C_{j}-w_{j}$ places for visitors. Each guest crew visits each host at most once, and each pair of guest crews shares a host at most once ($\\sum_{t \\in T} m_{g,k,t} \\le 1$).",
+  "formulation_summary": "A binary host decision applies to the whole party. In each period, every nonhosting crew chooses one eligible host, subject to the host\u2019s remaining capacity and a limit of one visit per crew to each host over the party. A guest\u2019s destination code identifies the boat it visits, while each hosting crew has a unique private code. Pairwise comparisons detect equal codes and limit each pair to one meeting as the model minimizes the number of hosts.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{b in B} h[b]"
+  },
+  "variables": [
+    {
+      "name": "h",
+      "indices": [
+        "b"
+      ],
+      "type": "binary",
+      "description": "For b in B, equals 1 if boat b hosts throughout the party. Its upper bound is 0 when C_b < w_b."
+    },
+    {
+      "name": "x",
+      "indices": [
+        "g",
+        "j",
+        "t"
+      ],
+      "type": "binary",
+      "description": "For (g,j) in E and t in T, equals 1 if the entire crew of boat g visits boat j in period t."
+    },
+    {
+      "name": "d",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "For g in B and t in T, a destination code bounded between 1 and 2N inclusive. Its defining equality gives it the integer value j+1 when crew g visits boat j, or N+g+1 when boat g hosts."
+    },
+    {
+      "name": "m",
+      "indices": [
+        "g",
+        "k",
+        "t"
+      ],
+      "type": "binary",
+      "description": "For (g,k) in P and t in T, equals 1 exactly when crews g and k visit the same host in period t."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "g",
+        "k",
+        "t"
+      ],
+      "type": "binary",
+      "description": "For (g,k) in P and t in T, equals 1 exactly when crew g has a larger destination code than crew k in period t."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "assignment",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "expression": "h[g] + sum_{j:(g,j) in E} x[g,j,t] = 1 for g in B, t in T",
+      "optional": false
+    },
+    {
+      "name": "link",
+      "indices": [
+        "g",
+        "j",
+        "t"
+      ],
+      "expression": "x[g,j,t] <= h[j] for (g,j) in E, t in T",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "j",
+        "t"
+      ],
+      "expression": "sum_{g:(g,j) in E} w_g * x[g,j,t] <= (C_j - w_j) * h[j] for j in J, t in T",
+      "optional": false
+    },
+    {
+      "name": "revisit",
+      "indices": [
+        "g",
+        "j"
+      ],
+      "expression": "sum_{t in T} x[g,j,t] <= 1 for (g,j) in E",
+      "optional": false
+    },
+    {
+      "name": "destination",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "expression": "d[g,t] = (N+g+1) * h[g] + sum_{j:(g,j) in E} (j+1) * x[g,j,t] for g in B, t in T",
+      "optional": false
+    },
+    {
+      "name": "comparison",
+      "indices": [
+        "g",
+        "k",
+        "t"
+      ],
+      "expression": "s[g,k,t] + m[g,k,t] <= 1 for (g,k) in P, t in T",
+      "optional": false
+    },
+    {
+      "name": "lower",
+      "indices": [
+        "g",
+        "k",
+        "t"
+      ],
+      "expression": "d[g,t] - d[k,t] >= s[g,k,t] - M * (1 - s[g,k,t] - m[g,k,t]) for (g,k) in P, t in T",
+      "optional": false
+    },
+    {
+      "name": "upper",
+      "indices": [
+        "g",
+        "k",
+        "t"
+      ],
+      "expression": "d[g,t] - d[k,t] <= M * s[g,k,t] - (1 - s[g,k,t] - m[g,k,t]) for (g,k) in P, t in T",
+      "optional": false
+    },
+    {
+      "name": "meeting",
+      "indices": [
+        "g",
+        "k"
+      ],
+      "expression": "sum_{t in T} m[g,k,t] <= 1 for (g,k) in P",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set N from num_boats, an integer from 6 to 128 with default 16. The boat set B = {0,...,N-1} also indexes the crews, one per boat. Set R from num_periods, an integer from 1 to 8 with default 4. The period set T = {0,...,R-1} indexes successive half-hour rounds. 2. 2. Use the generator\u2019s fixed 42-row fleet table as the source of capacity and crew-size pairs. In published boat order, the capacity column is [6,8,12,12,12,12,12,10,10,10,10,10,8,8,8,12,8,8,8,8,8,8,7,7,7,7,7,7,6,6,6,6,6,6,6,6,6,6,9,0,0,0]. The corresponding crew-size column is [2,2,2,2,4,4,4,1,2,2,2,3,4,2,3,6,2,2,4,2,4,5,4,4,2,2,4,5,2,4,2,2,2,2,2,2,4,5,7,2,3,4]. When N = 42, take both columns in this order for every seed and period count. Six periods give the published duration. 3. 3. For every other N, generate a synthetic fleet using the seed. Draw L = max(1, floor((5N+19)/39)) rows independently and uniformly with replacement from published boats 3 through 7. Draw the other N-L rows independently and uniformly with replacement from the other 34 boats among published boats 1 through 39. Shuffle all N selected rows with the same seeded generator, keeping each capacity paired with its crew size. Synthetic capacities range from 6 to 12 people and crew sizes from 1 to 7 people. 4. 4. For each b in B, let C_b be its selected boat_capacities entry and w_b its crew_sizes entry. Boat j has C_j - w_j places available for guests when hosting. Form E from all ordered pairs (g,j) of distinct boats satisfying w_g + w_j <= C_j. Let J contain exactly the boats j with at least one incoming pair in E. 5. 5. Form P from all boat pairs (g,k) with g < k, giving N(N-1)/2 pairs. Assign destination j the visit code j+1 and hosting crew g the private code N+g+1. Set the comparison coefficient M = 2N-1, the difference between the largest and smallest possible codes.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{b \\in B} h_{b}",
+    "variables": {
+      "h": {
+        "symbol": "h_{b}",
+        "domain": "h_{b} \\in \\{0,1\\},\\quad h_{b} = 0 \\text{ if } C_{b} < w_{b}",
+        "forall": "b \\in B"
+      },
+      "x": {
+        "symbol": "x_{g,j,t}",
+        "domain": "x_{g,j,t} \\in \\{0,1\\}",
+        "forall": "(g,j) \\in E,\\ t \\in T"
+      },
+      "d": {
+        "symbol": "d_{g,t}",
+        "domain": "1 \\le d_{g,t} \\le 2N",
+        "forall": "g \\in B,\\ t \\in T"
+      },
+      "m": {
+        "symbol": "m_{g,k,t}",
+        "domain": "m_{g,k,t} \\in \\{0,1\\}",
+        "forall": "(g,k) \\in P,\\ t \\in T"
+      },
+      "s": {
+        "symbol": "s_{g,k,t}",
+        "domain": "s_{g,k,t} \\in \\{0,1\\}",
+        "forall": "(g,k) \\in P,\\ t \\in T"
+      }
+    },
+    "constraints": {
+      "assignment": {
+        "rows": [
+          "h_{g} + \\sum_{j \\in B \\text{ with } (g,j) \\in E} x_{g,j,t} = 1"
+        ],
+        "forall": "g \\in B,\\ t \\in T",
+        "condition": ""
+      },
+      "link": {
+        "rows": [
+          "x_{g,j,t} \\le h_{j}"
+        ],
+        "forall": "(g,j) \\in E,\\ t \\in T",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "\\sum_{g \\in B \\text{ with } (g,j) \\in E} w_{g} x_{g,j,t} \\le (C_{j} - w_{j}) h_{j}"
+        ],
+        "forall": "j \\in J,\\ t \\in T",
+        "condition": ""
+      },
+      "revisit": {
+        "rows": [
+          "\\sum_{t \\in T} x_{g,j,t} \\le 1"
+        ],
+        "forall": "(g,j) \\in E",
+        "condition": ""
+      },
+      "destination": {
+        "rows": [
+          "d_{g,t} = (N + g + 1) h_{g} + \\sum_{j \\in B \\text{ with } (g,j) \\in E} (j + 1) x_{g,j,t}"
+        ],
+        "forall": "g \\in B,\\ t \\in T",
+        "condition": ""
+      },
+      "comparison": {
+        "rows": [
+          "s_{g,k,t} + m_{g,k,t} \\le 1"
+        ],
+        "forall": "(g,k) \\in P,\\ t \\in T",
+        "condition": ""
+      },
+      "lower": {
+        "rows": [
+          "d_{g,t} - d_{k,t} \\ge s_{g,k,t} - M(1 - s_{g,k,t} - m_{g,k,t})"
+        ],
+        "forall": "(g,k) \\in P,\\ t \\in T",
+        "condition": ""
+      },
+      "upper": {
+        "rows": [
+          "d_{g,t} - d_{k,t} \\le M s_{g,k,t} - (1 - s_{g,k,t} - m_{g,k,t})"
+        ],
+        "forall": "(g,k) \\in P,\\ t \\in T",
+        "condition": ""
+      },
+      "meeting": {
+        "rows": [
+          "\\sum_{t \\in T} m_{g,k,t} \\le 1"
+        ],
+        "forall": "(g,k) \\in P",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "B",
+        "meaning": "Boat and crew indices from zero through num_boats minus one",
+        "field": ""
+      },
+      {
+        "symbol": "C_{b}",
+        "meaning": "Capacity of boat b in people",
+        "field": "boat_capacities"
+      },
+      {
+        "symbol": "w_{b}",
+        "meaning": "Crew size of boat b",
+        "field": "crew_sizes"
+      },
+      {
+        "symbol": "E",
+        "meaning": "Ordered pairs of distinct boats whose combined crew size fits the second boat",
+        "field": ""
+      },
+      {
+        "symbol": "T",
+        "meaning": "Period indices from zero through num_periods minus one",
+        "field": ""
+      },
+      {
+        "symbol": "N",
+        "meaning": "Number of boats",
+        "field": "num_boats"
+      },
+      {
+        "symbol": "P",
+        "meaning": "All pairs of distinct boat indices from B in increasing order",
+        "field": ""
+      },
+      {
+        "symbol": "J",
+        "meaning": "Boats appearing as the second member of a pair in E",
+        "field": ""
+      },
+      {
+        "symbol": "M",
+        "meaning": "Maximum code difference, twice the number of boats minus one",
+        "field": ""
+      }
+    ]
+  }
+}

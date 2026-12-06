@@ -1,0 +1,108 @@
+{
+  "semantic_checks": [
+    "The model maximizes the number of served requests. Each selected assignment contributes one, including a shifter riding as a passenger. Each request contributes at most once.",
+    "Assignment, shifter role and offer occupancy are binary. Each offer has one shared pair of continuous arrival and departure times per stop. All variables have finite bounds.",
+    "Every assignment selects an ordered pair of matching stop occurrences. That same pair determines both the rider’s time-window constraints and every leg on which the rider occupies a seat.",
+    "The five solution fields preserve assignments, stop choices, shifter roles and occupied-trip timetables. L0227–L0238 exports those decisions, and L0245–L0255 reconstructs their variable values."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Match the requested endpoints in travel order, exclude self-assignment and serve each request at most once.",
+      "executable_code": "L0050–L0051 constructs stops from the offer origin and successive arc destinations. L0059–L0065 skips the same user and yields a candidate only for `node == origin`, `q in range(p + 1, len(nodes))` and `nodes[q] == dest`. L0176–L0178 creates one binary per candidate. L0217 imposes `quicksum(terms) <= 1` on ordinary requests.",
+      "reason": "The ordinary-rider bound spans all offers and stop choices for that request. A request with no candidates has no assignment variable. The shifter role equation supplies the corresponding bound for shifters."
+    },
+    {
+      "requirement": "Ordinary drivers drive even when empty. Each shifter either drives or rides with another driver, and a riding shifter carries no passengers.",
+      "executable_code": "L0069–L0071 identifies users present in both record sets. L0208–L0214 declares binary `y`, imposes `y + quicksum(terms) == 1` or `y == 1` for an empty candidate list, and adds `occupied[d] <= y`.",
+      "reason": "An unassigned shifter must drive, including when their offer is empty. A passenger assignment forces their driving role and own-offer occupancy to zero. Ordinary drivers have a fixed driving role. Their occupancy variable only determines whether they carry passengers and require a timetable."
+    },
+    {
+      "requirement": "Activate exactly the passenger-carrying offers, enforce seat capacity on every leg, and begin and end with no passengers aboard outside the route.",
+      "executable_code": "L0179–L0180 adds each assignment to `by_leg[d][k]` for `k in range(p, q)`. L0189 sets the occupancy upper bound to `int(bool(terms))`. L0192 adds `z <= quicksum(terms)`. L0203 adds `quicksum(leg_terms) <= offer[5] * z`.",
+      "reason": "Every selected assignment covers at least one leg and forces z to one through that leg’s capacity row. Conversely, z can be one only with a selected assignment. Each rider boards at p, occupies legs p through q−1 and leaves at q. This permits seat reuse at q and leaves zero passengers before the first pickup and after the final drop-off, including when q is the final stop."
+    },
+    {
+      "requirement": "Enforce the initial departure bound, final arrival bound, stop dwell order and travel time between all ordered stops of an occupied trip.",
+      "executable_code": "L0194 adds `b[0] >= low + (offer[3] - low) * z`. L0195 adds `a[-1] <= high - (high - offer[4]) * z`. L0196–L0197 adds `a[k] <= b[k]` for `k in range(len(a))`. L0198–L0200 adds `a[k + 1] >= b[k] + minutes * z` for every route arc, using `data['map_arcs'][arc][3]`.",
+      "reason": "At z = 1 the offer window applies explicitly at both ends, and chaining leg and dwell inequalities enforces cumulative travel time. First arrival is bounded by the clock range and first departure. Final departure is bounded by final arrival from below and the clock ceiling from above. Both exterior times may equal their adjacent event. Neither requires a zero terminal value."
+    },
+    {
+      "requirement": "Apply the rider’s earliest start to pickup departure and latest arrival to drop-off arrival. Keep inactive time constraints harmless.",
+      "executable_code": "L0075–L0076 sets `low` to the minimum earliest start and `high` to the maximum latest arrival. L0168–L0171 bounds all stop times by these values. L0181–L0184 imposes `departures[d][p] >= low + (requests[r][3] - low) * x` and `arrivals[d][q] <= high - (high - requests[r][4]) * x`.",
+      "reason": "At x = 1 both rider limits bind in the required directions on the shared timetable. At x = 0 the inequalities reduce to existing variable bounds. Every occupied trip’s interior events lie within its offer window by time propagation, and an empty trip can set every time to low."
+    },
+    {
+      "requirement": "Maximize served rider count with equal contribution across reward values.",
+      "executable_code": "L0177 appends each candidate variable once to its request list. L0218 sets `model.setObjective(quicksum(x for terms in by_request for x in terms), 'maximize')`.",
+      "reason": "Summing the selected binaries counts served requests exactly because the service and role rows allow at most one selection per request."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification assumes at most one offer and one request per user. L0130 and L0140–L0152 give generated users that structure.",
+    "The user specifies shortest-path grid routes, seat and window ranges, and a shifter proportion. Street attributes, commute centers, departure targets and sampling distributions are synthetic choices.",
+    "The specification interprets travel gaps cumulatively along the offered route, permits waiting and uses a finite common clock range."
+  ],
+  "notes": "An adversarial case is a shifter trying to ride elsewhere while carrying a passenger on their own final leg. The role equation forces y = 0, availability forces z = 0, and the final leg’s capacity row then excludes that passenger. The final leg is included because a drop-off at the final position q occupies leg q−1.",
+  "source_alignment": "The supplied CSPLib 060 excerpt supports the role, route-order, timetable and passenger-capacity requirements. It lists reward as a request attribute. The problem definition explicitly gives each served request one objective unit, which L0218 implements.",
+  "harness_checked_notes": [
+    "L0154–L0157 constructs the all-driving, empty-passenger witness. With all stop times equal to low, its discrete values admit a timetable completion.",
+    "This was a static semantic review. Solver execution, MPS roundtrip, runtime and profile-wide generation checks were not performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "CSPLib 060 maximizes the number of rider requests assigned to drivers’ offered routes, with one trip per served rider, an exclusive driving or riding role for each shifter, ordered pickup and drop-off, feasible driver and rider times, and enough seats on every occupied leg.",
+    "checks": [
+      {
+        "requirement": "Generate the road grid, offers, and shortest-path routes from map arcs.",
+        "executable_code": "L0124–L0140 connect each existing horizontal and vertical grid neighbor in both directions and store source, destination, distance, travel time, and cost. L0032–L0045 compute minimum travel times from a destination. The paired arcs have equal times, so these are also minimum times to that destination. L0079–L0087 repeatedly take an outgoing arc whose time plus the remaining distance equals the current distance. Positive arc times make the distance strictly decrease until the offer destination is reached. L0177–L0189 store that route and its endpoints, choose 2–4 seats, and set an offer window of 15–60 minutes.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate rider requests near routes and identify shifters through shared user IDs.",
+        "executable_code": "L0157–L0161 select between ceil(0.10 × drivers) and floor(0.30 × drivers) distinct offer users. L0200–L0202 give each a request with the same user ID, endpoints, and window as their offer. L0104–L0115 and L0202–L0222 give each ordinary rider a distinct new ID, two ordered stops on a generated route, a window of the configured rider width, and a reward. L0068–L0071 recover shifters from the overlap of the resulting records.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Consider every eligible driver and stop pair, and assign each request at most once.",
+        "executable_code": "L0048–L0051 reconstruct each route as its start followed by every arc destination. L0054–L0065 scan every request, every other user's offer, every matching pickup position p, and every matching destination position q > p. L0245–L0250 create a binary choice for every tuple found. The pair pools used to generate requests do not limit this scan. L0285–L0287 cap each ordinary request's sum at one. For a shifter, L0278–L0283 equate that sum to 1 minus a binary variable, which also caps it at one. A request with no candidates has no possible assignment.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Activate a passenger-carrying trip exactly when at least one assignment uses it, and enforce capacity separately on every leg.",
+        "executable_code": "L0247–L0250 put each assignment in its offer's list and in precisely the leg lists p through q−1. L0257–L0262 force z = 0 when all assignments are zero, including when there are no candidates. If any assignment is one, it covers at least one leg because q > p. On that leg L0271–L0273 require a positive load to be at most seats × z, forcing z = 1 even if all other assignments are zero. With z = 1, each such row caps the full leg load at the offer's seat count. An omitted empty leg row would have zero load.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Ordinary drivers drive even when empty, and each shifter travels in exactly one role.",
+        "executable_code": "L0257–L0273 use z to indicate passenger occupancy. An ordinary offer needs no role choice, and z = 0 permits its driver to travel empty without reporting a schedule. For a shifter, L0277–L0284 force y = 1 when their request has no selected assignment and y = 0 when it has one. With y = 0, z ≤ y forces their offer empty. With y = 1, the offer may be empty or occupied. Conversely, any passenger on that offer forces z = 1, hence y = 1 and zero assignments for the shifter's own request.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Schedule every stop of an occupied route within the offer window and allow at least the travel time between stops.",
+        "executable_code": "L0236–L0241 create continuous arrival and departure variables at every stop. With z = 1, L0263–L0270 require departure from the first stop at or after the offer start, arrival at the last stop by its deadline, arrival ≤ departure at every stop, and next arrival ≥ current departure + that arc's time. Chaining these inequalities gives the travel-time bound for every earlier and later stop pair. With z = 0, the offer-window rows reduce to variable bounds and the travel increment is zero. Setting all times to low satisfies the rows for an empty trip.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply both rider-window bounds exactly when an assignment is selected, using a clock range that preserves feasible matches.",
+        "executable_code": "L0074–L0076 take low as the earliest start across all records and high as the latest deadline. At x = 1, L0251–L0254 require departure at the selected pickup at or after the request start and arrival at the selected drop-off by its deadline. At x = 0, the two rows reduce to departure ≥ low and arrival ≤ high, already imposed at L0237–L0241. On an occupied route, the offer window and travel order bound every time from first departure through final arrival. First arrival and final departure can equal first departure and final arrival respectively without changing any match, rider time check, or objective value.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize the number of served requests, counting a riding shifter once regardless of reward.",
+        "executable_code": "L0288 sum every assignment binary once with coefficient one and maximize that sum. The per-request rows make the contribution zero for an unserved request and one for a served request, including a shifter. The reward field and driving-role variable contribute no terms. The objective can distinguish feasible plans on the generated data. For example, an ordinary request generated at L0202–L0222 can ride alone on its generating offer using the minimum sampled departure in the deadline branch or the maximum in the earliest-start branch. The margin at L0215 is at most the window width minus travel time, so that departure satisfies both rider bounds. Serving that request scores one, while leaving all requests unassigned scores zero.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Return assignments, stop positions, shifter roles, and the schedules of passenger-carrying trips.",
+        "executable_code": "L0293–L0300 set the request-offer matrix entry and record the pickup and drop-off positions for each selected binary. L0301–L0308 return both time arrays at every stop of each occupied offer, empty arrays for empty offers, and the driving decision for each shared user ID.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

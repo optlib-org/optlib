@@ -1,0 +1,209 @@
+{
+  "problem": {
+    "title": "Uncapacitated examination timetabling with proximity costs (Toronto benchmark)",
+    "description": "Assign each exam to one of a given number of timeslots so that no two conflicting exams (exams with common students) share a timeslot, and spread each student's exams out: for a student sitting two exams s timeslots apart the cost is w_s, with w_0 = 16, w_1 = 8, w_2 = 4, w_3 = 2 and w_4 = 1 (s counts the timeslots between the two exams, so exams in adjacent timeslots cost 16 and exams further apart than w_4 covers cost nothing), and the objective is the total cost divided by the number of students S; room capacities are not restricted. Qu's benchmark page for the University of Toronto data of Carter, Laporte and Lee (1996) states the conflict matrix, the two objectives in use (the fewest timeslots, a graph coloring problem, and this proximity cost within a fixed number of timeslots) and the evaluation function; Qu, Burke, McCollum, Merlot and Lee (A survey of search methodologies and automated system development for examination timetabling, Journal of Scheduling 12, 2009) review the problem and its datasets. With binary x_et (exam e in timeslot t), sum_t x_et = 1, x_it + x_jt <= 1 for conflicting exams, and n_ij the number of students taking both exams i and j, the objective (1/S) sum_{i<j} n_ij sum_{t,t'} w_(|t-t'|-1) x_it x_jt' (with w = 0 beyond five timeslots apart) is quadratic in the binaries: a mixed-integer QP. Data: The 13 Toronto instances from 3 Canadian high schools and 5 Canadian, 1 American, 1 UK and 1 Middle East university, for example CAR91 (682 exams, 16,925 students, 35 timeslots), CAR92 (543 exams, 32 timeslots), EAR83 (190 exams, 24 timeslots), HEC92 (81 exams, 18 timeslots), KFU93 (461 exams, 20 timeslots), LSE91 (381 exams, 18 timeslots), PUR93 (2419 exams, 42 timeslots), STA83 (139 exams, 13 timeslots), TRE92 (261 exams, 23 timeslots), UTE92 (184 exams, 10 timeslots) and YOR83 (181 exams, 21 timeslots), with conflict densities from 0.03 to 0.42. Synthetic: students enrolled in a few exams each, drawn from programs that share exams so that the conflict density is 0.05 to 0.3, and a number of timeslots a little above the coloring bound; 50 to 300 exams.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://www.cs.nott.ac.uk/~pszrq/data.htm",
+      "http://www.cs.nott.ac.uk/~rxq/files/Exam_Review.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Fixed-period uncapacitated examination timetabling",
+    "title": "University of Toronto examination timetabling with mean student proximity cost",
+    "formulation_summary": "Assign every exam to one chronological timeslot. Two exams conflict exactly when at least one student takes both. One shared student suffices to forbid simultaneous scheduling, while every shared student contributes to the cost of scheduling the exams close together. The result is a bounded binary quadratic minimization problem with linear constraints.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "e",
+          "t"
+        ],
+        "type": "binary",
+        "description": "For every exam e and available slot t, x[e,t] equals 1 exactly when e is assigned to t. Bounds are 0 and 1. All E times T assignments are available."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "(1/S) sum_{i<j: n[i,j]>0} n[i,j] sum_{d=1}^{min(5,T-1)} proximity_weights[d-1] sum_{t=0}^{T-1-d} (x[i,t] x[j,t+d] + x[j,t] x[i,t+d]). Here n[i,j] counts distinct students taking both exams. The two products represent the two chronological orders of one unordered exam pair."
+    },
+    "constraints": [
+      {
+        "name": "assignment",
+        "indices": [
+          "e"
+        ],
+        "expression": "sum_{t=0}^{T-1} x[e,t] = 1 for each exam e.",
+        "optional": false
+      },
+      {
+        "name": "conflict",
+        "indices": [
+          "i",
+          "j",
+          "t"
+        ],
+        "expression": "x[i,t] + x[j,t] <= 1 for each i<j with n[i,j]>0 and each slot t. This family is empty if no student takes two distinct exams.",
+        "optional": true
+      }
+    ],
+    "data_schema": {
+      "num_exams": "Integer E. Exam IDs run from 0 through E-1.",
+      "num_timeslots": "Integer T. Slot IDs run chronologically from 0 through T-1.",
+      "num_students": "Integer S>0. All S students count in the denominator, including students taking a single exam.",
+      "student_exams": "List of length S indexed by student. Each entry lists distinct exam IDs. Identical lists belonging to different students count separately.",
+      "proximity_weights": "Five penalty values indexed by the number of intervening slots, in points per student per unordered exam pair. The values are [16,8,4,2,1].",
+      "conflict_density": "Dimensionless realized density 2M/E², where M is the number of distinct unordered exam pairs with positive co-enrollment. The diagonal contributes E zeros to the matrix.",
+      "program_catalogs": "Synthetic curriculum data indexed by program. Each entry lists the IDs of its foundation and specialist exams available to its home students. Visiting electives may come from another catalog.",
+      "feasibility_witness": "Flat dictionary giving every x_e_t as 0 or 1 for one feasible timetable.",
+      "solution_fields": {
+        "exam_timeslot_assignment": "The sole solution field is an E-by-T binary list indexed by exam then slot. Both solution mappings copy entries directly between this list and the corresponding x_e_t values."
+      }
+    },
+    "parameter_schema": [
+      {
+        "name": "density_level",
+        "type": "integer",
+        "role": "difficulty",
+        "description": "Levels 0 through 8 target 6% through 46% in five-percentage-point steps. Level 9 selects the stated 47% endpoint.",
+        "default": 2,
+        "minimum": 0,
+        "maximum": 9,
+        "adjustable": true
+      },
+      {
+        "name": "num_programs",
+        "type": "integer",
+        "role": "size",
+        "description": "Number of academic programs. Each contributes ten specialist exams alongside forty campus foundation exams.",
+        "default": 3,
+        "minimum": 1,
+        "maximum": 26,
+        "adjustable": true
+      }
+    ],
+    "data_recipe": [
+      "1. Read P from num_programs and create P academic programs.",
+      "2. Index the percentage list [6, 11, 16, 21, 26, 31, 36, 41, 46, 47] by density_level. For selected percentage p and E exams, set the unordered pair budget M to floor(p E²/200 + 0.5). The supplied generation rule gives the five-point spacing and the stated endpoint. Including 47 as a separate selection resolves their arithmetic mismatch.",
+      "3. Create forty foundation exams and ten specialist exams per program. Randomly permute exam IDs and shuffle the foundation exams into circular order. Program p offers twenty consecutive foundation exams starting at floor(40p/P), with wraparound, and its own ten specialist exams.",
+      "4. Set K to floor(sqrt(E)) and T to K+2. Shuffle program zero's catalog and select its first K exams as the core. Place one core exam in each band, then shuffle the other exams and distribute them cyclically among the K bands. Inject the bands randomly into distinct chronological slots and record the complete binary witness.",
+      "5. Divide the core exams into successive pairs, with a final singleton when K is odd. For each unordered pair of blocks, enroll one student in their union. This creates a K-clique using study plans of at most four exams.",
+      "6. Accumulate distinct co-enrollments from student records. The selected density and the exam count determine the pair budget and influence the enrollments and resulting student count.",
+      "7. Attempt at most 20E regular study plans, stopping at M distinct pairs. Draw a home program uniformly and a planned load uniformly from three through five. Shuffle its specialist and foundation exams separately. Start with a specialist and alternate pools, skipping used bands and drawing from the remaining pool when one is exhausted. Shorten a plan from the end until its new pairs fit the budget. Retain plans with at least two exams.",
+      "8. Fill any deficit with two-exam students. Traverse shuffled exam orders first within each catalog, then campus-wide for visiting electives. Admit each previously unseen different-band pair until M is reached. Balanced bands provide enough eligible pairs through the 47% endpoint. Add one single-exam student for each exam still lacking enrollment.",
+      "9. Bring the student count to at least round(4360E/261) by copying existing multi-exam study plans sampled with replacement. Each copy represents a distinct student. This synthetic enrollment floor uses the TRE92 ratio supplied in the specification.",
+      "10. Store [16, 8, 4, 2, 1] in order of increasing number of intervening timeslots.",
+      "11. Recompute realized density as 2M/E² from the final enrollment lists. In model construction, count each unordered pair once per enrolled student and use the resulting multiplicities for conflict rows and proximity costs."
+    ],
+    "boundary_conditions": [
+      "The horizon is the finite ordered sequence 0 through T-1. The first and last slots have ordinary endpoints, with no wraparound, prior state, or terminal state.",
+      "Assignment conserves one scheduled occurrence per exam. Each student's enrolled exams occupy distinct slots. Any number of mutually compatible exams may occupy one slot.",
+      "An adjacent pair costs 16 per shared student, a pair five slot indices apart costs 1, and a pair at least six apart costs zero. A simultaneous conflicting pair is infeasible.",
+      "Every generated student takes at most one exam per witness band. The witness therefore satisfies every conflict row. The core clique and band assignment together establish that the generated graph has chromatic number K."
+    ],
+    "assumptions": {
+      "source_supported": "Qu's Toronto benchmark description specifies binary conflicts from shared students, unrestricted room capacity, ordered-slot proximity weights, and evaluation per student. The survey gives the shared-student hard rule.",
+      "user_specified": "Use the fixed-timeslot proximity objective, count intervening slots, normalize by every student, and return the binary exam-by-timeslot assignment. Synthetic instances should have 50 to 300 exams and density between 0.05 and 0.30.",
+      "synthetic_data": "Program catalogs, student study plans, elective admissions, witness bands, and slot placements are constructed. The default is a 70-exam synthetic campus with a 16% density target.",
+      "inferred_model": "The supplied problem definition determines the mathematical objective and feasible set. The core curriculum, two spare slots, and enrollment construction are assumptions about instance generation only. The model permits every assignment meeting its two row families."
+    },
+    "evidence_links": [
+      "https://www.cs.nott.ac.uk/~pszrq/data.htm",
+      "http://www.cs.nott.ac.uk/~rxq/files/Exam_Review.pdf"
+    ],
+    "limitations": [
+      "The retrieved material supplies benchmark statistics and published random-generator targets. Individual Toronto enrollment files and the published generator implementation were not retrieved.",
+      "Density is rounded to the nearest realizable pair count, with absolute density error at most 1/E². The quoted upper endpoint of 47% lies outside the requested synthetic range.",
+      "Default solve time is unmeasured. The default has 630 binary decisions, 392 conflicting exam pairs, and 3,528 conflict rows."
+    ],
+    "amendments": [
+      {
+        "attempt": 1,
+        "reason": "source_conflict",
+        "parameter_schema": [
+          {
+            "name": "density_level",
+            "type": "integer",
+            "role": "difficulty",
+            "description": "Levels 0 through 8 target 6% through 46% in five-percentage-point steps. Level 9 selects the stated 47% endpoint.",
+            "default": 2,
+            "minimum": 0,
+            "maximum": 9,
+            "adjustable": true
+          },
+          {
+            "name": "num_programs",
+            "type": "integer",
+            "role": "size",
+            "description": "Number of academic programs. Each contributes ten specialist exams alongside forty campus foundation exams.",
+            "default": 3,
+            "minimum": 1,
+            "maximum": 26,
+            "adjustable": true
+          }
+        ],
+        "data_recipe": [
+          "1. Read P from num_programs and create P academic programs.",
+          "2. Index the percentage list [6, 11, 16, 21, 26, 31, 36, 41, 46, 47] by density_level. For selected percentage p and E exams, set the unordered pair budget M to floor(p E²/200 + 0.5). The supplied generation rule gives the five-point spacing and the stated endpoint. Including 47 as a separate selection resolves their arithmetic mismatch.",
+          "3. Create forty foundation exams and ten specialist exams per program. Randomly permute exam IDs and shuffle the foundation exams into circular order. Program p offers twenty consecutive foundation exams starting at floor(40p/P), with wraparound, and its own ten specialist exams.",
+          "4. Set K to floor(sqrt(E)) and T to K+2. Shuffle program zero's catalog and select its first K exams as the core. Place one core exam in each band, then shuffle the other exams and distribute them cyclically among the K bands. Inject the bands randomly into distinct chronological slots and record the complete binary witness.",
+          "5. Divide the core exams into successive pairs, with a final singleton when K is odd. For each unordered pair of blocks, enroll one student in their union. This creates a K-clique using study plans of at most four exams.",
+          "6. Accumulate distinct co-enrollments from student records. The selected density and the exam count determine the pair budget and influence the enrollments and resulting student count.",
+          "7. Attempt at most 20E regular study plans, stopping at M distinct pairs. Draw a home program uniformly and a planned load uniformly from three through five. Shuffle its specialist and foundation exams separately. Start with a specialist and alternate pools, skipping used bands and drawing from the remaining pool when one is exhausted. Shorten a plan from the end until its new pairs fit the budget. Retain plans with at least two exams.",
+          "8. Fill any deficit with two-exam students. Traverse shuffled exam orders first within each catalog, then campus-wide for visiting electives. Admit each previously unseen different-band pair until M is reached. Balanced bands provide enough eligible pairs through the 47% endpoint. Add one single-exam student for each exam still lacking enrollment.",
+          "9. Bring the student count to at least round(4360E/261) by copying existing multi-exam study plans sampled with replacement. Each copy represents a distinct student. This synthetic enrollment floor uses the TRE92 ratio supplied in the specification.",
+          "10. Store [16, 8, 4, 2, 1] in order of increasing number of intervening timeslots.",
+          "11. Recompute realized density as 2M/E² from the final enrollment lists. In model construction, count each unordered pair once per enrolled student and use the resulting multiplicities for conflict rows and proximity costs."
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "density_level",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Levels 0 through 8 target 6% through 46% in five-percentage-point steps. Level 9 selects the stated 47% endpoint.",
+      "default": 2,
+      "minimum": 0,
+      "maximum": 9,
+      "adjustable": true
+    },
+    {
+      "name": "num_programs",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of academic programs. Each contributes ten specialist exams alongside forty campus foundation exams.",
+      "default": 3,
+      "minimum": 1,
+      "maximum": 26,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "c9b9b627e6a2b61d74f3aedc5718d289d7e0b2229dcaa6f742cff3d75e13654d",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "inconclusive",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/miqp/exam-timetabling-proximity/c9b9b627e6a2/config.json --generator library/miqp/exam-timetabling-proximity/c9b9b627e6a2/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

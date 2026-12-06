@@ -1,0 +1,86 @@
+{
+  "semantic_checks": [
+    "The model has one continuous MW output per generator and one continuous radian angle per bus. Bus identifier i maps to list position i-1. Colocated generators and parallel circuits retain distinct indices.",
+    "Every generated bus has a balance equation, including the reference bus. Summing these equations cancels both terminal contributions of every circuit, leaving total generation equal to total demand plus shunt consumption.",
+    "Every feasible angle is bounded. Transformers, spokes and intertown circuits connect every bus to the fixed reference through positively rated branches. Each such rating bounds the angle difference along its branch, including its fixed phase shift.",
+    "The objective minimizes hourly generation cost. Its Hessian has diagonal entries 2*c2 on generator coordinates and zero on angle coordinates. L0161–L0172 and L0181–L0182 give every generated unit a positive capacity, fuel price and heat-rate increase, so every c2 is positive.",
+    "L0223–L0231 map both required solution fields in both directions, preserving generator order and internal bus order. The model represents one steady-state operating point, with no initial or terminal time condition."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Compute each ordered branch's signed DC flow in MW, including its effective tap and phase shift.",
+      "executable_code": "L0100–L0102: i, j = data['branch_endpoints'][k]\n    gain = data['base_mva'] / (data['branch_reactance_pu'][k] * data['branch_tap_ratio'][k])\n    return gain * (angles[i-1] - angles[j-1] - data['branch_shift_rad'][k])",
+      "reason": "The expression subtracts the receiving angle and shift from the sending angle, then scales by the system base divided by reactance times tap. All network parameters are fixed, so the flow is affine in the angles."
+    },
+    {
+      "requirement": "At every bus, generation must cover PD, GS and net outgoing flow.",
+      "executable_code": "L0203: balance[i-1].append(unit)\nL0204–L0207: for k, (i, j) in enumerate(data['branch_endpoints']):\n        flow = _flow(data, k, theta)\n        balance[i-1].append(-flow)\n        balance[j-1].append(flow)\nL0212–L0216: for i in buses:\n        terms = balance[i-1]\n        if terms:\n            load = data['demand_mw'][i-1] + data['shunt_demand_mw'][i-1]\n            model.addCons(quicksum(terms) == load, name=f'balance_{i}')",
+      "reason": "Each unit enters its own bus balance. Each circuit contributes negative flow at its sending bus and positive flow at its receiving bus on the generation side of the equality. The transformer and spoke connections at L0079–L0082 give every generated bus at least one term, so the guard includes every bus."
+    },
+    {
+      "requirement": "Apply each positive branch rating in both directions. Zero denotes unlimited flow.",
+      "executable_code": "L0208–L0211: rating = data['branch_rating_mw'][k]\n        if rating > 0:\n            model.addCons(flow <= rating, name=f'rating_{k}_0')\n            model.addCons(-flow <= rating, name=f'rating_{k}_1')",
+      "reason": "The two rows impose −rating ≤ flow ≤ rating separately for each circuit. A zero-rated circuit still contributes to both balances through L0206–L0207."
+    },
+    {
+      "requirement": "Enforce each generator's continuous output limits and fix each designated reference to its specified angle.",
+      "executable_code": "L0193–L0196: fixed = [None] * len(buses)\n    for i, angle in zip(data['reference_buses'], data['reference_angles_rad']):\n        fixed[i-1] = angle\n    theta = [model.addVar(name=f'theta_{i}', vtype='C', lb=fixed[i-1], ub=fixed[i-1]) for i in buses]\nL0199–L0201: for g, i in enumerate(data['generator_buses']):\n        unit = model.addVar(name=f'p_{g}', vtype='C', lb=data['generator_min_mw'][g],\n                            ub=data['generator_max_mw'][g])",
+      "reason": "Each reference angle has equal lower and upper bounds at its supplied value, including a nonzero value. Other angles admit either sign. Each generator receives its own PMIN and PMAX, even when several generators share a bus."
+    },
+    {
+      "requirement": "Minimize the complete quadratic cost of every in-service generator.",
+      "executable_code": "L0217–L0219: objective = quicksum(c2 * unit * unit + c1 * unit + c0\n                         for unit, (c2, c1, c0) in zip(p, data['generator_cost_coefficients']))\n    set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "L0178–L0183 append one coefficient triple per unit in generator order. The sum therefore includes every unit's quadratic, linear and constant terms, including c0 when its output is zero."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic networks. Town layouts, equipment parameters, planted dispatch, load allocation, fuel curves and rating margins are assumptions of the supplied synthetic recipe.",
+    "Substituting the affine flow expression into balances and ratings is exact because the branch equation uniquely determines flow from the two terminal angles and branch data."
+  ],
+  "notes": "Only local loop circuits can receive a zero rating at L0137–L0140. The rated connections used to establish angle bounds therefore remain available even when every local loop is unlimited.",
+  "source_alignment": "The retrieved MATPOWER 8.1 excerpt on PDF page 28 supports consecutive internal bus numbering, radian angles and in-service modeling. PDF page 24 illustrates generator PG, branch PF and the objective for a case118 DC OPF. The supplied problem definition establishes the precise flow sign, tap scaling, shunt treatment, rating convention and cost polynomial used in this audit.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Witness validation, QPS roundtrip, numerical solver checks and default-instance runtime were not measured here."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "MATPOWER DC optimal power flow minimizes total quadratic generation cost over continuous generator outputs and bus angles while enforcing lossless power balance at every bus, both flow limits on each rated branch, each generator’s output limits, and each designated reference angle.",
+    "checks": [
+      {
+        "requirement": "Generate the buses, branches, and generators specified by the problem definition.",
+        "executable_code": "L0047–L0052 append one ordered endpoint pair and one in-service circuit per connection. L0079–L0095 connect each plant and outlying substation to its hub and retain parallel intertown circuits as separate entries. L0111–L0116 assign bus IDs 1 through n and count the endpoint pairs. L0151–L0184 create one in-service unit, bus ID, limit pair, and cost triple per generated share, including separate units at the same bus. The town layout and equipment parameters are synthetic choices permitted by the task.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Compute each signed branch flow in MW from its ordered terminals, reactance, effective tap, and phase shift.",
+        "executable_code": "For each endpoint pair enumerated at L0204–L0205, L0099–L0102 compute base_mva × (theta[i−1] − theta[j−1] − shift[k]) / (reactance[k] × tap[k]). L0112 sets the base to 100 MVA. L0121–L0132 generate strictly positive reactances and taps and convert the shift from degrees to radians. The same signed expression enters both the balance and rating rows.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Balance generation against demand, shunt consumption, and net outgoing flow at every bus, including the reference bus.",
+        "executable_code": "L0198–L0207 add each unit’s output at its connection bus, subtract each branch flow at its from-bus, and add it at its to-bus. L0212–L0216 therefore impose local generation − outgoing flow + incoming flow = demand_mw + shunt_demand_mw. Every generated bus is incident to a plant transformer or substation spoke under L0079–L0082, so every bus passes the `if terms` guard. Bus 1 receives its balance row as well as its angle restriction.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce both directions of each positive branch rating and leave zero-rated branches unlimited.",
+        "executable_code": "L0137–L0140 produce either zero or a positive rating. For every branch, L0208–L0211 test its own rating R. If R > 0, the two rows give f ≤ R and −f ≤ R, equivalently −R ≤ f ≤ R. If R = 0, neither rating row is added. Parallel circuits are checked individually.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply each generator’s limits and fix only designated bus angles.",
+        "executable_code": "L0193–L0196 start with `None` for every bus and replace each reference entry with its supplied angle. Passing that value as both bounds fixes the continuous reference angle, while explicit `None` bounds leave other continuous angles free in PySCIPOpt. L0199–L0203 create one continuous output per generator with its own minimum and maximum. The planted outputs and nonreference angles at L0183–L0186 are recorded as a witness and impose no bounds in `build_model`.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the full quadratic cost of all in-service generators in USD/h.",
+        "executable_code": "L0178–L0183 append one coefficient triple per generator in output order. L0217–L0219 pair each output p with that triple, sum c2 × p × p + c1 × p + c0, and request minimization. The square is a direct continuous product with no binary cases. The objective can vary on generated instances: when L0154–L0156 split an export between two units, L0167–L0169 place both planted outputs strictly inside their limits. A small equal and opposite redispatch preserves every flow and balance, while the positive quadratic coefficients at L0181 make cost strictly convex along that interval.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,172 @@
+{
+  "problem": {
+    "title": "Linear multiplicative program: the product of two affine functions over a polytope (Konno-Kuno; Zhang)",
+    "description": "Minimize the product (c_1'x + d_1)(c_2'x + d_2) of two affine functions over a nonempty bounded polytope {x : Ax <= b, x >= 0}, on which both factors are positive. The product is a nonconvex quadratic function of rank two, and the problem is NP-hard. It is the linear multiplicative program of Konno and Kuno with two factors, whose duality Scott and Jefferson study, and the generalized linear multiplicative program of Zhang with p = 2 factors and exponents alpha_j = 1. Data: Zhang's random problems (P3) with p = 2 and alpha_j = 1: each A_si drawn uniformly from [-1, 1]; each b_s = sum_i A_si + 2 mu with mu drawn uniformly from [0, 1], so that the vector of ones is feasible; each entry of c_j and each d_j drawn uniformly from [0, 1]; m constraints and n variables at several scales.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://arxiv.org/pdf/2312.15384",
+      "https://www.cambridge.org/core/services/aop-cambridge-core/content/view/E2CF7BE3B45356ABBDAC1CB42D6FD7C1/S1446181100008336a.pdf/div-class-title-duality-for-linear-multiplicative-programs-div.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Two-factor linear multiplicative programming",
+    "title": "Global minimization of two positive affine factors over Zhang’s P3 polytope",
+    "formulation_summary": "Use Zhang’s P3 inequalities with two factors and both exponents fixed at one. Introduce two continuous factor values so that the QP has one bilinear objective term even at the largest profile. Eliminating those values gives the original objective exactly. Its Hessian in x is c₁c₂ᵀ + c₂c₁ᵀ. The generated vectors are linearly independent, so this matrix has one positive and one negative eigenvalue.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i"
+        ],
+        "type": "continuous",
+        "description": "Dimensionless decision coordinate, i = 1,…,n. Use 0 ≤ x_i ≤ b_r/A_ri, where r is the generated row with strictly positive coefficients. This upper bound follows from row r and nonnegativity."
+      },
+      {
+        "name": "y",
+        "indices": [
+          "j"
+        ],
+        "type": "continuous",
+        "description": "Dimensionless value of affine factor j = 1,2. Use d_j ≤ y_j ≤ d_j + b_r max_i(c_ji/A_ri). The upper bound follows by comparing the nonnegative weighted sum c_jᵀx with row r. Round computed upper bounds outward."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "y_1 y_2 = (c₁ᵀx + d₁)(c₂ᵀx + d₂), including the constant d₁d₂."
+    },
+    "constraints": [
+      {
+        "name": "capacity",
+        "indices": [
+          "s"
+        ],
+        "expression": "Σ_i A_si x_i ≤ b_s for s = 1,…,m.",
+        "optional": false
+      },
+      {
+        "name": "link",
+        "indices": [
+          "j"
+        ],
+        "expression": "y_j = d_j + Σ_i c_ji x_i for j = 1,2.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "indexing": "Equations and model names use one-based labels such as x_1 and capacity_1. JSON lists store the corresponding entries in order, beginning at position zero. All numerical quantities are dimensionless.",
+      "data_fields": {
+        "m": "Number of input inequality rows, excluding coordinate lower bounds.",
+        "n": "Number of original decision coordinates.",
+        "asi": "Dense m-by-n list of signed coefficients A_si, ordered by row then coordinate.",
+        "b_s": "List of m inequality upper bounds, in row order.",
+        "mu": "List of m sampled half-slacks at the all-ones vector, in row order.",
+        "c_j": "Two length-n coefficient lists, ordered by factor then coordinate.",
+        "d_j": "Two offsets in the same factor order as c_j.",
+        "polytope": "Object identifying asi as its matrix, b_s as its upper bounds, and zero as the common coordinate lower bound. Its integer positive_row records the one-based label r of a row certifying boundedness.",
+        "affine_factors": "Ordered list of two records. Each identifies its one-based factor label and the matching coefficient vector and offset by reference to that entry of c_j and d_j.",
+        "feasibility_witness": "Flat map containing x_i = 1 for every coordinate and y_j = d_j + Σ_i c_ji for both factors, keyed by exact model names."
+      },
+      "solution_fields": {
+        "x": "Length-n list of nonnegative decision values in coordinate order."
+      },
+      "solution_mapping": "Decode by reading x_i in order. Encode by assigning each x_i its supplied value and computing both y_j from the link equations."
+    },
+    "parameter_schema": [
+      {
+        "name": "m",
+        "type": "integer",
+        "default": 80,
+        "minimum": 2,
+        "maximum": 640,
+        "role": "size",
+        "description": "Number of P3 inequality rows. Table 6 includes the default pair (80,800) and extends to 300 rows."
+      },
+      {
+        "name": "n",
+        "type": "integer",
+        "default": 800,
+        "minimum": 2,
+        "maximum": 6400,
+        "role": "size",
+        "description": "Dimension of the original polytope. Table 6 extends to 3000 coordinates. Two coordinates suffice for an indefinite rank-two objective."
+      }
+    ],
+    "data_recipe": [
+      "1. Create m input rows and designate the all-ones vector as the feasibility witness before generating their bounds. [parameter: m]",
+      "2. Give every row and each of the two ordered factors n coordinates. [parameter: n]",
+      "3. Generate each A_si with a uniform marginal on [−1,1], using the joint construction in step 4. These signed coefficients are primitive benchmark data. [source: \"Asi,α j is randomly generated in the interval [-1,1]\" https://arxiv.org/pdf/2312.15384]",
+      "4. Choose a row r uniformly. Draw independent uniform magnitudes on (0,1) for all entries. Give row r positive signs. In every other position independently choose a positive sign with probability (m−2)/(2(m−1)), otherwise a negative sign. Each position then has positive-sign probability 1/m + ((m−1)/m)(m−2)/(2(m−1)) = 1/2. The positive row bounds every coordinate for every seed. For finite precision, implement uniform interval draws by choosing uniformly among 2²⁴ equal-width bin midpoints. [assumed: sign dependence guarantees boundedness while preserving the requested entrywise uniform law to sampling precision]",
+      "5. Independently draw one uniform μ_s per row using the midpoint convention. Set b_s = Σ_i A_si + 2μ_s. Store μ_s and b_s. [source: \"the value of the right bs is generated by ∑n i=1 Asi + 2µ, where µ is randomly generated in the interval [0,1].\" https://arxiv.org/pdf/2312.15384]",
+      "6. Draw both offsets and all factor coefficients uniformly on the unit interval as specified by the task. Use independent midpoint draws except for the first two coordinates of the factors. For those four entries, draw independently within the lower or upper half of the same grid: use lower then upper for factor 1, and upper then lower for factor 2. Exchange these two half assignments with probability one half before drawing. Each entry is marginally uniform, and the opposite strict orderings preclude proportional vectors. [assumed: the task fixes the uniform marginals, and coupling four entries guarantees rank two for every seed]",
+      "7. Assemble the polytope and ordered factor records from their primitive arrays. Record the witness using those same arrays. At the witness, row s has slack 2μ_s > 0. Throughout the polytope, factor j is at least d_j > 0. [assumed: derived records and witness encode the stated objects and certify their conditions]"
+    ],
+    "boundary_conditions": {
+      "feasible_domain": "The all-ones point satisfies every row strictly and every coordinate is positive, so the polytope has nonempty interior in ℝⁿ. Row r gives finite coordinate bounds. The two link equations uniquely determine the factor values throughout this polytope.",
+      "initial_and_final_state": "No time index or initial or terminal state occurs.",
+      "conservation_laws": "None.",
+      "indicators": "None. The positive-row label identifies an input inequality."
+    },
+    "assumptions": {
+      "source_supported": "Zhang’s Section 5.2 gives P3 with nonnegative coordinates, signed matrix entries and row-sum-based right-hand sides. The GLMP definition requires a bounded, full-dimensional, nonempty domain and positive factors. Scott and Jefferson describe the affine-product primal and cite Konno and Kuno’s two-factor work.",
+      "user_specified": "Fix p = 2 and α₁ = α₂ = 1. Use uniform marginals for A_si, μ_s, c_ji and d_j. Return the global primal minimization problem with x as its sole solution field.",
+      "synthetic_data": "Generate new numerical instances from the supplied seed and size profile. The default dimensions match a reported P3 size.",
+      "inferred_model": "The distinguished row, sign coupling, four coupled factor entries and finite-precision convention are generation choices. The two factor variables and their implied bounds give an exact sparse formulation."
+    },
+    "evidence_links": [
+      "https://arxiv.org/pdf/2312.15384",
+      "https://www.cambridge.org/core/services/aop-cambridge-core/content/view/E2CF7BE3B45356ABBDAC1CB42D6FD7C1/S1446181100008336a.pdf/div-class-title-duality-for-linear-multiplicative-programs-div.pdf"
+    ],
+    "limitations": [
+      "Independent uniform matrix entries can produce an entirely negative column, which gives an unbounded coordinate ray. The specified sign coupling preserves each entry’s marginal distribution and changes the joint distribution. The retrieved evidence does not establish how Zhang certified boundedness of the reported instances.",
+      "Zhang’s Table 6 reports 4.8080 seconds for OSSBBA at (80,800) with two positive exponents. Those exponents can vary in P3. The time for the fixed-unit-exponent model in the validation solver remains unmeasured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "m",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of P3 inequality rows. Table 6 includes the default pair (80,800) and extends to 300 rows.",
+      "default": 80,
+      "minimum": 2,
+      "maximum": 640,
+      "adjustable": true
+    },
+    {
+      "name": "n",
+      "type": "integer",
+      "role": "size",
+      "description": "Dimension of the original polytope. Table 6 extends to 3000 coordinates. Two coordinates suffice for an indefinite rank-two objective.",
+      "default": 800,
+      "minimum": 2,
+      "maximum": 6400,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "2221062d32828d40da38be25ba6a7ee5ece4cb58e02f1312db17379e55e02276",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "flagged",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/nonconvex-qp/linear-multiplicative-program/2221062d3282/config.json --generator library/nonconvex-qp/linear-multiplicative-program/2221062d3282/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

@@ -1,0 +1,93 @@
+{
+  "semantic_checks": [
+    "The model is a bounded convex MIQP. L0083–L0090 create binary assignment decisions for every infant–nurse and nurse–zone pair and one continuous workload per nurse in [0, 105]. L0093–L0102 impose linear constraints. L0103 minimizes the sum of squared workloads.",
+    "Every feasible problem assignment extends to a model solution by setting each workload to its assigned acuity total. Conversely, the two binary arrays of any feasible model solution specify an assignment satisfying all five requirements.",
+    "Coverage and workload equality imply that total nurse workload equals total infant acuity. Zone linking gives the same conservation identity within each zone. With staff count and total acuity fixed, minimizing the sum of squares also minimizes population workload variance.",
+    "This is one shift with fixed infant zones and acuities. There are no initial or terminal state conditions. L0097–L0102 determine the workload of every nurse, including the last nurse and any nurse assigned zero infants.",
+    "L0107–L0115 return exactly the two required decision arrays in the specified order. L0121–L0129 restore the corresponding one-based variable names and compute each workload from the same acuities as the model."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign every infant to exactly one nurse.",
+      "executable_code": "L0085–L0086 create one binary row per infant. L0092 iterates over all infant records. L0093: model.addCons(quicksum(x[i]) == 1, name=f'cover_{i+1}')",
+      "reason": "The equality forces exactly one entry in each row to be 1. L0074 sets num_infants to len(infants), so every created row receives this constraint."
+    },
+    {
+      "requirement": "Assign every nurse to exactly one zone while allowing the optimization to allocate the available staff.",
+      "executable_code": "L0083: nurses = range(data['num_nurses'])\nL0084: zones = range(data['num_zones'])\nL0087–L0088 create all binary nurse–zone entries. L0097: for j in nurses:\nL0098: model.addCons(quicksum(z[j]) == 1, name=f'zone_{j+1}')",
+      "reason": "Each nurse selects one zone, including a nurse with zero infants. FFD supplies the total nurse count at L0065. Its zone placements appear in the witness and impose no restrictions on the model's zone choices."
+    },
+    {
+      "requirement": "A nurse may care only for infants in that nurse's selected zone.",
+      "executable_code": "L0094: k = infant['zone_id'] - 1\nL0095: for j in nurses:\nL0096: model.addCons(x[i][j] <= z[j][k], name=f'link_{i+1}_{j+1}')",
+      "reason": "Assigning infant i to nurse j forces that nurse's entry for the infant's fixed zone to 1. Subtracting one maps zone IDs 1 through num_zones to their correct list positions."
+    },
+    {
+      "requirement": "Each nurse may care for at most children_max infants.",
+      "executable_code": "L0031: children_max = 3\nL0099–L0100: model.addCons(quicksum(row[j] for row in x) <= data['children_max'],\n                      name=f'capacity_{j+1}')",
+      "reason": "The sum counts one assignment per infant in nurse j's column. A fourth infant violates the row regardless of acuity."
+    },
+    {
+      "requirement": "Each workload equals assigned acuity and may not exceed acuity_max.",
+      "executable_code": "L0032: acuity_max = 105\nL0089: loads = [model.addVar(name=f'L_{j+1}', vtype='C', lb=0, ub=data['acuity_max'])\nL0101: total = quicksum(acuity * x[i][j] for i, acuity in enumerate(data['acuity']))\nL0102: model.addCons(loads[j] == total, name=f'workload_{j+1}')",
+      "reason": "The equality and upper bound allow a load of exactly 105 and exclude a larger load. Integer acuities and binary assignments determine an integer workload even with a continuous variable. An idle nurse's workload is forced to zero."
+    },
+    {
+      "requirement": "Minimize the sum of squared workloads over all nurses.",
+      "executable_code": "L0090: for j in nurses]\nL0103: set_nonlinear_objective(model, quicksum(load * load for load in loads), 'minimize')",
+      "reason": "Every nurse contributes one square with coefficient one. The objective is set once after all workload equalities."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification treats zone censuses and infant acuities as independent synthetic draws. PDF pages 21–22 supply the distribution parameters, capacity values and FFD staffing rule.",
+    "Stable infant-ID ordering for equal acuities and nurse IDs in opening order are documented reproducibility choices. The optimization preserves interchangeable nurse labels.",
+    "The user specifies joint zone and infant decisions and permits idle nurses. The bounded continuous workload is an exact auxiliary representation of assigned acuity."
+  ],
+  "notes": "L0075 constructs the top-level acuity list directly from the infant records in infant order. Reading that list at L0101 and L0122 therefore uses exactly the recorded infant acuities. Likewise, L0040–L0045 encode each zone census in the infant records, so separate census constraints would duplicate information already enforced by coverage and zone linking.",
+  "source_alignment": "The supplied Schaus–Régin excerpts support the zone and capacity requirements on PDF page 16, binary assignment meanings and nurse interchangeability on page 17, and squared-workload balancing on pages 18–21. The paper's second-stage CP subproblem fixes zone staffing and requires at least one infant per nurse. The governing problem definition specifies joint staffing decisions and permits zero infants, both of which the implementation preserves. L0031–L0065 follow the statistical and zone-specific FFD rules on pages 21–22.",
+  "harness_checked_notes": [
+    "L0066–L0072 encode all FFD assignment entries and workloads under the model variable names. L0053–L0055 check both caps before placing an infant with an existing nurse. Each new nurse can accept its first infant because generated acuity is at most 99.",
+    "This was a static semantic audit. No solver run, QPS roundtrip or runtime measurement was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "For one neonatal intensive care shift, assign every infant to exactly one nurse in the infant’s zone and every nurse to exactly one zone, with at most three infants and 105 acuity points per nurse, while minimizing the sum of squared nurse workloads.",
+    "checks": [
+      {
+        "requirement": "Generate the specified zone census, infant records, acuities, and capacity limits.",
+        "executable_code": "L0030–L0033 set the limits to 3 and 105 and draw 10 + Poisson(3.8) once per zone. L0040–L0045 create exactly that many infants with the zone’s one-based ID. Each infant gets a fresh Binomial(8, 0.23) draw b and an acuity of 10(b + 1) plus a uniform integer from 0 through 9. L0073–L0076 return the infant count and copy the acuities in record order.",
+        "verdict": "Pass. The synthetic data follow the specified distributions and preserve the zone and acuity of every infant."
+      },
+      {
+        "requirement": "Determine total staffing by First Fit Decreasing within each zone, and let the optimizer choose the zone allocation.",
+        "executable_code": "L0041 and L0048–L0053 restrict each packing pass to the current zone’s infants and nurses. The loop processes infants in nonincreasing acuity and scans nurses in opening order. L0054–L0063 stop at the first nurse with room under both limits, open a nurse if the scan finds none, and update the count and load. Every generated acuity is between 10 and 99, so a new nurse can take the infant. L0065 counts all opened nurses. L0083–L0088 create a binary decision for every nurse and zone using only that total.",
+        "verdict": "Pass. The total matches the sum of the zone packings, and the packing witness imposes no zone quotas."
+      },
+      {
+        "requirement": "Assign each infant to exactly one nurse and each nurse to exactly one zone.",
+        "executable_code": "L0083–L0088 create binary x entries for every infant–nurse pair and binary z entries for every nurse–zone pair. L0092–L0093 set each infant’s entire x row sum to one. L0097–L0098 set each nurse’s entire z row sum to one, including for a nurse with zero infants.",
+        "verdict": "Pass. Both assignment equalities cover their full index sets."
+      },
+      {
+        "requirement": "An infant can receive care only from a nurse assigned to that infant’s zone.",
+        "executable_code": "L0092–L0096 subtract one from the infant’s stored zone ID and impose x[i][j] <= z[j][k] for every nurse j. For the binary pair (x, z), (0, 0), (0, 1), and (1, 1) satisfy the row. Only (1, 0) violates it.",
+        "verdict": "Pass. A nurse may care for any subset of infants in the selected zone subject to capacity, and cannot care for an infant in another zone."
+      },
+      {
+        "requirement": "Enforce both capacity limits and compute each nurse’s workload exactly.",
+        "executable_code": "For every nurse j, L0097–L0100 sum column j over all infant rows and cap it at 3. L0101–L0102 equate the load to the sum of acuity[i] times x[i][j] over the full acuity array. Each infant contributes zero when x is zero and its recorded acuity when x is one. L0089–L0090 bound each load between 0 and 105.",
+        "verdict": "Pass. The equality fixes even a continuous load variable to the exact integer workload, including zero for an idle nurse."
+      },
+      {
+        "requirement": "Minimize the sum of squared workloads across all nurses.",
+        "executable_code": "L0103 passes one load times itself per nurse to the nonlinear objective helper with minimization sense. The value can distinguish feasible assignments on the same data. For example, one zone with ten infants of acuity 10 is within the generator’s support and uses four FFD nurses. Loads (30, 30, 30, 10) give 2800, while (30, 30, 20, 20) give 2600.",
+        "verdict": "Pass. Both assignments respect both limits, and the objective gives the lower value to the more balanced assignment as required."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

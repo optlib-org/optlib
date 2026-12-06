@@ -1,0 +1,156 @@
+{
+  "problem": {
+    "title": "Balanced subgraph problem, a MaxCut variant",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance toll-like (Balanced subgraph problem, a MaxCut variant). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://hueffner.de/falk/separator-data-reduction-joco10.pdf",
+      "https://raw.githubusercontent.com/falk-hueffner/balanced-subgraph/master/README",
+      "https://people.engr.tamu.edu/j-chen3/iwpec2009/images/36.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "toll-like"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Minimum edge deletion for signed graph balance",
+    "title": "Balanced subgraph problem, a MaxCut variant",
+    "formulation_summary": "Use the binary ILP in Section 4, page 16 of Hüffner, Betzler, and Niedermeier. Each vertex has a color and each input edge has a deletion decision. Two inequalities per edge enforce its sign whenever it is retained. The default has 679 vertices and 2,204 edges, giving exactly the reference size of 2,883 binary variables, 4,408 rows, and 13,224 nonzeros.",
+    "variables": [
+      {
+        "name": "s",
+        "indices": [
+          "v"
+        ],
+        "type": "binary",
+        "description": "Color of vertex v. Both 0 and 1 are available to every vertex, including isolated vertices."
+      },
+      {
+        "name": "c",
+        "indices": [
+          "e"
+        ],
+        "type": "binary",
+        "description": "Deletion indicator for input edge occurrence e. Value 1 deletes it and value 0 retains it."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_e c[e]"
+    },
+    "constraints": [
+      {
+        "name": "agree",
+        "indices": [
+          "e",
+          "k"
+        ],
+        "expression": "For each positive edge e with endpoints (u,v), add s[u] - s[v] + c[e] >= 0 for k=0 and s[v] - s[u] + c[e] >= 0 for k=1. Empty when there are no positive edges.",
+        "optional": true
+      },
+      {
+        "name": "differ",
+        "indices": [
+          "e",
+          "k"
+        ],
+        "expression": "For each negative edge e with endpoints (u,v), add s[u] + s[v] + c[e] >= 1 for k=0 and s[u] + s[v] - c[e] <= 1 for k=1. Empty when there are no negative edges.",
+        "optional": true
+      }
+    ],
+    "data_schema": {
+      "DATA_FIELDS": {
+        "num_vertices": "Number of vertices, including isolated vertices. Identifiers run from 0 through num_vertices minus 1.",
+        "num_edges": "Number of input edge occurrences. Each parallel occurrence has a separate index.",
+        "edge_endpoints": "edge_endpoints[e] is a list of two vertex identifiers for undirected edge e. Endpoint order has no meaning.",
+        "edge_signs": "edge_signs[e] is the unitless sign of edge e, +1 for equal colors and -1 for different colors when retained.",
+        "graph_density": "Realized unitless density of the synthetic simple graph, equal to num_edges divided by the number of unordered pairs of distinct vertices. The single-vertex convention is zero."
+      },
+      "SOLUTION_FIELDS": {
+        "vertex_colors": "Binary color of every vertex in vertex identifier order.",
+        "deleted_edges": "Binary deletion indicator of every edge in input order, with 1 meaning deleted."
+      },
+      "mapping": "Read vertex_colors[v] from s_v and deleted_edges[e] from c_e. The inverse assigns those same values directly, including any deletion of a color-consistent edge. The objective is the sum of deleted_edges.",
+      "feasibility_witness": "Flat mapping with one entry for every s_v and c_e using the exact model variable names."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_vertices",
+        "type": "integer",
+        "default": 679,
+        "minimum": 32,
+        "maximum": 5432,
+        "role": "size",
+        "description": "Number of vertices in the synthetic signed interaction network. The edge count grows with the vertex count subject to the density ceiling."
+      }
+    ],
+    "data_recipe": [
+      "1. Create n vertices numbered 0 through n−1. Choose color zero for every vertex of the feasibility witness before generating interactions. [parameter: num_vertices]",
+      "2. Set the target number of interactions to floor(2204n/679). Under the published ILP, the reference has one deletion variable for each of its 2,204 unit objective coefficients and one color variable for each of its remaining 679 columns. [fitted: 2,204 edges per 679 vertices at reference scale]",
+      "3. Let P=n(n−1)/2. Use m=min(target, floor(P/25)) distinct edges and record graph_density=m/P, with zero for a single vertex. This enforces the ceiling on every realized graph. [source: \"H¨ uﬀner, Betzler, and Niedermeier have generated random graphs of order n with low densities (ρ≤ 0.04) to test their algorithm\" https://arxiv.org/pdf/1611.09030]",
+      "4. Represent a synthetic regulatory network by grouping consecutive vertex identifiers into ceil(n/24) modules whose sizes differ by at most one, giving the earlier modules the extra vertices. Designate the first two vertices of each module as local regulators. Candidate interactions are all unordered distinct pairs within a module and pairs joining a regulator to a vertex in the next module cyclically. Deduplicate pairs before sampling. Every module has at least 12 vertices throughout the profile range, so the within-module pairs alone supply more than the target. [assumed: local modules, regulator hubs, and links between modules provide a sparse interaction topology without requiring a measured pathway map]",
+      "5. Sample m candidate interactions without replacement. Give a pair weight 4 if either endpoint is a designated regulator and 1 otherwise. In lexicographic pair order draw an independent U in (0,1] per pair and select the m smallest values of −log(U)/weight, breaking ties by endpoint identifiers. Store selected pairs in lexicographic order as edge_endpoints and their count as num_edges. [assumed: higher interaction frequency at regulators creates degree heterogeneity while allowing interactions between other vertices]",
+      "6. Assign sign −1 to a uniformly sampled subset of floor(1155m/2204 + 0.5) edge indices and +1 to the rest. Store signs in edge order. In the published row orientation each negative edge contributes one all-positive covering row, making the reference sign counts recoverable. [fitted: 1,155 negative and 1,049 positive edge occurrences at reference scale]",
+      "7. Complete the witness by deleting each negative edge and retaining each positive edge. With both endpoint colors zero, every retained edge satisfies its sign. Store all colors and deletions in feasibility_witness. [assumed: the constant coloring gives an explicit feasible incumbent for every generated graph]"
+    ],
+    "boundary_conditions": [
+      "The graph is static. There are no initial or terminal states and no flow or inventory conservation laws.",
+      "Each input edge occurrence contributes independently to feasibility and cost. The same vertex color is shared across all its incident edges.",
+      "Isolated vertices may take either color. Either color class may be empty. Complementing every color in a connected component preserves feasibility and cost.",
+      "A deleted edge permits every endpoint coloring. For a self-loop the same inequalities force deletion if its sign is negative and permit retention if its sign is positive."
+    ],
+    "assumptions": {
+      "source_supported": "The computational section supplies both binary variable families, all four sign-specific inequalities, and the unit deletion objective. The reported random-graph experiments support a density ceiling of 0.04.",
+      "user_specified": "Generate synthetic instances of the signed edge-deletion problem, use the reference for scale and structure, and expose the specified graph and solution fields.",
+      "synthetic_data": "Module membership, regulator designation, interaction sampling weights, and random placement of signs within the fitted totals are generator choices. Generated graphs are simple. The MILP also accepts parallel input occurrences.",
+      "inferred_model": "The reference vertex count and sign counts are inferred by interpreting the supplied MPS statistics through the published ILP. The optimization equations themselves are source-supported."
+    },
+    "evidence_links": [
+      "https://hueffner.de/falk/separator-data-reduction-joco10.pdf",
+      "https://raw.githubusercontent.com/falk-hueffner/balanced-subgraph/master/README",
+      "https://people.engr.tamu.edu/j-chen3/iwpec2009/images/36.pdf",
+      "https://arxiv.org/pdf/1611.09030",
+      "https://miplib.zib.de/instance_details_toll-like.html"
+    ],
+    "limitations": [
+      "The supplied excerpts and aggregate statistics do not identify the original endpoint list or the sign of any individual interaction. Synthetic instances can have a different optimum from toll-like.",
+      "The default has an explicit feasible incumbent. SCIP time to find an incumbent independently or prove optimality was not measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_vertices",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of vertices in the synthetic signed interaction network. The edge count grows with the vertex count subject to the density ceiling.",
+      "default": 679,
+      "minimum": 32,
+      "maximum": 5432,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "9e5091168b144257dd435afe139d6d46bb6866c1dd3e75032fc5623532f93b2c",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/toll-like/9e5091168b14/config.json --generator library/milp/toll-like/9e5091168b14/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

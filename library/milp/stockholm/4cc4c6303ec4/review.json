@@ -1,0 +1,85 @@
+{
+  "semantic_checks": [
+    "The objective minimizes the number of selected directed arcs. Every commodity faces the same charge on an arc, while each commodity has its own node potentials.",
+    "The equilibrium upper inequality applies to every commodity–arc pair. The lower inequality applies exactly when that commodity’s flow strictly exceeds 0.001. At zero tolerance, the two inequalities force equality on those pairs.",
+    "Traffic assignment precedes the MILP. At the generated load F, each arc’s marginal total travel time is free_time + 2·slope·F, which equals its nominal traversal time by L0163–L0170. The routing uses shortest paths under those marginal times, satisfying the optimality condition for the convex total-travel-time objective.",
+    "This static problem has no initial or final time period. Its boundary conditions are the origin, intermediate-node and destination flow balances in the external assignment, and the destination potential normalization in the MILP."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Count each selected arc once, including a selected arc with zero charge. A positive charge requires selection.",
+      "executable_code": "L0206 `for a in range(data['num_arcs']):` L0207 `y.append(model.addVar(name=f'y_{a}', vtype='B', lb=0, ub=1))` L0208 `t.append(model.addVar(name=f't_{a}', vtype='C', lb=0, ub=cap))` L0209 `model.addCons(t[a] <= cap * y[a], name=f'link_{a}')` L0221 `model.setObjective(pyscipopt.quicksum(y), 'minimize')`",
+      "reason": "Selection zero forces charge zero. Selection one permits every charge from zero through the supplied cap of 1000 and contributes exactly one to the objective."
+    },
+    {
+      "requirement": "Apply the equilibrium upper bound to every commodity and directed arc, using tail minus head potential and the shared arc charge.",
+      "executable_code": "L0187 `return [(position[i], position[j]) for i, j in data['arcs']]` L0210 `for k, (_, destination) in enumerate(data['od_pairs']):` L0215 `for a, (i, j) in enumerate(endpoints):` L0216 `difference = p[i] - p[j] - t[a]` L0217 `model.addCons(difference <= delays[a], name=f'equilibrium_{k}_{a}')`",
+      "reason": "The endpoint mapping preserves arc direction. The nested loops cover the full commodity–arc product, and t[a] has no commodity index."
+    },
+    {
+      "requirement": "Apply the tolerance-adjusted lower bound only above the strict commodity-specific flow threshold.",
+      "executable_code": "L0191 `key = str(a)` L0192 `if data['system_optimal_flows'][k].get(key, 0) > data['min_flow']:` L0193 `return data['arc_delays'][a] - data['epsilon'][k].get(key, 0)` L0194 `return None` L0218–L0220 `lower = _used_lower(data, k, a)` / `if lower is not None:` / `model.addCons(difference >= lower, name=f'usage_{k}_{a}')`",
+      "reason": "Missing flow and flow exactly at the threshold receive only the upper row. Above the threshold, the lower row subtracts the allowance for that same commodity and arc."
+    },
+    {
+      "requirement": "Supply demand at the origin, conserve flow at each intermediate node and absorb demand at the destination.",
+      "executable_code": "L0102 `traffic[origin] = demand` L0104 `for u in reversed(order):` L0105–L0106 `if u == destination or traffic[u] == 0:` / `continue` L0107 `exits = [(v, a) for v, a in outgoing[u] if distance[u] == length[a] + distance[v]]` L0108 `lane_count = sum(lanes[a] for v, a in exits)` L0110–L0111 `flow[str(a)] = traffic[u] * lanes[a] / lane_count` / `traffic[v] += flow[str(a)]`",
+      "reason": "Each reached non-destination node forwards its full accumulated traffic. Every eligible arc strictly decreases distance, so each node receives all inflow before forwarding. The destination forwards zero and therefore absorbs the original demand."
+    },
+    {
+      "requirement": "Fix each internal destination potential to zero while preserving every feasible potential difference.",
+      "executable_code": "L0202 `bound = (len(nodes) - 1) * (max(delays) + cap)` L0213 `limit = 0 if node == destination else bound` L0214 `p.append(model.addVar(name=f'p_{k}_{v}', vtype='C', lb=-limit, ub=limit))` L0380 `offset = row[data['nodes'].index(destination)]` L0382 `values[f'p_{k}_{v}'] = potential - offset`",
+      "reason": "The destination has both bounds zero. On the generated bidirectional connected network, summing upper inequalities along simple paths to and from the destination bounds both signs of every translated potential by the stated limit."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic instances. Geometry, lanes, demands and relative allowances follow the supplied specification. L0040–L0049 implements the specified spacing fit; the retrieved excerpts do not independently establish its quantiles or repeated-value frequencies.",
+    "Affine congestion and inverse calibration are documented modeling assumptions. L0165–L0170 implements them for both loaded and unloaded arcs. Lanes influence flow splitting and delay calibration without imposing a hard flow capacity."
+  ],
+  "notes": "For a mathematically feasible model assignment, the normalized continuous values pass the early return at L0256–L0257, and L0333–L0335 exports the same selections and charges. The fallback at L0337–L0370 can search for different selections when the supplied selection admits no certificate in the refit. That branch shows no discrepancy for a feasible assignment of the stated MILP.",
+  "source_alignment": "The retrieved mintb.zpl declarations and its TollLB, TollUB and CanCharge rows match the implementation, including commodity-by-node multipliers and the strict flow cutoff. Rubin’s description places traffic assignment outside MINTB and reports Stockholm’s toll cap of 1000. The arXiv excerpt supports the minimum-support motivation and marginal-cost characterization of system-optimal flow.",
+  "harness_checked_notes": [
+    "The witness is constructed at L0179–L0181. Witness acceptance, solver runtime, incumbent discovery and MPS roundtrip were not tested in this static review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The minimum tollbooth problem selects the fewest directed road arcs and assigns them bounded, nonnegative charges so that a supplied minimum-total-travel-time assignment satisfies the equilibrium inequalities for every commodity, with the specified tolerance on arcs whose flow strictly exceeds 0.001.",
+    "checks": [
+      {
+        "requirement": "Generate a directed road network and commodities with identifiable origins and destinations.",
+        "executable_code": "L0125–L0141 insert both orientations of each retained road link, derive the node set from arc endpoints, and index incoming and outgoing arcs. Every node has a route to the top row, which connects all columns. L0067–L0083 exclude self-pairs and previously chosen destinations for each origin. L0173–L0177 return the resulting counts, endpoints, commodity pairs, demands, and arc attributes. The road layout, lane counts, and demands are synthetic inputs.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Compute a joint system-optimal traffic assignment outside the toll model and evaluate each delay at its aggregate flow.",
+        "executable_code": "L0086–L0112 send each commodity's demand along arcs satisfying distance[u] = length[a] + distance[v]. Positive lengths make distance decrease at each step, and the lane fractions sum to one at each split. L0153–L0170 aggregate these flows. For an arc with nominal time m and positive aggregate load x, the generated affine delay has intercept b = m(1−2g) and slope s = gm/x. Its marginal total travel time at x is b+2sx = m. At zero load the marginal is also m. Thus every commodity uses shortest paths under the marginal costs of the same aggregate assignment. Since each arc's total travel time bz+sz² is convex, the assignment minimizes their sum. L0169–L0170 store the experienced delay b+sx.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Apply the all-arc equilibrium inequality and the tolerance-adjusted used-arc inequality over their full index sets.",
+        "executable_code": "L0185–L0187 map each directed arc to its tail and head positions. For every commodity and every arc, L0210–L0220 impose p[tail]−p[head]−t[a] ≤ delay[a]. L0190–L0194 supply the additional lower bound delay[a]−epsilon[k,a] exactly when flow[k,a] > min_flow. Missing flow entries count as zero, and equality at the threshold does not activate the row. L0171–L0176 set min_flow to 0.001 and supply an allowance for every above-threshold entry. These are the submitted TollLB and TollUB families.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Use one toll per directed arc, common to all commodities, and enforce the selection link in both binary cases.",
+        "executable_code": "L0206–L0209 create one binary y[a] and one continuous t[a] per arc. When y[a] = 0, nonnegativity and t[a] ≤ 1000y[a] force t[a] = 0. When y[a] = 1, the link permits the full interval [0,1000], including zero, as in CanCharge. L0215–L0220 reuse that same t[a] for every commodity. L0176 uses the reported Stockholm cap. The generated marginal-cost toll sx is at most 0.36 × 95.07 minutes by L0038–L0049 and L0163–L0170, so the cap accommodates the constructed inducing tolls.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Preserve all feasible toll placements and charges when bounding the auxiliary node potentials.",
+        "executable_code": "L0202 and L0210–L0214 fix each commodity's destination potential to zero and bound the others by ±(|V|−1)(max(delay)+max_toll). Subtracting the destination potential preserves every difference in L0216. In the connected bidirectional graph, a simple path exists in each direction between any node and the destination. Summing L0217 along those paths gives the stated upper and lower bounds because each path has at most |V|−1 arcs. Every source-feasible toll solution therefore has a certificate inside the bounds.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the number of selected arcs, with a nonconstant objective and data-dependent toll decisions.",
+        "executable_code": "L0221 minimizes the unweighted sum of all arc-selection binaries. The first commodity uses both two-arc routes from 0 to width+1, with positive flow above the threshold on each arc (L0073, L0107–L0111, L0142–L0149). If their common nominal route time is L, their experienced times are 0.64L and 0.88L by L0163–L0170. At the allowed zero tolerance, the first route must therefore receive exactly 0.24L more total toll than the second. L0038–L0055 vary L, so one fixed toll vector cannot solve every instance. The objective can also vary within an instance. For example, L0067–L0083 allow all nine commodities at n = 16 to originate at node 0. Shortest routes then leave every arc entering 0 unused. Its constructed toll is zero, so deselecting such an arc in the all-selected witness preserves feasibility and reduces the count by one.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

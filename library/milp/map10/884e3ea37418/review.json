@@ -1,0 +1,98 @@
+{
+  "semantic_checks": [
+    "Each available parcel has one binary purchase decision shared across all its territories, years and scenarios. Existing reserves have constant access and incur zero expenditure.",
+    "For every budget-feasible purchase plan, the constraints determine a unique occupancy history. Starting from the fixed binary census, each subsequent occupancy is forced to zero or one by parcel access and the preceding census. The continuous domain [0,1] is exact.",
+    "A sampled self-edge allows survival. Occupancy can disappear and later return through a sampled arrival. One occupied origin can colonize several destinations, and multiple arrivals at one destination count as one occupied territory.",
+    "The final census follows all H transitions. Its occupancy is determined by the same recurrence as every other post-initial census. The objective maximizes the equally weighted mean final count, bounded between zero and num_territories.",
+    "The solution mappings agree with the model. L0217–L0231 decode purchases in ascending available-parcel order and reconstruct reachability. L0235–L0240 map those purchases and every scenario-year-territory census entry back to the corresponding variable names."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "A purchase covers the whole parcel upfront and persists across scenarios.",
+      "executable_code": "L0093: members[block].append(r)\nL0174: parcel[r] = p\nL0187: access = [1 if reserve else model.addVar(name=f'y_{p}', vtype='B', lb=0, ub=1) for p, reserve in enumerate(owned)]\nL0202: p = parcel[r]",
+      "reason": "Each generated territory enters one block's membership list. The model looks up that parcel for every destination and reuses the access value created before the scenario and year loops."
+    },
+    {
+      "requirement": "Total acquisition expenditure must fit the upfront budget.",
+      "executable_code": "L0162: 'parcel_costs': costs, 'budget_fraction': fraction, 'budget': fraction * sum(costs),\nL0188: expenditure = [data['parcel_costs'][p] * access[p] for p in range(len(owned)) if not owned[p]]\nL0189: if expenditure:\nL0190: model.addCons(pyscipopt.quicksum(expenditure) <= data['budget'], name='budget')",
+      "reason": "The budget is the specified fraction of total acquisition cost. Each purchased parcel contributes its cost once. L0106–L0113 assign costs only to available parcels and leave reserve costs at zero."
+    },
+    {
+      "requirement": "Every scenario starts at the observed census, and every initially occupied territory is already conserved.",
+      "executable_code": "L0154: owned = [any(occupied[r] for r in members) for members in data['parcel_territories']]\nL0193: previous = _census_variables(model, s, 0, count)\nL0194: for r, occupied in enumerate(data['initially_occupied']):\nL0195: model.addCons(previous[r] == int(occupied), name=f'census_{s}_{r}')",
+      "reason": "The equality fixes both occupied and unoccupied territories at year zero in every scenario. L0154 and the constant reserve access at L0187 guarantee ownership of all initial sources."
+    },
+    {
+      "requirement": "After year zero, occupancy requires conserved land and at least one occupied predecessor with a sampled edge.",
+      "executable_code": "L0179: return [model.addVar(name=f'x_{s}_{t}_{r}', vtype='C', lb=0, ub=1) for r in range(count)]\nL0200: incoming[r].append(u)\nL0203: if not owned[p]:\nL0204: model.addCons(current[r] <= access[p], name=f'ownership_{s}_{t}_{r}')\nL0205: terms = [previous[u] for u in origins]\nL0206: upper = pyscipopt.quicksum(terms) if terms else 0\nL0207: model.addCons(current[r] <= upper, name=f'arrival_{s}_{t}_{r}')",
+      "reason": "An unpurchased destination is forced to zero. An empty predecessor list gives an explicit zero upper bound. If all sampled predecessors are unoccupied, their sum gives the same bound."
+    },
+    {
+      "requirement": "Any occupied predecessor forces occupancy at a conserved destination.",
+      "executable_code": "L0199: for u, r in edges:\nL0200: incoming[r].append(u)\nL0208: for u in origins:\nL0209: model.addCons(current[r] >= previous[u] + access[p] - 1, name=f'colonization_{s}_{t}_{u}_{r}')",
+      "reason": "One active predecessor and destination access of one give a lower bound of one, matching the variable upper bound. This applies to self-edges and distinct endpoints alike, independently of the objective."
+    },
+    {
+      "requirement": "Apply the last transition from H−1 to H and reward only the resulting census.",
+      "executable_code": "L0122: for t in range(horizon):\nL0128: years.append(edges)\nL0196: for t, edges in enumerate(years, start=1):\nL0197: current = _census_variables(model, s, t, count)\nL0210: previous = current\nL0211: terminal.extend(previous)\nL0212: model.setObjective(pyscipopt.quicksum(terminal) * (1.0 / data['num_scenarios']), 'maximize')",
+      "reason": "Each scenario contains H edge lists, so the final iteration creates census H and applies L0203–L0209 to it. After that iteration, only census H enters the objective. Reachable terminal territories may be positive."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user requires exact occupancy at every census and the mean terminal count over the supplied scenarios.",
+    "The specification permits synthetic block geography, land cover, habitat scores, initial clusters and parcel valuations. Its distance-decay kernel, cutoff and suitability scaling are synthetic ecological parameters.",
+    "Continuous occupancy is a formulation choice justified by the fixed initial census, binary parcel access and the two directions of the annual recurrence."
+  ],
+  "notes": "Once the annual edges are sampled at L0117–L0130 and stored at L0164, they contain the dispersal and survival outcomes needed to evaluate every purchase plan. Using those fixed edges directly in build_model preserves the role of the geographic and probability inputs.",
+  "source_alignment": "The supplied CP 2010 excerpts on pages 3–5 describe disjoint parcel purchases, already-owned initial habitat, synchronized decisions, activation after successful dispersal and a horizon-only reward. The UAI excerpt on pages 4–5 evaluates purchases by reachability on fixed sampled cascades. The implementation follows the specified upfront variant. The supplied MIPLIB entry serves as a size and structure reference.",
+  "harness_checked_notes": [
+    "L0165 supplies zero for every available-parcel binary. This gives zero expenditure, and the recurrence determines the continuous occupancy values.",
+    "This audit inspected the supplied executable code. Instance generation, solver runtime, incumbent timing and MPS roundtrip were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Choose one set of Red-cockaded Woodpecker habitat parcels to purchase upfront within budget to maximize mean final-year occupancy across sampled cascades, where occupancy follows annual survival and dispersal edges through conserved land from the shared initial census.",
+    "checks": [
+      {
+        "requirement": "Group territories into geographic parcels and derive suitability from land cover with a one-unit perturbation.",
+        "executable_code": "L0043–L0053 and L0056–L0093 construct synthetic rectangular blocks, place at least one territory inside each block, and append every territory exactly once to the block containing its coordinates. L0064–L0079 and L0094–L0098 assign synthetic cover classes, average their scores over each territory's local neighborhood, and add either −1 or +1. The step filter keeps the result in 0 through 9 and still changes a base score of 9 to 8.",
+        "verdict": "Pass. The synthetic blocks and cover cells preserve the required geographic grouping and land-cover-based scoring, including the perturbation at the score boundary."
+      },
+      {
+        "requirement": "Generate a shared initial census, conserve every parcel containing an initially occupied territory, and set the budget from total acquisition cost.",
+        "executable_code": "L0142–L0154 compute pairwise distances, choose cluster centers from the highest-ranked suitability quartile, fill the initial census from those centers and nearby candidates, and set parcel ownership to the OR of its members' occupancy flags. A parcel is owned if any member is occupied and unowned if all are unoccupied. L0102–L0114 leave owned parcels at zero cost and assign positive costs to available parcels. L0162 sets budget to fraction * sum(costs).",
+        "verdict": "Pass. The initial census, ownership flags, costs and budget agree on the same parcel partition."
+      },
+      {
+        "requirement": "Generate fixed, annual survival and dispersal cascades that can be evaluated under every purchase plan.",
+        "executable_code": "L0156–L0158 assign each distinct ordered pair within 4 km a synthetic probability of 0.32 * exp(−distance / 0.8) * destination_suitability / 9. Other entries are zero. L0117–L0130 draw a self-edge for each origin using the separate survival probability and independently test every positive-probability dispersal destination. L0138–L0140 and L0164 produce 10 scenarios of 20 transitions each. No draw depends on purchases.",
+        "verdict": "Pass. The probability formula is a synthetic assumption. Each realized edge advances one year, including self-edges, so each stored cascade is acyclic."
+      },
+      {
+        "requirement": "Choose each available parcel at most once, share that decision across all years and scenarios, and enforce the upfront budget.",
+        "executable_code": "L0170–L0175 map each territory to its parcel. Before the scenario loop, L0185–L0190 create one binary access variable per available parcel, use constant 1 for owned parcels, and bound the sum of cost times purchase over all available parcels by the generated budget. L0201–L0209 reuse the same parcel access value for every member territory.",
+        "verdict": "Pass. A purchase covers the whole parcel at one cost and applies to every scenario from the outset."
+      },
+      {
+        "requirement": "Fix year-zero occupancy and enforce exact reachability for every later scenario, year and territory.",
+        "executable_code": "L0178–L0179 bound each occupancy variable between 0 and 1. L0192–L0195 fix every scenario's year-zero values to the shared census. L0196–L0210 group every sampled edge by destination and visit every territory, including those with no incoming edges. For destination occupancy x, parcel access a and each predecessor occupancy z, the rows give x ≤ a on available land, x ≤ sum(z), and x ≥ z + a − 1 for every predecessor. On owned land the variable upper bound supplies x ≤ 1 = a.",
+        "verdict": "Pass. With access and any occupied predecessor, that predecessor's lower bound forces x = 1 even if every other predecessor is inactive. With access and all predecessors inactive, the sum bound forces x = 0, including for an empty list. Without access, x = 0 whether a predecessor is occupied or all are inactive, and every lower bound permits zero. These cases also cover survival edges. Induction from the fixed census forces binary occupancy in every feasible solution despite the continuous declaration."
+      },
+      {
+        "requirement": "Maximize the equally weighted mean count of occupied territories in the final year.",
+        "executable_code": "L0210–L0212 advance previous to each completed census, append its territory variables once after the last transition of each scenario, and maximize their sum divided by num_scenarios. An affordable purchase that opens a sampled path to a previously unreachable final-year territory increases that scenario's count.",
+        "verdict": "Pass. Each final-year territory has weight 1/10 within the objective sum, earlier years contribute no terms, and the formulation imposes no universally optimal fixed purchase plan. A zero budget can legitimately leave only the empty purchase plan."
+      },
+      {
+        "requirement": "Return the upfront purchases and their derived occupancy by scenario, census year and territory.",
+        "executable_code": "L0216–L0231 return purchases in ascending available-parcel order and reconstruct each census from the preceding one. A destination starts at zero and becomes one if any incoming edge has both an occupied origin and a conserved destination. L0234–L0241 map the resulting purchase and occupancy entries back to their corresponding model variables.",
+        "verdict": "Pass. The returned occupancy follows the same recurrence the constraints force, including the initial and final censuses."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

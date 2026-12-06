@@ -1,0 +1,101 @@
+{
+  "semantic_checks": [
+    "The model minimizes the one-time cost of installed capacity. Each physical link has one installation decision shared by both directions and all states.",
+    "Every surviving demand contributes its full rate at its origin. Destination-specific forwarding permits one outgoing arc per router, and the hop inequalities exclude cycles. Traffic can merge on its way to a destination and must then follow the same suffix.",
+    "The common directed weights enforce a unique shortest path against every installed alternative, including alternatives that exceed the demand's hop limit. A normal path that survives a node failure therefore remains selected.",
+    "The solution mappings preserve the three required decisions. L0270–L0283 export installations, installed-arc weights and ordered paths. L0289–L0303 recover the integer decisions and aggregate arc flows from valid problem solutions."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Install at most one option per physical link and minimize its installation cost.",
+      "executable_code": "L0204–L0208 create binary y, execute `installed.append(qs(y))`, impose `model.addCons(installed[e] <= 1, name=f'installation_{e}')`, and accumulate `price * var` from `data['installation_costs'][e]`. L0263 executes `model.setObjective(qs(cost), 'minimize')`.",
+      "reason": "Selecting no option costs zero and gives zero capacity. Selecting one option charges its listed price once across all states and directions."
+    },
+    {
+      "requirement": "Cover normal operation and every single-node failure, including the last indexed state.",
+      "executable_code": "L0153 sets `states = [None] + list(range(n))`. L0210–L0215 iterate over every entry and retain `vertices = [v for v in range(n) if v != failed]`. L0103–L0108 require `s != failed and t != failed` and retain arcs `if failed not in ends`.",
+      "reason": "State zero retains all nodes, arcs and demands. State n removes node n−1, every incident arc and every demand touching that node. It receives the same routing and capacity constraints as every other contingency. States represent separate contingencies with no temporal boundary condition."
+    },
+    {
+      "requirement": "Carry each surviving demand in full on one path terminating at its destination.",
+      "executable_code": "L0223 and L0228 set `supply[s] += rate` and `supply[t] = -total`. L0241–L0242 append `f[a]` at the tail and `-f[a]` at the head. L0252 imposes `qs(net[v]) == supply[v]`. L0108 excludes arcs leaving t. L0238–L0245 and L0250 impose binary forwarding, `f[a] <= total * b[a]`, `f[a] >= least * b[a]`, and `forwarding[v] <= 1`.",
+      "reason": "Each origin injects its rate, transit flow is conserved, and the destination absorbs exactly the total with zero outgoing flow. Positive flow requires the sole selected next hop. The hop decrease at L0259 rules out circulation. The generated ring remains connected after any one deletion, so the `if net[v]` guard skips no required balance."
+    },
+    {
+      "requirement": "Give each direction its full installed capacity and prevent use of closed links.",
+      "executable_code": "L0094 executes `arcs.extend([[u, v], [v, u]])`. L0206 forms `qs(size * var for size, var in zip(menu, y))`. L0243 executes `loads[a].append(f[a])`, and L0260–L0262 impose `qs(terms) <= capacity[a // 2]` for each populated arc in each state.",
+      "reason": "Opposite directions have separate load sums and the same capacity bound. Zero installation forces every nonnegative flow on either direction to zero. Since `least = min(rates)` is positive, L0245 also forces each corresponding forwarding binary to zero."
+    },
+    {
+      "requirement": "Use one directed integer metric and enforce the one-unit shortest-path gap.",
+      "executable_code": "L0028 sets `W = 65535`. L0209 creates `w` with `vtype='I', lb=1, ub=W` before the state loop. L0234 fixes `p[t]` by `lb=0, ub=0 if v == t else bound`. L0255–L0258 set `delta = p[u] - p[v]`, `gap = forwarding[u] - b[a]`, and bound delta above by `w[a] - gap + (bound + 1) * (1 - installed[a // 2])` and below by `w[a] - (bound + W) * (1 - b[a])`.",
+      "reason": "On a selected arc the two bounds force equality to its weight. At the first divergence, an alternative installed arc has gap one. Summing the upper bounds along the alternative to the same zero-distance destination proves it costs at least one unit more. Conversely, actual shortest distances certify valid routes because weights are integral."
+    },
+    {
+      "requirement": "Enforce each demand's hop limit and keep all certificate bounds valid.",
+      "executable_code": "L0213 sets `bound = (m - 1) * W`. L0217–L0218 set `upper = [m - 1] * n` and `upper[t] = 0`. L0225 takes `upper[s] = min(upper[s], data['hop_limits'][o][d])`. L0234–L0235 bound both certificates below by zero. L0259 imposes `h[u] - h[v] >= 1 - m * (1 - b[a])`.",
+      "reason": "Summing along the selected path gives hop count at most h[s], with h[t] fixed to zero. Actual remaining hop counts certify any valid path. A simple path uses at most m−1 arcs, so its distance fits within bound. On an unused arc the distance lower bound is at most −bound and the hop lower bound is 1−m. On a closed link the metric upper bound is at least bound. These relaxations admit the full certificate ranges."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task specifies single-node failures, common directed integer weights, unique shortest paths and an installation-only objective.",
+    "The specification identifies the site geography, individual demands, option prices and hop limits as synthetic. The published Atlanta dimensions and demand-scaled capacity hierarchy are source-supported.",
+    "Destination aggregation and bounded distance and hop certificates are documented formulation choices. Unique shortest paths to the same destination share their suffix after meeting."
+  ],
+  "notes": "Assigning weight one to an uninstalled direction on import at L0293 is equivalent to its null exported value at L0271. Its capacity is zero and its metric inequality is relaxed.",
+  "source_alignment": "The supplied MIPLIB excerpt identifies single-node restoration for atlanta-ip. ZR-02-41 equations (14), (15) and (17) support directed routing balance, directional capacity and hop limits. Its computational section identifies Atlanta as a 15-node, 22-link network with real traffic and artificial demand-scaled capacities. ZR-07-15 equation (3) supports selecting at most one listed capacity. The implementation follows the problem definition's single-node contingency scope.",
+  "harness_checked_notes": [
+    "This was a semantic review of the supplied executable lines. Witness acceptance, solver runtime, incumbent discovery and MPS roundtrip were not tested here."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Choose minimum-cost capacity options for bidirected backbone links and one common set of integer OSPF weights so that, in normal operation and after every single-node failure, each surviving demand travels in full on its unique shortest path within its hop limit and the installed capacity in each direction.",
+    "checks": [
+      {
+        "requirement": "Generate backbone links and directed traffic as permitted synthetic stand-ins for the published network and traffic data.",
+        "executable_code": "L0040-L0067 place eight hubs and the requested metro sites, join consecutive sites in angular order into a ring, and add chords to reach floor(22n/15) physical links. L0090-L0095 expand every link into two opposite arcs. L0070-L0087 create one demand for every ordered pair of distinct nodes and assign a positive volume from 0.028 through 8.000 by interpolating rank against L0029. Geography, activity scores, and traffic quantiles are synthetic choices. The supplied definition specifies no endpoint or volume sampling distribution.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Generate demand-scaled capacity levels, every required operating state, and a hop limit for each surviving demand.",
+        "executable_code": "L0153 creates normal operation followed by one failure per node. L0098-L0108 retain demands with both endpoints alive and arcs with both ends alive, omitting arcs leaving the current destination. L0165-L0187 accumulate traffic separately by state and directed arc, take the maximum load in thousandths of a traffic unit, and scale six geometric capacity levels by ceil(peak/64)/1000. L0174-L0177 set each surviving demand's hop limit to its generated route length plus the allowance, capped at the surviving node count minus one. These capacity factors and hop allowances are synthetic choices.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Install at most one capacity option per physical link and assign one integer weight per installed direction across all states.",
+        "executable_code": "L0203-L0208 create one binary per listed option and constrain their sum to at most one. With all binaries zero, capacity is zero. With option k selected, capacity is exactly menu[k]. L0028 and L0209 create a separate integer in [1,65535] for each direction before the state and destination loops. L0270-L0271 report a null weight when the link is uninstalled.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Carry every surviving demand in full on one directed path to its destination.",
+        "executable_code": "For each state and destination, L0215-L0228 inject each surviving source's full volume and withdraw their sum at the destination. L0236-L0252 balance outgoing minus incoming flow and allow at most one selected outgoing arc per node. If b[a]=0, flow is zero. If b[a]=1, flow is between the smallest demand in the group and the group's total. These bounds contain every used arc's load because it carries a nonempty subset of whole demands. Every surviving non-destination node has positive supply and an outgoing candidate, including after a failure because the surviving ring remains connected. Balance therefore forces exactly one outgoing choice there. L0259 makes hop labels decrease along selected arcs, excluding cycles. Following the choices reaches the destination, as L0273-L0282 do to recover each individual path.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce a unique shortest path against every alternative in the installed operational network.",
+        "executable_code": "At each surviving non-destination node the outgoing binary sum is one, so L0255-L0258 give gap=1-b[a]. For an installed, selected arc, both metric rows force p[u]-p[v]=w[a]. For an installed, unselected arc, the upper row gives p[u]-p[v]<=w[a]-1. For an uninstalled, selected arc, L0245 requires positive flow while L0260-L0262 give zero capacity, making that case infeasible. For an uninstalled, unselected arc, the metric bounds are inactive. Summing along the selected path gives its weight exactly. Every different simple path to the same destination uses at least one unselected arc, so its weight exceeds the selected weight by at least one. Conversely, true distances to the destination satisfy these rows for every valid unique-shortest-path routing: a tight alternative next hop would yield a second shortest path. Positive weights make arcs leaving the destination unnecessary for this comparison.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Preserve all legal distances and path lengths under the derived bounds, and enforce each demand's hop limit.",
+        "executable_code": "For m surviving nodes, L0211-L0213 and L0233-L0235 bound distance labels by B=(m-1)*65535 and fix the destination distance to zero. Every positive-weight shortest path is simple and fits this bound. Distance differences lie in [-B,B]. In L0257 an uninstalled arc has upper right-hand side at least B+1, and in L0258 an unselected arc has lower right-hand side at most -B. L0217-L0225 and L0235 bound the destination hop label by zero and each source label by its demand limit. In L0259 a selected arc requires a decrease of at least one, while an unselected arc requires only a difference of at least 1-m, already implied by the label bounds. Summing down a route enforces its hop limit, and actual remaining hop counts supply feasible labels for every legal route.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Restore surviving demands under every single-node failure and enforce capacity separately in each direction and state.",
+        "executable_code": "L0210-L0215 process every generated state with a fresh load accumulator. L0098-L0108 exclude the failed node's incident arcs and endpoint demands. L0241-L0245 and L0260-L0262 sum destination-group flows for each directed arc and compare each sum separately with the selected capacity of physical link a//2. Both directions receive the same capacity. With the common weights from L0209, removing a node outside a demand's unique shortest path preserves that path and can only remove alternatives, so the unaffected route persists.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the installation cost of the selected options with a nonconstant objective.",
+        "executable_code": "L0203-L0208 and L0263 minimize the sum of price times selection over all physical links and options, using the aligned prices from L0191. Positive normal-state demands rule out the all-zero design. A concrete cost difference follows from L0158-L0187: ring routes have weight below the chord weight n+2 in every state, normal-state ring alternatives have distinct lengths because the ring's total weight is odd, and the largest option covers peak load. Installing that option on the ring alone therefore gives feasible routes. Adding it to an unused chord with weight n+2 preserves those routes and increases cost by 17.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

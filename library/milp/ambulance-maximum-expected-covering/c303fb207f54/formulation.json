@@ -1,0 +1,123 @@
+{
+  "generator_sha256": "c303fb207f5402b9c69668bab790cf820df24c92b6ae84385915b67ec86ad990",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-03T21:56:19+00:00",
+  "title": "Ambulance location for maximum expected coverage",
+  "summary": "Choose how many ambulances $z_{j}$ to place at each station $j \\in J$, subject to station capacities $c_{j}$ and fleet limit $r$, to maximize the expected annual number of urgent calls covered within the response time standard. At node $i \\in I$ with annual demand $d_{i}$, the $k$th ambulance within reach adds $d_{i}(1-p)p^{k-1}$ expected covered calls because each ambulance is independently busy with probability $p$.",
+  "formulation_summary": "The integer program assigns whole ambulances to stations and binary coverage credits to demand nodes. Each node can claim at most one credit per deployed ambulance that can reach it within the response standard, including the pretravel delay. Under the common independent busy probability, the objective gives successive credits decreasing weights, so a node with h ambulances in reach receives its first h credits at optimum and contributes d_i * (1 - p^h) expected covered calls per year.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{i in I} sum_{k in K} d_i * (1 - p) * p^(k - 1) * y_{i,k}"
+  },
+  "variables": [
+    {
+      "name": "z",
+      "indices": [
+        "j"
+      ],
+      "type": "integer",
+      "description": "Number of ambulances placed at station j in J, from 0 through its capacity c_j."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "i",
+        "k"
+      ],
+      "type": "binary",
+      "description": "Equals 1 when demand node i in I receives credit for coverage level k in K. Level 1 has the largest objective weight."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "cover",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{k in K} y_{i,k} <= sum_{j in A_i} z_j for each i in I, with the station sum equal to zero when A_i is empty",
+      "optional": false
+    },
+    {
+      "name": "fleet",
+      "indices": [],
+      "expression": "sum_{j in J} z_j <= r",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set n = num_candidate_stations, an integer from 2 to 160 with default 16, and m = floor(180 * n / 16). The station set is J = {1, ..., n} and the demand node set is I = {1, ..., m}. The default dimensions match the 16 stations and 180 demand nodes in the supplied Edmonton benchmark description. Proportional scaling, geography, demand rates and travel times are synthetic choices. All random draws use the instance seed. 2. 2. Place T = ceil(n / 16) urban centers on a row-major grid with ceil(sqrt(T)) columns, starting at (6, 6) km and moving east by 11 km per column and north by 11 km per row. Give each center floor(n / T) sectors and give one extra sector to each of the first n mod T centers. For a center with q sectors, set the radial scale a = sqrt(q / 16) and sector width b = 2 * pi / q radians. Draw the first sector midpoint uniformly over a full turn and space subsequent midpoints b radians apart. Number sectors in center order, then angular order. 3. 3. Station j occupies demand node j in sector j. For each of these first n nodes, draw an unscaled radius v uniformly from 4.2 to 4.6 km and an angular offset uniformly from -0.22 * b to 0.22 * b. For each remaining node, choose one of the n sectors uniformly and draw the angular offset uniformly from -b / 2 to b / 2. With probability 0.88, draw v squared uniformly from 0 to 1.35^2. Otherwise draw v squared uniformly from 1.35^2 to 5.1^2. This samples uniformly by area within the selected core or outer annulus. Place each node at distance a * v from its center in the direction of the sector midpoint plus its offset. 4. 4. As each node i is placed, compute w = 1 + 0.8 * exp(-v^2 / 8) from its unscaled radius. Draw an independent U uniformly on [0, 1) and assign floor(650 + 1100 * w * U^2) residents. Set annual Priority 1 call demand d_i to 0.012 times that population. After placing all nodes, draw each station capacity c_j independently and uniformly from the integers 2, 3 and 4, the requested bay range. 5. 5. Divide the city into axis-aligned square traffic zones of side 0.18 km with grid origin (0, 0). For points with absolute coordinate differences dx and dy, define street distance D = max(dx, dy) + (sqrt(2) - 1) * min(dx, dy) in kilometres. On first encountering a destination zone in node order, draw its first inbound bearing uniformly over a full turn. Add a return bearing equal to the first bearing plus pi and a uniform bend from -0.45 to 0.45 radians. Add a cross-street bearing equal to the first bearing plus a uniform offset from 1.00 to 2.14 radians. With probability 0.70, include its return bearing with a separate uniform bend in the same range. 6. 6. For each inbound bearing, draw entrance distance L uniformly from 3.70 to 4.45 km and arterial speed s uniformly from 52 to 60 km/h. Place entrance E at distance L along that bearing from zone center C. Reuse these entrances for all destinations in the zone. For station location S and node location N, the direct trip takes 60 * D(S, N) / 24 minutes. A trip via E takes 60 * (D(S, E) / 32 + 1.08 * L / s + D(C, N) / 24) minutes. Set t_{j,i} to the minimum over the direct trip and all entrance routes. Store travel times by station row and demand node column. 7. 7. Take t_c from coverage_time_standard, from 8 to 10 minutes with default 9, and t_d from pretravel_delay, from 1 to 2 minutes with default 1.5. Build each coverage row using A_i = {j in J such that t_{j,i} + t_d <= t_c}. Arrival exactly at the standard qualifies. 8. 8. Take r from fleet_limit, an integer from 1 to 32 with default 12. It sets the fleet upper bound and the credit levels K = {1, ..., r}, even when total station capacity is smaller. Take p from busy_fraction, from 0.1 to 0.6 with default 0.3. The model assumes independent busy states with this common probability, giving level k at node i the objective coefficient d_i * (1 - p) * p^(k - 1).",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in I} \\sum_{k \\in K} d_{i}(1-p)p^{k-1}y_{i,k}",
+    "variables": {
+      "z": {
+        "symbol": "z_{j}",
+        "domain": "z_{j} \\in \\{0,1,\\ldots,c_{j}\\}",
+        "forall": "j \\in J"
+      },
+      "y": {
+        "symbol": "y_{i,k}",
+        "domain": "y_{i,k} \\in \\{0,1\\}",
+        "forall": "i \\in I,\\ k \\in K"
+      }
+    },
+    "constraints": {
+      "cover": {
+        "rows": [
+          "\\sum_{k \\in K} y_{i,k} \\le \\sum_{j \\in A_{i}} z_{j}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "fleet": {
+        "rows": [
+          "\\sum_{j \\in J} z_{j} \\le r"
+        ],
+        "forall": "",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Demand nodes indexed from one through the demand node count",
+        "field": "num_demand_nodes"
+      },
+      {
+        "symbol": "K",
+        "meaning": "Coverage levels indexed from one through the fleet limit",
+        "field": ""
+      },
+      {
+        "symbol": "d_{i}",
+        "meaning": "Annual Priority 1 call demand at node i",
+        "field": "demand_rates"
+      },
+      {
+        "symbol": "p",
+        "meaning": "Common probability that an ambulance is busy",
+        "field": "busy_fraction"
+      },
+      {
+        "symbol": "c_{j}",
+        "meaning": "Ambulance capacity at station j",
+        "field": "station_capacities"
+      },
+      {
+        "symbol": "J",
+        "meaning": "Candidate stations indexed from one through the candidate station count",
+        "field": "num_candidate_stations"
+      },
+      {
+        "symbol": "A_{i}",
+        "meaning": "Stations whose travel time to node i plus pretravel delay is at most the response time standard",
+        "field": "coverage_pairs"
+      },
+      {
+        "symbol": "r",
+        "meaning": "Maximum number of ambulances available for deployment",
+        "field": "fleet_limit"
+      }
+    ]
+  }
+}

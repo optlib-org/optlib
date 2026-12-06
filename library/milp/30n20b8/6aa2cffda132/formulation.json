@@ -1,0 +1,210 @@
+{
+  "generator_sha256": "6aa2cffda1325606d5c03d5b82004dca2ecced95167852d00c69bbd895b60f50",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T06:56:37+00:00",
+  "title": "Multi-mode resource leveling with trade shift calendars",
+  "summary": "For each job $j\\in J$, the binary decision $x_{j,m,t}$ selects one mode and start time $(m,t)\\in D_j$ that fits the job within one trade shift and finishes it by the deadline $H$. Project-wide staffing levels $w_k$ minimize total hiring cost $\\sum_{k\\in K}c_kw_k$ while covering each trade\u2019s simultaneous crew demand. Each precedence relation $(i,j)\\in A$ requires $f_i\\le s_j$.",
+  "formulation_summary": "A binary variable represents each combination of job, mode, and integer start time that fits within one trade shift and meets the deadline. Each job selects one combination, which determines its start and finish times for the precedence constraints. In each occupied time slot, total demand for a trade cannot exceed the headcount hired for that trade. The objective minimizes the cost of those project-wide headcounts.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{k in K} unit_costs[k] * cap[k]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "j",
+        "m",
+        "t"
+      ],
+      "type": "binary",
+      "description": "For job j in J and placement (m,t) in D[j], equals one if the job starts at time t in mode m and zero otherwise."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "j"
+      ],
+      "type": "integer",
+      "description": "Start time of job j in J, from 0 through H inclusive."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "j"
+      ],
+      "type": "integer",
+      "description": "Finish time of job j in J, from 0 through H inclusive."
+    },
+    {
+      "name": "cap",
+      "indices": [
+        "k"
+      ],
+      "type": "integer",
+      "description": "Number of workers of trade k in K hired for the entire project, from 0 through U[k] inclusive."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "assignment",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_{(m,t) in D[j]} x[j,m,t] = 1 for each j in J. If D[j] is empty, the row is s[j] <= -1. Every generated job has at least one placement.",
+      "optional": false
+    },
+    {
+      "name": "start",
+      "indices": [
+        "j"
+      ],
+      "expression": "s[j] = sum_{(m,t) in D[j]} t * x[j,m,t] for each j in J with nonempty D[j].",
+      "optional": false
+    },
+    {
+      "name": "finish",
+      "indices": [
+        "j"
+      ],
+      "expression": "f[j] = sum_{(m,t) in D[j]} (t + p[j,m]) * x[j,m,t] for each j in J with nonempty D[j].",
+      "optional": false
+    },
+    {
+      "name": "precedence",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "f[i] <= s[j] for each (i,j) in A.",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "k",
+        "u"
+      ],
+      "expression": "sum_{(j,m,t) in O[k,u]} r[j,m] * x[j,m,t] <= cap[k] for each k in K and integer slot u with nonempty O[k,u].",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use seed for the random draws. Set n to the integer parameter num_jobs, which ranges from 10 through 240 and defaults to 30. The jobs are J = {0,...,n-1}. There are two trades, K = {0,1}, and each job has three modes, M = {0,1,2}. 2. 2. Form W chains, with W = 5 for n <= 30 and W = max(5, ceil(n/9)) otherwise. Put job j in chain j modulo W, in increasing job order. At 30 jobs use 5 chains and 60 arcs. At 50 jobs use 6 chains and choose 70 or 100 arcs with equal probability. These two sizes use the benchmark counts identified in the supplied specification. Equal weighting, round-robin chain membership, and scaling to other sizes are synthetic choices. At every size other than 50, the arc count is 2*n. 3. 3. Start the precedence set A, stored as precedence_arcs, with all consecutive chain pairs (j-W,j) for W <= j < n. Draw a uniformly random interleaving that preserves the order within every chain. Among all job pairs directed forward in this interleaving, sample additional pairs uniformly without replacement, excluding the existing arcs, until A reaches the chosen count. Store the arcs in sorted order and use the sampled interleaving as the topological order for constructing the deadline. 4. 4. Assign one trade k(j) = job_resources[j] to each job. At each chain depth, uniformly shuffle the jobs at that depth and split them as evenly as possible between trades 0 and 1. If the group size is odd, either trade receives the extra job with equal probability. This synthetic assignment stays fixed across all modes of a job. 5. 5. For each job, draw three distinct integers uniformly without replacement from 5 through 12 and sort them in descending order. In mode order, these are the durations p[j,m] = durations[j][m]. The crew sizes r[j,m] = resource_units[j][m] are 1, 2, and 3 in that order. The uniform sampling law is synthetic. Set the project-wide hiring costs unit_costs[0] = 51 and unit_costs[1] = 100, the fitted rates in the supplied specification. 6. 6. The integer parameter calendar ranges from 1 through 5 and defaults to 3. In that order its configurations are (60,60,0), (60,20,40), (60,60,60), (20,5,0), and (20,5,10). Each triple gives shift length L, break length B, and the first shift opening of trade 1. Trade 0 first opens at zero. Each trade opens again every L+B time units. 7. 7. Construct two schedules in the sampled topological order, one with every job in mode 2 and one with every job in mode 0. In each pass, release a job at the latest finish of its predecessors, or at zero if it has none. Start it at the earliest integer time at or after release that allows its full duration to fit in one shift of its trade. These passes use unrestricted staffing. Set time_horizon to the arithmetic mean of the two latest job finishes, which can be integral or half-integral. Store in availability_periods[k] every full shift [a,a+L] of trade k whose opening a is strictly before time_horizon. 8. 8. Set H = floor(time_horizon). For each job, D[j] contains every (m,t) with m in M and integer t >= 0 such that a <= t and t+p[j,m] <= min(a+L,H) for a stored shift of trade k(j). For k in K and u from 0 through H-1, O[k,u] contains exactly the triples (j,m,t) with k(j) = k, (m,t) in D[j], and t <= u < t+p[j,m]. The staffing upper bound is U[k] = sum_{j in J with k(j)=k} max_{m in M} r[j,m], which equals three times the number of jobs assigned to trade k.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{k \\in K} c_{k} w_{k}",
+    "variables": {
+      "x": {
+        "symbol": "x_{j,m,t}",
+        "domain": "x_{j,m,t} \\in \\{0,1\\}",
+        "forall": "j \\in J,\\ (m,t) \\in D_{j}"
+      },
+      "s": {
+        "symbol": "s_{j}",
+        "domain": "s_{j} \\in \\{0,\\ldots,H\\}",
+        "forall": "j \\in J"
+      },
+      "f": {
+        "symbol": "f_{j}",
+        "domain": "f_{j} \\in \\{0,\\ldots,H\\}",
+        "forall": "j \\in J"
+      },
+      "cap": {
+        "symbol": "w_{k}",
+        "domain": "w_{k} \\in \\{0,\\ldots,U_{k}\\}",
+        "forall": "k \\in K"
+      }
+    },
+    "constraints": {
+      "assignment": {
+        "rows": [
+          "\\sum_{(m,t) \\in D_{j}} x_{j,m,t} = 1 \\quad \\text{if } D_{j} \\ne \\varnothing",
+          "s_{j} \\le -1 \\quad \\text{if } D_{j} = \\varnothing"
+        ],
+        "forall": "j \\in J",
+        "condition": ""
+      },
+      "start": {
+        "rows": [
+          "s_{j} = \\sum_{(m,t) \\in D_{j}} t x_{j,m,t}"
+        ],
+        "forall": "j \\in J \\text{ with } D_{j} \\ne \\varnothing",
+        "condition": ""
+      },
+      "finish": {
+        "rows": [
+          "f_{j} = \\sum_{(m,t) \\in D_{j}} (t + p_{j,m}) x_{j,m,t}"
+        ],
+        "forall": "j \\in J \\text{ with } D_{j} \\ne \\varnothing",
+        "condition": ""
+      },
+      "precedence": {
+        "rows": [
+          "f_{i} \\le s_{j}"
+        ],
+        "forall": "(i,j) \\in A",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "\\sum_{(j,m,t) \\in O_{k,u}} r_{j,m} x_{j,m,t} \\le w_{k}"
+        ],
+        "forall": "k \\in K,\\ u \\in \\{0,\\ldots,H-1\\} \\text{ with } O_{k,u} \\ne \\varnothing",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "K",
+        "meaning": "Trade indices from zero through the number of resources minus one",
+        "field": "num_resources"
+      },
+      {
+        "symbol": "c_{k}",
+        "meaning": "Project-wide cost of hiring one worker of trade k",
+        "field": "unit_costs"
+      },
+      {
+        "symbol": "J",
+        "meaning": "Job indices from zero through the number of jobs minus one",
+        "field": "num_jobs"
+      },
+      {
+        "symbol": "D_{j}",
+        "meaning": "Pairs of a mode of job j and a nonnegative integer start time for which the full mode duration fits in one shift of the job's assigned trade and finishes by the deadline",
+        "field": ""
+      },
+      {
+        "symbol": "H",
+        "meaning": "Integer deadline obtained by rounding the time horizon down",
+        "field": ""
+      },
+      {
+        "symbol": "U_{k}",
+        "meaning": "Staffing bound obtained by summing the maximum crew size over modes for each job assigned to trade k",
+        "field": ""
+      },
+      {
+        "symbol": "p_{j,m}",
+        "meaning": "Duration of job j in mode m",
+        "field": "durations"
+      },
+      {
+        "symbol": "A",
+        "meaning": "Ordered pairs of predecessor and successor jobs",
+        "field": "precedence_arcs"
+      },
+      {
+        "symbol": "O_{k,u}",
+        "meaning": "Triples formed from jobs assigned to trade k and their feasible placements whose start is at or before slot u and whose finish is strictly after u",
+        "field": ""
+      },
+      {
+        "symbol": "r_{j,m}",
+        "meaning": "Crew size required by job j in mode m",
+        "field": "resource_units"
+      }
+    ]
+  }
+}

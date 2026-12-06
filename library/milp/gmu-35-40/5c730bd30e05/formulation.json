@@ -1,0 +1,212 @@
+{
+  "generator_sha256": "5c730bd30e05dc545559fed11f1521eaf6b2dc6ad6175e06f97724add0204d58",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T03:07:31+00:00",
+  "title": "Timber harvest scheduling with limits on contiguous opening size",
+  "summary": "Harvest decisions $x_{g,t}$ assign connected openings $g\\in\\mathcal{G}$ to periods $t\\in T$ to maximize discounted net timber revenue. Each opening covers at most 40 hectares, simultaneous openings cannot share a boundary, and each stand $i\\in I$ may be cut at most once upon reaching harvest age or later. Consecutive harvest volumes satisfy $\\ell h_{t-1}\\le h_t\\le u h_{t-1}$, and area-weighted mean ending age must reach or exceed its initial level $\\tau$.",
+  "formulation_summary": "A binary decision selects a connected opening of at most 40 hectares for harvest in one of five periods, earning the sum of its stands\u2019 discounted net revenues. A stand can be selected at most once across the horizon, and an opening is available only when every member is old enough. For each shared boundary and period, at most one selected opening may contain either endpoint, so distinct openings harvested together cannot touch along a boundary. Continuous variables track period harvest volumes for the consecutive-period flow limits, and a final constraint requires the ending area-weighted mean age to be at least its initial value.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{t in T} sum_{g in G} (sum_{i in g} R[i,t]) * x[g,t]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "type": "binary",
+      "description": "Equals one when all stands in opening g are harvested in period t. The lower bound is zero. The upper bound is one if every member is harvest-eligible in that period and zero otherwise."
+    },
+    {
+      "name": "h",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Total timber volume harvested in period t, in tens of cubic metres. Its lower bound is zero and its upper bound is sum_{i in I} V[i,t]."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "once",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{t in T} sum_{g in G with i in g} x[g,t] <= 1 for each i in I",
+      "optional": false
+    },
+    {
+      "name": "separation",
+      "indices": [
+        "e",
+        "t"
+      ],
+      "expression": "sum_{g in G with i in g or j in g} x[g,t] <= 1 for each edge e = {i,j} in E and t in T, counting each opening once even if it contains both endpoints",
+      "optional": false
+    },
+    {
+      "name": "volume",
+      "indices": [
+        "t"
+      ],
+      "expression": "h[t] = sum_{g in G} (sum_{i in g} V[i,t]) * x[g,t] for each t in T",
+      "optional": false
+    },
+    {
+      "name": "flowlower",
+      "indices": [
+        "t"
+      ],
+      "expression": "h[t] >= L * h[t-1] for t in {1,2,3,4}",
+      "optional": false
+    },
+    {
+      "name": "flowupper",
+      "indices": [
+        "t"
+      ],
+      "expression": "h[t] <= U * h[t-1] for t in {1,2,3,4}",
+      "optional": false
+    },
+    {
+      "name": "ending",
+      "indices": [],
+      "expression": "sum_{t in T} sum_{g in G} (sum_{i in g} A[i] * (B[i] - C[i,t])) * x[g,t] <= sum_{i in I} A[i] * B[i] - target_ending_age * sum_{i in I} A[i]",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set the number of stands N from num_management_units, an integer from 8 to 512 with generator default 64. Number the stands I = {0,...,N-1} from west to east within each strip, proceeding from south to north. Use five ten-year periods T = {0,1,2,3,4}, with harvest dates d[t] = 10 * (t+1) years. For seed s, seed the map stream with 2 * floor(s/3) and the stand stream with 2 * s + 1. Thus each aligned triple of consecutive seeds shares a map at a given N. 2. 2. Construct a synthetic map with S = round(sqrt(N)) horizontal strips, each 40 decametres high. Each strip has floor(N/S) stands, plus one in each of the first N mod S strips. For a strip with m stands, fix both margins\u2019 west and east endpoints at 0 and 50*m decametres. On its south and north margins independently, place interior division j at 50*j plus a uniform integer from -10 through 10. Join corresponding divisions to form trapezoids. For south and north widths w_s and w_n, the exact stand area is 20 * (w_s + w_n) square decametres. Divide by 100 to obtain A[i] in hectares. Stand areas range within 12 to 28 hectares and average exactly 20. 3. 3. Form the edge set E from consecutive stands within each strip and from stands in successive strips whose horizontal boundary intervals overlap by positive length. Sort the endpoint pairs lexicographically. Form the opening set G starting with every singleton. Extend each opening by one adjacent stand whenever the resulting area is at most 4,000 square decametres, the assumed 40-hectare limit. Sort and deduplicate the memberships at each size and continue until no extension qualifies. This gives every nonempty connected opening within the limit, ordered by size and then lexicographically. The sizes of E and G depend on the generated map. 4. 4. Assign every stand hardwood type zero and site class zero. Use six age bands in years, 0\u201320, 21\u201340, 41\u201360, 61\u201380, 81\u2013100 and 101\u2013120, with synthetic shares of 6%, 10%, 19%, 33%, 24% and 8%. Take the floor of each share times N, then allocate the remaining stands by largest fractional remainder, breaking ties in favor of the younger band. Use the stand stream to shuffle the band assignments, draw each initial age a[i] uniformly from the integers in its assigned band, and then draw each stand\u2019s net price p[i] uniformly from 22 to 30 base-year dollars per cubic metre. 5. 5. Assume end-of-period cutting and a minimum harvest age of 60 years for the common forest type. At date d[t], the stand age is b[i,t] = a[i] + d[t], and eligibility holds exactly when b[i,t] >= 60. Calculate the synthetic whole-stand volume V[i,t] = 24 * A[i] * (1 - exp(-b[i,t]/55))^2 in tens of cubic metres. Calculate discounted net revenue R[i,t] = 10 * V[i,t] * p[i] / 1.025^d[t] in horizon-start dollars. Volumes and revenues are computed for every stand and period. Eligibility enters through the opening decision\u2019s upper bound. 6. 6. Assume immediate regeneration after harvest. The ending age of a retained stand is B[i] = a[i] + 50 years. If cut in period t, its ending age is C[i,t] = 50 - d[t], giving 40, 30, 20, 10 or 0 years. Set target_ending_age = (sum_{i in I} A[i] * a[i]) / (sum_{i in I} A[i]), the initial area-weighted mean age used as the terminal minimum. 7. 7. Set L = 1 - flow_tolerance and U = 1 + flow_tolerance. The parameter ranges from 0.05 to 0.35 with generator default 0.20, so at the default each period after the first must harvest between 80% and 120% of the preceding period\u2019s volume.",
+  "changes": [
+    "The generator defaults to 64 stands instead of the supplied parameter listing\u2019s 18.",
+    "The generator defaults to a flow tolerance of 0.20 instead of the supplied parameter listing\u2019s 0.05."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{t \\in T} \\sum_{g \\in \\mathcal{G}} \\left(\\sum_{i \\in g} r_{i,t}\\right) x_{g,t}",
+    "variables": {
+      "x": {
+        "symbol": "x_{g,t}",
+        "domain": "x_{g,t} \\in \\{0,1\\},\\quad x_{g,t} \\le \\min_{i \\in g} q_{i,t}",
+        "forall": "g \\in \\mathcal{G},\\ t \\in T"
+      },
+      "h": {
+        "symbol": "h_{t}",
+        "domain": "0 \\le h_{t} \\le \\sum_{i \\in I} v_{i,t}",
+        "forall": "t \\in T"
+      }
+    },
+    "constraints": {
+      "once": {
+        "rows": [
+          "\\sum_{t \\in T} \\sum_{g \\in \\mathcal{G}\\, :\\, i \\in g} x_{g,t} \\le 1"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "separation": {
+        "rows": [
+          "\\sum_{g \\in \\mathcal{G}\\, :\\, g \\cap \\{i,j\\} \\ne \\varnothing} x_{g,t} \\le 1"
+        ],
+        "forall": "\\{i,j\\} \\in E,\\ t \\in T",
+        "condition": ""
+      },
+      "volume": {
+        "rows": [
+          "h_{t} = \\sum_{g \\in \\mathcal{G}} \\left(\\sum_{i \\in g} v_{i,t}\\right) x_{g,t}"
+        ],
+        "forall": "t \\in T",
+        "condition": ""
+      },
+      "flowlower": {
+        "rows": [
+          "h_{t} \\ge \\ell h_{t-1}"
+        ],
+        "forall": "t \\in T \\setminus \\{0\\}",
+        "condition": ""
+      },
+      "flowupper": {
+        "rows": [
+          "h_{t} \\le u h_{t-1}"
+        ],
+        "forall": "t \\in T \\setminus \\{0\\}",
+        "condition": ""
+      },
+      "ending": {
+        "rows": [
+          "\\sum_{t \\in T} \\sum_{g \\in \\mathcal{G}} \\left(\\sum_{i \\in g} a_{i} \\left(b_{i} - c_{i,t}\\right)\\right) x_{g,t} \\le \\sum_{i \\in I} a_{i} b_{i} - \\tau \\sum_{i \\in I} a_{i}"
+        ],
+        "forall": "",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "T",
+        "meaning": "Harvest periods numbered 0 through 4",
+        "field": "num_periods"
+      },
+      {
+        "symbol": "\\mathcal{G}",
+        "meaning": "Connected sets of stands totaling at most 40 hectares each",
+        "field": "generalized_management_units"
+      },
+      {
+        "symbol": "r_{i,t}",
+        "meaning": "Discounted net revenue from harvesting stand i in period t",
+        "field": "discounted_net_revenues"
+      },
+      {
+        "symbol": "q_{i,t}",
+        "meaning": "One if stand i is eligible for harvest in period t, zero otherwise",
+        "field": "harvest_eligible"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Set of forest stands",
+        "field": "management_units"
+      },
+      {
+        "symbol": "v_{i,t}",
+        "meaning": "Harvest volume of stand i in period t, in tens of cubic metres",
+        "field": "harvest_volumes"
+      },
+      {
+        "symbol": "E",
+        "meaning": "Unordered pairs of stands sharing a boundary of positive length",
+        "field": "adjacency_edges"
+      },
+      {
+        "symbol": "\\ell",
+        "meaning": "Minimum ratio of harvest volume to the previous period\u2019s volume",
+        "field": "lower_flow_ratio"
+      },
+      {
+        "symbol": "u",
+        "meaning": "Maximum ratio of harvest volume to the previous period\u2019s volume",
+        "field": "upper_flow_ratio"
+      },
+      {
+        "symbol": "a_{i}",
+        "meaning": "Area of stand i in hectares",
+        "field": "unit_areas"
+      },
+      {
+        "symbol": "b_{i}",
+        "meaning": "Ending age in years of stand i if left uncut",
+        "field": "ending_ages_if_uncut"
+      },
+      {
+        "symbol": "c_{i,t}",
+        "meaning": "Ending age in years of stand i if harvested in period t",
+        "field": "ending_ages_if_cut"
+      },
+      {
+        "symbol": "\\tau",
+        "meaning": "Minimum area-weighted mean ending age, equal to the initial area-weighted mean age in years",
+        "field": "target_ending_age"
+      }
+    ]
+  }
+}

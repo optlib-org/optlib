@@ -1,0 +1,81 @@
+{
+  "semantic_checks": [
+    "The model is an exact minimum-cardinality cover of the supplied cases. For any selected ID set S, each case row has left-hand side |S ∩ C(i)| and the objective is |S|. This establishes feasibility and objective agreement in both directions.",
+    "Each catalogue ID has one binary variable shared across all cases. Selecting an ID can cover any number of cases, and multiple selected IDs may cover the same case.",
+    "Initial conditions: none. Terminal conditions: none. The specification defines a static selection problem. Its only boundary condition concerns the finite atlas. There are no capacities, flows, indicators or big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "V1 has one binary decision per 1-based catalogue ID, bounded from 0 to 1, with unit cost under minimization.",
+      "executable_code": "L0102–L0104: x = [model.addVar(name=f'x_{j}', vtype='B', lb=0, ub=1)\n         for j in range(1, len(data['catalogue']) + 1)]\n    model.setObjective(pyscipopt.quicksum(x), 'minimize')",
+      "reason": "The range includes the last catalogue ID. Each variable appears exactly once in the objective, so selecting one additional pattern costs one."
+    },
+    {
+      "requirement": "Derive C(i) from every hub in the patch, including its first and last cells, without wrapping.",
+      "executable_code": "L0073: v, u = divmod(cell, side)\nL0075: if 0 <= u + 18 * du < side and 0 <= v + 18 * dv < side]\nL0109: ids = sorted({atlas[v + t * dv][u + t * du] for t in range(case['length'])})\nL0110: terms = [x[j - 1] for j in ids]",
+      "reason": "The start and the point 18 steps away are inside the rectangle, so every intermediate cell of a generated patch of length at most 19 is inside it. The lookup indexes row v before column u, visits offsets zero through length minus one, and gives each distinct 1-based ID one term."
+    },
+    {
+      "requirement": "Build one explicit unit-coefficient inequality per case for all three row groups, including singletons.",
+      "executable_code": "L0106: for i, case in enumerate(data['cases'], 1):\nL0111–L0113: if terms:\n            family = {1: 'force', 2: 'pair'}.get(len(terms), 'cover')\n            model.addCons(pyscipopt.quicksum(terms) >= 1, name=f'{family}_{i}')",
+      "reason": "L0069 and L0091–L0095 give every case positive length, so every case reaches addCons. A singleton forces its sole binary to one. A pair requires at least one of its two IDs, and a larger row requires at least one of all its IDs. The residue assignment at L0045–L0059 gives each ID a single residue, and each direction at L0023 visits distinct residues for the first 19 cells. Thus the generated row groups have the intended arities."
+    },
+    {
+      "requirement": "Encode and decode exactly the selected catalogue IDs.",
+      "executable_code": "L0118–L0119: ids = range(1, len(data['catalogue']) + 1)\n    return {'selected_patterns': [j for j in ids if values[f'x_{j}'] > .5]}\nL0123–L0124: selected = set(solution['selected_patterns'])\n    return {f'x_{j}': int(j in selected) for j in range(1, len(data['catalogue']) + 1)}",
+      "reason": "Both mappings use the same ID range and variable names as V1. Encoding and decoding preserve every valid selection, including IDs 1 and n."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user-supplied problem definition fixes the binary family, the unit-cost minimization objective and the three covering row groups.",
+    "The catalogue, atlas placements, installation frequencies and finite case patches are synthetic. The documented modeling inference is that a candidate covers a case exactly when its ID occurs at a designated hub in that patch."
+  ],
+  "notes": "Catalogue identity already accounts for rotations and reflections. L0033–L0036 retain canonical six-count words and sample them without replacement, so the atlas IDs suffice to determine the incidence used in the MILP.",
+  "source_alignment": "The supplied MIPLIB excerpt identifies seymour as a set-covering problem related to the four-color proof and reports 1,372 variables, 4,944 constraints and objective 423 for the historical instance. The supplied proof excerpts describe local configurations and vertex degrees. The specific wheel-to-case incidence rule is documented as an inference. The historical objective value imposes no bound on generated instances.",
+  "harness_checked_notes": [
+    "L0084 assigns one to every variable named at L0102–L0103. Under that assignment, each case row has left-hand side equal to its positive number of distinct IDs.",
+    "This was a static semantic review. Solver timing, MPS roundtrip and measured instance statistics were not tested."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The seymour problem is a minimum-cardinality set cover in which every case must contain at least one selected pattern, whether the case contains one, two, or many candidate patterns.",
+    "checks": [
+      {
+        "requirement": "Generate candidate patterns and the incidence data that determine which patterns cover each case.",
+        "executable_code": "L0028–L0036 sample distinct six-entry patterns after retaining the least representative under rotation and reflection. L0039–L0066 assign their 1-based IDs to atlas cells. L0077–L0087 define each case by a start cell, direction, and length. The atlas and straight-line cases are synthetic choices permitted by the supplied structural definition. The MIPLIB excerpt establishes the set-covering application and its four-color-proof context.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Build one binary selection variable per candidate and minimize the number selected.",
+        "executable_code": "L0115–L0116 iterate from 1 through the catalogue size and create one binary variable with bounds 0 and 1 for each ID. L0117 minimizes their sum, so selecting any pattern adds exactly one to the objective. L0122–L0123 map each atlas ID j back to its variable at index j−1.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Build every R1 many-pattern covering row with unit coefficients and right-hand side 1.",
+        "executable_code": "L0099–L0101 generate round(4542 × n / 1372) cases with lengths clamped to 3 through 19 by L0069–L0074. L0081–L0086 accept a direction only if its full 19-cell run lies in bounds and has 19 distinct IDs. Thus the prefix taken at L0122 has exactly the requested number of distinct IDs. L0123–L0126 sum their bits with coefficient 1 and require a sum of at least 1. Exactly the all-zero assignment on those IDs fails the row.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Build every R2 two-pattern row and every R3 singleton row with the specified sense.",
+        "executable_code": "L0102–L0103 generate round(285 × n / 1372) length-two cases. For each, L0122–L0126 impose x_a + x_b >= 1 for distinct IDs a and b. The row rejects (0,0) and accepts (1,0), (0,1), and (1,1). L0104–L0108 generate round(117 × n / 1372) singleton cases starting at occurrences of distinct sampled IDs. The same expression reduces to x_j >= 1, which rejects 0 and accepts 1.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Cover the entire generated case collection with exactly the specified decisions and constraints.",
+        "executable_code": "L0109 shuffles the completed case list. L0119–L0126 visit every entry and add one inequality for it because every generated length is positive. Consequently a selected-ID set is feasible exactly when it intersects every generated case. The model uses direct sums of selection bits throughout. L0094 and L0110 store the all-selected witness as data, and L0113–L0127 impose no constraint from it.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Retain a variable objective and a data-dependent choice of cover.",
+        "executable_code": "At the defaults, L0107–L0108 force 117 distinct IDs among 1372. Selecting all IDs costs 1372. Omitting any one ID outside those singleton cases still satisfies every row, since each affected pair or many-pattern case retains another ID, and costs 1371. Singleton membership depends on the generated occurrences and sampling at L0104–L0108, so the identities that must be selected depend on the instance.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

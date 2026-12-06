@@ -1,0 +1,117 @@
+{
+  "semantic_checks": [
+    "Every generated network is a rooted spanning tree once the parent constraints hold. Pipe directions establish reachability, and zone balances determine both branch flows and total municipal outflow.",
+    "Pipe installations and integer pump purchases are shared across scenarios. Running counts, flows, speeds, gains, powers and pressures are scenario-specific.",
+    "The model is a bounded MILP. It evaluates the characteristic polynomials at fixed grid vertices and uses the same triangle weights for individual flow, speed, available head and electrical power.",
+    "The objective minimizes pipe installation, individual pump purchases and lifetime electricity costs in euros. Each investment is charged once and each scenario's group power is charged for its assigned hours.",
+    "The solution mappings at L0277–L0318 preserve all eight required fields. Encoding uses individual flow divided by running count and reconstructs the triangle weights from that flow and the reported speed."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "The supply has zero incoming pipes. Every zone, including the highest, has exactly one installed parent and is reachable.",
+      "executable_code": "L0168 `pipes = [[u, v] for u in range(n) for v in range(u+1, n+1)]`. L0238–L0241 iterate `for v in range(1, n+1)` and impose `quicksum(parents) == 1`.",
+      "reason": "Every zone has a candidate from node 0, so the parent list is always populated. Following installed parents strictly decreases the node index until it reaches 0."
+    },
+    {
+      "requirement": "Installation gates purchases and flow. Running counts cannot exceed shared purchases.",
+      "executable_code": "L0230 creates binary `x`; L0234–L0236 create integer `bought` in `[0,limit]` and impose `bought <= limit*x[a]`. L0252 imposes `flow <= demand*x[a]`. L0184–L0192 use binary count selectors, `running <= 1` and `quicksum(j*r[j-1] for j in counts) <= purchased`.",
+      "reason": "The generated limit is three. Closing a pipe forces its nonnegative flow and purchases to zero. Each scenario gets the same `y[a][i]` at L0255 and may run any count from zero through that purchase."
+    },
+    {
+      "requirement": "Conserve water at every zone and deliver total demand from the supply.",
+      "executable_code": "L0228–L0229 index arcs by downstream and upstream node. L0263–L0266 use `terms = [f[a] for a in incoming[v]] + [-f[a] for a in outgoing[v]]` and `quicksum(terms) == withdrawals[v-1]`.",
+      "reason": "Summing the zone equations cancels every interzone flow and leaves supply outflow equal to total withdrawal. At a leaf, including zone n, the incoming flow equals its own withdrawal."
+    },
+    {
+      "requirement": "A running group uses one common continuous speed and one local interpolation for both characteristics.",
+      "executable_code": "L0081–L0094 evaluate both polynomials and split every grid cell into two triangles. L0193–L0196 impose `quicksum(z) == running`, `quicksum(w) == running` and `w[k] <= quicksum(z[t] for t in neighbors)`. L0197 uses those weights for flow, head and power. L0288 recovers the weighted speed.",
+      "reason": "An active group has a convex combination supported on one triangle. Its speed lies between 0.6 and 1 because L0068–L0069 generate those endpoints for every type. An off group has zero weights and zero represented speed."
+    },
+    {
+      "requirement": "Parallel pumps divide flow equally, respect every operating-envelope row and account for each running pump's power. An off group permits through-flow.",
+      "executable_code": "L0198–L0201 impose `gain <= available_head`, `alpha*unit_flow + beta*gain <= rhs*running` and `power <= limit*power_bound*running`. L0203–L0210 bound both signs of `flow-j*unit_flow` and `power-j*unit_power` using `inactive = 1-selector`.",
+      "reason": "Selecting j forces individual flow to f/j and group power to j times interpolated individual power. For inactive counts, the flow residual lies within [−jQ,D] and the absolute power residual is at most twice the count limit times the maximum absolute vertex power. With all counts off, gain and power are zero while the pipe can carry flow."
+    },
+    {
+      "requirement": "Fix inlet pressure in every scenario, enforce every zone minimum and propagate head along installed pipes.",
+      "executable_code": "L0245 fixes node 0 with `lb=supply, ub=supply`. L0246–L0247 include zones 1 through n with `lb=data['minimum_zone_heads'][v-1], ub=bound`. L0258–L0262 bound `h[v]-h[u]+loss-quicksum(gains)` on both sides by the switched margin.",
+      "reason": "On an installed pipe the residual is zero, so gains add and elevation rise and friction subtract along the unique supply path. L0222 permits up to n pipes' worth of maximum gains. On a closed pipe gains vanish and heads lie in [0,bound], so `bound+loss` covers either sign. The highest zone receives the same pressure protection as every other zone. No temporal initial or terminal condition applies to these static scenarios."
+    },
+    {
+      "requirement": "Minimize investment plus electricity expenditure.",
+      "executable_code": "L0231 and L0237 append `data['pipe_costs'][a]*x[a]` and `data['pump_costs'][i]*bought`. L0244 computes `price = data['electricity_price']*data['scenario_hours'][s]/1000`. L0257 appends `price*power`. L0267 sets `model.setObjective(quicksum(objective), 'minimize')`.",
+      "reason": "Power already includes all running pumps in its group. Multiplying watts by hours and dividing by 1000 gives kWh, so the tariff produces euros without counting pumps twice."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The complete ascending pipe graph and the additive head of successive pump types on one pipe are documented reconstruction choices.",
+    "Building and demand combinations and the allocation of lifetime hours across demand scenarios are synthetic. The building heights, demand totals and whole-period durations come from the supplied experimental settings.",
+    "Constant-efficiency catalog scaling, the flow and speed knots, and the common triangular interpolation implement the stated reconstruction."
+  ],
+  "notes": "The minimum running speed is enforced by the generated mesh endpoints and normalized nonnegative weights. At a shared triangle edge, either representation yields the same interpolated head and power.",
+  "source_alignment": "The supplied AMM excerpts support the rooted layout, path pressure balance and individual flow q/j for parallel operation. The 2018 Optimization Online excerpts support the five-type catalog, reference characteristics, envelope and purchase-cost fit. The 2019 excerpts and MIPLIB description support shared design decisions and scenario-specific piecewise-linear operation. The problem definition requests ordinary demand scenarios and treats pump-failure resilience as outside this model.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Witness validation, solver execution, MPS roundtrip, instance size and incumbent timing were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Choose a directed pipe tree rooted at the municipal supply and a shared pump installation, then operate the pumps in each demand scenario to meet every zone’s flow and pressure requirements at minimum total pipe, pump purchase, and electricity cost.",
+    "checks": [
+      {
+        "requirement": "Generate the specified building heights, withdrawals, pipe losses, and pipe costs.",
+        "executable_code": "L0163–L0174 choose a height from {100, 150, 200} m and one to three distinct scenario totals from {25, 30, 35} m³/h. Node v is at v·height/n, and each of the n zones withdraws total/n. The generator creates every pair u < v, uses its elevation difference as pipe length, assigns 0.05 times that length as friction head loss and €5 times that length as installation cost, and sets supply and minimum zone heads to zero.",
+        "verdict": "Pass. The generated pipes connect building nodes, and the elevations, demands, losses, costs, and pressure references follow the stated rules."
+      },
+      {
+        "requirement": "Use the specified electricity tariff and allocate a whole operating period across scenarios.",
+        "executable_code": "L0165–L0166 and L0174–L0175 choose a whole-period duration from {10000, 15000, 20000, 25000} hours and a tariff of €0.30/kWh. With S scenarios, the hour weights have numerators S through 1 and denominator S(S+1)/2, so the hours sum to the chosen duration.",
+        "verdict": "Pass. The declining shares assigned to increasing demand totals are a synthetic scenario allocation."
+      },
+      {
+        "requirement": "Generate the five catalog types, their operating envelopes, and their purchase prices from individual pump maxima.",
+        "executable_code": "L0053–L0070 use diameter and stage-factor pairs (1,1), (1.575,1), (2.15,1), (1,2), and (1.575,2). With b = diameter³ and c = stages·diameter², the head polynomial evaluates to c times the reference head at flow q/b. The envelope rows apply the reference bounds to q/b and head/c. Power scales by stages·diameter⁵ at the same normalized point. At rated speed, the reference maximum flow is the positive root of 1.05q² + 12.89q = 186.91, where the head curve meets the first envelope row. The maximum head occurs where the rising bound 96q − 22 meets the descending part of the rated head curve, giving 0.35q² + 95.63q = 69.97. Lower speeds cannot raise either maximum. L0062–L0063 scale those individual maxima by b and c and substitute them into the specified six-term euro cost formula.",
+        "verdict": "Pass. The generator uses the specified catalog composition, reference coefficients, individual maxima, cost fit, minimum speed of 0.6, and parallel limit of three."
+      },
+      {
+        "requirement": "Select a directed spanning tree rooted at node 0.",
+        "executable_code": "L0168 creates only arcs with u < v, including (0,v) for every zone. L0227–L0230 collect the binary pipe choices by endpoint. L0238–L0241 set the sum over every zone’s incoming choices to one. Every zone therefore has a parent, and following parents strictly decreases the node index until reaching 0. No candidate enters 0.",
+        "verdict": "Pass. The rows enforce reachability and exclude cycles for every generated network, including the one-zone case."
+      },
+      {
+        "requirement": "Share purchases across scenarios, allow passive pipes, and limit running pumps to the installed number.",
+        "executable_code": "L0227–L0237 create one binary x per pipe and one integer purchase count y per pipe and type before the scenario loop. If x = 0, y ≤ 3x forces y = 0. If x = 1, y may be any integer from 0 to 3. L0184–L0192 allow at most one count selector r_j to equal one. Selecting j requires y ≥ j. With every selector zero, the running count is zero for any allowed purchase count. L0252 permits positive flow on a selected pipe even when all groups are off.",
+        "verdict": "Pass. Installation is shared, switching is scenario-specific, and an installed pipe can carry water without a running pump."
+      },
+      {
+        "requirement": "Deliver every zone’s withdrawal and account for transit flow.",
+        "executable_code": "For every scenario, L0242–L0243 compute D as the sum of all withdrawals. L0249–L0252 impose 0 ≤ flow ≤ D·x on every candidate. An absent pipe has zero flow. A selected pipe can carry up to D, which covers its entire downstream subtree. L0263–L0266 sum all incoming flows and subtract all outgoing flows at every demand zone. Equating the result to that zone’s withdrawal also implies total supply outflow D when the zone equations are summed.",
+        "verdict": "Pass. Every generated zone has a balance row, and the flow bound preserves every tree routing."
+      },
+      {
+        "requirement": "Represent continuous speed, available head, and power at one piecewise-linear operating point per running group.",
+        "executable_code": "L0073–L0095 evaluate both polynomials at every flow-speed knot pair and split every rectangular cell into two triangles. L0190–L0197 set both the number of selected triangles and the sum of nonnegative vertex weights equal to the on/off indicator. When off, all triangle choices and weights are zero. When on, exactly one triangle is selected. A vertex outside it has zero weight, and the three supported weights can take any nonnegative values summing to one. The same weights determine individual flow, available head, individual power, and the speed decoded at L0287–L0288. L0198–L0201 impose the available-head ceiling and every envelope row on delivered gain. When off, gain and power are both forced to zero.",
+        "verdict": "Pass. The full mesh is available. A running group has one common continuous speed from 0.6 to 1, and its delivered head can take any nonnegative value allowed by the interpolated ceiling and both envelope rows."
+      },
+      {
+        "requirement": "For each possible running count j, use pipe flow divided by j and charge j times individual power without restricting inactive choices.",
+        "executable_code": "L0202–L0210 iterate over all three counts. If r_j = 1, both margins vanish, forcing pipe flow = j·unit_flow and group power = j·unit_power. If r_j = 0, flow − j·unit_flow lies within the permitted interval [−j·last_flow_knot, D] because the individual flow is a convex combination of knots or zero. With P the largest absolute vertex power, |unit_power| ≤ P and 0 ≤ group power ≤ 3P, so the inactive power margin 6P covers every residual. These bounds also cover the all-off case, where unit flow and power are zero and the pipe may still carry flow.",
+        "verdict": "Pass. Selecting any one count enforces its two equalities. Each unselected count leaves that operating point feasible."
+      },
+      {
+        "requirement": "Propagate pressure along installed pipes and meet the pressure minimum at every zone.",
+        "executable_code": "L0245–L0247 fix the source head and impose each zone minimum. L0253–L0262 sum all group gains on a pipe and compute loss as elevation rise plus friction. For x = 1, the two residual bounds force downstream head = upstream head + total gain − loss. For x = 0, purchases and gains are zero, and |downstream head − upstream head + loss| ≤ bound + loss because generated heads lie in [0, bound]. L0095 and L0222 construct that head bound from at most n path edges and the sum of all types’ maximum vertex heads per edge. All generated edge losses are positive.",
+        "verdict": "Pass. Selected edges give the required pressure along the entire supply path, and inactive edges impose no additional pressure restriction."
+      },
+      {
+        "requirement": "Minimize installed pipe cost, individual pump purchase cost, and scenario-weighted electricity cost with a nonconstant objective.",
+        "executable_code": "L0231 and L0237 charge each selected pipe once and each purchased pump once. L0244 and L0254–L0257 charge each group’s power in watts times its scenario hours and electricity price divided by 1000. L0267 minimizes the sum. For example, with one zone, a 100 m building, and a 30 m³/h scenario, two running diameter-2.15 pumps at rated speed can deliver the required 105 m gain at 15 m³/h each. Buying a third pump and leaving it idle preserves that operation and increases the objective by exactly one purchase price. Changing the withdrawal to 35 m³/h requires a different pipe flow.",
+        "verdict": "Pass. The objective has the specified terms and units, varies over feasible decisions, and the scenario balances require data-dependent operation."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

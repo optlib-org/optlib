@@ -1,0 +1,155 @@
+{
+  "ready": true,
+  "family": "Traveling tournament problem, TTP(3)",
+  "title": "Traveling tournament problem (Easton–Nemhauser–Trick)",
+  "formulation_summary": "Choose the host of every game and its slot to minimize league-wide travel. Let T={0,...,n−1}, R=2(n−1), and number game slots 1,...,R. Write H(i,s)=Σ_{j≠i} x[i,j,s]. Team i's occupancy P(i,s,u) equals H(i,s) when u=i and x[u,i,s] otherwise. At stages 0 and R+1, P(i,s,u)=1 if u=i and 0 otherwise. H and P are expressions. Let V(i,s)=T at game slots and {i} at the two boundary stages. Transition t connects stages t and t+1.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j",
+        "s"
+      ],
+      "type": "binary",
+      "description": "For distinct teams i,j and slots 1≤s≤R, 1 exactly when i hosts j in slot s."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "i",
+        "t",
+        "u",
+        "v"
+      ],
+      "type": "binary",
+      "description": "For team i, 0≤t≤R, u∈V(i,t), v∈V(i,t+1), 1 exactly when i moves from u to v at transition t. Equal endpoints represent a stay."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "Σ_{i,t,u,v} venue_distances[u][v] · y[i,t,u,v] over the declared legs."
+  },
+  "constraints": [
+    {
+      "name": "participation",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "expression": "Σ_{j≠i} (x[i,j,s]+x[j,i,s]) = 1 for each team and game slot.",
+      "optional": false
+    },
+    {
+      "name": "fixture",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "Σ_{s=1}^R x[i,j,s] = 1 for every ordered pair i≠j.",
+      "optional": false
+    },
+    {
+      "name": "homelimit",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "expression": "Σ_{a=0}^3 H(i,s+a) ≤ 3 for 1≤s≤R−3.",
+      "optional": false
+    },
+    {
+      "name": "roadlimit",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "expression": "Σ_{a=0}^3 H(i,s+a) ≥ 1 for 1≤s≤R−3.",
+      "optional": false
+    },
+    {
+      "name": "spacing",
+      "indices": [
+        "i",
+        "j",
+        "s"
+      ],
+      "expression": "Σ_{a=0}^1 (x[i,j,s+a]+x[j,i,s+a]) ≤ 1 for i<j and 1≤s<R.",
+      "optional": false
+    },
+    {
+      "name": "departure",
+      "indices": [
+        "i",
+        "t",
+        "u"
+      ],
+      "expression": "Σ_{v∈V(i,t+1)} y[i,t,u,v] = P(i,t,u) for 0≤t≤R and u∈V(i,t).",
+      "optional": false
+    },
+    {
+      "name": "arrival",
+      "indices": [
+        "i",
+        "t",
+        "v"
+      ],
+      "expression": "Σ_{u∈V(i,t)} y[i,t,u,v] = P(i,t+1,v) for 0≤t≤R and v∈V(i,t+1).",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "DATA_FIELDS": {
+      "num_teams": "Even count n of participating teams. Each team's zero-based index also identifies its home venue.",
+      "venue_distances": "venue_distances[u][v] is the integer distance from venue u to venue v, in a common unit throughout the instance. The matrix is symmetric, positive off the diagonal, zero on the diagonal, and metric.",
+      "layout": "The venue layout and distance unit, one of regional_km, circular_steps, or constant_units.",
+      "city_coordinates": "For regional_km, entry i contains the east and north coordinates of team i's home venue in kilometers. The list is empty for the two index-defined layouts."
+    },
+    "feasibility_witness": "Flat dictionary containing every x_i_j_s and y_i_t_u_v value, including zeros.",
+    "SOLUTION_FIELDS": {
+      "hosted_game": "Binary indicators in sparse form. List the active [home team, visiting team, slot] triples. All other entries are zero.",
+      "travel_leg": "Binary indicators in sparse form. List the active [team, transition, origin venue, destination venue] quadruples, including stays. All other entries are zero."
+    },
+    "solution_mapping": "Export the active x and y entries. For the inverse map, use membership in each corresponding solution field to assign every declared variable its zero or one value."
+  },
+  "parameter_schema": [
+    {
+      "name": "expansion_pairs",
+      "type": "integer",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 8,
+      "role": "size",
+      "description": "Number of two-team expansions of a four-team league. The default gives six teams. Values 1 through 3 cover the requested six- to ten-team synthetic leagues. The full range covers the four- to twenty-team circular benchmark sizes."
+    }
+  ],
+  "data_recipe": [
+    "1. Set n=4+2·expansion_pairs, m=n−1 and R=2m. [parameter: expansion_pairs]",
+    "2. Construct the feasibility witness before assigning distances. Keep team m fixed. In first-half round r=0,...,m−1, pair m with r and pair (r+a) mod m with (r−a) mod m for a=1,...,n/2−1. Each pair of rotating teams has a unique midpoint modulo the odd integer m. [source: \"The next round of the schedule is obtained when everyone moves one chair to the right with the crucial exception that there exists one person at the end of the table who never moves and always maintains the seat from his or her first round.\" https://link.springer.com/content/pdf/10.1007/s10479-012-1061-1.pdf]",
+    "3. Let m host r at even r. For the other fixtures let the plus-offset team host at odd a and the minus-offset team host at even a. Around the rotating ring the home statuses alternate on each side, and opposite extreme offsets have opposite statuses. At offset zero the two neighbors have opposite statuses, so inserting the fixed-team game allows at most two equal consecutive statuses, including across the circular round boundary. The fixed team's alternating statuses also have cyclic runs of at most two. [assumed: this explicit orientation gives a distance-independent feasible first half]",
+    "4. Append the first-half rounds in zero-based order m−2,m−1,0,...,m−3 with all hosts exchanged. The seam uses distinct opponents. Any run crossing the seam has length at most two because the two games on either side are replayed with reversed venues in the same order. [source: \"we start the second half with the match of round n − 2, succeeded by the matches of the rounds n − 1, 1, 2,...,n − 3 in this order\" https://link.springer.com/content/pdf/10.1007/s10479-012-1061-1.pdf]",
+    "5. For n=6,8,10 choose regional_km, circular_steps or constant_units with probabilities 1/2, 1/4 and 1/4 using the supplied seed. At other sizes use circular_steps. Store the selected layout. [assumed: these proportions emphasize varied city geography within the requested synthetic range and retain a reproducible circular reference at the other sizes]",
+    "6. For regional_km, place city i in region b=floor(i/2) along a league corridor. Draw its east coordinate uniformly from the integers 400b+100(i mod 2) through 400b+100(i mod 2)+70, and its north coordinate uniformly from 0 through 120 km. Store each coordinate pair. Set each distance to the ceiling of Euclidean separation. The disjoint east intervals ensure distinct venues, and upward rounding preserves the triangle inequality. [assumed: paired metropolitan areas give both local and interregional trips under the user's rounded Euclidean option]",
+    "7. For circular_steps, put venue i at node i of a unit-edge cycle and use min(|u−v|,n−|u−v|). For constant_units, use one unit between every pair of distinct venues and zero for a stay. [assumed: the circular formula is user-specified and one unit fixes the scale of the requested constant-distance family]",
+    "8. Encode the witness fixtures in x. For each team, prepend and append its home venue to the sequence of fixture hosts and activate exactly the y entry for each consecutive pair. [assumed: this encoding supplies every integer value required for the checked witness]"
+  ],
+  "boundary_conditions": [
+    "Every team starts at its own venue before slot 1 and finishes at its own venue after slot R. A final away game incurs its return leg.",
+    "Each team occupies one venue per stage. Its arriving and departing legs at each game slot use that same venue. Consecutive road games therefore incur direct travel between their hosts.",
+    "Home and away windows and opponent spacing apply across the entire season, including its midpoint. They stop at the season endpoints. The witness's round order imposes no restriction on the optimized schedule."
+  ],
+  "assumptions": {
+    "source_supported": "Westphal and Noparlik define the metric double round robin and prohibit successive meetings. Section 6, Table 2 reports TTP(3) on Trick's benchmarks. Table 3 separately varies the streak limit. Their TSP heuristic and venue swaps construct candidate schedules.",
+    "user_specified": "Use a three-game limit for both home and road runs, direct travel with home endpoints, binary hosted-game and travel-leg decisions, and minimum total distance.",
+    "synthetic_data": "Regional city locations, layout frequencies and the constant distance scale are synthetic. Circular distances follow the formula in the task.",
+    "inferred_model": "Venue occupancy is derived from fixtures. Departure and arrival equalities couple each team's travel exactly to its schedule. The witness orientation and sparse solution encodings are implementation choices."
+  },
+  "evidence_links": [
+    "https://mat.tepper.cmu.edu/TOURN/",
+    "https://link.springer.com/content/pdf/10.1007/s10479-012-1061-1.pdf"
+  ],
+  "limitations": [
+    "The retrieved challenge landing page identifies the repository. The supplied evidence does not provide the historical city distance matrices, so the recipe does not reproduce those instances.",
+    "The six-team default has a constructive incumbent. SCIP time to discover an incumbent independently has not been measured."
+  ]
+}

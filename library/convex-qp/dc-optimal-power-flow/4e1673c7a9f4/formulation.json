@@ -1,0 +1,187 @@
+{
+  "generator_sha256": "4e1673c7a9f4463d991e0dadabf51a124b75f7ac92fbc5149ee0a7b599920f3c",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-03T02:42:50+00:00",
+  "title": "Direct current optimal power flow with quadratic generation costs",
+  "summary": "Choose generator outputs $p_{g}$ and bus voltage angles $\\theta_{i}$ to minimize total quadratic generation cost. At each bus, generation and net inflow must cover demand $D_{i}$ and shunt consumption $S_{i}$. Outputs satisfy $\\underline{p}_{g} \\le p_{g} \\le \\bar{p}_{g}$, reference angles satisfy $\\theta_{i} = \\alpha_{i}$ for $i \\in A$, and angle differences determine circuit flows subject to rating $R_{k}$ in both directions wherever $R_{k} > 0$.",
+  "formulation_summary": "The model is a single-period convex quadratic dispatch problem on a synthetic transmission network. Each circuit's flow is an affine expression in its terminal angles, with positive flow directed from its sending bus to its receiving bus. Generation and net imports must cover demand and shunt consumption at each bus, and parallel circuits contribute separately to balances and ratings. Variable bounds enforce generator limits and fix the reference angle.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{g in G} (c2_g * p_g^2 + c1_g * p_g + c0_g), in USD per hour, including c0_g for every unit even at zero output"
+  },
+  "variables": [
+    {
+      "name": "theta",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Voltage angle in radians at bus i in I. Both bounds equal the specified angle at each reference bus. All other angles have no explicit lower or upper bound."
+    },
+    {
+      "name": "p",
+      "indices": [
+        "g"
+      ],
+      "type": "continuous",
+      "description": "Real-power output in MW of generator g in G, with lower bound generator_min_mw[g] and upper bound generator_max_mw[g]."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{g in G with b_g = i} p_g - sum_{k in K with u_k = i} F_k(theta) + sum_{k in K with v_k = i} F_k(theta) = D_i + S_i, for each bus i with an incident circuit or generator, including every bus in a generated instance",
+      "optional": false
+    },
+    {
+      "name": "rating",
+      "indices": [
+        "k",
+        "s"
+      ],
+      "expression": "(1 - 2 * s) * F_k(theta) <= R_k, for each k in K with R_k > 0 and each direction s in {0, 1}. The family is empty if all ratings are zero. Generated networks always have rated transformers.",
+      "optional": true
+    }
+  ],
+  "data_recipe": "1. 1. Use the seed for all random draws. Set n = num_buses, an integer from 3 to 16000 with default 2000, and take bus IDs I = {1, ..., n}. Create T = ceil(n / 6) towns. Give each town floor(n / T) sites and give one extra site to each of the first n mod T towns. Assign consecutive bus IDs in town order. The geography, equipment, loads and fleet below are synthetic. 2. 2. Place town centers 55 km apart on a grid with ceil(sqrt(T)) columns, filling rows from left to right starting at the origin. In each town put the hub first and the plant terminal second, both at the center. For the m remaining sites, use outlying substations with equally spaced bearings starting at zero. Add uniform angular jitter of plus or minus one quarter of the sector width 2 * pi / m and draw each radius uniformly from 5 to 20 km. 3. 3. Draw a baseline hub angle uniformly from -1 to 1 degrees in each town. Place the plant angle a uniform 2 to 4 degrees above its hub and each outlying angle a uniform 0.4 to 1.2 degrees below its hub. Convert these angles to radians to obtain the baseline profile alpha. Set reference_buses to [1] and reference_angles_rad to the first hub's sampled angle in radians. 4. 4. Connect each plant to its hub by a transformer and each outlying substation to its hub by a spoke. Add a local loop circuit between consecutive outlying substations, closing the ring only when there are at least three. Connect horizontally and vertically adjacent hubs, adding a second circuit independently with probability 0.20 per intertown corridor. Orient transformers from plant to hub and all other circuits from lower to higher bus ID. All circuits are in service. Let K = {0, ..., num_branches - 1} index the resulting circuits, counting parallel circuits separately, and let (u_k, v_k) = branch_endpoints[k] be the ordered terminals. 5. 5. Set B = base_mva = 100 MVA. For each line of Euclidean length L in km, set reactance x_k = 0.012 + 0.0012 * L per unit, tap t_k = 1 and shift phi_k = 0. For each transformer draw x_k uniformly from 0.05 to 0.12 per unit and t_k uniformly from {0.975, 1, 1.025}. With probability 0.10 draw its shift uniformly from -1 to 1 degrees, otherwise use zero. Store x_k, t_k and phi_k in branch_reactance_pu, branch_tap_ratio and branch_shift_rad, converting shifts to radians. For any angle profile a in radians, define F_k(a) = B * (a_{u_k} - a_{v_k} - phi_k) / (x_k * t_k) in MW. 6. 6. Evaluate each circuit's baseline flow F_k(alpha). Set its baseline rating to the larger of its absolute baseline flow and an equipment floor of 25 MW for transformers or 10 MW for lines. Independently give each local loop circuit a 0.05 probability of a zero rating, which denotes unlimited flow. For every other circuit, including loops selected to retain a limit, set R_k = branch_rating_mw[k] to the baseline rating times (1 + rating_margin). The parameter rating_margin ranges from 0 to 2 and defaults to 0.15. 7. 7. At each bus i compute baseline net export E_i as total outgoing baseline flow minus total incoming baseline flow. Set consumption to max(-E_i, 0) MW. For positive consumption draw a shunt fraction uniformly from 0 to 0.02, otherwise use zero. Set S_i = shunt_demand_mw[i-1] to this fraction times consumption and D_i = demand_mw[i-1] to the remainder. 8. 8. Visit buses in ID order. For E_i > 0, install one unit with baseline output E_i, or two units with probability 0.30. For a pair, draw the first share uniformly from 0.35 to 0.65 and give the second unit the remainder. For each exporting unit draw an operating fraction uniformly from 0.55 to 0.85. Set its capacity C_g to its baseline output divided by this fraction and its minimum to 0.20 * C_g. At each importing hub or outlying substation, install one peaker with probability 0.15, with zero minimum and capacity uniform from 15 to 60 MW. Install no units at zero net export. All units are in service. Let G = {0, ..., num_generators - 1} index the resulting units, with connection bus b_g = generator_buses[g], capacity generator_max_mw[g] = C_g and minimum stored in generator_min_mw[g]. 9. 9. For each unit draw fuel price a uniformly in USD per million British thermal units, from 2 to 4 for plant exporters, 4 to 7 for other exporters and 7 to 10 for peakers. Draw base incremental heat rate h uniformly from 7 to 10 and its rise d at full output uniformly from 1 to 3, both in million British thermal units per MWh. Draw idle fuel use q uniformly from 0.05 to 0.20 million British thermal units per hour per MW of capacity. Store generator_cost_coefficients[g] = [c2_g, c1_g, c0_g] = [a * d / (2 * C_g), a * h, a * q * C_g].",
+  "changes": [
+    "The code adds a balance row only at a bus with an incident circuit or generator. Every generated bus has an incident circuit, so the generated instances still have one balance row per bus."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{g \\in G} \\left(c^{(2)}_{g} p_{g}^{2} + c^{(1)}_{g} p_{g} + c^{(0)}_{g}\\right)",
+    "variables": {
+      "theta": {
+        "symbol": "\\theta_{i}",
+        "domain": "\\theta_{i} \\in \\mathbb{R},\\qquad \\theta_{i} = \\alpha_{i} \\text{ if } i \\in A",
+        "forall": "i \\in I"
+      },
+      "p": {
+        "symbol": "p_{g}",
+        "domain": "\\underline{p}_{g} \\le p_{g} \\le \\bar{p}_{g}",
+        "forall": "g \\in G"
+      }
+    },
+    "constraints": {
+      "balance": {
+        "rows": [
+          "\\sum_{g \\in G \\text{ with } b_{g} = i} p_{g} - \\sum_{k \\in K \\text{ with } u_{k} = i} \\frac{B\\left(\\theta_{u_{k}} - \\theta_{v_{k}} - \\phi_{k}\\right)}{x_{k} t_{k}} + \\sum_{k \\in K \\text{ with } v_{k} = i} \\frac{B\\left(\\theta_{u_{k}} - \\theta_{v_{k}} - \\phi_{k}\\right)}{x_{k} t_{k}} = D_{i} + S_{i}"
+        ],
+        "forall": "i \\in I \\text{ with } i \\in \\{b_{g} \\mid g \\in G\\} \\cup \\{u_{k} \\mid k \\in K\\} \\cup \\{v_{k} \\mid k \\in K\\}",
+        "condition": ""
+      },
+      "rating": {
+        "rows": [
+          "(1 - 2s)\\frac{B\\left(\\theta_{u_{k}} - \\theta_{v_{k}} - \\phi_{k}\\right)}{x_{k} t_{k}} \\le R_{k}"
+        ],
+        "forall": "k \\in K \\text{ with } R_{k} > 0,\\quad s \\in \\{0,1\\}",
+        "condition": "Applies when at least one circuit has a positive rating."
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "G",
+        "meaning": "Set of generator indices",
+        "field": "num_generators"
+      },
+      {
+        "symbol": "c^{(2)}_{g}",
+        "meaning": "Quadratic generation cost coefficient",
+        "field": "generator_cost_coefficients"
+      },
+      {
+        "symbol": "c^{(1)}_{g}",
+        "meaning": "Linear generation cost coefficient",
+        "field": "generator_cost_coefficients"
+      },
+      {
+        "symbol": "c^{(0)}_{g}",
+        "meaning": "Constant hourly cost per generator",
+        "field": "generator_cost_coefficients"
+      },
+      {
+        "symbol": "\\alpha_{i}",
+        "meaning": "Specified reference angle in radians",
+        "field": "reference_angles_rad"
+      },
+      {
+        "symbol": "A",
+        "meaning": "Set of reference buses",
+        "field": "reference_buses"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Set of bus IDs",
+        "field": "bus_ids"
+      },
+      {
+        "symbol": "\\underline{p}_{g}",
+        "meaning": "Minimum generator output in MW",
+        "field": "generator_min_mw"
+      },
+      {
+        "symbol": "\\bar{p}_{g}",
+        "meaning": "Maximum generator output in MW",
+        "field": "generator_max_mw"
+      },
+      {
+        "symbol": "b_{g}",
+        "meaning": "Generator connection bus",
+        "field": "generator_buses"
+      },
+      {
+        "symbol": "K",
+        "meaning": "Set of circuit indices, including parallel circuits individually",
+        "field": "num_branches"
+      },
+      {
+        "symbol": "u_{k}",
+        "meaning": "Sending bus of the circuit",
+        "field": "branch_endpoints"
+      },
+      {
+        "symbol": "B",
+        "meaning": "System power base in MVA",
+        "field": "base_mva"
+      },
+      {
+        "symbol": "v_{k}",
+        "meaning": "Receiving bus of the circuit",
+        "field": "branch_endpoints"
+      },
+      {
+        "symbol": "\\phi_{k}",
+        "meaning": "Circuit phase shift in radians",
+        "field": "branch_shift_rad"
+      },
+      {
+        "symbol": "x_{k}",
+        "meaning": "Circuit reactance in per unit",
+        "field": "branch_reactance_pu"
+      },
+      {
+        "symbol": "t_{k}",
+        "meaning": "Circuit tap ratio",
+        "field": "branch_tap_ratio"
+      },
+      {
+        "symbol": "D_{i}",
+        "meaning": "Bus demand excluding shunt consumption in MW",
+        "field": "demand_mw"
+      },
+      {
+        "symbol": "S_{i}",
+        "meaning": "Bus shunt consumption in MW",
+        "field": "shunt_demand_mw"
+      },
+      {
+        "symbol": "R_{k}",
+        "meaning": "Circuit flow rating in MW, with zero denoting unlimited flow",
+        "field": "branch_rating_mw"
+      }
+    ]
+  }
+}

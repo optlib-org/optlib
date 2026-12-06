@@ -1,0 +1,94 @@
+{
+  "semantic_checks": [
+    "L0090–L0097 create one binary variable for every origin–strip pair and every destination–stack pair, each with explicit bounds [0, 1]. The ranges include the first and last entity and door on each side.",
+    "Freight is conserved. L0066–L0067 take row and column sums of the same trip matrix, so total supply and total demand both equal total trips T. The assignment equalities then make total assigned load equal T on each side.",
+    "L0068 and L0078–L0079 give both sides the specified capacity because their total freight and door counts are equal. L0075 gives distance 8 at both the first and last opposite door pairs and adds one unit per position of offset.",
+    "The objective is bounded and indefinite. For a positive trip count and a door pair, the coefficient c = count * distances[i][j] is positive. The Hessian on the corresponding x and y coordinates has zero diagonal and eigenvalues +c and -c. Every feasible assignment has travel between 8T and (8 + num_strip_doors - 1)T.",
+    "The problem has no initial or final state conditions. Its decisions cover one static transfer operation. L0119–L0137 read and write both required assignment matrices with the same entity and door indices as the variable declarations."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign every origin to exactly one strip door, equation (3).",
+      "executable_code": "L0099–L0100: for m in origins:\n        model.addCons(quicksum(x[m]) == 1, name=f'assignorigin_{m}')",
+      "reason": "L0094–L0095 put every strip door in x[m]. With binary entries, a row sum of one selects exactly one door and sends the origin's full volume there."
+    },
+    {
+      "requirement": "Assign every destination to exactly one stack door, equation (5).",
+      "executable_code": "L0101–L0102: for n in destinations:\n        model.addCons(quicksum(y[n]) == 1, name=f'assigndestination_{n}')",
+      "reason": "L0096–L0097 put every stack door in y[n]. Exactly one entry in each destination row must equal one."
+    },
+    {
+      "requirement": "Respect each strip door's freight capacity, equation (2).",
+      "executable_code": "L0103–L0105: for i in strips:\n        load = quicksum(data['origin_volumes'][m] * x[m][i] for m in origins)\n        model.addCons(load <= data['strip_capacities'][i], name=f'stripcapacity_{i}')",
+      "reason": "Each selected origin contributes its full volume to door i. The inequality permits a load equal to capacity, several origins sharing the door, or an unused door."
+    },
+    {
+      "requirement": "Respect each stack door's freight capacity, equation (4).",
+      "executable_code": "L0106–L0108: for j in stacks:\n        load = quicksum(data['destination_demands'][n] * y[n][j] for n in destinations)\n        model.addCons(load <= data['stack_capacities'][j], name=f'stackcapacity_{j}')",
+      "reason": "Every destination assigned to j contributes its own demand, and the upper bound uses the capacity of that same stack door."
+    },
+    {
+      "requirement": "Minimize trip-weighted distance between the selected doors, equation (1).",
+      "executable_code": "L0110–L0115: distances = data['door_distances']\n    travel = quicksum(count * distances[i][j] * x[m][i] * y[n][j]\n                      for m, row in enumerate(data['trip_counts'])\n                      for n, count in enumerate(row) if count > 0\n                      for i in strips for j in stacks)\n    set_nonlinear_objective(model, travel, 'minimize')",
+      "reason": "For each positive flow from m to n, exactly one door-pair product equals one. Its coefficient charges every trip the distance from the assigned strip door to the assigned stack door. Skipping zero counts preserves the objective exactly."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic freight and requests the 15-origin, 15-destination, seven-door-per-side reference dimensions at the default profile.",
+    "Uniform random choices and the default selection of 30% slack are documented synthetic instance choices. The paper supplies the allowed slack percentages.",
+    "The rule doors = min(10, size // 2) at L0048 is the specification's inferred scaling rule. The paper supports equal numbers of doors on the two sides."
+  ],
+  "notes": "Every capacity-feasible problem assignment can be encoded directly by setting its selected x and y entries to one. Conversely, every feasible binary model assignment decodes to one door per entity with the same loads and travel cost. The optional greedy witness imposes no restriction on these assignments.",
+  "source_alignment": "The four constraint families, binary domains and minimization objective match Guignard et al., section 1.2, equations (1)–(5). The generated freight totals, door distances and common capacity slack follow section 4.1. The value 14409 reported in the retrieved QPLIB and MINLPLib excerpts belongs to the archived instance. A fresh synthetic trip matrix has its own objective coefficients.",
+  "harness_checked_notes": [
+    "At the default dimensions, the loops give 210 assignment binaries, 30 assignment equalities and 14 capacity inequalities. L0058–L0064 give 57 positive trip counts, each contributing 49 distinct door-pair products, for 2,793 bilinear terms.",
+    "L0037–L0040 and L0081–L0084 return a complete binary witness only when the largest greedy load on each side fits its capacity. An omitted witness leaves instance feasibility undetermined.",
+    "This review inspected the supplied executable code. Solver runtime, QPS roundtrip and incumbent validation were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The cross-dock door assignment problem assigns each origin to exactly one strip door and each destination to exactly one stack door, keeps the freight load at every door within capacity, and minimizes total trip-weighted travel distance.",
+    "checks": [
+      {
+        "requirement": "Use equal numbers of origins and destinations, equal numbers of strip and stack doors, and the specified I-shaped dock distances.",
+        "executable_code": "L0045–L0049 and L0070–L0075 use the selected size for both freight entity counts and min(10, size // 2) for both door counts. Every door pair receives distance 8 + abs(i - j). The default size of 15 gives seven doors per side and distances from 8 through 14.",
+        "verdict": "Pass. The door-count formula is a generator size choice. The resulting layout satisfies the definition."
+      },
+      {
+        "requirement": "Generate a synthetic trip matrix with the specified three-stage sampling rule.",
+        "executable_code": "L0049–L0056 start with zeros, fill one uniformly chosen cell in every row, then fill one uniformly chosen row in each still-empty column. L0058–L0064 sample distinct empty cells uniformly until the matrix has at least ceil(size²/4) positive entries. Sampling directly from empty cells gives the same distribution as repeatedly drawing pairs and discarding occupied cells. Each accepted cell receives an integer from 10 through 50 inclusive.",
+        "verdict": "Pass. Every origin sends freight, every destination receives freight, and the fill procedure preserves the specified distribution."
+      },
+      {
+        "requirement": "Derive freight volumes and capacities from the generated trips using one allowed slack percentage.",
+        "executable_code": "L0047 selects p from [5, 10, 15, 20, 30]. L0066–L0068 compute each row sum, each column sum, and total row volume times (100 + p)/(100 * doors). L0076–L0079 give that capacity to every door on both sides. The column sums have the same total as the row sums, and both sides have the same door count.",
+        "verdict": "Pass. Each capacity equals its side's average freight load plus the selected percentage."
+      },
+      {
+        "requirement": "Assign every origin to exactly one strip door and every destination to exactly one stack door.",
+        "executable_code": "L0090–L0097 create a binary x[m][i] for every origin and strip door and a binary y[n][j] for every destination and stack door. L0099–L0102 sum each complete row of x or y and require the sum to equal one. L0119–L0137 preserve these indices in both solution conversions.",
+        "verdict": "Pass. Each entity selects exactly one door on its own side. At the default size this gives 210 assignment binaries and 30 assignment equalities."
+      },
+      {
+        "requirement": "Enforce the freight capacity of every strip and stack door.",
+        "executable_code": "L0103–L0105 sum origin_volumes[m] * x[m][i] over every origin for each strip door i and bound the sum by strip_capacities[i]. L0106–L0108 sum destination_demands[n] * y[n][j] over every destination for each stack door j and bound it by stack_capacities[j]. L0081–L0085 optionally attach a greedy witness to the data and return the data either way. The model never uses that witness to fix assignments.",
+        "verdict": "Pass. The default has 14 capacity inequalities, bringing the total to 44 linear assignment and capacity rows."
+      },
+      {
+        "requirement": "Minimize the trip count times the distance between the selected doors for every origin–destination pair.",
+        "executable_code": "L0110–L0115 visit every positive trip count and every strip–stack door pair. For binary inputs (x,y) = (1,1), the direct product contributes count * distances[i][j]. For (1,0), (0,1), and (0,0), it contributes zero. The assignment equalities select exactly one contributing door pair for each positive flow. Omitted zero flows contribute zero at every assignment. The nonlinear objective helper minimizes this sum through an equivalent objective epigraph.",
+        "verdict": "Pass. For each feasible assignment, the minimum epigraph value equals its total forklift travel distance."
+      },
+      {
+        "requirement": "Preserve the dependence of the objective on the trips and door assignments.",
+        "executable_code": "L0049–L0064 can generate a four-by-four trip matrix with 20 on the diagonal and zero elsewhere. With two doors per side and 30% slack, L0068 gives capacity 52. Assigning two origins per strip door and their matching destinations to opposite stack doors gives loads of 40 and travel of 80 * 8 = 640. Swapping the two stack-door groups preserves all loads and gives 80 * 9 = 720. Permuting the destination columns can reverse which assignment costs less.",
+        "verdict": "Pass. Feasible assignments can differ in cost, and the trip data can change their ranking."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

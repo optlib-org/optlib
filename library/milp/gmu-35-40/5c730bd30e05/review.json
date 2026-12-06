@@ -1,0 +1,100 @@
+{
+  "semantic_checks": [
+    "The model maximizes discounted net timber revenue. Each selected opening earns the sum of its members’ whole-stand revenues in the selected period.",
+    "The binary decisions represent exactly the eligible, connected harvested components. Every area-feasible component is available, and the packing rows prevent a larger clear-cut from being split across touching openings.",
+    "Volume and terminal age are determined by the harvest decisions in all five periods, including the last. Every variable has finite bounds, and all model constraints and objective terms are linear."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Include every nonempty connected opening of at most 40 hectares, including openings exactly at the limit.",
+      "executable_code": "L0063–L0068 record within-strip neighbors and test cross-strip overlap with `max(left, top[3][0]) < min(right, top[2][0])`. L0079 starts with every singleton. L0084–L0091 extend through `border` when `area + square_dam[j] <= 100 * limit_ha` and deduplicate sorted memberships. L0113 sets `limit = 40`.",
+      "reason": "The strict overlap test excludes point contacts. L0044 and L0062 bound each singleton at 28 hectares. Every connected feasible set can be grown from a singleton along a spanning tree, and positive stand areas keep each intermediate set within the limit."
+    },
+    {
+      "requirement": "Begin with every stand uncut at its recorded age. Permit a whole opening to be cut only when every member has reached rotation age.",
+      "executable_code": "L0120–L0127 use `rotations = [60]`, `dates = [years * (t + 1) for t in range(periods)]`, `cut_ages = [ages[i] + d for d in dates]` and `eligible.append([age >= rotations[types[i]] for age in cut_ages])`. L0168–L0169 set `allowed = int(all(eligible[i][t] for i in members))` and create a binary with `lb=0, ub=allowed`.",
+      "reason": "The initial age is fixed input. The first possible cut is at year 10, and a stand reaching exactly 60 on that date is eligible. One ineligible member fixes the entire opening decision to zero."
+    },
+    {
+      "requirement": "Harvest each original stand at most once across the horizon. Enforce spatial separation for one period.",
+      "executable_code": "L0163–L0165 populate `containing[i]`. L0172 defines `y` from `x[g][t] for g in containing[i]`. L0174 adds `quicksum(y[i]) <= 1`. L0176–L0180 use `sorted(set(containing[i]).union(containing[j]))` and impose `quicksum(terms) <= 1` separately for each edge and period.",
+      "reason": "Two selections containing the same stand violate its once row. Distinct openings touching opposite ends of an edge violate that period’s separation row. An opening spanning both ends appears once. Spatial separation permits adjacent stands to be cut in consecutive periods."
+    },
+    {
+      "requirement": "Account for the entire harvest each period and enforce both flow ratios on every consecutive pair.",
+      "executable_code": "L0171 creates continuous `h[t]` with `lb=0, ub=sum(volume[i][t] for i in units)`. L0181–L0185 impose `h[t] == quicksum(volume[i][t] * y[i][t] for i in units)` for every t, then apply `h[t] >= data['lower_flow_ratio'] * h[t - 1]` and `h[t] <= data['upper_flow_ratio'] * h[t - 1]` under `if t > 0`.",
+      "reason": "Each harvested stand contributes its volume once. The first volume has no predecessor. The last volume equals its own harvest and satisfies both ratios against the penultimate volume. Its upper bound accommodates the total volume of all stands."
+    },
+    {
+      "requirement": "Reset age at harvest and enforce the minimum terminal mean age over the entire forest.",
+      "executable_code": "L0137–L0140 set cut ages to `horizon - d`, retained ages to `age + horizon`, and the target to the initial area-weighted mean. L0186–L0188 compute `retained_age_area`, subtract each selected stand’s age loss algebraically, and impose `age_loss <= retained_age_area - data['target_ending_age'] * sum(area)`.",
+      "reason": "A retained stand contributes its initial age plus 50 years. A stand cut at year d contributes 50 − d years, including zero for a final-period cut. Rearranging the inequality gives terminal age times area summed over all stands at least equal to the target times total area."
+    },
+    {
+      "requirement": "Maximize discounted harvest proceeds and preserve the opening and period indices in both solution mappings.",
+      "executable_code": "L0129 computes `10 * volumes[i][t] * prices[i] / 1.025 ** d`. L0189 sets `quicksum(revenue[i][t] * y[i][t] for i in units for t in periods)` to `'maximize'`. L0197–L0198 and L0206–L0207 map `x_{g}_{t}` and `h_{t}` in both directions.",
+      "reason": "The factor of ten converts the stored volume to cubic metres before pricing. The model applies each discounted coefficient once per harvested stand. The solution retains every opening decision and its corresponding period volume total."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification selects five ten-year periods, a 60-year rotation, end-of-period cutting, immediate regeneration, a 40-hectare opening limit and the initial mean age as the terminal target.",
+    "The polygon map, age assignments, yield curve, prices and 2.5% annual discount rate are synthetic or fitted inputs. The supplied excerpts do not establish these as the exact data of gmu-35-40."
+  ],
+  "notes": "The nonlinear yield curve is evaluated during data generation at fixed ages. Its outputs enter the MILP as numerical coefficients. No big-M implication or free terminal state is present.",
+  "source_alignment": "The supplied MIPLIB description and Kőnnyű and Tóth excerpt (pp. 6–7) support revenue maximization, one harvest per stand, consecutive-period volume bounds, an area-weighted terminal age target and a contiguous opening limit. McDill et al. (p. 6, equations 19–20) support original-stand packing and conflicts between adjacent GMUs. The code’s retained-stand accounting follows the specification’s explicit terminal-age equation. The five-period horizon is a documented inference from the benchmark structure. Tóth et al. (p. 11) report six periods for their separate hypothetical test forests.",
+  "harness_checked_notes": [
+    "L0143–L0146 and L0205–L0207 encode the all-zero witness. With every stand retained, all period volumes are zero and the terminal mean exceeds the target by 50 years.",
+    "This review inspected the supplied executable code. Solver runtime, MPS roundtrip and incumbent validation were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Choose generalized management units to harvest in each period to maximize discounted net timber revenue while respecting minimum rotation ages, harvesting each stand at most once, bounding consecutive-period volume changes, meeting the forest-wide ending-age target, and limiting the area of every contiguous clear-cut.",
+    "checks": [
+      {
+        "requirement": "Generate a random polygon map with stand areas and shared-boundary adjacency.",
+        "executable_code": "L0043–L0071 and L0110–L0116 construct one trapezoid per stand from randomly displaced strip divisions. Consecutive polygons within a strip share a side. Between strips, L0067 records an edge exactly when the boundary intervals overlap with positive length, excluding corner contact. Each trapezoid has height 40 and base widths between 30 and 70 decametres. Its computed area is therefore 12–28 hectares, within the 40-hectare limit. The widths sum to 50 times the stand count on each side of a strip, giving a forest-wide mean of 20 hectares.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Generate a common forest type and site class, randomized hardwood age classes, and ten-year periods.",
+        "executable_code": "L0095–L0104 allocate six age bands in proportions of 6, 10, 19, 33, 24 and 8 percent using largest remainders, shuffle them over the polygons, and draw an age within each assigned band. These percentages are a synthetic calibration. L0110–L0117 reuse the map seed for each group of three consecutive seeds and vary the stand seed. L0119–L0123 and L0133–L0134 assign every stand type zero and site class zero and use five ten-year periods.",
+        "verdict": "Pass. The supplied source describes the Pennsylvania hardwood distribution qualitatively and gives no exact percentages."
+      },
+      {
+        "requirement": "Enumerate every nonempty connected opening whose area is within the limit.",
+        "executable_code": "L0074–L0092 start with every singleton, try every neighboring stand outside each current opening, retain additions of at most 4,000 square decametres in total, and remove duplicates. Any connected feasible opening can be grown by adding its stands in spanning-tree order. Each prefix stays within the limit because stand areas are positive. The loop continues until no extension survives.",
+        "verdict": "Pass. The enumeration covers the full family."
+      },
+      {
+        "requirement": "Select whole openings only when every member is eligible, and harvest each original stand at most once.",
+        "executable_code": "L0120–L0127 compare each stand's initial age plus elapsed years at period end with its type's 60-year rotation. At L0163–L0170, all members eligible gives the opening binary bounds zero and one. Any single ineligible member, or several, gives bounds zero and zero. L0172–L0174 sum all selected openings containing each stand across all periods and cap the sum at one. Thus y[i][t] equals zero when no containing opening is selected and one when any one is selected. A second selection containing that stand is infeasible.",
+        "verdict": "Pass. Eligibility is computed from data, and stand selection is an exact linear expression."
+      },
+      {
+        "requirement": "Prevent distinct overlapping or adjacent openings in the same period while allowing adjacent stands within one opening.",
+        "executable_code": "For every adjacency edge and every period, L0175–L0180 sum the binaries for the union of openings containing either endpoint and cap the sum at one. An opening containing both endpoints contributes once. For two distinct openings touching opposite endpoints, selecting both contributes two and is forbidden. Selecting either alone contributes one, and selecting neither contributes zero. Openings sharing a stand also conflict under L0172–L0174. Every legal set of harvested components has one enumerated opening per component, and each selected opening is a whole component.",
+        "verdict": "Pass. The edge rows enforce all required conflicts for one period without excluding any legal component."
+      },
+      {
+        "requirement": "Account for harvested volume and apply both flow ratios to every consecutive pair of periods.",
+        "executable_code": "L0125–L0129 generate positive whole-stand volumes. L0181–L0185 equate h[t] to the sum of volume[i][t] times y[i][t] over all stands. For every t after the first, the rows bound h[t] between (1 − tolerance) and (1 + tolerance) times h[t−1], using L0139. The upper bound on h[t] at L0171 is the volume of all stands in that period, which every legal harvest satisfies.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Include harvested and retained stands in the area-weighted ending age.",
+        "executable_code": "L0137–L0140 assign an uncut ending age of initial age plus 50 years, a cut ending age of 50 minus the harvest date in years, and a target equal to the initial area-weighted mean age. L0186–L0188 start from the all-uncut age-area total. An unselected stand loses zero. A stand selected in period t loses exactly its area times the difference between its uncut and cut ending ages. The row requires the resulting total to reach the target times the entire forest area.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Maximize discounted net harvest revenue with a genuine choice of schedules.",
+        "executable_code": "L0118 and L0128–L0129 compute each stand-period coefficient as harvest volume times 10 cubic metres per volume unit times the stand's net price, discounted by 1.025 raised to the harvest date in years. L0189 maximizes the sum of those coefficients for harvested stands. The zero schedule earns zero. For a concrete nonzero alternative, at 512 stands and tolerance 0.35, L0095–L0104 assign 41 stands ages 101–120. Nine area bands with successive endpoints 12 × 1.1^k cover 12–28 hectares, so one band holds at least five of those stands. Harvesting one of the five as a singleton in each period gives positive revenue. Their harvest ages range from 111 to 170, so the largest-to-smallest volume ratio is at most 1.1 × ((1 − exp(−170/55))/(1 − exp(−111/55)))² < 1.34, satisfying both flow bounds in any order. Their total age-area loss is at most 5 × 28 × 170, below the available 50 × total forest area. Conversely, any fixed nonempty schedule can include a stand assigned an initial age below ten by the shuffle and age draw, making that stand ineligible even in the final period.",
+        "verdict": "Pass. Feasible schedules can earn different revenues, and no fixed harvest schedule is optimal across all generated data."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

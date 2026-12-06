@@ -1,0 +1,237 @@
+{
+  "id": "physiciansched3-3/712f4f7f81e4",
+  "family_id": "physiciansched3-3",
+  "version": "712f4f7f81e4",
+  "collection": "milp",
+  "title": "Physician scheduling for hospitalist, radiology and kidney specialist groups",
+  "miplib_instance": "physiciansched3-3",
+  "description": "Generate new instances of the optimization problem behind MIPLIB instance physiciansched3-3 (Physician scheduling for hospitalist, radiology and kidney specialist groups). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+  "formulation_summary": "Schedule one physician group over a calendar quarter. The default uses the FMCH hospitalist case. Staffing, compatibility, entered assignments, conditional duties, consecutive-day blocks and individual shift counts share the same assignment decisions. Five workload rules compare physicians over the complete horizon. Section 3 of the paper studies a relaxation for deriving cuts. Section 4 describes the additional rules used in scheduling.",
+  "problem_class": "scheduling",
+  "tags": [],
+  "created_utc": "2026-11-24T05:31:16.228679+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "712f4f7f81e4b7d9732a4b5c90ef1d801ad92c167e9866f933d2cb0a9bc10d41",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "entered_fraction",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Fraction of preliminary clinical assignments fixed before optimization. Higher values restrict rescheduling.",
+      "default": 0.35,
+      "minimum": 0.0,
+      "maximum": 0.6,
+      "adjustable": true
+    },
+    {
+      "name": "physician_count",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of physicians. The number of staffed services grows with the roster.",
+      "default": 6,
+      "minimum": 6,
+      "maximum": 288,
+      "adjustable": true
+    },
+    {
+      "name": "specialty",
+      "type": "integer",
+      "role": "data",
+      "description": "0 hospitalist, 1 radiology, 2 kidney specialist. The latter two use synthetic specialty policies.",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 2,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "entered_fraction": 0.15,
+      "physician_count": 36,
+      "specialty": 0
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "hard": 2
+    },
+    "diversity": "ok",
+    "fidelity": {
+      "structure_score": 0.7175,
+      "label": "similar"
+    },
+    "crosscheck": "inconclusive",
+    "dimensions": [
+      {
+        "variables": 28628,
+        "constraints": 45053,
+        "nonzeros": 233939,
+        "integer_variables": 13280
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://digitalcommons.kennesaw.edu/cgi/viewcontent.cgi?article=5245&context=facpubs",
+    "relation": "submitter",
+    "title": "Improving Physician Schedules by Leveraging Equalization: Cases from Hospitals in U.S.",
+    "authors": [
+      "Pelin Damc\u0131-Kurt",
+      "Minjiao Zhang",
+      "Brian Marentay"
+    ],
+    "year": 2018
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "physicians",
+      "rule": "Set n = int(physician_count) and form physician positions p = 0,\u2026,n\u22121 in ascending order. Return the string 'Physician ' followed by p+1 at position p. The team shuffle operates on a copy, so the returned roster stays in this order.",
+      "basis": "parameter",
+      "evidence": "physician_count determines the positions and labels."
+    },
+    {
+      "field": "assignments",
+      "rule": "Use int(specialty) to select an ordered list of four duties. In specialty-index order, the lists are [Day, Night, Admitting, Swing], [Daytime reading, Overnight reading, Procedures, Late reading], and [Inpatient consults, Night call, Dialysis rounds, Clinic]. Set S = max(1, floor(int(physician_count)/8)). For services s = 0,\u2026,S\u22121 in ascending order, emit 'Service ' followed by s+1, a space, and each duty in list order. Local duty j has assignment position 4s+j. Append one shared 'Vacation' assignment at position V = 4S.",
+      "basis": "parameter",
+      "evidence": "physician_count determines S and specialty selects the duty list. The hospitalist duty names appear in the FMCH case. The service scaling, labels, shared Vacation position, and other specialty lists are generator conventions."
+    },
+    {
+      "field": "dates",
+      "rule": "Enumerate April, May, and June of 2024 in that order, using month lengths 30, 31, and 30. Within each month enumerate days from 1 through its length and format each date as YYYY-MM-DD with two-digit month and day. Let D be the ascending zero-based date positions. Form each monthly list by filtering D on the month in the formatted date. Monday positions satisfy d mod 7 = 0, and weekdays satisfy d mod 7 < 5.",
+      "basis": "assumed",
+      "evidence": "The FMCH case describes quarterly scheduling. The generator fixes the particular year and quarter, begins on a Monday, and uses the same calendar for every specialty."
+    },
+    {
+      "field": "fte_percentage",
+      "rule": "After the team shuffle described in the notes, visit physicians in original roster order. For each physician independently choose one of 60, 80, and 100 percent with probability 1/3 each. Keep the choices in roster order.",
+      "basis": "assumed",
+      "evidence": "The publication identifies full-time equivalent percentage as a personnel input. The three percentage values and their equal probabilities are synthetic."
+    },
+    {
+      "field": "eligible",
+      "rule": "Set n = int(physician_count) and S = max(1, floor(n/8)). Before the FTE draws, copy the ascending roster positions 0,\u2026,n\u22121 and uniformly shuffle that copy once. For each service s = 0,\u2026,S\u22121, take the physicians at shuffled positions s, s+S, s+2S, \u2026 strictly below n, then sort those physician positions in ascending order to form its team. After the FTE draws, initialize every physician-assignment entry to false. Visit services in ascending order. For each member of team s, set entries 4s and V to true. Then, for j = 1, 2, 3 in that order, draw a fresh uniform sample without replacement of floor((3t+3)/4) = ceil(3t/4) physicians from the full sorted team of size t. Set their entries for 4s+j to true. Samples for different duties may overlap. Every other entry stays false, including clinical credentials for other services.",
+      "basis": "assumed",
+      "evidence": "The publication identifies assignment eligibility as a personnel input. The uniform shuffle, strided partition, sorting, universal first-duty and Vacation credentials, and duty-specific sampling procedure are synthetic."
+    },
+    {
+      "field": "assignment_exists",
+      "rule": "Initialize leave[d] = \u22121 for all dates and an empty approved list. For each month in chronological order, uniformly choose a start f from its Monday positions satisfying f+4 \u2264 the month's last position. Next uniformly choose one physician p from the full roster, allowing the same physician to be drawn in another month. In increasing order for d = f,\u2026,f+4, set leave[d] = p and append [p,d,V] to approved. Then set assignment_exists[V][d] to whether leave[d] \u2265 0. For a clinical assignment a, set assignment_exists[a][d] to whether a mod 4 < 2 or d mod 7 < 5. Thus the first two duties exist daily and the last two on weekdays.",
+      "basis": "assumed",
+      "evidence": "The publication identifies the dates on which assignments exist as input. The duty calendars and the uniformly selected, wholly within-month, five-day approved leave periods are synthetic."
+    },
+    {
+      "field": "minimum_staff",
+      "rule": "For each assignment a and date d, set minimum_staff[a][d] to 1 when assignment_exists[a][d] is true and either a = V or a mod 4 < 2. Set it to 0 otherwise. On existing hospitalist shifts, the source supports a minimum of 1 for Day and Night and 0 for Admitting and Swing. The generator assumes that these minima transfer by duty position to radiology and kidney specialist services. It also assumes a minimum of 1 on each existing Vacation date and records 0 for every absent assignment-date pair.",
+      "basis": "source",
+      "evidence": "\"All of the assignments\nrequire at least one provider to work it except for the Admitting and Swing assignments, which\ncan be left un\ufb01lled.\" https://digitalcommons.kennesaw.edu/cgi/viewcontent.cgi?article=5245&context=facpubs"
+    },
+    {
+      "field": "maximum_staff",
+      "rule": "Initialize maximum_staff[a][d] to 1 for each existing assignment-date pair and 0 for each absent pair. The FMCH source gives the usual hospitalist shift capacity of 1 and allows 2 on certain days. The selection procedure is assumed. Visit services s in ascending order. Within each service, visit months chronologically and uniformly choose one date d from that month's positions satisfying d mod 7 < 5. Overwrite maximum_staff[4s][d] with 2. Finish the capacity draws for that service before drawing its preliminary clinical roster, which assigns only one physician to this duty even on the selected dates. Dates may coincide across services. Restricting exceptions to the first duty, drawing one weekday per service per month, using the same policy for radiology and kidney specialists, and assigning capacity 1 to existing Vacation dates are assumptions.",
+      "basis": "source",
+      "evidence": "\"All of the shifts can be worked by at most one physician, except for a certain\" https://digitalcommons.kennesaw.edu/cgi/viewcontent.cgi?article=5245&context=facpubs\n\"number of days where two providers can be assigned.\" https://digitalcommons.kennesaw.edu/cgi/viewcontent.cgi?article=5245&context=facpubs"
+    },
+    {
+      "field": "entered_assignments",
+      "rule": "Build an initially empty preliminary clinical list. After the capacity draws for service s, visit every d in D in order. Start a fresh busy list containing leave[d], which is \u22121 on a date without leave. Process assignment 4s+1 first and 4s second. For each assignment a, uniformly choose one physician from the sorted team filtered to those eligible for a and absent from busy. Append [p,d,a] to the clinical list and p to busy before making the next choice. Repeat for all services. With C equal to the completed clinical list length, take a uniform sample without replacement of floor(float(entered_fraction) \u00d7 C) clinical triples. Return the entire approved Vacation list first, followed by those sampled triples in sample order. An empty sample leaves the approved list intact.",
+      "basis": "assumed",
+      "evidence": "entered_fraction specifies the fraction of preliminary clinical assignments to fix. The preliminary roster, overnight-first ordering, uniform draws, exclusion of leave and same-day conflicts, rounding, and unconditional inclusion of approved leave are generator choices."
+    },
+    {
+      "field": "incompatible_pairs",
+      "rule": "After registering the two staffing rules for each assignment, enumerate every pair of distinct assignment positions [a,b] with a ascending and then b ascending from a+1. Include cross-service pairs and pairs involving Vacation. Each record contains the next hard rule ID, the pair, and the entire ordered list D. The returned records retain dates even when an assignment is absent or no physician holds both credentials.",
+      "basis": "parameter",
+      "evidence": "assignments determines the pairs and the number of preceding staffing IDs. dates determines D. Applying incompatibility to every pair is an inferred policy."
+    },
+    {
+      "field": "equalization_rules",
+      "rule": "Create five records in order using local duty-index sets [2], [0], [1], [3], and [0,1]. For each set, take all clinical assignments with a mod 4 in that set, across all services, in ascending assignment order. Include each physician in ascending roster order if eligible for at least one assignment in that scope. Store the next soft rule ID, this physician group, the assignment scope, and all dates D. The final record counts both daily duty types over the complete period, including weekdays.",
+      "basis": "parameter",
+      "evidence": "assignments, physicians, eligible, dates, and the preceding rule registrations determine the records. The paper describes comparisons over designated assignment and personnel groups. Pooling services, selecting physicians by any in-scope credential, and identifying the weekend-capable group by local indices [0,1] are implementation assumptions."
+    },
+    {
+      "field": "assignment_weights",
+      "rule": "Immediately after creating each equalization record r, construct its full assignment-by-date matrix. Set assignment_weights[r][a][d] = 1 exactly when a belongs to the record's assignment scope and assignment_exists[a][d] is true. Set all other entries to 0, including Vacation. Each qualifying shift has unit weight irrespective of the physician's FTE.",
+      "basis": "parameter",
+      "evidence": "equalization_rules supplies the assignment scope and assignment_exists supplies the calendar mask."
+    },
+    {
+      "field": "equalization_tolerance",
+      "rule": "Before creating the comparison records, set the ordered list to [4,6,3,4,4] workload units. The source gives the hospitalist tolerances in this order for Admitting, Day, Night, Swing, and the group of shifts that can be worked on weekends. The generator assumes that the last group comprises local duties [0,1] counted over all dates. For radiology and kidney specialist services, reusing all five thresholds unchanged for local duty sets [2], [0], [1], [3], and [0,1], respectively, is an assumed specialty policy.",
+      "basis": "source",
+      "evidence": "\"\u2022 Equalize allocation of Admitting allowing for a di\ufb00erence of at most 4 between personnel.\n\u2022 Equalize allocation of Day shifts allowing for a di\ufb00erence of at most 6 between personnel.\n\u2022 Equalize allocation of Night shifts allowing for a di\ufb00erence of at most 3 between personnel.\n\u2022 Equalize allocation of Swing allowing for a di\ufb00erence of at most 4 between personnel.\n\u2022 Equalize allocation of shifts that can be worked on weekends allowing for a di\ufb00erence of at\nmost 4 between personnel.\" https://digitalcommons.kennesaw.edu/cgi/viewcontent.cgi?article=5245&context=facpubs"
+    },
+    {
+      "field": "conditional_rules",
+      "rule": "For each service s let b = 4s, let A = [b,b+1,b+2,b+3], and filter its sorted team to the list O eligible for b+1. Append two records in order, registering a soft ID for each. The first uses physicians O, all anchor dates D, trigger b+1 at offset 0, and positive polarity. Its true branch has one clause forbidding A at offset +1 and its false branch is empty. The final anchor stays in the returned data even though its target falls beyond the horizon. For the second record uniformly choose one physician from O. Use that singleton group, every Monday anchor, Vacation at offset 0, and negative polarity. The true branch, active when the physician is off Vacation, requires one of [b,b+1] at offset 0. The false branch forbids both at offset 0. Monday anchors include dates on which Vacation is absent.",
+      "basis": "assumed",
+      "evidence": "The publication describes post-night rest and gives an example of a Monday duty conditional on vacation. The exact service scopes, branches, physician selection, and application across specialties are generator assumptions."
+    },
+    {
+      "field": "block_rules",
+      "rule": "After the two conditional records for service s, append one record containing the entire sorted team, the singleton assignment list [4s], all dates D, lower run length 5 days, and upper run length 7 days. Register separate soft IDs for the lower and upper bounds in that order. The run applies to the first duty of the service.",
+      "basis": "parameter",
+      "evidence": "physician_count, assignments, eligible, and dates determine the team, first duty, and horizon. The publication gives five to seven consecutive Day shifts as a hospitalist example. Applying those bounds to every service's first duty with separate soft IDs is an inferred policy."
+    },
+    {
+      "field": "numeric_rules",
+      "rule": "After the block record for service s, visit each physician p of its sorted team and, within physician, each chronological month. Append a record for p with all four clinical assignment positions of the service and every date position of that month. Set lower = floor(12 \u00d7 fte_percentage[p]/100) and upper = floor((15 \u00d7 fte_percentage[p]+99)/100), equivalently ceil(15 \u00d7 fte_percentage[p]/100). Register the lower soft ID first and the upper soft ID second. The record keeps all four duties and all monthly dates. Eligibility and existence filter the shifts counted when the model uses the record.",
+      "basis": "parameter",
+      "evidence": "physician_count, assignments, eligible, dates, and fte_percentage determine the records. The full-time monthly bounds of 12 and 15, FTE scaling, and rounding directions are generator assumptions."
+    },
+    {
+      "field": "rule_is_hard",
+      "rule": "Start with an empty map. Each registration assigns the integer ID equal to the current number of map entries, stores its ordinary decimal string as the key, and sets the Boolean value to whether the registration price equals 0. Register minimum then maximum staffing for each assignment a, giving IDs 2a and 2a+1. Next register all incompatible pairs, then all five equalization records. Finally, within each service register both conditionals, the lower and upper block bounds, and every physician-month lower and upper numeric bound before proceeding to the next service. Only maximum staffing and incompatible pairs have zero price and hence true values.",
+      "basis": "parameter",
+      "evidence": "assignments, incompatible_pairs, equalization_rules, conditional_rules, block_rules, numeric_rules, and their stated iteration orders determine the IDs. The hard/soft choices are fixed by rule family."
+    },
+    {
+      "field": "rule_penalties",
+      "rule": "Start with an empty map. At each registration in the order given for rule_is_hard, insert the decimal rule ID string and its price only if the price is nonzero. The FMCH source gives a soft-penalty range of 1,000 to 1,000,000 objective units. The generator assumes the entire mapping from rule families to prices. It charges 1,000,000 per unit of minimum-staff shortfall, 1,000 per unit of equalization excess, 100,000 per unit of conditional violation, and 10,000 per unit of violation of either bound of a block or numeric rule. Maximum staffing and incompatibility register at price 0 and have no penalty-map entry. The generator uses these fixed prices for every seed and specialty.",
+      "basis": "source",
+      "evidence": "\"The penalty ranges from 1,000 to 1,000,000, with a larger penalty indicating a higher\ncost for violating the corresponding rule.\" https://digitalcommons.kennesaw.edu/cgi/viewcontent.cgi?article=5245&context=facpubs"
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Use the full planted roster comprising approved Vacation triples followed by every preliminary clinical triple, including those omitted from entered_assignments. Convert those triples to a set of names x_p_d_a. Visit physicians, dates, and credentialed assignments in ascending positional order. For each triple whose assignment exists on that date, emit x_p_d_a with integer value 1 if selected and 0 otherwise. Omit ineligible and absent triples. Next enumerate block records by list position r, then their sorted physician and date positions. For each such p,d, retain block assignments eligible for p and existing on d. Emit work_r_p_d = 1 if any retained assignment's x name is selected and 0 otherwise, including when there are no retained assignments. The map contains these assignment and block-work binaries only.",
+      "basis": "assumed",
+      "evidence": "The witness depends on the synthetic approved and full clinical lists, eligible, assignment_exists, and block_rules. entered_assignments alone does not retain the unsampled clinical choices. The generator specifies the planted roster and its binary encoding."
+    }
+  ],
+  "data_fidelity": {
+    "objective": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.0,
+      "decades": 0.0
+    },
+    "matrix": {
+      "zero": 0.0,
+      "integral": 0.0251,
+      "negative": 0.1924,
+      "decades": 0.5398
+    },
+    "rhs": {
+      "zero": 0.1335,
+      "integral": 0.0,
+      "negative": 0.523,
+      "decades": 0.3246
+    },
+    "upper_bounds": {
+      "zero": 0.3991,
+      "integral": 0.0,
+      "negative": 0.0,
+      "decades": 0.9276
+    }
+  },
+  "level": {
+    "level": 1,
+    "reason": "Physicians are split at random into service teams, with employment percentages and duty credentials. The credentials and the quarter's duty calendar decide who can cover each shift and whose workloads are compared, employment percentages set monthly shift bounds, and vacation weeks, extra staffing capacity and clinical assignments fixed in advance are random."
+  }
+}

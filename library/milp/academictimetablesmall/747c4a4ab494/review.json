@@ -1,0 +1,126 @@
+{
+  "semantic_checks": [
+    "The model jointly chooses physical room meetings and subgroup enrollments. L0177 bounds every decision and auxiliary variable to binary values. The planted timetable supplies no variable fixings to build_model at L0331–L0332.",
+    "Simultaneously assigning one section to two eligible rooms would give its main professor a slot load of at least two, violating L0292–L0295. This makes the room sum a valid binary meeting indicator for the attendance and preference constraints.",
+    "Two simultaneous sections involving the same alternate instructor can incur exactly one availability penalty for that instructor and slot. The main-instructor conflict row permits this overlap, and L0297–L0304 charge the shared indicator once.",
+    "The solution maps preserve the two specified decisions. L0168–L0169 and L0212 use weekday and period labels when encoding meetings. L0341–L0351 restore those labels when decoding selected variables."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Schedule every offered section for exactly its course duration, use suitable rooms, and honor mandates.",
+      "executable_code": "L0137 filters rooms with `data['room_type'][r] == kind and data['room_capacity'][r] >= cap`. L0201 sets `h = duration[course[s]]`. L0210–L0214 create meetings over eligible rooms and impose `total(meeting[s, d, t] for d, t in slots) == h`. L0215–L0217 impose `meeting[s, d, t] == 1` for each mandated pair.",
+      "reason": "The weekly equality applies to all sections, including zero-capacity reservations. Day and period labels in mandates are converted to their positions before the constraint is added."
+    },
+    {
+      "requirement": "Prevent room and main-instructor conflicts.",
+      "executable_code": "L0203–L0208 populate `main[p]` and `by_room[r]`. L0241 bounds `total(x[s, d, t, r] for s in by_room[r]) <= 1`. L0292–L0295 bound the main professor's slot load by one.",
+      "reason": "Both limits apply in every day-period slot. Alternate assignments enter the separate availability calculation."
+    },
+    {
+      "requirement": "Enroll each indivisible subgroup once per required course, respect section capacity, and enforce conflict-free attendance at every selected meeting.",
+      "executable_code": "L0251–L0257 impose `total(e[g, s] for s in sections) == 1` and accumulate `data['subgroup_size'][g] * e[g, s]`. L0282–L0284 bound each nonempty load by section capacity. L0261–L0267 impose both upper bounds on attendance, `u[idx] >= attend - 1`, and the subgroup slot limit.",
+      "reason": "Attendance equals the logical AND of enrollment and meeting. Summing attendance over the week therefore gives exactly the sum of the required course durations. A section with no enrollable subgroup has zero enrollment load."
+    },
+    {
+      "requirement": "A lab occupies one uninterrupted block in one room and day, entirely before or after lunch.",
+      "executable_code": "L0219 selects starts with `j + h <= len(T) and not (j < 4 < j + h)`. L0226–L0229 impose `x[s, d, t, r] == cover`, using zero for empty coverage.",
+      "reason": "Each start contributes exactly h room-periods on its own day. Summing the coverage equalities and applying the weekly equality gives h times the number of selected starts equal to h. Exactly one start is selected. A block may end at period 4, start at period 5, or end at period 7."
+    },
+    {
+      "requirement": "Enforce tied lecture enrollment, the conditional four-period daily limit, and separation in either order.",
+      "executable_code": "L0245–L0247 index tied lectures. L0271 imposes `e[g, s] <= e.get((g, lecture), 0)`. L0272–L0277 select distinct sections with the same nonempty tie and impose `count <= 4 + 7 * (2 - e[g, i] - e[g, j])`. L0278–L0281 check both orders and skip adjacency when `periods[t] == 4`.",
+      "reason": "Taking both sections activates the bound of four. With only one selected, attendance is at most seven and the bound is eleven, so it excludes no valid schedule. Lunch supplies the required break between periods 4 and 5."
+    },
+    {
+      "requirement": "Charge once per affected professor and slot at the specified availability level.",
+      "executable_code": "L0205–L0206 deduplicate main and alternate involvement. L0296–L0304 impose `a <= count` and `a >= meeting[s, d, t]` for every involved section at nonpositive availability, then append `data['availability_base_weight'] * 10 ** (-level) * a`.",
+      "reason": "These rows force the indicator in both directions. Availability levels 0, −1, and −2 receive multipliers 1, 10, and 100."
+    },
+    {
+      "requirement": "Count endpoint days, missed Tuesdays, professors without a day off, and violating spacing windows. Minimize all six weighted preferences.",
+      "executable_code": "L0305–L0314 link workday and endpoint indicators to main teaching, including `2 * f <= endpoints` and `endpoints <= 1 + f`. L0315–L0319 test weekly load `>= 9` and impose `v + tue == 1`. L0320–L0324 link the day-off penalty to all five workdays. L0230–L0237 impose `h * q <= count` and `count <= h - 1 + q` for eligible non-labs. L0327 calls `model.setObjective(quicksum(cost), 'minimize')`.",
+      "reason": "Each indicator equals its violation even for a nonoptimal feasible timetable. Since the weekly total is h, a spacing window violates its limit exactly when it contains all h meetings."
+    },
+    {
+      "requirement": "Respect both ends of the teaching week and day.",
+      "executable_code": "L0070–L0071 define Monday through Friday and periods 1 through 7. L0186–L0188 enumerate exactly those slots. L0232 uses `range(len(D) - h + 1)` and L0278 uses `range(len(T) - 1)`. L0310 uses `teaching[0] + teaching[-1]`.",
+      "reason": "The first spacing window starts Monday and the last ends Friday. Adjacency starts at period 1 and ends with the pair 6–7 on the same day. Friday period 7 remains available for an ordinary meeting and counts toward weekly totals and endpoint penalties. The definition specifies no initial occupancy, terminal state, or interweek obligation."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies hard enrollment capacities and one availability charge per affected professor-slot.",
+    "The specification counts main teaching toward workload, workdays, and endpoint preferences. Alternate teaching enters availability requests.",
+    "Cohorts, room inventories, teaching assignments, mandates, and the numerical preference weights are synthetic. Adjunct priority is encoded by assigning level −2 to adjunct requests at L0145–L0153."
+  ],
+  "notes": "The final-exam identifier is a recorded section attribute. The problem definition specifies no exam-scheduling decision. Individual student identifiers identify subgroup membership, while subgroup sizes supply the enrollment coefficients.",
+  "source_alignment": "The supplied Friedman excerpts support joint physical-room scheduling and sectioning, pre-timetable subgroup splitting, hard capacity as an available formulation, tied labs, and the six objective terms. The conditional four-period limit follows the problem definition's wording for a subgroup taking both sections. The MIPLIB excerpt supplies benchmark dimensions.",
+  "harness_checked_notes": [
+    "This was a static semantic review. No solver run, witness validation, MPS roundtrip, or time-to-incumbent measurement was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The USMMA academic timetabling problem assigns every section its required weekly room-period meetings and every subgroup one section per required course, subject to room, instructor, attendance, capacity, mandate, lab and tie constraints, while minimizing weighted scheduling-preference violations.",
+    "checks": [
+      {
+        "requirement": "Generate the calendar, teaching entities and section attributes specified in the definition.",
+        "executable_code": "L0070–L0084 generate Monday through Friday, periods 1 through 7, typed rooms with seat counts, instructors and individual student IDs. L0088–L0094 give distinct identifiers to lecture and lab courses and assign weekly durations in 1 through 4, within the allowed range of 1 through 5. L0110–L0141 assign each section a course, main instructor, zero or one distinct alternate, room type, capacity, lab flag, tie, zero or one mandated slot and an optional exam identifier. L0145–L0154 produce a 5-by-7 availability matrix for every professor. Adjunct requests receive level −2, and other requests receive 0 or −1. These capacities, course offerings and request patterns are synthetic.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Supply enough sections and split cohorts by repeatedly resolving the minimum-overflow capacity assignment.",
+        "executable_code": "At L0076–L0085 each intact cohort has 15+b students, with b from 2 through 7. Each of its four private courses has sections of capacities 15 and b, and its local mathematics section seats 30 (L0088–L0090, L0110–L0123). Assigning the intact cohort to the larger section incurs exactly b overflow in each private course, the minimum possible there. Matching lecture and lab streams satisfies the tie, and assigning mathematics locally incurs zero overflow even when neighboring cohorts share the course identifier. For an already split cohort, pieces of sizes 15 and b fit all four private courses and local mathematics. Thus L0053–L0061 compute the exact maximum section overflow as the largest remaining b. Its section contains the intact cohort alone. The slice splits off exactly b students, gives that cohort zero residual overflow, and leaves the other cohorts' overflows unchanged. After n iterations all students fit. L0095–L0102 preserve membership counts and common course requests.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Retain requested rooms of the appropriate type with sufficient capacity.",
+        "executable_code": "L0114–L0122 construct each section's synthetic room request list. L0135–L0137 retain every requested room satisfying both the type equality and the seat-capacity inequality. L0207–L0213 create room decisions over that full retained list.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Schedule exactly the required periods, honor mandates and prevent physical-room and main-instructor conflicts.",
+        "executable_code": "L0200–L0217 sum binary room selections for each section and slot, equate their weekly total to the section's course duration, and set the sum to one at every mandated slot. L0238–L0241 cap the total for each physical room and slot at one. L0203–L0206 and L0290–L0295 cap the slot total across each professor's main sections at one. Since each section has one main professor, this also prevents a section from meeting in two rooms at once. Alternates enter the availability calculation and can be co-scheduled.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Schedule each lab as one consecutive block in one room on one day, with lunch outside the block.",
+        "executable_code": "L0218–L0229 enumerate every start whose h periods fit in the day and whose interval stays on one side of lunch. For the generated two-period labs, the legal period-label starts are 1, 2, 3, 5 and 6. Each room-period bit equals the sum of selected starts covering it in that room on that day. A selected start forces all h covered bits to one. With no covering start a bit is zero. Summing these equalities yields h times the number of selected starts, and L0214 fixes that sum to h, so exactly one start is selected. Consequently all h bits of a candidate block are one exactly for the selected block, and any missing bit rules out that start.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enroll each indivisible subgroup once per required course, count its students against capacity and enforce attendance at every selected meeting.",
+        "executable_code": "L0249–L0257 create enrollment bits for every offered section of each required course and set each course sum to one. This includes all sections of shared mathematics courses. L0255 and L0282–L0284 weight each enrollment by subgroup size and bound the section total by capacity. Sections with no eligible enrollees have load zero. At L0258–L0267 attendance is bounded above by both enrollment and meeting and below by their sum minus one. The input pairs (0,0), (0,1) and (1,0) force zero, and (1,1) forces one. The sum over all section options is at most one for every subgroup and slot.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce lab-to-lecture enrollment, the four-period daily limit for jointly attended tied sections and separation in either ordering.",
+        "executable_code": "L0139 gives each generated tie one lecture and one lab. L0244–L0247 and L0268–L0271 impose lab enrollment ≤ lecture enrollment, excluding exactly the case of a selected lab with an unselected tied lecture. L0272–L0277 enumerate every distinct same-tie pair. The daily attendance bound is 4 when both are selected, 11 when exactly one is selected and 18 when neither is selected. A single selected section contributes at most seven daily periods, and two unselected sections contribute zero, so the relaxed bounds remove no timetable. L0278–L0281 test both section orders for every adjacent period pair except 4–5. Two attended meetings in that order violate the row, while either attendance bit being zero satisfies it.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Charge once per violating spacing window for two- and three-period non-lab sections.",
+        "executable_code": "L0230–L0237 sum all meeting periods in each of the four two-day windows or three three-day windows, including multiple periods on the same day. The weekly equality bounds each count by h. The inequalities h*q ≤ count ≤ h−1+q force q=1 if all h weekly periods fall in the window and q=0 if any period falls outside it. Each violating window contributes its specified weight once.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Charge one availability violation per affected professor-slot, including alternate instructors.",
+        "executable_code": "L0203–L0206 index each section under every distinct involved instructor. For each nonpositive availability slot, L0296–L0304 bound a binary flag above by the sum of involved meetings and below by each meeting. All meetings absent forces zero. Any meeting present forces one, including when other meetings are absent or several are present simultaneously. The coefficient is the base weight multiplied by 1, 10 or 100 at levels 0, −1 and −2 respectively. Available slots incur no charge.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Count first-and-last teaching days, qualifying professors missing Tuesday and professors teaching all five days.",
+        "executable_code": "At L0292–L0295 and L0305–L0309 the daily main-teaching count lies in 0 through 7. The bounds y ≤ count ≤ 7*y force y=0 on an empty day and y=1 when any slot is occupied. At L0310–L0314 the endpoint sum is 0, 1 or 2. Only two occupied endpoints force f=1, and either missing endpoint forces f=0. L0315–L0319 test the sum of required periods across main sections, which equals actual weekly main teaching by L0214 and L0295. At nine or more periods, the penalty bit equals one minus Tuesday's workday bit. L0320–L0324 force the day-off penalty to one when all five workday bits are one and to zero when any day is free. Each flag contributes its respective weight.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Optimize the stated objective over the full timetable decisions, with no fixed universal solution.",
+        "executable_code": "L0171–L0184 and L0331–L0332 create free binary decisions and add the model rows. The generated witness does not fix meetings or enrollments. L0327 minimizes the six weighted components accumulated at L0237, L0304, L0314, L0319 and L0324, with separate weights for the two spacing-window lengths. Costs can vary within one generated instance. For example, the generator permits a one-track instance with no alternates, a level-0 Monday morning request for the mathematics professor, and a mathematics meeting in period 1 as that professor's only Monday meeting. If Monday period 5 is free for its room and subgroups, moving that meeting there reduces cost by 5 while preserving the teaching days, endpoint penalty and spacing counts. Across instances, the one-period reservation's mandated slot can vary at L0106–L0108 and L0128–L0130, so a single fixed timetable cannot serve every instance.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

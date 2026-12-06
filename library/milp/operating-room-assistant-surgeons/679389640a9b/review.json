@@ -1,0 +1,120 @@
+{
+  "semantic_checks": [
+    "Each selected surgery has one room, one day, its preassigned faculty surgeon, and either an eligible distinct assistant or permission to operate solo. All participants occupy the same continuous interval.",
+    "The slot count preserves every feasible schedule. The objective counts each surgery once, charges tardiness on the correct calendar day, and charges each surgeon only for gaps between operations.",
+    "Assignments are binary and all time variables have finite continuous bounds. The five solution fields preserve the scheduling decisions in both directions."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Schedule each surgery at most once and use an eligible room.",
+      "executable_code": "L0076–L0078 skip a room when `not data['room_eligibility'][i-1][r-1]`. L0171 creates a binary assignment. L0173–L0174 append room assignments to `room_terms[i, h]`. L0211, L0215 and L0220 sum those assignments across slots, rooms and days. L0222 imposes `performed <= 1`.",
+      "reason": "Every selected room slot contributes one to the same case-wide sum. A second room, slot or day would exceed one."
+    },
+    {
+      "requirement": "Keep the responsible surgeon and enforce assistant identity, level and solo eligibility.",
+      "executable_code": "L0126–L0132 assign the responsible identifier from faculty. L0079–L0083 filter other surgeons by `admitted[i-1][level]`. L0175–L0179 classify the responsible surgeon exclusively as lead. L0216 imposes `lead == room`. L0217–L0218 enforce `team = room >= assistants if data['level_eligibility'][i-1][0] else room == assistants`.",
+      "reason": "On the selected day exactly one lead slot is occupied. A real assistant is optional only when solo is admitted. On every other day both role counts are zero."
+    },
+    {
+      "requirement": "Use the selected team's full duration on every resource, within opening and closing times.",
+      "executable_code": "L0152 sets `bound = max(map(max, capacity))`. L0154–L0155 bound case start and finish in `[0, bound]`. L0162 and L0166–L0167 bound room endpoints by that room-day's capacity and surgeon endpoints by `bound`. L0180 adds `(times[i-1][level] - times[i-1][0]) * x`. L0224 imposes `finish[i] == start[i] + times[i-1][0] * performed + extra`. L0181–L0184 impose both signs of each endpoint difference with `slack = bound * (1 - x)`.",
+      "reason": "A selected assistant changes the baseline to exactly its level's duration. An occupied slot shares both case endpoints, so opening at zero and the assigned room's closing time apply to the whole team. For an inactive assignment, the maximum possible absolute endpoint difference is at most `bound`."
+    },
+    {
+      "requirement": "Prevent overlaps in each room and for each surgeon across both roles, while preserving back-to-back surgeries.",
+      "executable_code": "L0187 imposes `occupied <= 1`. L0196 imposes `occupied <= previous_occupied`. L0197–L0200 use `gap = begin - previous_end` and impose `gap >= 0` and `gap <= bound * occupied`.",
+      "reason": "Occupied slots form a chronological prefix on each resource-day. A shared surgeon uses the same sequence when switching rooms or roles. A zero gap permits one case to start exactly when the preceding case finishes."
+    },
+    {
+      "requirement": "Respect daily operating-minute budgets without excluding feasible schedules through the slot bound.",
+      "executable_code": "L0069–L0085 use the shortest admitted duration for a room or lead and the surgeon's own level duration for an assistant. L0086–L0088 use `max(1, bisect_right(cumulative, budget))` on sorted cumulative lengths. L0188–L0191 enforce zero length for empty slots. L0203–L0204 impose `busy <= availability[k-1][h-1]` with `busy = quicksum(lengths)`.",
+      "reason": "Any feasible set of m cases uses at least the sum of the m shortest compatible lower bounds. The slot count therefore accommodates it. The availability row charges actual occupied durations in both roles. On a zero-budget day, positive surgery durations preclude even one occupied slot."
+    },
+    {
+      "requirement": "Count only internal idle time, including at the first and final slots and on empty days.",
+      "executable_code": "L0192–L0193 set `first_begin = begin` at slot one. L0190–L0191 force an empty slot's end to equal its begin. For every later empty slot, L0197–L0199 also force its begin to equal the previous end. After the slot loop, L0205 uses `idle.append(end - first_begin - busy)`.",
+      "reason": "The first operation may start after opening. Every trailing empty slot copies the last occupied finish, including the final slot. Subtracting occupied lengths from that span leaves exactly the internal gaps. A singleton contributes zero. On an unused day all endpoints coincide and cancel. Each day has its own first slot and carries no timing state into the next day."
+    },
+    {
+      "requirement": "Maximize normalized throughput minus tardiness and internal idle time, including the horizon-end charge for deferred cases.",
+      "executable_code": "L0219 uses `max(0, h - due) * room`. L0226 uses `max(0, days + 1 - due) * (1 - performed)`. L0228–L0230 maximize the selected count weighted by `wp / n`, less tardiness weighted by `wt / (days * n)` and idle time weighted by `ws / sum(map(sum, availability))`.",
+      "reason": "A case deferred on its due day D incurs one day of tardiness. A deferred case due on D+1 incurs zero. A performed case incurs only its actual late days. For a deferred case, L0224–L0225 and the nonnegative time bounds force both case endpoints to zero."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification uses chronological resource slots as an alternative to the paper's pairwise precedence variables. Positive generated durations give each feasible resource-day schedule a chronological slot order.",
+    "Documented synthetic choices include rounding specialized counts, sampling eligible level masks conditional on being nonempty, and extending availability beyond five days in consecutive blocks."
+  ],
+  "notes": "The explicit finish variable at L0155 is fixed by equality at L0224. L0236–L0252 decode the five required fields, including assistant zero for solo and null assignments for deferred cases. L0262–L0286 encode a timed schedule by sorting each participating resource's calendar and copying its last finish through unused slots.",
+  "source_alignment": "The implementation matches the supplied problem definition and the retrieved Sections 2–3 excerpts on open scheduling, assistant-dependent durations, room and surgeon conflicts, daily capacities and the three normalized objective terms. The retrieved Section 6.1 throughput-only weights apply to a separate comparison. L0133 and L0227–L0230 implement the requested four weighted scenarios.",
+  "harness_checked_notes": [
+    "L0142–L0143 enumerate the empty-schedule witness over the same layout and slot indices used at L0161–L0171. Zero case and slot endpoints complete that assignment.",
+    "This was a static semantic review. Solver runtime, incumbent discovery and MPS roundtrip were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The integrated operating room planning and scheduling problem selects elective surgeries and assigns each an eligible room, day, continuous start time, preassigned faculty surgeon and eligible assistant or solo mode, respecting room hours, surgeon budgets and non-overlap while maximizing normalized throughput minus tardiness and surgeon idle time.",
+    "checks": [
+      {
+        "requirement": "Generate 480-minute room-days and include the first surgery that crosses the workload threshold.",
+        "executable_code": "L0093–L0101 set every room-day capacity to 480 and multiply their sum by the selected factor in [0.75, 1.50, 2.00]. L0101–L0113 append a surgery and add its solo duration while the previous total is at or below the target. Equality triggers another surgery, and the crossing surgery stays on the list.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Generate the specified solo and assisted durations, due days and eligible experience levels.",
+        "executable_code": "L0102–L0109 uniformly choose the specified mean and coefficient of variation. With v = log(1 + cv²), the log-normal parameters log(mean) − v/2 and sqrt(v) give arithmetic mean mean and standard deviation mean × cv. Each assisted duration multiplies that same solo draw by one plus a separate uniform change in its specified interval. L0110 draws the due day uniformly from 1 through 4D inclusive. L0111–L0112 sample all 15 nonzero four-bit masks equiprobably, exactly the distribution of four independent fair Bernoulli draws conditioned on at least one success.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Restrict the designated surgeries to specialized rooms and allow every other surgery in every room.",
+        "executable_code": "L0048–L0052 and L0114–L0116 sample rooms and surgeries without replacement using integer counts rounded from 30% and 10%, with at least one specialized room. For an unrestricted surgery, eligibility is 1 for either equipment flag. For a restricted surgery, eligibility equals the room's equipment flag.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Generate each surgeon level to its strict availability threshold, using the specified day and minute draws, and preassign faculty leads.",
+        "executable_code": "L0118–L0125 sum duration at the given level divided by the count of all admitted levels, over precisely the surgeries admitting that level. Starting from zero, surgeons are added while supply is at or below 1.5 times demand, so the first strict excess ends the loop, including when demand is zero. L0055–L0062 choose 3, 4 or 5 distinct days in a full five-day block and every day in a shorter block, assigning each available day a uniform choice of 240, 360 or 480 minutes. The blockwise extension covers parameterized horizons longer than five days. L0126–L0132 shuffle the faculty identifiers and surgeries separately and cycle through the faculty order until every surgery has one lead.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Represent every feasible surgery on each resource-day without truncating its sequence.",
+        "executable_code": "L0044–L0045 and L0069–L0088 cover every resource and day. Each eligible room and each preassigned lead uses the shortest admitted duration as a lower bound for that surgery. Each other surgeon is included exactly when their level is admitted, using the duration at that level. For any feasible set of m cases on the resource-day, the sum of the m smallest candidate bounds is at most its actual busy time, which is at most the budget. Thus bisect_right allocates at least m positions, including when the sum equals the budget. The minimum of one position can be left empty.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Select each surgery at most once, with one eligible room, its fixed lead and the permitted assistant choice on the same day.",
+        "executable_code": "L0169–L0180 classify each binary assignment into exactly one of the room, lead and assistant sums. L0210–L0222 cap the sum of all room assignments for a surgery across all days at one. On a day with room sum zero, both surgeon sums must be zero. With room sum one, the lead sum equals one. The assistant sum must equal one if solo is forbidden and may be zero or one if solo is allowed. L0076–L0083 filter room and assistant eligibility, and L0175–L0178 put the responsible surgeon exclusively in the lead sum.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Use one uninterrupted interval of the selected duration and synchronize its endpoints on every assigned resource.",
+        "executable_code": "L0178–L0184 and L0220–L0225 give finish − start = 0 for a deferred surgery, the baseline for a solo surgery, and baseline + (selected level duration − baseline) for an assisted surgery. Deferral also forces both endpoints to zero. For x = 1, the two signed inequalities for each endpoint force slot begin = surgery start and slot end = surgery finish. For x = 0, both inequalities allow a difference up to 480 in either direction, covering the full endpoint ranges in L0152–L0155 and L0162–L0167. Even a generated duration above 480 cannot interfere with an unselected assignment. A selected interval must fit between opening and the selected room's closing time.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Prevent overlap in each room and for each real surgeon across both roles, allowing consecutive surgeries to touch.",
+        "executable_code": "L0185–L0199 allow at most one binary assignment per position. An empty position has zero length. An occupied position takes the synchronized surgery interval. For adjacent positions, occupancy (1,1) permits any nonnegative gap, including zero. Occupancy (1,0) or (0,0) forces the later position to begin at the preceding end. Occupancy (0,1) is excluded by the prefix row. When the candidate list is empty, every position is empty. Every resource-day therefore orders all its assigned intervals, and any feasible chronological order fits these positions by the bound in L0086–L0088.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Limit each surgeon's total operating minutes and count only gaps between consecutive surgeries.",
+        "executable_code": "L0188–L0205 sum end − begin over every position of each real surgeon-day and bound that sum by the surgeon's daily availability. The same calendar contains both roles. Last-slot end minus first-slot begin minus this busy sum telescopes to the sum of adjacent gaps. Empty trailing positions add zero gap and zero length. With zero or one surgery the expression is zero, and neither time before the first operation nor time after the last contributes.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Maximize the specified weighted and normalized throughput, tardiness and idle-time objective.",
+        "executable_code": "L0133–L0139 select the four specified weight vectors, retaining 0.33 in scenario I. L0215–L0229 count each selected surgery once. A surgery on day h contributes max(0, h − due), and a deferred surgery contributes max(0, D + 1 − due). L0227–L0230 maximize the count weighted by wP/N minus tardiness weighted by wT/(D × N) minus internal gaps weighted by wS/total real-surgeon availability. The objective distinguishes schedules: whenever one surgery can be performed, scheduling it alone improves throughput over the empty schedule, adds zero idle time and cannot increase tardiness.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Recover the named solution fields and represent a feasible schedule using the model's decisions.",
+        "executable_code": "L0234–L0252 recover the day, room and continuous start from the selected room assignment, recover a distinct real assistant from the surgeon assignment, and return assistant 0 for a scheduled solo surgery. Deferred assignment fields remain null. In the reverse direction, L0258–L0286 place each selected interval on its room, lead and optional assistant calendars, sort each calendar by start time and fill unused trailing positions with zero-length intervals at the preceding end.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

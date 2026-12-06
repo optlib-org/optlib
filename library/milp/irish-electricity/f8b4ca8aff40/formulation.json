@@ -1,0 +1,449 @@
+{
+  "generator_sha256": "f8b4ca8aff40ca69150694595ce266076183d291be00815755ea1f7d5b94588f",
+  "model": null,
+  "created_utc": "2026-11-18T06:25:52+00:00",
+  "title": "Unit commitment for an Irish power system",
+  "summary": "Choose the hourly on/off status $u_{g,t}$, startup $v_{g,t}$, shutdown $w_{g,t}$ and power output $p_{g,t}$ of each thermal unit to minimize no-load, startup and piecewise-linear fuel costs while meeting demand $D_t$ and spinning reserve $R_t$. Generation bounds, ramp limits and minimum up and down times restrict the schedule.",
+  "formulation_summary": "This is a mixed-integer linear unit commitment problem over thermal units g in G and hourly periods t in T. Binary variables u, v, and w represent commitment, startup, and shutdown; continuous variables p and z represent power output and piecewise-linear fuel segments. The objective minimizes no-load, startup, and segment fuel costs. Constraints link status transitions, enforce minimum up/down times, generation and ramp limits, segment accounting, power balance, and spinning reserve.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{g in G} sum_{t in T} (no_load_cost_g * u_{g,t} + start_cost_g * v_{g,t} + sum_{s in S} fuel_slope_{g,s} * z_{g,t,s})"
+  },
+  "variables": [
+    {
+      "name": "u",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "type": "binary",
+      "description": "Commitment status of unit g at period t: 1 if on, 0 if off."
+    },
+    {
+      "name": "v",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "type": "binary",
+      "description": "Startup indicator for unit g at period t: 1 if the unit starts in period t, 0 otherwise."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "type": "binary",
+      "description": "Shutdown indicator for unit g at period t: 1 if the unit shuts down in period t, 0 otherwise."
+    },
+    {
+      "name": "p",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Power output of unit g at period t in MW, with lower bound 0 and upper bound Pmax_g."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "g",
+        "t",
+        "s"
+      ],
+      "type": "continuous",
+      "description": "Generation of unit g in fuel-cost segment s at period t, with lower bound 0 and upper bound seg_len_{g,s}."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "startup_link",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "expression": "v_{g,t} - w_{g,t} = u_{g,t} - (init_on_g if t = 0 else u_{g,t-1})",
+      "optional": false
+    },
+    {
+      "name": "aux_start_shut_excl",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "expression": "v_{g,t} + w_{g,t} <= 1",
+      "optional": false
+    },
+    {
+      "name": "min_uptime_initial",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "expression": "u_{g,t} = 1 for t = 0..min(UT_g - init_hours_g, T) - 1 when init_on_g = 1 and UT_g > init_hours_g",
+      "optional": true
+    },
+    {
+      "name": "min_downtime_initial",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "expression": "u_{g,t} = 0 for t = 0..min(DT_g + init_hours_g, T) - 1 when init_on_g = 0 and DT_g + init_hours_g > 0",
+      "optional": true
+    },
+    {
+      "name": "min_uptime",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "expression": "sum_{tau = max(0, t - UT_g + 1)}^t v_{g,tau} <= u_{g,t}",
+      "optional": false
+    },
+    {
+      "name": "min_downtime",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "expression": "sum_{tau = max(0, t - DT_g + 1)}^t w_{g,tau} <= 1 - u_{g,t}",
+      "optional": false
+    },
+    {
+      "name": "power_limit_low",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "expression": "Pmin_g * u_{g,t} <= p_{g,t}",
+      "optional": false
+    },
+    {
+      "name": "power_limit_high",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "expression": "p_{g,t} <= Pmax_g * u_{g,t}",
+      "optional": false
+    },
+    {
+      "name": "ramp_up",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "expression": "p_{g,t} - p_{g,t-1} <= RU_g * u_{g,t-1} + SU_g * v_{g,t}, with p_{g,t-1} = init_power_g and u_{g,t-1} = init_on_g when t = 0",
+      "optional": false
+    },
+    {
+      "name": "ramp_down",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "expression": "p_{g,t-1} - p_{g,t} <= RD_g * u_{g,t} + SD_g * w_{g,t}, with p_{g,t-1} = init_power_g when t = 0",
+      "optional": false
+    },
+    {
+      "name": "seg_sum",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "expression": "sum_{s in S} z_{g,t,s} = p_{g,t} - Pmin_g * u_{g,t}",
+      "optional": false
+    },
+    {
+      "name": "seg_bound",
+      "indices": [
+        "g",
+        "t",
+        "s"
+      ],
+      "expression": "z_{g,t,s} <= seg_len_{g,s}",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "t"
+      ],
+      "expression": "sum_{g in G} p_{g,t} = demand_t",
+      "optional": false
+    },
+    {
+      "name": "reserve",
+      "indices": [
+        "t"
+      ],
+      "expression": "sum_{g in G} (Pmax_g * u_{g,t} - p_{g,t}) >= reserve_req_t",
+      "optional": false
+    }
+  ],
+  "data_recipe": [
+    "T: T = profile.get('num_periods', 109)",
+    "G: G = profile.get('num_units', 73)",
+    "S: S = profile.get('num_segments', 4)",
+    "Pmin[g]: Pmin[g] = sampled from [15.0, 16.0, 20.0] with weights [0.50, 0.25, 0.25] using rng",
+    "Pmax[g]: Pmax[g] = max(Pmin[g], sampled from [20.0, 34.9, 54.0, 93.0, 99.0, 120.0, 200.0, 285.0, 346.333, 480.0] with weights [0.25, 0.15, 0.15, 0.10, 0.10, 0.10, 0.10, 0.03, 0.01, 0.01] using rng)",
+    "RU[g]: RU[g] = Pmin[g]",
+    "RD[g]: RD[g] = Pmin[g]",
+    "SU[g]: SU[g] = Pmin[g]",
+    "SD[g]: SD[g] = Pmin[g]",
+    "UT[g]: UT[g] = 1",
+    "DT[g]: DT[g] = 1",
+    "init_on[g]: For g < must_run_count (where must_run_count = max(1, G // 4)): init_on[g] = 1; otherwise init_on[g] = rng.randint(0,1).",
+    "init_hours[g]: If init_on[g] == 1: init_hours[g] = 2 + rng.randint(0,5); else init_hours[g] = -(2 + rng.randint(0,5)).",
+    "init_power[g]: init_power[g] = Pmin[g] if init_on[g] == 1 else 0.0",
+    "demand[t]: demand[t] = sum_{g} P[g][t], where P[g][t] is the planted power output of unit g at period t (equal to Pmin[g] if unit g is on at t, else 0).",
+    "reserve_req[t]: reserve_req[t] = 0.5 * sum_{g} (Pmax[g] * U[g][t] - P[g][t]), where U[g][t] is the planted commitment of unit g at period t.",
+    "no_load_cost[g]: no_load_cost[g] = 1.0",
+    "start_cost[g]: start_cost[g] = 1.0",
+    "fuel_slope[g][s]: fuel_slope[g][s] = 1.0 for all s",
+    "seg_len[g][s]: seg_len[g][s] = sampled from [13.333333333333334, 25.0, 62.0, 12.666666666666666, 38.666666666666664, 16.666666666666668] with equal weights (1/6 each) using rng; the same sampled value is used for all segments s of unit g.",
+    "U[g][t], V[g][t], W[g][t], P[g][t], Z[g][t][s] (planted solution and derived fields): U[g][t]: for g < must_run_count: U[g][t] = 1 for all t; else: generated by a random walk with state durations 2-8 periods, starting from init_on[g]. V[g][t] = 1 if U[g][t]=1 and U[g][t-1]=0 (or U[g][0]=1 and init_on[g]=0), else 0. W[g][t] = 1 if U[g][t]=0 and U[g][t-1]=1 (or U[g][0]=0 and init_on[g]=1), else 0. P[g][t] = Pmin[g] if U[g][t]=1 else 0. Z[g][t][s] = 0 for all s. The final generator returns these only in the feasibility_witness dictionary, not as separate arrays."
+  ],
+  "changes": [
+    "The built objective has no linear term in p; it contains only no-load, startup, and fuel-segment z terms, unlike the specification's objective expression which listed a b_g * p_{g,t} term.",
+    "The code adds the mutual-exclusion constraint family aux_start_shut_excl, v_{g,t} + w_{g,t} <= 1, for all g,t; this was not listed in the specification.",
+    "The code includes conditional initial minimum up/down constraints min_uptime_initial and min_downtime_initial; for the generated data with UT=DT=1 and |init_hours| >= 2 these families are empty, but they are created by build_model and are therefore listed.",
+    "The fallback sizes in generate_data are T=109, G=73, S=4 when profile keys are absent, while the accompanying parameter schema lists defaults T=48, G=16, S=5; the shown default instance follows the code fallbacks."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{g \\in G} \\sum_{t \\in T} \\left( c^{\\mathrm{nl}}_{g} u_{g,t} + c^{\\mathrm{st}}_{g} v_{g,t} + \\sum_{s \\in S} f^{\\mathrm{sl}}_{g,s} z_{g,t,s} \\right)",
+    "variables": {
+      "u": {
+        "symbol": "u_{g,t}",
+        "domain": "u_{g,t} \\in \\{0,1\\}",
+        "forall": "g \\in G,\\ t \\in T"
+      },
+      "v": {
+        "symbol": "v_{g,t}",
+        "domain": "v_{g,t} \\in \\{0,1\\}",
+        "forall": "g \\in G,\\ t \\in T"
+      },
+      "w": {
+        "symbol": "w_{g,t}",
+        "domain": "w_{g,t} \\in \\{0,1\\}",
+        "forall": "g \\in G,\\ t \\in T"
+      },
+      "p": {
+        "symbol": "p_{g,t}",
+        "domain": "0 \\le p_{g,t} \\le P^{\\max}_{g}",
+        "forall": "g \\in G,\\ t \\in T"
+      },
+      "z": {
+        "symbol": "z_{g,t,s}",
+        "domain": "0 \\le z_{g,t,s} \\le s^{\\mathrm{len}}_{g,s}",
+        "forall": "g \\in G,\\ t \\in T,\\ s \\in S"
+      }
+    },
+    "constraints": {
+      "startup_link": {
+        "rows": [
+          "v_{g,t} - w_{g,t} = u_{g,t} - \\left( I^{\\mathrm{on}}_{g} \\text{ if } t = 0,\\ u_{g,t-1} \\text{ otherwise} \\right)"
+        ],
+        "forall": "g \\in G,\\ t \\in T",
+        "condition": ""
+      },
+      "aux_start_shut_excl": {
+        "rows": [
+          "v_{g,t} + w_{g,t} \\le 1"
+        ],
+        "forall": "g \\in G,\\ t \\in T",
+        "condition": ""
+      },
+      "min_uptime_initial": {
+        "rows": [
+          "u_{g,t} = 1"
+        ],
+        "forall": "g \\in G,\\ t \\in T \\text{ with } t \\le \\min\\{ n^{\\mathrm{ut}}_{g} - I^{\\mathrm{h}}_{g},\\ T \\} - 1,\\ I^{\\mathrm{on}}_{g} = 1,\\ n^{\\mathrm{ut}}_{g} > I^{\\mathrm{h}}_{g}",
+        "condition": "when break_constraints is true"
+      },
+      "min_downtime_initial": {
+        "rows": [
+          "u_{g,t} = 0"
+        ],
+        "forall": "g \\in G,\\ t \\in T \\text{ with } t \\le \\min\\{ n^{\\mathrm{dt}}_{g} + I^{\\mathrm{h}}_{g},\\ T \\} - 1,\\ I^{\\mathrm{on}}_{g} = 0,\\ n^{\\mathrm{dt}}_{g} + I^{\\mathrm{h}}_{g} > 0",
+        "condition": "when break_constraints is true"
+      },
+      "min_uptime": {
+        "rows": [
+          "\\sum_{\\tau = \\max\\{0, t - n^{\\mathrm{ut}}_{g} + 1\\}}^{t} v_{g,\\tau} \\le u_{g,t}"
+        ],
+        "forall": "g \\in G,\\ t \\in T",
+        "condition": ""
+      },
+      "min_downtime": {
+        "rows": [
+          "\\sum_{\\tau = \\max\\{0, t - n^{\\mathrm{dt}}_{g} + 1\\}}^{t} w_{g,\\tau} \\le 1 - u_{g,t}"
+        ],
+        "forall": "g \\in G,\\ t \\in T",
+        "condition": ""
+      },
+      "power_limit_low": {
+        "rows": [
+          "P^{\\min}_{g} u_{g,t} \\le p_{g,t}"
+        ],
+        "forall": "g \\in G,\\ t \\in T",
+        "condition": ""
+      },
+      "power_limit_high": {
+        "rows": [
+          "p_{g,t} \\le P^{\\max}_{g} u_{g,t}"
+        ],
+        "forall": "g \\in G,\\ t \\in T",
+        "condition": ""
+      },
+      "ramp_up": {
+        "rows": [
+          "p_{g,t} - p_{g,t-1} \\le r^{\\mathrm{u}}_{g} u_{g,t-1} + s^{\\mathrm{u}}_{g} v_{g,t}"
+        ],
+        "forall": "g \\in G,\\ t \\in T \\text{ with } p_{g,t-1} = I^{\\mathrm{p}}_{g} \\text{ and } u_{g,t-1} = I^{\\mathrm{on}}_{g} \\text{ when } t = 0",
+        "condition": ""
+      },
+      "ramp_down": {
+        "rows": [
+          "p_{g,t-1} - p_{g,t} \\le r^{\\mathrm{d}}_{g} u_{g,t} + s^{\\mathrm{d}}_{g} w_{g,t}"
+        ],
+        "forall": "g \\in G,\\ t \\in T \\text{ with } p_{g,t-1} = I^{\\mathrm{p}}_{g} \\text{ when } t = 0",
+        "condition": ""
+      },
+      "seg_sum": {
+        "rows": [
+          "\\sum_{s \\in S} z_{g,t,s} = p_{g,t} - P^{\\min}_{g} u_{g,t}"
+        ],
+        "forall": "g \\in G,\\ t \\in T",
+        "condition": ""
+      },
+      "seg_bound": {
+        "rows": [
+          "z_{g,t,s} \\le s^{\\mathrm{len}}_{g,s}"
+        ],
+        "forall": "g \\in G,\\ t \\in T,\\ s \\in S",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "\\sum_{g \\in G} p_{g,t} = D_{t}"
+        ],
+        "forall": "t \\in T",
+        "condition": ""
+      },
+      "reserve": {
+        "rows": [
+          "\\sum_{g \\in G} \\left( P^{\\max}_{g} u_{g,t} - p_{g,t} \\right) \\ge R_{t}"
+        ],
+        "forall": "t \\in T",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "G",
+        "meaning": "set of thermal units",
+        "field": "G"
+      },
+      {
+        "symbol": "T",
+        "meaning": "set of hourly periods",
+        "field": "T"
+      },
+      {
+        "symbol": "S",
+        "meaning": "set of fuel-cost segments",
+        "field": "S"
+      },
+      {
+        "symbol": "c^{\\mathrm{nl}}_{g}",
+        "meaning": "no-load cost of unit g",
+        "field": "no_load_cost"
+      },
+      {
+        "symbol": "c^{\\mathrm{st}}_{g}",
+        "meaning": "startup cost of unit g",
+        "field": "start_cost"
+      },
+      {
+        "symbol": "f^{\\mathrm{sl}}_{g,s}",
+        "meaning": "fuel slope of unit g in segment s",
+        "field": "fuel_slope"
+      },
+      {
+        "symbol": "P^{\\min}_{g}",
+        "meaning": "minimum power output of unit g",
+        "field": "Pmin"
+      },
+      {
+        "symbol": "P^{\\max}_{g}",
+        "meaning": "maximum power output of unit g",
+        "field": "Pmax"
+      },
+      {
+        "symbol": "s^{\\mathrm{len}}_{g,s}",
+        "meaning": "length of fuel-cost segment s for unit g",
+        "field": "seg_len"
+      },
+      {
+        "symbol": "I^{\\mathrm{on}}_{g}",
+        "meaning": "initial commitment status of unit g (1 if on, 0 if off)",
+        "field": "init_on"
+      },
+      {
+        "symbol": "I^{\\mathrm{h}}_{g}",
+        "meaning": "initial hours up (positive) or down (negative) of unit g",
+        "field": "init_hours"
+      },
+      {
+        "symbol": "I^{\\mathrm{p}}_{g}",
+        "meaning": "initial power output of unit g",
+        "field": "init_power"
+      },
+      {
+        "symbol": "n^{\\mathrm{ut}}_{g}",
+        "meaning": "minimum up time of unit g",
+        "field": "UT"
+      },
+      {
+        "symbol": "n^{\\mathrm{dt}}_{g}",
+        "meaning": "minimum down time of unit g",
+        "field": "DT"
+      },
+      {
+        "symbol": "r^{\\mathrm{u}}_{g}",
+        "meaning": "ramp-up limit of unit g",
+        "field": "RU"
+      },
+      {
+        "symbol": "r^{\\mathrm{d}}_{g}",
+        "meaning": "ramp-down limit of unit g",
+        "field": "RD"
+      },
+      {
+        "symbol": "s^{\\mathrm{u}}_{g}",
+        "meaning": "startup ramp limit of unit g",
+        "field": "SU"
+      },
+      {
+        "symbol": "s^{\\mathrm{d}}_{g}",
+        "meaning": "shutdown ramp limit of unit g",
+        "field": "SD"
+      },
+      {
+        "symbol": "D_{t}",
+        "meaning": "demand in period t",
+        "field": "demand"
+      },
+      {
+        "symbol": "R_{t}",
+        "meaning": "spinning reserve requirement in period t",
+        "field": "reserve_req"
+      }
+    ]
+  }
+}

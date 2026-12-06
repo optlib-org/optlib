@@ -1,0 +1,358 @@
+{
+  "generator_sha256": "8fc8b33baa66223709113166fd4e48d34306fcad41d3fe15ca1c5e83a24caa7b",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-03T23:51:05+00:00",
+  "title": "Semidefinite relaxation of alternating current optimal power flow",
+  "summary": "The relaxation chooses real generation $p_{g}$, reactive generation $q_{g}$ and a positive semidefinite matrix of voltage products with entries $W_{i,j}$ to minimize total hourly fuel cost. Real and reactive power must balance at each bus $k \\in N$, subject to generator output and voltage magnitude limits. Apparent power at each end of a rated branch $\\ell \\in H$ must satisfy $|F_{\\ell,e}| \\le R_{\\ell}$.",
+  "formulation_summary": "A full real symmetric positive semidefinite matrix represents the complex bus voltage products, with no rank restriction. Its entries determine real and reactive power injections at each bus and power flow at each retained branch end. Two-by-two positive semidefinite blocks represent quadratic fuel costs and terminal apparent-power limits. The minimum cost is a lower bound on the alternating current optimum, and a rank-one complex voltage-product solution yields bus voltages attaining that cost.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{g in G0} beta_g * p[g] + sum_{g in Gplus} t[g]"
+  },
+  "variables": [
+    {
+      "name": "W",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "One real symmetric positive semidefinite matrix of order 2n, with i,j in {0,...,2n-1}. For buses u and k, W[u,k] and W[n+u,k] are the real and imaginary parts of their complex voltage product in squared per-unit voltage."
+    },
+    {
+      "name": "p",
+      "indices": [
+        "g"
+      ],
+      "type": "continuous",
+      "description": "Real output in MW for generator g in G, bounded below by real_min[g] and above by real_max[g]."
+    },
+    {
+      "name": "q",
+      "indices": [
+        "g"
+      ],
+      "type": "continuous",
+      "description": "Reactive output in MVAr for generator g in G, bounded below by reactive_min[g] and above by reactive_max[g]."
+    },
+    {
+      "name": "t",
+      "indices": [
+        "g"
+      ],
+      "type": "continuous",
+      "description": "Hourly fuel-cost epigraph in dollars per hour for generator g in Gplus, with no explicit scalar bounds."
+    },
+    {
+      "name": "C",
+      "indices": [
+        "g",
+        "a",
+        "b"
+      ],
+      "type": "continuous",
+      "description": "One real symmetric positive semidefinite two-by-two fuel-cost matrix per generator g in Gplus, with row a and column b in {0,1}."
+    },
+    {
+      "name": "L",
+      "indices": [
+        "ell",
+        "e",
+        "a",
+        "b"
+      ],
+      "type": "continuous",
+      "description": "One real symmetric positive semidefinite two-by-two apparent-power matrix per retained branch ell in H and end e in {0,1}, with row a and column b in {0,1}. End 0 is the from end and end 1 is the to end."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "copy",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "W[i,j] = W[n+i,n+j] for i,j in N with i <= j.",
+      "optional": false
+    },
+    {
+      "name": "imdiag",
+      "indices": [
+        "i"
+      ],
+      "expression": "W[i,n+i] = 0 for i in N.",
+      "optional": false
+    },
+    {
+      "name": "skew",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "W[i,n+j] + W[j,n+i] = 0 for i,j in N with i < j.",
+      "optional": false
+    },
+    {
+      "name": "active",
+      "indices": [
+        "k"
+      ],
+      "expression": "Re(S(k,Y[k,:],W)) = sum_{g in G_k} p[g] - Pd[k] for k in N.",
+      "optional": false
+    },
+    {
+      "name": "reactive",
+      "indices": [
+        "k"
+      ],
+      "expression": "Im(S(k,Y[k,:],W)) = sum_{g in G_k} q[g] - Qd[k] for k in N.",
+      "optional": false
+    },
+    {
+      "name": "voltage",
+      "indices": [
+        "k"
+      ],
+      "expression": "Vmin[k]^2 <= W[k,k] <= Vmax[k]^2 for k in N.",
+      "optional": false
+    },
+    {
+      "name": "cost",
+      "indices": [
+        "g",
+        "a",
+        "b"
+      ],
+      "expression": "For g in Gplus, C[g,0,0] = 1, C[g,0,1] = sqrt(2 * alpha_g) * p[g], and C[g,1,1] = 2 * (t[g] - beta_g * p[g]). Each equality is one row indexed by its upper-triangular entry (a,b).",
+      "optional": false
+    },
+    {
+      "name": "flow",
+      "indices": [
+        "ell",
+        "e",
+        "a",
+        "b"
+      ],
+      "expression": "For ell in H and e in {0,1}, let F = S(u[ell,e],c[ell,e],W). Then L[ell,e,0,0] = R[ell] + Re(F), L[ell,e,0,1] = Im(F), and L[ell,e,1,1] = R[ell] - Re(F). Each equality is one row indexed by its upper-triangular entry (a,b). This family is empty when tight_terminal_rating is false.",
+      "optional": true
+    }
+  ],
+  "data_recipe": "1. Use num_buses as n, an integer from 12 to 416 with default 52. Set h = round(54n/118) and m = round(186n/118) using nearest-integer rounding with ties to even. The counts scale the IEEE-118 generator and branch counts. The network and operating data are synthetic. Number buses N = {0,...,n-1}, generators G = {0,...,h-1} and branches {0,...,m-1}. Generator g is at bus g, and G_k is the set of generators at bus k. The default gives 24 generators and 82 branches.\n2. Use the supplied seed for all random draws. To derive demand and output limits, assign bus 0 a voltage of magnitude 1.01 per unit and angle 0.015 radians. In generator order, independently draw each other plant's magnitude uniformly on [1.008,1.018] and its angle uniformly on [0.008,0.020] radians. Give every load-only bus magnitude 1 and angle 0. Denote these complex voltages by v.\n3. Place the h plants in row order on a square lattice with 30 km spacing and ceil(sqrt(h)) columns, starting at (0,0). In increasing order, assign each load-only bus k to plant (k-h) mod h. Draw its squared distance from that plant uniformly on [4,100] square km and its direction uniformly on [0,2*pi], independently. Add the resulting displacement to the plant coordinates. This places loads uniformly in area between radii 2 and 10 km.\n4. First add a branch from each assigned plant to its load in load-bus order. Branch 0 connects plant 0 to bus h and is the reserved radial cable. Next connect each plant after the first to its left neighbor, or to the plant directly above it if it starts a row. These 30 km links form a minimum spanning tree on the plants. Fill to m branches with the shortest unused unordered bus pairs that exclude bus h, breaking distance ties by the smaller and then the larger bus index. Orient each added pair from smaller to larger index.\n5. Set the system base B to 100 MVA and every bus voltage limit to Vmin[k] = 0.94 and Vmax[k] = 1.06 per unit. Set all tap magnitudes to 1, phase shifts to 0 degrees and bus shunt conductances and susceptances to 0. For an ordinary branch of Euclidean length d km, set series reactance x = 0.025 + 0.002*d, series resistance r = max(0.0001,0.1*x), and total charging susceptance b = 0.0004*d, all in per unit. For branch 0 set x = 0.10, r = 0.01 and b = 0.10.\n6. For each branch ell from f to t, set y = 1/(r + j*x) and z = y + j*b/2, where j is the imaginary unit. With the generated unity taps, the terminal current rows c[ell,0] and c[ell,1] have entries (z,-y) and (-y,z) on columns (f,t) and zero elsewhere. Their buses are u[ell,0] = f and u[ell,1] = t. Form each bus admittance row Y[k,:] by summing all incident terminal rows at k, including branches without a retained rating. For any current row c at bus u, the model uses the affine complex power S(u,c,W) = B * sum_{i in N} conj(c[i]) * (W[u,i] + j*W[n+u,i]). Its diagonal imaginary voltage-product term is zero by imdiag.\n7. Compute the initial net injection s[k] = B * v[k] * conj(sum_{i in N} Y[k,i] * v[i]). At each load-only bus set real demand Pd[k] = -Re(s[k]) MW and reactive demand Qd[k] = -Im(s[k]) MVAr. At plant buses set Pd[k] = 15 + max(0,-Re(s[k])) and Qd[k] = 5. For generator g, derive reference outputs p_ref[g] = Pd[g] + Re(s[g]) and q_ref[g] = Qd[g] + Im(s[g]).\n8. Set real_min[g] = 0 and real_max[g] = 1.7*p_ref[g] + 10 MW. If the interval width divided by B is strictly below 0.001, replace both endpoints with their original midpoint. The generated intervals all exceed this threshold. Set reactive_min[g] and reactive_max[g] to q_ref[g] minus and plus 15 + 0.4*p_ref[g] MVAr, respectively.\n9. Draw all generator fuel prices uniformly on [2,5] dollars per million British thermal units, then all linear heat rates uniformly on [7,11] million British thermal units per MWh, then all heat curvatures uniformly on [0.001,0.008] million British thermal units per hour per MW squared. Draw independently in generator order within each group. Set alpha_g = fuel price times heat curvature and beta_g = fuel price times linear heat rate. Gplus contains generators with alpha_g > 0 and G0 those with alpha_g = 0. Every generated generator belongs to Gplus, so the objective sums all hourly cost epigraphs.\n10. Set every ordinary branch rating R[ell] to zero, denoting unlimited flow. For branch 0 from f to t, compute receiving demand D = sqrt(Pd[t]^2 + Qd[t]^2) MVA and sending bound U = Vmax[f] * (D/Vmin[t] + B*b*(Vmax[f] + Vmax[t])/2), using the cable's charging susceptance b. Set R[0] = D when tight_terminal_rating is true and R[0] = 1.1*max(D,U) when it is false, the default. The retained set H contains branch 0 exactly when R[0] equals D. The tight setting therefore creates two terminal blocks, and the default creates none.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{g \\in G^{0}} \\beta_{g} p_{g} + \\sum_{g \\in G^{+}} t_{g}",
+    "variables": {
+      "W": {
+        "symbol": "W_{i,j}",
+        "domain": "W \\in \\mathbb{S}^{2n},\\quad W \\succeq 0",
+        "forall": "i,j \\in \\{0,\\ldots,2n-1\\}"
+      },
+      "p": {
+        "symbol": "p_{g}",
+        "domain": "\\underline{p}_{g} \\le p_{g} \\le \\bar{p}_{g}",
+        "forall": "g \\in G"
+      },
+      "q": {
+        "symbol": "q_{g}",
+        "domain": "\\underline{q}_{g} \\le q_{g} \\le \\bar{q}_{g}",
+        "forall": "g \\in G"
+      },
+      "t": {
+        "symbol": "t_{g}",
+        "domain": "t_{g} \\in \\mathbb{R}",
+        "forall": "g \\in G^{+}"
+      },
+      "C": {
+        "symbol": "C_{g,a,b}",
+        "domain": "C_{g} \\in \\mathbb{S}^{2},\\quad C_{g} \\succeq 0",
+        "forall": "g \\in G^{+},\\ a,b \\in \\{0,1\\}"
+      },
+      "L": {
+        "symbol": "L_{\\ell,e,a,b}",
+        "domain": "L_{\\ell,e} \\in \\mathbb{S}^{2},\\quad L_{\\ell,e} \\succeq 0",
+        "forall": "\\ell \\in H,\\ e \\in \\{0,1\\},\\ a,b \\in \\{0,1\\}"
+      }
+    },
+    "constraints": {
+      "copy": {
+        "rows": [
+          "W_{i,j} = W_{n+i,n+j}"
+        ],
+        "forall": "i,j \\in N \\text{ with } i \\le j",
+        "condition": ""
+      },
+      "imdiag": {
+        "rows": [
+          "W_{i,n+i} = 0"
+        ],
+        "forall": "i \\in N",
+        "condition": ""
+      },
+      "skew": {
+        "rows": [
+          "W_{i,n+j} + W_{j,n+i} = 0"
+        ],
+        "forall": "i,j \\in N \\text{ with } i < j",
+        "condition": ""
+      },
+      "active": {
+        "rows": [
+          "B\\,\\Re\\!\\left(\\sum_{i \\in N} \\overline{Y_{k,i}}\\left(W_{k,i} + \\mathrm{i}\\,W_{n+k,i}\\right)\\right) = \\sum_{g \\in G_{k}} p_{g} - d^{\\mathrm{P}}_{k}"
+        ],
+        "forall": "k \\in N",
+        "condition": ""
+      },
+      "reactive": {
+        "rows": [
+          "B\\,\\Im\\!\\left(\\sum_{i \\in N} \\overline{Y_{k,i}}\\left(W_{k,i} + \\mathrm{i}\\,W_{n+k,i}\\right)\\right) = \\sum_{g \\in G_{k}} q_{g} - d^{\\mathrm{Q}}_{k}"
+        ],
+        "forall": "k \\in N",
+        "condition": ""
+      },
+      "voltage": {
+        "rows": [
+          "\\left(\\underline{v}_{k}\\right)^{2} \\le W_{k,k} \\le \\left(\\bar{v}_{k}\\right)^{2}"
+        ],
+        "forall": "k \\in N",
+        "condition": ""
+      },
+      "cost": {
+        "rows": [
+          "C_{g,0,0} = 1",
+          "C_{g,0,1} = \\sqrt{2\\alpha_{g}}\\,p_{g}",
+          "C_{g,1,1} = 2\\left(t_{g} - \\beta_{g}p_{g}\\right)"
+        ],
+        "forall": "g \\in G^{+}",
+        "condition": ""
+      },
+      "flow": {
+        "rows": [
+          "L_{\\ell,e,0,0} = R_{\\ell} + \\Re\\!\\left(F_{\\ell,e}\\right)",
+          "L_{\\ell,e,0,1} = \\Im\\!\\left(F_{\\ell,e}\\right)",
+          "L_{\\ell,e,1,1} = R_{\\ell} - \\Re\\!\\left(F_{\\ell,e}\\right)"
+        ],
+        "forall": "\\ell \\in H,\\ e \\in \\{0,1\\}",
+        "condition": "When tight_terminal_rating is true, with terminal complex power given by $F_{\\ell,e} = B\\sum_{i \\in N} \\overline{A_{\\ell,e,i}}\\left(W_{u_{\\ell,e},i} + \\mathrm{i}\\,W_{n+u_{\\ell,e},i}\\right)$."
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "G^{0}",
+        "meaning": "Generators whose cost_quadratic coefficient is zero",
+        "field": ""
+      },
+      {
+        "symbol": "\\beta_{g}",
+        "meaning": "Linear fuel-cost coefficient",
+        "field": "cost_linear"
+      },
+      {
+        "symbol": "G^{+}",
+        "meaning": "Generators whose cost_quadratic coefficient is positive",
+        "field": ""
+      },
+      {
+        "symbol": "n",
+        "meaning": "Number of buses",
+        "field": "num_buses"
+      },
+      {
+        "symbol": "\\underline{p}_{g}",
+        "meaning": "Minimum real output in MW",
+        "field": "real_min"
+      },
+      {
+        "symbol": "\\bar{p}_{g}",
+        "meaning": "Maximum real output in MW",
+        "field": "real_max"
+      },
+      {
+        "symbol": "G",
+        "meaning": "Generator indices from zero through num_generators minus one",
+        "field": ""
+      },
+      {
+        "symbol": "\\underline{q}_{g}",
+        "meaning": "Minimum reactive output in MVAr",
+        "field": "reactive_min"
+      },
+      {
+        "symbol": "\\bar{q}_{g}",
+        "meaning": "Maximum reactive output in MVAr",
+        "field": "reactive_max"
+      },
+      {
+        "symbol": "H",
+        "meaning": "Branches with retained terminal ratings",
+        "field": "limited_lines"
+      },
+      {
+        "symbol": "N",
+        "meaning": "Bus indices from zero through num_buses minus one",
+        "field": ""
+      },
+      {
+        "symbol": "B",
+        "meaning": "System power base in MVA",
+        "field": "base_mva"
+      },
+      {
+        "symbol": "Y_{k,i}",
+        "meaning": "Bus admittance at column i, obtained by summing all terminal admittance rows incident at bus k",
+        "field": ""
+      },
+      {
+        "symbol": "G_{k}",
+        "meaning": "Generators assigned to bus k by generator_bus",
+        "field": ""
+      },
+      {
+        "symbol": "d^{\\mathrm{P}}_{k}",
+        "meaning": "Real demand in MW",
+        "field": "real_demand"
+      },
+      {
+        "symbol": "d^{\\mathrm{Q}}_{k}",
+        "meaning": "Reactive demand in MVAr",
+        "field": "reactive_demand"
+      },
+      {
+        "symbol": "\\underline{v}_{k}",
+        "meaning": "Minimum per-unit voltage magnitude",
+        "field": "voltage_min"
+      },
+      {
+        "symbol": "\\bar{v}_{k}",
+        "meaning": "Maximum per-unit voltage magnitude",
+        "field": "voltage_max"
+      },
+      {
+        "symbol": "\\alpha_{g}",
+        "meaning": "Quadratic fuel-cost coefficient",
+        "field": "cost_quadratic"
+      },
+      {
+        "symbol": "R_{\\ell}",
+        "meaning": "Branch apparent-power rating in MVA",
+        "field": "line_rating"
+      },
+      {
+        "symbol": "F_{\\ell,e}",
+        "meaning": "Terminal complex power from the system base, terminal admittance row and voltage-product matrix",
+        "field": ""
+      },
+      {
+        "symbol": "A_{\\ell,e,i}",
+        "meaning": "Terminal admittance at column i from branch endpoints, series resistance, reactance and line charging under unity taps and zero phase shifts",
+        "field": ""
+      },
+      {
+        "symbol": "u_{\\ell,e}",
+        "meaning": "Terminal bus, with end zero denoting the from bus and end one the to bus",
+        "field": "line_endpoints"
+      }
+    ]
+  }
+}

@@ -1,0 +1,163 @@
+{
+  "id": "flight-gate-assignment-qubo/ec64afaabce5",
+  "family_id": "flight-gate-assignment-qubo",
+  "version": "ec64afaabce5",
+  "collection": "qubo",
+  "title": "Flight gate assignment as a QUBO (Stollenwerk-Lobe-Jung)",
+  "miplib_instance": null,
+  "description": "Assign each flight, one aircraft arriving at and departing from a single gate, to a gate so that the total transfer time of all passengers is least: n^arr_i arriving passengers walk from the gate to the baggage claim (time t^arr_alpha), n^dep_i departing passengers from check-in to the gate (t^dep_alpha), and n_ij transfer passengers from the gate alpha of flight i to the gate beta of flight j (t_alphabeta). Stollenwerk, Lobe and Jung (Flight gate assignment with a quantum annealer, 2018, Sections II and III) use binary x_ialpha and the objective T(x) = sum_ialpha (n^arr_i t^arr_alpha + n^dep_i t^dep_alpha) x_ialpha + sum_ialphajbeta n_ij t_alphabeta x_ialpha x_jbeta (1), every flight at exactly one gate (2), and no two flights i, j at the same gate when (i, j) is in P = {(i, j): t^in_i < t^in_j < t^out_i + t_buf}. The QUBO is q(x) = T(x) + lambda_one sum_i (sum_alpha x_ialpha - 1)^2 + lambda_not sum_alpha sum_(i,j) in P x_ialpha x_jalpha, with the worst-case penalty weights lambda_one = T_one + epsilon and lambda_not = T_not + epsilon of Section III.B.1, which make every minimum of q satisfy the constraints. The model uses the binary variables alone, with no other variables and no constraints, every penalty in the objective. As the QP contract requires, the quadratic objective is set with set_nonlinear_objective; the objective variable and the epigraph row that this recipe adds only carry the objective, which the harness reads back as the quadratic form in the binaries, and are not variables or constraints of the QUBO. Data: Their data (Section IV): transfer times and the buffer time from an agent-based simulation, and a one-day flight schedule of a mid-sized German airport for the passenger numbers; flights without arrival or departure time removed, flights on the ground for more than 120 minutes split into two, flights without transfer passengers removed, leaving 89 flights with 80 transfers and over 35 gates; instances are the connected components of the transfer passenger graph and random cuts of its largest component, with 3 to 16 flights and 2 to 16 gates. Synthetic instances: a day of flights with arrival times spread over the day and ground times of 30 to 120 minutes, up to 200 passengers per flight, a sparse transfer graph with up to a few dozen transfer passengers per pair, walking times of 1 to 20 minutes, a buffer of 10 to 20 minutes, 20 to 60 flights and 5 to 20 gates; with times in minutes and passengers as counts every coefficient stays below 1e7.",
+  "formulation_summary": "One binary decision assigns an aircraft visit to a gate for its entire turnaround. Minimize passenger walking time plus the Section III.B.1 penalties for missing or multiple assignments and for simultaneous use of a gate. Both penalties vanish on a valid assignment.",
+  "problem_class": "transportation",
+  "tags": [],
+  "created_utc": "2026-12-04T09:17:27.258974+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "ec64afaabce59981cbdd7563940a6892b849cc71dc94e183b6b7546108c25dae",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "num_flights",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of aircraft visits. Peak bank size also scales the terminal's gate count.",
+      "default": 36,
+      "minimum": 2,
+      "maximum": 288,
+      "adjustable": true
+    },
+    {
+      "name": "spare_gates",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Additional gates above the base terminal capacity. Fewer spare gates tighten competition during arrival banks.",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 10,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "num_flights": 36,
+      "spare_gates": 1
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "hard": 2
+    },
+    "diversity": "ok",
+    "fidelity": null,
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 252,
+        "constraints": 0,
+        "nonzeros": 0,
+        "integer_variables": 252,
+        "quadratic_nonzeros": 3143
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://arxiv.org/pdf/1811.09465",
+    "relation": "other",
+    "title": "Flight Gate Assignment with a Quantum Annealer",
+    "authors": [
+      "Tobias Stollenwerk",
+      "Elisabeth Lobe",
+      "Martin Jung"
+    ],
+    "year": 2018
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "flights",
+      "rule": "Set N = int(num_flights). In schedule order, return the identifier formed by appending the decimal index i to 'F' for i = 0 through N \u2212 1.",
+      "basis": "parameter",
+      "evidence": "num_flights determines the number of identifiers and their index range."
+    },
+    {
+      "field": "gates",
+      "rule": "Set B = min(6, 2 floor(N/2)) for N = int(num_flights). Set G = max(2, ceil(N/B)) + int(spare_gates). In terminal order, return the identifier formed by appending the decimal index a to 'G' for a = 0 through G \u2212 1.",
+      "basis": "parameter",
+      "evidence": "num_flights determines the bank count B and base gate count. spare_gates adds capacity after the lower bound of two gates is applied."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Process banks k = 0 through B \u2212 1. Give bank k the next s = floor(N/B) + 1[k < N mod B] consecutive flight indices. Before drawing any times for that bank, draw an ordered uniform sample of s distinct gate indices from 0 through G \u2212 1. Start each bank with all gates eligible again. Pair the sampled gates in draw order with the bank's flights in index order and its arrival offsets in sorted order. Immediately after computing each flight's departure, write an integer for every gate a under the key 'x_i_a', substituting the decimal indices for i and a. Write 1 for the sampled gate and 0 for all others.",
+      "basis": "assumed",
+      "evidence": "Uniformly planting distinct gates within each bank is a synthetic feasibility construction. The bank sizes, spacing and time bounds make the assignment feasible. The gate identities only determine the witness entries."
+    },
+    {
+      "field": "arrival_times",
+      "rule": "After sampling the bank's gates, start with all integer offsets from 0 through 54. Draw one offset per flight, successively without replacement. At each draw, a remaining offset t has probability proportional to 1 + min(t, 54 \u2212 t). Remove the selected offset before the next draw. After all draws for the bank, sort its offsets in ascending order. For each flight in index order, append 60 + 215k + its sorted offset as the arrival minute, then generate that flight's departure.",
+      "basis": "assumed",
+      "evidence": "The problem statement asks for arrivals spread over the day. The bank starts, offset weights, sampling without replacement and sorted allocation are synthetic schedule assumptions."
+    },
+    {
+      "field": "departure_times",
+      "rule": "Immediately after appending arrival_times[i], draw a discrete uniform integer from 30 through 120 inclusive and add it to arrival_times[i]. Store the resulting departure minute. Complete the witness entries for i before processing the next flight.",
+      "basis": "assumed",
+      "evidence": "The problem statement specifies the ground-time range. The uniform distribution is a generator assumption. Each visit receives both times directly, and the duration bound is enforced by the draw."
+    },
+    {
+      "field": "terminal.pier_positions, terminal.gate_piers",
+      "rule": "After scheduling all flights, set the two pier attachment positions to [20, 100] metres from check-in. For each gate index a in terminal order, set its zero-based pier index to a mod 2.",
+      "basis": "parameter",
+      "evidence": "num_flights and spare_gates determine the gate index range through G. The two positions and alternating pier assignment are fixed synthetic layout choices."
+    },
+    {
+      "field": "terminal.gate_depths",
+      "rule": "For each gate a in index order, take p = terminal.gate_piers[a]. Compute the bay length L = 450 / floor((G + 1 \u2212 p)/2) metres. Draw U uniformly on [0.25, 0.75] for that gate and store (floor(a/2) + U)L metres as its depth from the pier attachment.",
+      "basis": "assumed",
+      "evidence": "The 450-metre pier, equal bays on each pier and uniform placement within the middle half of each bay are synthetic geometry assumptions."
+    },
+    {
+      "field": "terminal.pedestrian_speeds, terminal.clearance_durations",
+      "rule": "After drawing every gate depth, draw three discrete uniform integers from 60 through 84 inclusive, in order, as pedestrian speeds in metres per minute. Then draw three discrete uniform integers from 10 through 20 inclusive, in order, as clearance-agent service durations in minutes. Each draw permits repeated values.",
+      "basis": "assumed",
+      "evidence": "The pedestrian and clearance-agent counts, speed range and uniform sampling laws are synthetic. The clearance-duration range implements the problem statement's buffer range."
+    },
+    {
+      "field": "gate_to_baggage_times, check_in_to_gate_times, gate_to_gate_times",
+      "rule": "Use the same three simulated pedestrians for every route. For a route of length d metres compute M(d) = ceil(1 + (d/v\u2080 + d/v\u2081 + d/v\u2082)/3), where v\u2080, v\u2081 and v\u2082 are terminal.pedestrian_speeds. Write D\u2090 for gate a's depth and P\u2090 for its pier attachment position. First compute baggage times in gate order as M(D\u2090 + 120 \u2212 P\u2090), using hall position 120 metres for baggage claim. Next compute check-in times as M(P\u2090 + D\u2090), using hall position zero for check-in. Finally compute every ordered gate pair (a,b) in row-major order. On the same pier use M(|D\u2090 \u2212 D\u1d66|). On different piers use M(D\u2090 + |P\u2090 \u2212 P\u1d66| + D\u1d66). The one-minute allowance precedes rounding and gives a same-gate walk of one minute.",
+      "basis": "assumed",
+      "evidence": "The paper describes estimating transfer times from agent-based simulation. The generator assumes the hall and pier geometry, the check-in and baggage claim positions, the reuse of three sampled pedestrian speeds, the arithmetic mean of their travel times, the one-minute allowance and upward rounding."
+    },
+    {
+      "field": "flight_loads",
+      "rule": "After computing the walking times, visit flights in schedule order. For each flight draw its inbound onboard count first and its outbound onboard count second. Each is a separate discrete uniform integer draw from 90 through 200 inclusive. Store the ordered pair as a two-element list.",
+      "basis": "assumed",
+      "evidence": "The problem statement supplies the upper passenger limit. The lower bound, uniform law and separate inbound and outbound draws are synthetic booking assumptions."
+    },
+    {
+      "field": "transfer_passengers",
+      "rule": "Start with an empty destination list for every origin, zero origin counts for every destination and zero links. Pair consecutive banks (0,1), (2,3) and so on. For each pair, uniformly shuffle a copy of the earlier bank, then uniformly shuffle a copy of the later bank. Call the shuffled lists L and R. For h = 0 through max(|L|,|R|) \u2212 1, append destination R[h mod |R|] to the list for origin L[h mod |L|], increment that destination's origin count and increment links. This cycles the shorter list and covers every flight. Set the target to round(80N/89), using nearest-integer rounding with ties to even. Keep all initial links even if they exceed the target. Only when links is below target, enumerate every ordered pair (i,j) in flight-index order, with i outermost. Compute w = departure_times[j] \u2212 arrival_times[i]. Keep candidates with i \u2260 j, 30 \u2264 w \u2264 390 minutes and j absent from i's destination list. For each qualifying candidate draw one exponential time with rate 1/w. Draw all times before sorting candidates by increasing time, then i, then j. Scan once in that order. Accept a pair only if i currently has fewer than three destinations and j currently has fewer than three origins. On acceptance append j, increment its origin count and increment links. Stop at the target or retain the achieved count when candidates run out. Initialize an N by N matrix to zero. Visit origins in index order and their destinations in insertion order, drawing a discrete uniform integer from 1 through 30 inclusive into each linked cell. All other entries stay zero.",
+      "basis": "assumed",
+      "evidence": "The target uses the paper's reported 80 transfer links among 89 preprocessed flights. The bank pairing, cyclic coverage, wait filter, exponential ordering, degree limits and passenger-count draws are synthetic. The wait filter and degree checks apply only when adding candidates after the initial pairing."
+    },
+    {
+      "field": "arriving_passengers, departing_passengers",
+      "rule": "After assigning all transfer counts, first compute arriving_passengers[i] = flight_loads[i][0] \u2212 \u03a3\u2c7c transfer_passengers[i][j] for every flight i. Then compute departing_passengers[j] = flight_loads[j][1] \u2212 \u03a3\u1d62 transfer_passengers[i][j] for every flight j. Store the integer residuals directly. Each row and column has at most three positive entries of at most 30 passengers, so the minimum onboard load of 90 covers the subtraction.",
+      "basis": "parameter",
+      "evidence": "flight_loads supplies the inbound and outbound totals. Row sums and column sums of transfer_passengers determine the two residuals."
+    },
+    {
+      "field": "buffer_time",
+      "rule": "When assembling the return object after bookings, take the maximum of the three previously drawn terminal.clearance_durations, each an independent discrete uniform integer from 10 through 20 inclusive. Use this single integer number of minutes for every gate.",
+      "basis": "assumed",
+      "evidence": "The problem statement specifies the buffer range. Using three clearance agents, sampling their durations independently and uniformly, and taking the longest duration as the airport-wide buffer are synthetic assumptions."
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 1,
+    "reason": "Flights arrive in groups with random arrival offsets, turnaround times and passenger loads. Gate locations and sampled walking speeds give walking times, the schedule and the longest sampled clearance time decide which flights conflict, and the schedule guides the choice of transfer connections, whose random passenger counts, subtracted from the loads, leave the passengers who use baggage claim or check-in."
+  }
+}

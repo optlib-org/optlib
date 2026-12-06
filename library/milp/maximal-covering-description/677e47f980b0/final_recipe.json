@@ -1,0 +1,167 @@
+{
+  "problem": {
+    "title": "Maximal covering location",
+    "description": "Maximal covering location: open at most p facilities among candidate sites to maximize the total demand of the customers that lie within a given coverage distance of at least one open facility.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "maximal_covering_location",
+    "title": "Maximal covering location",
+    "formulation_summary": "Choose at most p sites. Each open site covers every customer within the common Euclidean radius R. Maximize demand in the union of the open sites' coverage sets. Let C[j] be customers_by_site[j] and derive N[i] = {j | i belongs to C[j]}. The two coverage inequalities enforce the exact coverage status for every feasible solution, including suboptimal ones.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "j"
+        ],
+        "type": "binary",
+        "description": "1 exactly when a facility opens at candidate site j. Maps directly to open_site[j]."
+      },
+      {
+        "name": "y",
+        "indices": [
+          "i"
+        ],
+        "type": "binary",
+        "description": "1 exactly when at least one open site covers customer i. Maps directly to covered_customer[i]."
+      }
+    ],
+    "objective": {
+      "sense": "maximize",
+      "expression": "sum_i customer_demands[i] * y[i]"
+    },
+    "constraints": [
+      {
+        "name": "budget",
+        "indices": [],
+        "expression": "sum_j x[j] <= maximum_number_of_facilities",
+        "optional": false
+      },
+      {
+        "name": "cover",
+        "indices": [
+          "i"
+        ],
+        "expression": "y[i] <= sum_{j in N[i]} x[j] for every customer i. For empty N[i], write y[i] <= 0.",
+        "optional": false
+      },
+      {
+        "name": "activation",
+        "indices": [
+          "i"
+        ],
+        "expression": "sum_{j in N[i]} x[j] <= min(|N[i]|, maximum_number_of_facilities) * y[i] for each i with nonempty N[i]. This family is empty when no site covers any customer.",
+        "optional": true
+      }
+    ],
+    "data_schema": {
+      "n_customers": "Number of customers. Customer indices i run from 0 through n_customers minus one.",
+      "n_sites": "Number of candidate facilities. Site indices j run from 0 through n_sites minus one.",
+      "maximum_number_of_facilities": "Integer upper bound p on the number of open sites, in facilities.",
+      "customer_demands": "Integer demand units at each customer, indexed by i.",
+      "coverage_distance": "Common inclusive radius R, in the same distance units as the coordinates.",
+      "customer_coordinates": "Customer positions in distance units, indexed by i and then by coordinate in [x, y] order.",
+      "site_coordinates": "Candidate facility positions in distance units, indexed by j and then by coordinate in [x, y] order.",
+      "customers_by_site": "For each site j, a list of all customer indices within R, in increasing order and without duplicates. An empty list is valid.",
+      "feasibility_witness": "Flat map giving zero for every x_j and y_i, using the decimal index in each variable name."
+    },
+    "parameter_schema": [
+      {
+        "name": "n_customers",
+        "type": "integer",
+        "default": 10000,
+        "minimum": 10,
+        "maximum": 100000,
+        "role": "size",
+        "description": "Number of distinct customer locations. The default is the smallest published benchmarking data set size. The range includes all three sizes in that set and smaller instances."
+      },
+      {
+        "name": "p",
+        "type": "string",
+        "default": "10",
+        "minimum": null,
+        "maximum": null,
+        "role": "difficulty",
+        "description": "Categorical facility budget with exactly three choices, '10', '15' and '20'. Its integer value is the facility limit and selects the corresponding benchmark radius menu."
+      }
+    ],
+    "data_recipe": [
+      "1. Create n_customers distinct customer records indexed from zero. [parameter: n_customers]",
+      "2. Create 100 candidate site records indexed from zero. [source: \"fixing the number of potential facility locations to 100\" https://optimization-online.org/wp-content/uploads/2018/06/6665.pdf]",
+      "3. Set maximum_number_of_facilities to the integer value of p. Each opening consumes one unit. [source: \"We set the maximum number of facilities to be open to 10, 15 and 20\" https://optimization-online.org/wp-content/uploads/2018/06/6665.pdf]",
+      "4. Draw both coordinates of every customer and every site independently from the continuous uniform distribution on [0, 30]. Store the coordinates at their sampled precision. [source: \"The (x,y ) coordinates of the customer and the potential facility locations are chosen uniformly at random from [0 , 30].\" https://optimization-online.org/wp-content/uploads/2018/06/6665.pdf]",
+      "5. For each customer, draw a real demand uniformly on [1, 100] and store its nearest integer. This gives each endpoint half the probability of an interior integer. [source: \"The customer demand is generated by drawing a number from the range [1, 100] uniformly at random and rounding it to the nearest integer value.\" https://optimization-online.org/wp-content/uploads/2018/06/6665.pdf]",
+      "6. Use the radius menu for the selected budget. For p = 10 use {5.5, 5.75, 6, 6.25}. For p = 15 use {4, 4.25, 4.5, 4.75, 5}. For p = 20 use {3.25, 3.5, 3.75, 4, 4.25}. [source: \"The values of ˆR considered in our study depend on the budget level as shown in Table 1.\" https://optimization-online.org/wp-content/uploads/2018/06/6665.pdf]",
+      "7. Draw one menu entry with equal probability using the seeded generator and store it as coverage_distance. [assumed: one call generates one instance, and equal probabilities give each published radius the same representation within its budget]",
+      "8. Build customers_by_site from the stored coordinates. Include i at j exactly when the sum of the squared coordinate differences is at most R squared. Retain all qualifying memberships, including overlaps. [source: \"For each potential facility location i, the set J(i) is comprised by all customers whose Euclidean distance from i is at most ˆR\" https://optimization-online.org/wp-content/uploads/2018/06/6665.pdf]",
+      "9. Record the all-closed witness for every customer and site. It uses zero budget, and both sides of each coverage inequality are zero. [assumed: the empty opening set provides a feasible witness for every geometric draw]"
+    ],
+    "boundary_conditions": [
+      "A customer exactly at radius R is covered by that site. A customer with no eligible site has coverage status zero.",
+      "Opening zero sites is feasible. Opening several sites that cover the same customer still contributes that customer's demand once.",
+      "The problem is static. Initial states, terminal states and flow conservation do not apply."
+    ],
+    "assumptions": {
+      "source_supported": "Section 6.1 of Cordeau, Furini and Ljubić gives the 100-site geometry, rounded demands, unit opening costs and budget-specific radii. Table 1's minimum covered-demand percentages apply to the partial set covering experiments. Church and ReVelle define coverage inclusively at the service distance.",
+      "user_specified": "Use an upper bound of p openings, maximize total covered demand, and expose exactly two solution fields, open_site and covered_customer. Both are binary lists in input order. Encoding and decoding use their direct correspondence to x and y.",
+      "synthetic_data": "Generate fresh customer and site locations and customer demands using the documented distributions. Coordinate components, points and demand draws are independent. Exact half-integer demand ties may round upward.",
+      "inferred_model": "The activation row implements the required reverse coverage implication in one row per reachable customer. Its multiplier is valid because the number of eligible open sites cannot exceed either the neighborhood size or the facility budget."
+    },
+    "evidence_links": [
+      "https://optimization-online.org/wp-content/uploads/2018/06/6665.pdf",
+      "https://transp-or.epfl.ch/zinal/2023/ivana/2019_EJOR_Benders_Decomposition.pdf",
+      "https://people.geog.ucsb.edu/~forest/G294download/MAX_COVER_RLC_CSR.pdf"
+    ],
+    "limitations": [
+      "The generator reproduces the benchmark rules with fresh draws. The specified customer range covers the published benchmarking data set and stops below the separate massive data set.",
+      "The all-closed witness establishes feasibility algebraically. SCIP time to first incumbent at the default size has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "n_customers",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of distinct customer locations. The default is the smallest published benchmarking data set size. The range includes all three sizes in that set and smaller instances.",
+      "default": 10000,
+      "minimum": 10,
+      "maximum": 100000,
+      "adjustable": true
+    },
+    {
+      "name": "p",
+      "type": "string",
+      "default": "10",
+      "role": "other",
+      "adjustable": false,
+      "description": "Task parameter fixed at its supplied value (no validated range was declared)"
+    }
+  ],
+  "generator_sha256": "677e47f980b0322d5ae6cb14455ed96ef36cd90b7917cbf2c620f5c2e6e74273",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/maximal-covering-description/677e47f980b0/config.json --generator library/milp/maximal-covering-description/677e47f980b0/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

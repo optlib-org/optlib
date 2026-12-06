@@ -1,0 +1,110 @@
+{
+  "semantic_checks": [
+    "The objective minimizes electronic energy in hartree. The compact two-body coefficient is the direct integral minus the exchange integral, and the objective and RDM decoder use complementary off-diagonal svec factors.",
+    "All seven PSD families use the same continuous RDM coordinates. The index ranges retain every ordered G pair, every increasing T1 triple, and every T2 triple with j < k, including i = j and i = k.",
+    "The contraction, total-number, alpha-number and squared-spin residuals each have the specified absolute tolerance. The affine links defining PSD entries are exact.",
+    "There are no initial or final conditions. This is a stationary fixed-nuclei problem with no time index, integer decision, flow, capacity, indicator or big-M bound."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use independent, spin-blocked svec coordinates with pair antisymmetry and real symmetry.",
+      "executable_code": "L0253–L0255 group tuples by signed spin sum in decreasing order. L0326–L0328 form increasing pairs. L0347–L0357 traverse columns then rows, declare unbounded scalars and store `coord = (name, sa * sb / scale)` under both pair orders. L0258–L0261 assign a minus sign to each pair reversal. L0368–L0371 add only mapped entries.",
+      "reason": "Reversing one pair negates the entry. Exchanging row and column preserves it. Repeated indices within a pair and cross-sector coordinates contribute zero. The generated tuple order is lexicographic within each sector."
+    },
+    {
+      "requirement": "Minimize the Hamiltonian expectation in equations (3) and (28).",
+      "executable_code": "L0337–L0342 apply both spin deltas and retrieve the spatial Coulomb integral. L0353 and L0358–L0365 use `coeff = integral(i, j, k, l) - integral(i, j, l, k)` for compact pairs and append `float(scale * coeff)`. L0432 sets `'sense': 'minimize'` and `'constant': 0.0`.",
+      "reason": "A diagonal term contributes once. Off diagonal, the objective coefficient and the coordinate each supply a factor of √2, counting both symmetric entries. Antisymmetrization already accounts for the full-tensor factor of one half."
+    },
+    {
+      "requirement": "Enforce γ, I−γ, P, Q and G on their full spin blocks.",
+      "executable_code": "L0271–L0287 construct γ, I−γ, Γ and the four signed delta–γ terms of Q. L0291–L0293 use `put(1.0, i, v, j, u)` and add γ[v,j] when i = u. L0329–L0331 use the single, pair-sum and ordered pair-difference sectors.",
+      "reason": "On increasing pairs, `float(a == b)` is the antisymmetric identity in Q. The G expression has the index order of equation (13), including when the two indices of an ordered pair coincide."
+    },
+    {
+      "requirement": "Enforce the alternating T1 and ordinary T2 maps in equations (15) and (17).",
+      "executable_code": "L0296–L0305 use `sign = -1.0 if (m + n) % 2 else 1.0`, `put(-sign, i, u)` for equal complementary pairs and `put(sign, *left, *right)` for equal removed indices. L0309–L0316 implement the two compact T2 terms and `put(-left_sign * right_sign, i, last, u, other)`. L0332–L0333 construct the triple domains and sector keys.",
+      "reason": "The T1 signed minors collect both full alternators on sorted triples. T2 alternates only the last pair on each side. Its first index ranges independently over all orbitals."
+    },
+    {
+      "requirement": "Link every independent PSD entry exactly, including entries with a zero affine expression.",
+      "executable_code": "L0382–L0389 append one matrix per block and call `link` for every `row in range(col + 1)`. L0378–L0380 start with `terms = [[ref, 1.0]]` and set both row bounds to `constant`.",
+      "reason": "An empty expression still fixes the matrix entry to its constant. Every off-diagonal entry belongs to the same shared-coordinate construction as the diagonal."
+    },
+    {
+      "requirement": "Enforce contraction and the total and alpha one-body and ordered-pair traces.",
+      "executable_code": "L0402–L0409 add `(i, k)` with weight `1.0 - n` and `(i, j, k, j)` for every j. L0412–L0420 accumulate the one-body traces and give each included increasing pair weight 2. L0427–L0430 set targets `n`, `n * (n - 1)`, `na` and `na * (na - 1)`.",
+      "reason": "Symmetry covers the other same-spin contraction triangle. Cross-spin contractions vanish termwise. Weight two counts both pair orientations, giving AlH trace targets 14, 182, 7 and 42."
+    },
+    {
+      "requirement": "Enforce squared spin and both sides of every physical residual in the specified normalization.",
+      "executable_code": "L0421 weights same-spin pairs by 2 and mixed pairs by −2. L0424–L0426 add `(i, beta[q], j, beta[p])` with weight −4 for every p,q. L0431 uses target `4.0 * total_spin * (total_spin + 1.0) - 3.0 * n`. L0246, L0391 and L0396–L0400 supply ε = 1e-7 and two nonnegative scalars linked with opposite signs.",
+      "reason": "The exchange sum includes p = q. Substitution into L0378–L0380 gives slacks ε+d and ε−d. Their lower bounds impose |d| ≤ ε without rescaling the spin equation."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The supplied specification documents the hydride scaling series, estimated bond lengths, shared seeded attraction quadrature and projected LiH default. These choices define synthetic Hamiltonians.",
+    "The user specifies ordinary T2, electronic energy and the AlH tolerance of 1e-7. The specification extends that tolerance to every generated size."
+  ],
+  "notes": "A repeated-index check exercises the T2 boundary directly. For the diagonal entry indexed by (i,i,k) with i < k, L0309–L0316 give γ[i,i]: the two Γ[i,k;i,k] terms cancel and the remaining repeated-pair term vanishes. The index is present and its value is fixed.",
+  "source_alignment": "The formulation agrees with the supplied Zhao et al. excerpts, equations (3)–(7), (11), (13), (15), (17)–(28), and the section 4 svec convention. Table 2 gives AlH with 14 electrons, 7 alpha electrons, 20 spin orbitals and singlet spin. Section 4 reports 1e-5 for the paper's computations. The supplied excerpts do not establish the numerical benchmark integrals or bond length, so they provide no exact energy comparison for the generated AlH Hamiltonian.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Witness validation, seed reproducibility, serialized model checks, solver feasibility and runtime were not executed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Minimize the electronic Hamiltonian expectation over real one- and two-electron reduced density matrices subject to particle-number, contraction and total-spin conditions, with every spin block of γ, I−γ, P, Q, G, T1 and T2 positive semidefinite.",
+    "checks": [
+      {
+        "requirement": "Generate molecular Hamiltonian data and two spin orbitals per retained orthonormal spatial orbital.",
+        "executable_code": "L0042–L0061 construct contracted Gaussian shells on two nuclei. L0194–L0213 compute overlap, one-body and Coulomb integrals, apply the retained columns of the inverse square root of the overlap, and transform all integral indices into that basis. L0217–L0246 produce one alpha and one beta index for every retained column. The bond lengths are synthetic estimates, and the seed selects nuclear-attraction quadrature nodes. For AlH the code uses 1.648 angstrom and produces r=20, N=14, Nα=7 and S=0. The supplied source identifies an experimental geometry and STO-6G but gives no numerical AlH distance.",
+        "verdict": "Pass under the permitted synthetic-data rule. The generated AlH Hamiltonian is an approximation to the benchmark input."
+      },
+      {
+        "requirement": "Use free blockwise svec coordinates with Hermiticity, pair antisymmetry and zero cross-sector entries.",
+        "executable_code": "L0322–L0328 and L0344–L0357 allocate one unbounded scalar per upper-triangle entry, by column, first for singles and then for increasing pairs. The reconstruction factor is 1 on the diagonal and 1/√2 off it. L0258–L0261 and L0354–L0357 give a single pair reversal sign −1, two reversals sign +1, and transposition sign +1. L0367–L0371 contribute zero for absent coordinates, including repeated indices within a pair and cross-sector entries. At r=20 the two single blocks contribute 110 coordinates and the three pair blocks contribute 7,120, giving m=7,230.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Impose each PSD condition on every entry of every required spin block.",
+        "executable_code": "L0250–L0255 and L0322–L0334 partition all singles, increasing pairs, ordered pairs, increasing triples, and triples (i,j,k) with j<k. Their respective labels are sᵢ, sᵢ+sⱼ, sᵢ−sⱼ, sᵢ+sⱼ+sₖ and sᵢ−sⱼ−sₖ. Using ±1 doubles the physical spin labels and preserves each partition. L0376–L0389 create a PSD matrix for each block and equate every upper-triangle entry, including zero entries, to its affine expression. The T2 loop permits i=j and i=k as required.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Recover γ, I−γ, P, Q and G with the entries in equations (7), (8), (11) and (13).",
+        "executable_code": "L0271–L0293 give the single-index entries γᵢᵤ and δᵢᵤ−γᵢᵤ. For increasing pairs (i,j),(u,v), P is Γ[ij;uv]. Q adds the compact pair identity and the four terms −δᵢᵤγⱼᵥ−δⱼᵥγᵢᵤ+δᵢᵥγⱼᵤ+δⱼᵤγᵢᵥ. For ordered pairs, G is Γ[iv;ju]+δᵢᵤγᵥⱼ. Each index match contributes its displayed term and each mismatch contributes zero.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Recover the full alternating T1 matrix of equation (15).",
+        "executable_code": "L0294–L0305 start with the identity on increasing triples a,b. For each of the nine deletion positions m,n, let A and B be the remaining ordered pairs and t=(−1)^(m+n). The code subtracts t·γ[aₘ,bₙ] when A=B and adds t·Γ[A;B] when aₘ=bₙ. The tests are independent, so both contributions appear when both matches hold. These are the signed minors of the two triple alternators.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Recover the full T2 matrix of equation (17), alternating in the last two indices on each side.",
+        "executable_code": "For (i,j,k),(u,v,w) with j<k and v<w, L0307–L0316 add γ[i,u] exactly when both j=v and k=w, and add Γ[vw;jk] when i=u. The two orientation loops add −δⱼᵥΓ[iw;uk]+δⱼ𝑤Γ[iv;uk]+δₖᵥΓ[iw;uj]−δₖ𝑤Γ[iv;uj]. These four terms realize both pair alternators, including off-diagonal entries.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce every contraction and both particle-number and alpha-number trace equations in their stated normalization.",
+        "executable_code": "L0402–L0409 sum Γ[ij;kj] over every j and add (1−N)γ[i,k] for every same-spin upper-triangle entry. Transposition supplies the lower triangle, and each cross-spin contraction is identically zero. L0411–L0420 and L0427–L0430 sum the one-body diagonals once and the increasing-pair diagonals twice, for all orbitals and for alpha orbitals alone. The four targets are N, N(N−1), Nα and Nα(Nα−1).",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce the total-spin residual of equation (21) and apply the specified two-sided tolerance to every scalar equality.",
+        "executable_code": "L0416–L0431 weight each increasing same-spin pair diagonal by +2 and each mixed-spin pair diagonal by −2. The nested spatial loops subtract 4Γ[pα,qβ;qα,pβ] for every p,q. Subtracting the target 4S(S+1)−3N gives the required residual. For this and every other residual d, L0376–L0380 and L0396–L0400 fix two nonnegative scalars to ε+d and ε−d. With ε=1e−7 from L0246 this enforces |d|≤1e−7 in the original normalization.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the electronic energy with the correct two-body prefactor and a nonconstant objective.",
+        "executable_code": "L0335–L0342 reconstruct h2[i,j,k,l]=(pᵢpₖ|pⱼpₗ) when both spin matches hold and return zero if either fails. L0358–L0365 use h1 for singles and h2[i,j,k,l]−h2[i,j,l,k] for increasing pairs. Multiplying an off-diagonal coefficient by √2 against its √2-scaled coordinate counts both symmetric entries. L0432 minimizes the resulting sum with zero constant, giving Tr(h1γ)+½Tr(h2Γ). For example, in the three-spatial-orbital LiH instance, take two closed-shell determinants sharing one doubly occupied orbital and placing the other pair in orbitals a and b respectively. Their normalized sum and difference are feasible singlets whose energies differ in magnitude by 2(ab|ab), a positive Coulomb integral for these overlapping orbitals. All products of index tests and signs in the construction involve fixed data. There are no binary decision variables or derived big-M bounds.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "generator_sha256": "12f65bb3ea7df510338951dda38acf1db898bba988590421a227fd577895e065",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-25T16:55:50+00:00",
+  "title": "Minimum-cost airline crew pairing",
+  "summary": "Choose crew pairings from the feasible set $P$ to minimize total cost $\\sum_{p \\in P} c_{p} x_{p}$, where $x_{p}=1$ if pairing $p$ is selected and $x_{p}=0$ otherwise. Each flight leg $f \\in F$ must appear in exactly one selected pairing, with $L_{p}$ denoting the flight legs in pairing $p$.",
+  "formulation_summary": "The model is a set partitioning problem with one binary decision per pairing in the generated pool. Expanding each pairing into its duties and each duty into its flight legs gives the incidence coefficients for one exact-coverage equation per leg. The objective sums the costs of the selected pairings. The generator enforces work rules when it constructs the pool.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{p in P} pairing_costs[p] * x_p"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "p"
+      ],
+      "type": "binary",
+      "description": "For each pairing p in P, x_p equals 1 if a crew operates the entire pairing and 0 otherwise."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "cover",
+      "indices": [
+        "f"
+      ],
+      "expression": "sum_{p in P with f in L(p)} x_p = 1 for every f in F",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the seed for all random draws. Set N from aircraft, an integer from 4 to 192 with default 24. Set K from pairings_per_leg, an integer from 2 to 16 with default 14. K controls how many distinct additional pairings are credited to each anchor leg before pooling. 2. 2. Construct a synthetic network with hub 0 as the sole crew base and spokes numbered 1 through floor(N/3). Number aircraft from 0 through N-1. Schedule three banks per day on each of three days. In each bank, independently shuffle the aircraft uniformly and assign them cyclically to the spokes in shuffled order. Each aircraft flies one hub-to-spoke leg and one return leg per bank. 3. 3. For day d and within-day bank b, both numbered 0 through 2, the bank starts at minute 1440*d + 360 + 200*b. For each aircraft, independently draw outbound and return departure offsets uniformly from the integers 0 through 8 and 96 through 103, respectively. At spoke s, each directional flight takes 42 + ((s-1) modulo 19) minutes plus an independent uniform integer from -3 through 3. Arrival equals departure plus duration. Record endpoints, absolute times and aircraft ID. The leg set F has 18*N distinct IDs, assigned in bank order, then aircraft order, with each outbound immediately followed by its return. The default gives 432 legs. 4. 4. Apply the following synthetic numerical work rules to every candidate pairing. Require one to three nonempty duties, at most eight legs overall, no repeated leg, positive flight durations, and departure from and return to the hub within at most three inclusive calendar days. Require matching airports at every join, at least 20 minutes between legs within a duty and at least 600 minutes between duties. Count one landing per leg. Each duty allows at most six landings, six flights, 380 flying minutes and 600 minutes from first departure to final arrival. 5. 5. Register each distinct ordered list of legs as one duty and each distinct ordered list of duty IDs as one pairing, assigning IDs on first acceptance. Start the pool with all 9*N individual aircraft round trips as single-duty pairings. For each aircraft on each day, also register its first two round trips together as one duty. These 12*N initial pairings are excluded from each anchor's quota of K alternatives. 6. 6. Visit each leg in ID order as an anchor. Make up to 4*K random proposals, stopping once K distinct additional pairings have been credited to that anchor. Start each proposal by choosing an opposite-direction leg at the anchor's spoke in the same bank and putting the outbound first. For this and every subsequent leg choice, sample among eligible candidates with probability proportional to 1/(30+w), where w is the chronological ground wait in minutes at the join. 7. 7. Draw the number of attempted extensions uniformly from 0 through 3. Each extension adds two legs. Choose forward or backward with equal probability when both directions are available, use the only available direction at a timetable boundary, and stop if neither is available. Forward, choose an outbound from the next bank or, if later and distinct, the first bank of the next day. Backward, choose an inbound from the preceding bank or, if earlier and distinct, the last bank of the preceding day. Choose its opposite-direction mate at the same spoke from the same bank. The mate candidates also include next morning's returns for a last-bank outbound, or the previous evening's outbounds for a first-bank inbound, when that day exists. Group legs by departure day into chronological duties, apply the work rules, and credit each accepted noninitial pairing at most once per anchor. 8. 8. Fill any shortfall using the following day for anchors on days 0 and 1, and the preceding day for anchors on day 2. Keep the anchor's own aircraft round trip as one duty. For the other duty, each of the adjacent day's 3*N outbounds has two return choices: its aircraft's return or the next aircraft's return in cyclic aircraft-ID order at that spoke and bank. Visit the 6*N choices in uniformly shuffled order, registering the two duties chronologically until the anchor has K distinct alternatives. Pooling reuses pairing IDs across anchors. Let P be the resulting set of pairing IDs and L(p) the legs obtained by concatenating the duties of pairing p. The pool size depends on the draws. The reported default instance has 6,061 pairings. 9. 9. Compute synthetic raw pay in hundredths of a monetary unit. For each duty, flying is its total flight duration and span is the elapsed time from its first departure to its last arrival, both in minutes. Sum max(16500, 100*flying, 60*span) over its pairing's duties to obtain credit. Let away be the minutes from the pairing's first departure to its last arrival, and hotels the number of duty boundaries at a spoke. The raw pairing cost is 6500 + max(credit, 15*away) + 4*away + 11000*hotels. 10. 10. Calibrate costs across the distinct pairings in P. Sort their raw costs and, for each percentage q in 5, 25, 50, 75 and 95, take the cost at one-based rank ceil(q*|P|/100). Divide the corresponding reference value 240, 408, 490, 648 or 975 by that raw cost. Use the geometric mean of the five ratios as one common scale. The objective coefficient pairing_costs[p] is the scaled raw cost of p rounded to the nearest integer, with ties to even.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{p \\in P} c_{p} x_{p}",
+    "variables": {
+      "x": {
+        "symbol": "x_{p}",
+        "domain": "x_{p} \\in \\{0,1\\}",
+        "forall": "p \\in P"
+      }
+    },
+    "constraints": {
+      "cover": {
+        "rows": [
+          "\\sum_{p \\in P \\text{ with } f \\in L_{p}} x_{p} = 1"
+        ],
+        "forall": "f \\in F",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "P",
+        "meaning": "Set of pairing IDs in the generated pool",
+        "field": "pairings"
+      },
+      {
+        "symbol": "c_{p}",
+        "meaning": "Cost of pairing p",
+        "field": "pairing_costs"
+      },
+      {
+        "symbol": "L_{p}",
+        "meaning": "Set of flight legs obtained by expanding the duties of pairing p",
+        "field": ""
+      },
+      {
+        "symbol": "F",
+        "meaning": "Set of all flight leg IDs",
+        "field": "flights"
+      }
+    ]
+  }
+}

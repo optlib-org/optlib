@@ -1,0 +1,82 @@
+{
+  "semantic_checks": [
+    "Every optimum is a packing. If selected subset j conflicts with d ≥ 1 other selected subsets, dropping j removes d penalties and loses only w_j. The objective increases by dP − w_j ≥ 1.",
+    "Every packing is representable and earns exactly its selected weight. Its conflict products vanish, and x_j² = x_j for each binary decision. The QUBO and the packing problem therefore have the same optimal value.",
+    "The objective is bounded because every decision lies in {0,1}. Each generated weight is positive, so the quadratic has positive curvature along each coordinate and is nonconcave for maximization.",
+    "An empty candidate has no conflict products. Distinct candidates with identical nonempty membership incur one penalty if both are selected. The empty packing has value zero.",
+    "Initial conditions: none. Final conditions: none. This is a static selection problem with no time index, flow balance, or terminal state."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "One bounded binary decision for every labeled subset.",
+      "executable_code": "L0045: labels = range(1, data['num_subsets'] + 1)\nL0046: x = {j: model.addVar(name=f'x_{j}', vtype='B', lb=0, ub=1) for j in labels}",
+      "reason": "The range includes both labels 1 and n. Each label receives a distinct binary variable with explicit bounds 0 and 1."
+    },
+    {
+      "requirement": "Charge each unordered pair sharing at least one element exactly once.",
+      "executable_code": "L0031: labels = range(1, n + 1)\nL0033: incidence = [[j for j in labels if rng.random() < probability] for _ in range(m)]\nL0049: conflicts = set()\nL0050: for row in data['incidence']:\nL0051:     conflicts.update(combinations(row, 2))",
+      "reason": "Each of the m rows contains distinct labels in increasing order. Every shared element produces the same ordered tuple (j,k) for a given pair with j < k. The set retains it once, including when the subsets share several elements."
+    },
+    {
+      "requirement": "Maximize selected weight minus a penalty strictly exceeding every weight for each selected conflict.",
+      "executable_code": "L0047: weights = data['subset_weights']\nL0048: penalty = 1 + max(0, max(weights))\nL0052: reward = quicksum(weights[j - 1] * x[j] * x[j] for j in labels)\nL0053: cost = quicksum(penalty * x[j] * x[k] for j, k in sorted(conflicts))\nL0054: set_nonlinear_objective(model, reward - cost, 'maximize')",
+      "reason": "Label j earns the weight at position j−1. The single objective call subtracts one full penalty per selected conflict. Its strict magnitude enforces each element’s unit capacity at every optimum."
+    },
+    {
+      "requirement": "Map the sole solution field selected_subsets to and from model decisions in subset-label order.",
+      "executable_code": "L0059: labels = range(1, data['num_subsets'] + 1)\nL0060: return {'selected_subsets': [int(round(values[f'x_{j}'])) for j in labels]}\nL0064: selected = solution['selected_subsets']\nL0065: return {f'x_{j}': selected[j - 1] for j in range(1, data['num_subsets'] + 1)}",
+      "reason": "Both maps associate vector position j−1 with variable x_j and cover all n decisions. They are inverses on binary assignments."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task requires fixed-probability membership and uniformly drawn integer weights. The specification supplies the synthetic choices of independent membership draws with p = a/(m+a) and inclusive weight endpoints 1 and 10. L0026–L0038 implement them.",
+    "The specification chooses P = 1 + max(0, max_j w_j). The task requires a positive penalty strictly above every weight and permits this choice."
+  ],
+  "notes": "As a repeated-overlap check, take two subsets sharing two elements with weights 10 and 9. The code produces P = 11 and a single conflict term. Selecting both gives 8, while selecting the heavier subset alone gives 10.",
+  "source_alignment": "The supplied excerpt from Glover, Kochenberger and Du, §4.2, pp. 13–14, supports binary subset choices, weighted maximization, unit capacity per element, and subtraction of quadratic conflict penalties. Its example uses P = 6 and gives value 2 for subsets 2 and 3. The problem definition explicitly settles how to count repeated overlaps, which the example does not distinguish.",
+  "harness_checked_notes": [
+    "L0032 and L0039 supply an all-zero witness with an entry for every binary variable named at L0046. It represents the empty packing for every generated incidence matrix.",
+    "This was a static semantic review. Solver runtime, QPS roundtrip, and harness execution were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The weighted set packing QUBO chooses a maximum-weight collection of subsets with at most one selected subset containing each element, using one binary decision per subset and one penalty per unordered pair of overlapping subsets.",
+    "checks": [
+      {
+        "requirement": "Generate binary memberships with a fixed probability and draw subset weights uniformly from an integer range.",
+        "executable_code": "L0026–L0033 draw once for each of the m elements and each subset label from 1 through n. A row includes the label exactly when the draw is below p = a/(m+a). This gives each subset m*p expected elements, or 3.84 at the defaults in L0008–L0010. L0034–L0039 return the dimensions, sparse incidence rows and one uniform integer draw from 1 through 10 per subset. The probability formula and weight range are synthetic choices within the task's recipe.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use one binary decision per candidate subset and preserve its label in the solution.",
+        "executable_code": "L0045–L0046 create x[j] for every label j from 1 through n, with binary domain {0,1}. L0058–L0065 map x[j] to vector position j-1 and back. The all-zero witness returned at L0032 and L0039 does not enter the model.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Charge every unordered pair that shares at least one element exactly once.",
+        "executable_code": "L0031–L0033 emit each row's labels once in increasing order. L0049–L0051 enumerate all two-label combinations of every row and insert them into one set. A pair sharing several elements therefore appears as the same tuple each time and contributes one term at L0053. A disjoint pair contributes none.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize selected weight minus P for each overlapping pair whose two subsets are selected.",
+        "executable_code": "L0052 sums w[j-1]*x[j]*x[j] over every label. The square is 0 when x[j]=0 and 1 when x[j]=1. L0053–L0054 subtract P*x[j]*x[k] and maximize the result. For a conflicting pair, inputs (0,0), (0,1), (1,0) and (1,1) produce costs 0, 0, 0 and P respectively. The expressions use the binary products directly.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Make every QUBO optimum a maximum-weight packing.",
+        "executable_code": "L0038 generates positive weights, so L0048 sets P to the largest generated weight plus one. Under L0052–L0054, removing a selected subset j that conflicts with d other selected subsets changes the objective by d*P-w[j-1], strictly positive whenever d is at least one. Thus every optimum is a packing. Every packing incurs zero cost and receives exactly its selected weight.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve a nonconstant objective and an instance-dependent optimum.",
+        "executable_code": "By L0038 and L0052–L0054, the empty selection scores zero and every singleton scores its positive weight. L0030–L0033 allow two subsets to be disjoint or overlapping. With n=2, selecting both is uniquely optimal when they are disjoint, while selecting both is strictly suboptimal when they overlap.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

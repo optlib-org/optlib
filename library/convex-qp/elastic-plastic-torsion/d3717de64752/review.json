@@ -1,0 +1,80 @@
+{
+  "semantic_checks": [
+    "The feasible set matches the definition. Every interior node has one continuous height. Rows 2 through Q are free, and rows Q+1 through P−1 have the specified two-sided obstacle. All four boundary edges are fixed at zero by substitution.",
+    "The objective minimizes the specified energy with zero constant. For a node with b boundary neighbors, the Hessian diagonal is 4−b/2. Each adjacent interior pair has Hessian entry −1, and every interior height has linear coefficient −5h².",
+    "The quadratic form is positive definite. Its squared differences can all vanish only when every interior height equals the fixed zero boundary. The minimum is therefore finite and unique even with free lower-half heights.",
+    "The problem is static. It has no initial or terminal state, flow balance, capacity, indicator, or linking constraint. The solution mappings preserve the order of both grid indices."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Fix the heights on i=1, i=P, j=1, and j=P, including the four corners.",
+      "executable_code": "L0039–L0040: `if i == 1 or i == p or j == 1 or j == p:` followed by `row.append([0.0, 0.0])`. L0068: `interior = range(2, data['grid_size'])`. L0056: `boundary_neighbors = int(i == 0) + int(i == last) + int(j == 0) + int(j == last)`.",
+      "reason": "L0070–L0076 use the interior range on both axes, eliminating every boundary decision. L0056 counts each adjacent fixed edge separately, including both boundary neighbors of an interior corner. L0057 retains their contributions to the energy."
+    },
+    {
+      "requirement": "Use free continuous heights through row Q and distance bounds starting at row Q+1, with zero linear constraint rows.",
+      "executable_code": "L0042–L0043: `limit = 1e21 if i <= q else h * min(i - 1, p - i, j - 1, p - j)` and `row.append([-limit, limit])`. L0073–L0076: `lower, upper = data['height_bounds'][i - 1][j - 1]`, `if lower == -1e21 and upper == 1e21:`, `lower, upper = None, None`, and `row.append(model.addVar(name=_name(i, j), vtype='C', lb=lower, ub=upper))`.",
+      "reason": "The first index selects the half-domain. The exact sentinel pair becomes unbounded on both sides, and each finite obstacle interval passes directly to its variable. These variable bounds enforce the entire feasible set."
+    },
+    {
+      "requirement": "Count each interior-to-interior edge twice and each interior-to-boundary edge once in the quarter-weighted sum of squared differences.",
+      "executable_code": "L0057: `yield (2.0 - 0.25 * boundary_neighbors) * v * v`. L0060–L0063: `if j < last:` yields `-1.0 * v * row[j + 1]`, and `if i < last:` yields `-1.0 * v * heights[i + 1][j]`.",
+      "reason": "For b boundary neighbors, the square coefficient is (4−b)/2+b/4 = 2−b/4. The two forward-index branches emit each undirected interior edge exactly once with mixed coefficient −1. This gives the required energy at every height assignment."
+    },
+    {
+      "requirement": "Apply the normalized force to every interior height and minimize the full expression.",
+      "executable_code": "L0030–L0031: `h = 1.0 / (p - 1)` and `c = 5.0`. L0048 stores `-c * (h * h)`. L0058: `yield linear * v`. L0078–L0079: `energy = quicksum(_energy_terms(heights, data['linear_coefficient']))` and `set_nonlinear_objective(model, energy, 'minimize')`.",
+      "reason": "Each interior node contributes exactly one negative force term. The objective helper receives the complete quadratic and linear expression once."
+    },
+    {
+      "requirement": "Represent each decision in interior_heights[i−2][j−2].",
+      "executable_code": "L0085: `return {'interior_heights': [[float(values[_name(i, j)]) for j in interior] for i in interior]}`. L0091: `return {_name(i, j): float(heights[i - 2][j - 2]) for i in interior for j in interior}`.",
+      "reason": "Both mappings use the same one-based variable names and traverse rows by i and columns by j, including the last interior row and column."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification extends the documented P=2Q grid rule to each integer Q from 2 through 800 and selects Q=100 for the benchmark. The physical data are deterministic and require no synthetic inputs."
+  ],
+  "notes": "An algebraic check at Q=2 exercises the obstacle transition and the boundary weights. At (2,2), height −1 is allowed. At (3,2), the interval is [−1/3,1/3], so −1 is excluded. Setting all four interior heights to 1/3 is feasible. Its eight interior-to-boundary edges contribute 2/9, its interior differences vanish, and its force term is −20/27. The implemented polynomial gives the same total, −14/27.",
+  "source_alignment": "The supplied NOBNDTOR.SIF excerpt supports the half-domain bound override, fixed edges, force coefficient, and four quarter-weighted squared differences. At P=200, eliminating 796 boundary nodes from the 40,000-node CUTEst instance leaves 39,204 continuous heights. The resulting 19,602 bounded heights, zero linear rows, and 117,216 distinct quadratic terms agree with the supplied QPLIB_8790 statistics.",
+  "harness_checked_notes": [
+    "L0044 assigns zero to each interior variable by its model name. Zero lies in every generated obstacle interval.",
+    "The counts and small-grid energy above follow from the executable expressions. No solver run, timing measurement, or QPS roundtrip was performed for this review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "NOBNDTOR minimizes the discrete torsion energy of the interior heights on a uniform unit-square grid, with zero boundary heights, free interior heights in rows 2 through Q, and two-sided distance-to-boundary bounds in rows Q+1 through P−1.",
+    "checks": [
+      {
+        "requirement": "Generate the deterministic grid and force coefficient, with P = 200 at the benchmark default.",
+        "executable_code": "L0005–L0007 set the default Q to 100. L0028–L0033 compute P = 2Q, h = 1/(P−1), and c = 5, then pair every axis coordinate with every other axis coordinate. L0046–L0048 return all P² nodes and the coefficient −5h². These computations are independent of the seed.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Fix all four boundary edges at zero and apply the obstacle to exactly the specified interior rows.",
+        "executable_code": "L0036–L0045 visit every pair of indices from 1 through P. Any endpoint index gives bounds [0,0]. For the remaining nodes, i ≤ Q gives the free-height sentinel pair. For i > Q, the bounds are ±h times the minimum of the four grid distances to an edge. The obstacle magnitude ranges from h to (Q−1)h, so it cannot coincide with the sentinel. L0068–L0077 create a continuous height at every interior node, translate the sentinel to unbounded limits, and apply both obstacle bounds everywhere else. At P = 200 this eliminates 796 boundary heights and leaves 39,204 interior heights, of which 99 × 198 = 19,602 are bounded.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the specified four-neighbor energy, counting each interior-to-interior edge twice and each interior-to-boundary edge once in the quarter-weighted sum.",
+        "executable_code": "L0052–L0058 count the boundary neighbors b of each interior node and emit (2−b/4)v² and −5h²v. L0060–L0063 emit −vw once for each adjacent interior pair by visiting the next column and next row. Expanding the required edge squares gives the same terms. Each interior edge contributes (v−w)²/2, and each edge to a zero boundary contributes v²/4. The resulting square coefficient is (4−b)/2+b/4 = 2−b/4. The Hessian therefore has diagonal 4−b/2 and adjacent entries −1. L0078–L0079 sum these terms and minimize the result.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Preserve the height solutions and their minimized energy without additional linear constraints.",
+        "executable_code": "L0068–L0077 impose only variable bounds on the heights. L0079 uses PySCIPOpt's nonlinear-objective recipe, whose minimization epigraph introduces an auxiliary objective variable t with energy(v) ≤ t. Every feasible height array admits t = energy(v), and any larger t can be lowered to equality at the same heights. This adds a solver variable and a quadratic constraint while preserving the 39,204 physical decisions, zero linear constraints, and optimal value. L0083–L0091 map every interior height in both directions. The products in L0057–L0063 are direct continuous quadratic terms, so there are no binary cases to check.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "The energy must vary over feasible heights, and the zero witness must not be optimal by construction.",
+        "executable_code": "L0042–L0044 and L0073–L0076 leave node (2,2) free for every supported Q. Set its height to h² and every other height to zero. This node has two boundary neighbors, so L0056–L0063 give energy (3/2)h⁴−5h⁴ = −7h⁴/2, strictly below the zero array's energy of zero.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

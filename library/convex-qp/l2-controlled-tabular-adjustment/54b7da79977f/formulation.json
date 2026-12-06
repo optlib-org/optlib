@@ -1,0 +1,104 @@
+{
+  "generator_sha256": "54b7da79977fd0a5cb2ab7125ac8e53364420c4c5ed8b7912fd7c3fdd1222d85",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-26T14:55:03+00:00",
+  "title": "Least squares controlled tabular adjustment",
+  "summary": "Choose a signed change $z_{i}$ for each table cell $i \\in I$ to minimize the weighted sum of squared changes $\\sum_{i \\in I} w_{i} z_{i}^{2}$. The changes must preserve every marginal total and keep each released value within its bounds, $L_{i} \\le a_{i}+z_{i} \\le U_{i}$. Each protected cell $i \\in S$ must increase by at least $p_{i}$.",
+  "formulation_summary": "One continuous variable per cell gives the signed change from its original value to its released value. The objective minimizes the weighted sum of squared changes, with unit weights in generated instances. Changes sum to zero along each of the three table dimensions for every fixed pair of coordinates in the other two dimensions. Protection is enforced through variable bounds: a protected cell's required increase equals its maximum permitted increase, so its change is fixed.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i in I} w_i * z_i^2"
+  },
+  "variables": [
+    {
+      "name": "z",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Signed change in table units for cell i in I. The released value is a_i + z_i. The release bounds give L_i - a_i <= z_i <= U_i - a_i. For i in S, the protection level raises the lower bound to p_i. Thus generated cells outside S have bounds [-a_i/10, a_i/10], and cells in S have both bounds equal to a_i/10."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "additivity",
+      "indices": [
+        "r"
+      ],
+      "expression": "sum_{i in I} A_ri * z_i = 0 for each r in M, including dependent marginal equations.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set R to the integer parameter regions, ranging from 2 to 10880 with default 10880. Use C = 17 industries and K = 2 reporting periods. Number the cells I = {1, ..., R*C*K} in region, industry, period order, with period varying fastest. The default has 369920 cells. 2. 2. The parameter protected_fraction ranges from 0.02 to 0.5 with default 0.12. Using the supplied seed, draw ceil(protected_fraction * floor(R/2) * floor(C/2)) distinct cell IDs uniformly without replacement from I. These form the protected set S. Retain the sampled order for step 4. The default selects 5223 cells. 3. 3. Independently draw a provisional integer magnitude for each cell. Assign zero with probability 0.2. Otherwise draw uniformly from the integers 1 through 1000. 4. 4. For each region-industry pair, initialize separate budgets for upward and downward first-period changes, each equal to the smaller provisional magnitude of its two cells. Count changes in tenths of a table unit and apply the opposite change in the second period. Set the first-period downward budget to zero if the first-period cell is protected, and the first-period upward budget to zero if the second-period cell is protected. Visit protected cells in sampled order. For each, visit rectangles through its region-industry pair in ascending order of other region, then other industry. In the selected period, increase the selected and diagonally opposite corners and decrease the other two. Use the minimum remaining budget for those four directions and deduct that amount from each corresponding budget. 5. 5. Set the original magnitude a_i of each unprotected cell to its provisional draw. For a protected cell, set a_i to the number of tenths of net upward change accumulated at that cell in step 4. Its final magnitude is therefore an integer from zero through its provisional magnitude, inclusive. 6. 6. Form the marginal row set M = {1, ..., R*K + C*K + R*C}. First list region-period pairs and sum across industries, then industry-period pairs and sum across regions, then region-industry pairs and sum across periods. Use lexicographic order within each group. Set A_ri = 1 when cell i belongs to row r and zero otherwise. The original total for each row is the sum of its final cell magnitudes. Preserving that total gives a zero right-hand side for the changes. The default has 206754 rows. 7. 7. For every cell set the release endpoints L_i = 9*a_i/10 and U_i = 11*a_i/10 and the distance weight w_i = 1. For every cell in S, prescribe the upward direction and set its protection level p_i = a_i/10.",
+  "changes": [
+    "The default region count increased from 85 to 10880, and the maximum increased from 680 to 10880. The former default dimensions of 2890 cells and 1649 equations are still available with regions set to 85.",
+    "The code follows the amended sampling recipe. It samples protected cells from the whole table and revises their magnitudes using rectangle moves that can overlap. The specification's earlier assumption of disjoint blocks and an unchanged final cell-value distribution does not describe this procedure."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in I} w_{i} z_{i}^{2}",
+    "variables": {
+      "z": {
+        "symbol": "z_{i}",
+        "domain": "z_{i} \\in \\begin{cases} \\left[L_{i} - a_{i},\\, U_{i} - a_{i}\\right] & i \\in I \\setminus S \\\\ \\left[\\max\\{L_{i} - a_{i},\\, p_{i}\\},\\, U_{i} - a_{i}\\right] & i \\in S \\end{cases}",
+        "forall": "i \\in I"
+      }
+    },
+    "constraints": {
+      "additivity": {
+        "rows": [
+          "\\sum_{i \\in I} A_{r,i} z_{i} = 0"
+        ],
+        "forall": "r \\in M",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Set of all cell indices",
+        "field": "num_cells"
+      },
+      {
+        "symbol": "w_{i}",
+        "meaning": "Weight on the squared change in cell i",
+        "field": "distance_weights"
+      },
+      {
+        "symbol": "L_{i}",
+        "meaning": "Lower bound on the released value of cell i",
+        "field": "release_lower_bounds"
+      },
+      {
+        "symbol": "a_{i}",
+        "meaning": "Original value of cell i",
+        "field": "cell_values"
+      },
+      {
+        "symbol": "U_{i}",
+        "meaning": "Upper bound on the released value of cell i",
+        "field": "release_upper_bounds"
+      },
+      {
+        "symbol": "S",
+        "meaning": "Set of protected cell indices",
+        "field": "sensitive_cells"
+      },
+      {
+        "symbol": "p_{i}",
+        "meaning": "Required increase in protected cell i",
+        "field": "protection_levels"
+      },
+      {
+        "symbol": "A_{r,i}",
+        "meaning": "Indicator that cell i belongs to marginal row r",
+        "field": "additivity_matrix"
+      },
+      {
+        "symbol": "M",
+        "meaning": "Set of all marginal row indices, including dependent rows",
+        "field": "num_relations"
+      }
+    ]
+  }
+}

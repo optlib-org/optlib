@@ -1,0 +1,53 @@
+name: Check contributed entries
+
+# A pull request that adds or changes library entries: each entry's structure, two generated seeds, their feasibility
+# witnesses and the triviality criteria of library/triviality.json (scripts/check_contribution.py), with HiGHS, SCIP and
+# BRISK as the reference solvers. The job reads the pull request's code with a read-only token and no secrets.
+on:
+  pull_request:
+    paths: ['library/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-contribution-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.lock
+      # The repository's locked packages, and HiGHS at the version `solvers install highs` pins
+      # (instance_factory/solvers.py).
+      - name: Install the pinned packages
+        run: pip install -r requirements.lock highspy==1.11.0
+      # BRISK, the SDP collection's solver, built at the commit instance_factory/solvers.py pins (BRISK_COMMIT) with a
+      # portable CPU flag and cached per commit and runner; the binary links the system's OpenBLAS and LAPACK.
+      - name: Install BLAS and LAPACK
+        run: sudo apt-get update -q && sudo apt-get install -y -q libopenblas-dev liblapack-dev
+      - name: Restore the BRISK build
+        id: brisk
+        uses: actions/cache@v4
+        with:
+          path: ~/brisk/bin
+          key: brisk-9ec22c174d0b169c45b3bda33de93343a4c4301b-${{ runner.os }}-${{ runner.arch }}-portable
+      - name: Build BRISK
+        if: steps.brisk.outputs.cache-hit != 'true'
+        run: python -m instance_factory solvers install brisk --prefix "$HOME/brisk" --blas system
+      - name: Point the check at BRISK
+        run: echo "OPTLIB_BRISK=$HOME/brisk/bin/brisk" >> "$GITHUB_ENV"
+      - name: Check the added and changed entries
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python scripts/check_contribution.py --base "$BASE"

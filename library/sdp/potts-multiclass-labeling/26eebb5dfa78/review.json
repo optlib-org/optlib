@@ -1,0 +1,97 @@
+{
+  "semantic_checks": [
+    "The model minimizes the specified unary mismatch and Potts disagreement costs over one PSD matrix of order 1+NK. The row-major index 1+pK+c covers every pixel-label coordinate exactly once.",
+    "First moments can be fractional. For x=Y[0,i], normalization and binary consistency give a PSD principal block with determinant x−x², which enforces 0≤x≤1.",
+    "The one-label equality forces a separate kernel vector for every pixel. The additional mass, complement and edge-complement equalities all follow on this feasible set, including for fractional solutions.",
+    "The image has open spatial boundaries. All pixels, including corners and the final row-major pixel, receive the same moment constraints. The static problem has no initial state, terminal state, flow capacities or big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Declare the full PSD lift and fix its constant coordinate to one.",
+      "executable_code": "L0154: return {'sense': 'minimize', 'matrices': [{'name': 'Y', 'size': 1 + pixels * labels}],\nL0113: constraints = [_equality('norm_0', [_term(0, 0, 1.0)], 1.0)]\nL0102: return {'name': name, 'terms': terms, 'lower': value, 'upper': value}",
+      "reason": "The matrix declaration imposes positive semidefiniteness under the harness contract. Both bounds on Y[0,0] are 1."
+    },
+    {
+      "requirement": "Link each diagonal entry to its first moment.",
+      "executable_code": "L0116: for p in range(pixels):\nL0119: first = 1 + p * labels\nL0121: for c in range(labels):\nL0122: i = first + c\nL0126: constraints.append(_equality(f'bin_{p}_{c}', [_term(i, i, 1), _term(0, i, -1)]))",
+      "reason": "The loops cover i=1 through NK inclusive. The default equality value at L0101 is 0.0, so every row imposes Y[i,i]=Y[0,i]."
+    },
+    {
+      "requirement": "Set the lifted sum of squared one-label residuals to zero.",
+      "executable_code": "L0114: one_label = [_term(0, 0, pixels)]\nL0120: last = first + labels - 1\nL0127: one_label.extend([_term(0, i, -2), _term(i, i, 1)])\nL0128: for j in range(i + 1, last + 1):\nL0129: one_label.append(_term(i, j, 2))\nL0140: constraints.append(_equality('one_label', one_label))",
+      "reason": "These are exactly the upper-triangular coefficients of Σ_p a_pᵀY a_p. Each summand is nonnegative by PSD, so equality forces Y a_p=0 separately for every p. The N kernel vectors are independent because their label coordinates have disjoint supports. Every feasible matrix is singular."
+    },
+    {
+      "requirement": "Preserve the relaxed feasible set when adding per-pixel equalities.",
+      "executable_code": "L0133: mass = [_term(0, i, 1) for i in range(first, last + 1)]\nL0134: constraints.append(_equality(f'mass_{p}', mass, 1.0))\nL0137: pairs = [_term(i, j, 1) for i in range(first, last) for j in range(i + 1, last)]\nL0138: constraints.append(_equality(f'complement_{p}', pairs))",
+      "reason": "Write Y[i,j]=v_i·v_j and let l be the pixel's last label index. The kernel relation gives Σ_i v_i=v_0 over that pixel. Taking the product with v_0 gives the mass row. Also, ‖v_0−v_l‖²=1−Y[0,l]=Σ_{i≠l}Y[i,i] over the pixel. Expanding the same squared norm as ‖Σ_{i≠l}v_i‖² proves that the sum of pair moments selected by L0137 is zero."
+    },
+    {
+      "requirement": "Preserve all feasible cross-pixel moments.",
+      "executable_code": "L0148–L0152: terms = [_term(0, 0, 1), _term(0, last_p, -1),\n                 _term(0, last_q, -1), _term(last_p, last_q, 1)]\n        terms.extend(_term(i, j, -1) for i in range(first_p, last_p)\n                     for j in range(first_q, last_q))\n        constraints.append(_equality(f'edge_complement_{e}_{p}_{q}', terms))",
+      "reason": "The first four terms give (v_0−v_last_p)·(v_0−v_last_q). At each endpoint the difference equals the sum of its non-last label vectors. Their product is precisely the double sum subtracted by the two ranges."
+    },
+    {
+      "requirement": "Minimize squared feature mismatch and count each undirected Potts penalty once.",
+      "executable_code": "L0112: objective = [_term(0, 0, math.fsum(weights))]\nL0123–L0125: cost = sum((g[k] - prototypes[c][k]) ** 2 for k in range(dimension))\n            if cost:\n                objective.append(_term(0, i, cost))\nL0141: for e, (p, q) in enumerate(data['neighbor_pairs']):\nL0144–L0145: for c in range(labels):\n            objective.append(_term(first_p + c, first_q + c, -weights[e]))",
+      "reason": "L0117–L0118 select the observation at pixel p. Each edge contributes w_e times Y[0,0] minus w_e times the sum of its same-label pair moments. On a one-hot lift, this costs zero for equal labels and w_e for different labels. L0075–L0089 use forward offsets, check both grid coordinates and append each edge with its weight, ensuring p<q and preventing border wraparound."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The synthetic images use the documented scene geometry, absolute diamond brightness, texture channels and noise distributions.",
+    "The specification adopts axial adjacency and equally weighted squared Euclidean feature mismatch for texture. The task supplies the texture weight, diamond prototype gaps and diamond axial and diagonal weights."
+  ],
+  "notes": "The extra equality rows change the representation while preserving every feasible matrix and its objective. In particular, the per-pixel complement row constrains a sum of pair moments. It does not individually set those moments to zero.",
+  "source_alignment": "The retrieved Mittelmann index credits Jens Keuchel for dia_patch and tiger_texture. The task and problem definition supply the image-specific equations and numerical parameters. The supplied evidence contains neither the thesis equation nor the diamond coefficient file for independent comparison.",
+  "harness_checked_notes": [
+    "At the default 13×13 diamond size, the code emits a matrix of order 677 and 1,616 affine rows. The specified 678 base rows are accompanied by 338 redundant per-pixel rows and 600 redundant edge rows.",
+    "This was a semantic review of the supplied code. COPT runtime, SDPA roundtrip and numerical residuals were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The multiclass Potts image-labelling SDP minimizes prototype mismatch and weighted neighbour disagreement over a positive semidefinite moment matrix Y with Y[0,0] = 1, Y[i,i] = Y[0,i] for every pixel-label index, and zero total lifted squared one-label residual.",
+    "checks": [
+      {
+        "requirement": "Generate pixel observations and prototypes with matching feature dimensions.",
+        "executable_code": "L0035–L0073 and L0091–L0094 generate an H × W array of observations. The diamond branch constructs scalar prototypes 40, 74, 139 and 201, giving the specified gaps 34, 65 and 62. It generates observations within 32 grey levels of the prototype selected by Manhattan distance from a sampled centre. The texture branch constructs three three-component prototypes and samples observations around them using curved bands, cosine modulation and uniform noise. The absolute grey origin, scene geometry, texture channels and noise are synthetic choices. The construction labels do not constrain Y.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate each undirected neighbour pair once and associate it with the correct weight.",
+        "executable_code": "L0075–L0089 visit every grid cell and append an edge and its weight together when the offset endpoint is in bounds. Right and down enumerate all axial edges once. The diamond branch also visits down-left and down-right, covering both diagonal directions once. Axial and diagonal diamond weights are 0.01 and 0.01/√2. The texture branch uses axial adjacency as its synthetic neighbourhood choice and assigns 0.06 to every edge. Both endpoints use row-major indexing.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use the full normalized PSD lift and impose the binary-moment equality at every pixel-label index.",
+        "executable_code": "L0097–L0102 encode individual matrix-entry coefficients and equal lower and upper bounds. L0106–L0113 and L0154–L0156 declare one SDP matrix of order 1 + HWK and fix Y[0,0] to 1. L0116–L0126 impose Y[i,i] − Y[0,i] = 0 for every i = 1 + pK + c. In a Gram representation with vectors v₀ and vᵢ, this gives ‖vᵢ‖² = ⟨v₀,vᵢ⟩ = xᵢ. Hence ‖vᵢ − xᵢv₀‖² = xᵢ(1 − xᵢ), allowing fractional first moments in [0,1].",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the lifted squared one-label residual over every pixel, making each feasible matrix singular.",
+        "executable_code": "L0114, L0116–L0129 and L0140 set a single sum to zero. Each pixel contributes Y[0,0] − 2ΣᵢY[0,i] + ΣᵢY[i,i] + 2Σᵢ<ⱼY[i,j], with i and j ranging over that pixel's labels. This is exactly ‖Σᵢvᵢ − v₀‖². Each summand is nonnegative, so Σᵢvᵢ = v₀ separately at every pixel. Each specified residual vector a_p therefore belongs to the kernel of Y.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve every feasible fractional lift when adding the per-pixel mass and complement equalities.",
+        "executable_code": "L0133–L0134 set ΣᵢY[0,i] = 1 over all K labels of a pixel. This follows by taking the inner product of Σᵢvᵢ = v₀ with v₀. L0137–L0138 set the sum of distinct pair moments among the first K−1 labels to zero. Let S be the sum of those K−1 vectors and let vₗ be the last vector. Substituting vₗ = v₀ − S into ‖vₗ‖² = ⟨v₀,vₗ⟩ gives ‖S‖² = ⟨v₀,S⟩. Subtracting the individual binary-moment equalities for the first K−1 labels gives exactly twice the coded pair sum equal to zero. Both rows follow for every feasible Y.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve every feasible cross-pixel moment when adding the edge complement equality.",
+        "executable_code": "L0141–L0143 and L0148–L0152 equate Y[0,0] − Y[0,last_p] − Y[0,last_q] + Y[last_p,last_q] to the sum of Y[i,j] over all non-last labels i at p and j at q. The left side is ⟨v₀ − v_last_p, v₀ − v_last_q⟩. The per-pixel vector sums identify its factors with the two sums of non-last vectors, so expansion gives exactly the right side, including for fractional lifts. For integral labels, both sides equal 1 when both endpoints use non-last labels and 0 when only p, only q, or both use the last label.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the full unary mismatch plus one lifted Potts disagreement cost per undirected edge.",
+        "executable_code": "L0116–L0125 compute d_pc = Σₖ(g[k] − prototypes[c][k])² over every feature component and add d_pc Y[0,i] for every nonzero coefficient. L0112 and L0141–L0145 together add wₑ(Y[0,0] − Σ_c Y[i(p,c),i(q,c)]) for every generated edge. L0154–L0155 minimize this sum. At binary first moments, xᵢ = 0 forces vᵢ = 0 and xᵢ = 1 forces vᵢ = v₀. Thus the same-label pair moment for c is 1 for inputs (1,1) and 0 for (1,0), (0,1) and (0,0). An integral edge costs zero for matching labels and wₑ for different labels. The objective also varies on the feasible set: fixing all other labels and assigning two labels to the endpoints of one edge gives E(0,0) + E(1,1) − E(0,1) − E(1,0) = −2wₑ, which is nonzero on the generated grids.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 1
+}

@@ -1,0 +1,72 @@
+{
+  "semantic_checks": [
+    "The model is exact in both directions. For each nonadjacent pair, a covering row is satisfied exactly when a selected node provides a two-hop path. Every permitted two-hop path supplies a selected node to that row.",
+    "The endpoint indices span every unordered pair of distinct nodes once. A node reaches itself in zero hops, and a direct link serves both endpoints regardless of their relay decisions.",
+    "Each node has one binary decision bounded from zero to one. The same relay can serve any number of pairs and contributes exactly one to the minimization objective.",
+    "The problem is static. It has no initial or terminal state, flow balance, relay capacity, or big-M bound to enforce."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use bidirectional links and a fixed limit of two hops.",
+      "executable_code": "L0061–L0062: `if data['hop_limit'] != 2:` raises `ValueError`. L0065–L0067: `for i, j in data['edges']:` executes `neighbors[i].add(j)` and `neighbors[j].add(i)`.",
+      "reason": "Both endpoints receive the other as a neighbor. Thus a common neighbor yields a path of two unit-hop traversals in either direction."
+    },
+    {
+      "requirement": "Check every unordered nonedge, including pairs involving the last node. Direct links need no relay.",
+      "executable_code": "L0071–L0074: `for i in range(n):`, `for j in range(i + 1, n):`, `if j in neighbors[i]:`, `continue`.",
+      "reason": "The inner loop spans i+1 through n−1. It omits self-pairs and skips exactly the direct links. On a complete graph every pair is skipped, so the empty relay set is feasible with objective zero."
+    },
+    {
+      "requirement": "At least one selected common neighbor must serve each nonedge. A nonedge with no common neighbor makes the instance infeasible.",
+      "executable_code": "L0075–L0079: `terms = [x[k] for k in sorted(neighbors[i] & neighbors[j])]` followed by `if terms:` and `model.addCons(pyscipopt.quicksum(terms) >= 1, name=f'cover_{i}_{j}')`. The `else:` branch executes `model.addCons(x[i] >= x[i] + 1, name=f'cover_{i}_{j}')`.",
+      "reason": "The intersection contains exactly the eligible intermediates. A singleton forces its relay, and a larger intersection allows any selected member to serve the pair. The empty-intersection row reduces to 0 ≥ 1 for either value of x[i]."
+    },
+    {
+      "requirement": "Minimize the number of selected nodes and expose those decisions in node order.",
+      "executable_code": "L0070: `x = [model.addVar(name=f'x_{k}', vtype='B', lb=0, ub=1) for k in range(n)]`. L0080: `model.setObjective(pyscipopt.quicksum(x), 'minimize')`. L0085: `return {'relay_selected': [int(values[f'x_{k}'] >= 0.5) for k in range(data['num_nodes'])]}`. L0089–L0090: `selected = solution['relay_selected']` and `return {f'x_{k}': selected[k] for k in range(data['num_nodes'])}`.",
+      "reason": "The objective counts each selected node once regardless of how many pairs it serves. Encoding and decoding preserve every binary decision at its original index."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user fixes the hop limit at two and permits synthetic network instances.",
+    "The four-building layout, propagation losses, link-density scaling, and coverage upgrades are documented synthetic generation choices. Once the links are commissioned, their endpoints fully determine relay feasibility. The optimization requires no additional assumptions."
+  ],
+  "notes": "On the path 0–1–2, selecting both endpoints cannot satisfy the row for {0,2}, while selecting node 1 alone satisfies every pair at cost one. This checks both the intermediate-node requirement and endpoint independence.",
+  "source_alignment": "Validi and Buchanan’s Definition 3 on page 3 requires selected interior vertices and minimizes the relay set’s cardinality. Pages 7–8 identify a common neighbor as necessary for a missing link at two hops. Page 17 describes bidirecting undirected test links, and page 36 confirms that all length-2 inequalities were added up front. The implementation matches this specialization. The MIPLIB counts describe the reference instance only.",
+  "harness_checked_notes": [
+    "L0028 assigns one to every relay in the witness. At L0050–L0054, every pair either receives a direct link or already has a common neighbor. Subsequent additions preserve that path, so the all-selected witness covers every final nonedge.",
+    "This was a static semantic audit. Harness execution and SCIP time to first incumbent were unmeasured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Select the fewest relay nodes in an undirected wireless network so that every pair without a direct link has at least one selected common neighbor, allowing communication in at most two hops.",
+    "checks": [
+      {
+        "requirement": "Generate a simple undirected graph with unit-hop links and a hop limit of two.",
+        "executable_code": "L0030–L0049 assign synthetic positions and loss readings, then rank each pair with 0 <= i < j < n exactly once. L0051–L0059 add links by rank and endpoint degree. L0062–L0065 add a direct link when a pair still lacks both a link and a common neighbor. Both insertion steps update the two endpoint sets symmetrically. L0067–L0069 emit each link once with i < j and return hop_limit = 2. L0073–L0079 check that limit and restore both directions. The synthetic losses determine topology only. Each retained link supplies one hop.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent the choice of relays by one binary decision per node.",
+        "executable_code": "L0082 creates one binary x[k] for every k in range(n), with bounds zero and one. L0028 and L0068–L0069 store an all-selected feasibility witness, but L0072–L0093 never use it to fix a variable. L0096–L0102 map the binary decisions to relay_selected and back in node order.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce two-hop communication for every unordered pair without a direct link, regardless of either endpoint's selection.",
+        "executable_code": "L0083–L0086 visit every i < j and skip exactly the direct links, which already give a one-hop path. For each remaining pair, L0087–L0089 sum x[k] over the entire intersection of its endpoint neighborhoods and require a sum of at least one. If all common neighbors are unselected, the row fails. Selecting any one of them satisfies the row, including when every other common neighbor is unselected. Neither endpoint appears in the intersection because the graph has no loops. If the intersection is empty, L0090–L0091 impose x[i] >= x[i] + 1, correctly making the instance infeasible. The generator's repair pass prevents that case on generated data because it only adds links. The model uses no auxiliary logical variables, products, or big-M bounds.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the number of selected relay nodes, counting each once.",
+        "executable_code": "L0092 minimizes the sum of the full variable list from L0082. Each selected node contributes one regardless of how many pairs it covers. Each unselected node contributes zero. The objective therefore equals the cardinality of the chosen relay set for every feasible assignment.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

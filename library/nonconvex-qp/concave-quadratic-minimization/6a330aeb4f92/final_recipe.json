@@ -1,0 +1,178 @@
+{
+  "problem": {
+    "title": "Linearly constrained concave quadratic minimization (Phillips-Rosen)",
+    "description": "Minimize a concave quadratic function over a polytope: minimize phi(x) + d'y, where phi is a concave quadratic in n nonlinear variables x and d'y is linear in k further variables y, subject to A1 x + A2 y <= b, x >= 0, y >= 0. The global minimum lies at a vertex of the polytope and the problem is NP-hard. Phillips and Rosen generate test problems of this form with a separable concave phi(x) = -(1/2) sum_j lambda_j (x_j - omega_j)^2 and solve them by branch and bound with linear underestimators; Kalantari and Rosen treat the same problem class. Data: Phillips-Rosen test problem generator: random constraint matrices and right-hand sides defining a bounded polytope, random positive curvatures lambda_j and centers omega_j, random linear costs d; n up to about 100 nonlinear and k up to about 400 linear variables.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://doi.org/10.1007/BF01589415",
+      "https://portal.mardi4nfdi.de/wiki/Item:Q1116888",
+      "https://pubsonline.informs.org/doi/10.1287/moor.12.3.544"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "linearly_constrained_separable_concave_quadratic_minimization",
+    "title": "Linearly constrained concave quadratic minimization (Phillips–Rosen)",
+    "formulation_summary": "Choose continuous vectors x and y in a nonempty bounded polytope. Each nonlinear coordinate contributes a centered concave quadratic, each linear coordinate contributes a linear cost, and the two blocks interact through shared inequalities. The Hessian is diagonal with entries −lambda[j] on x and zero on y. Since every lambda[j] is positive, minimization is nonconvex. At least one global minimizer is a vertex.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "j"
+        ],
+        "type": "continuous",
+        "description": "Nonnegative nonlinear coordinate, j = 1 through n. Its finite upper bound U[j] is the right-hand side of its unit-coefficient cap row in the generated data."
+      },
+      {
+        "name": "y",
+        "indices": [
+          "h"
+        ],
+        "type": "continuous",
+        "description": "Nonnegative linear coordinate, h = 1 through k. Its finite upper bound U[n+h] is the right-hand side of its unit-coefficient cap row in the generated data."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "−(1/2) sum_j curvatures[j] (x[j] − centers[j])² + sum_h linear_costs[h] y[h], including the constant −(1/2) sum_j curvatures[j] centers[j]²."
+    },
+    "constraints": [
+      {
+        "name": "polytope",
+        "indices": [
+          "i"
+        ],
+        "expression": "sum_j constraint_rows[i].a1[j] x[j] + sum_h constraint_rows[i].a2[h] y[h] ≤ constraint_rows[i].b, for i = 1 through m. Create one row for every supplied inequality, including the coordinate cap rows.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "n": "Number of nonlinear coordinates.",
+      "k": "Number of linear coordinates.",
+      "m": "Number of supplied linear inequalities, excluding nonnegativity.",
+      "constraint_rows": "Ordered list of m records. Each record contains a1, the n coefficients in x order, a2, the k coefficients in y order, and b, the scalar upper limit. All three are dimensionless. Coefficient vectors are positional lists with explicit zeros. Only nonzero coefficients need enter model expressions.",
+      "curvatures": "Length-n list of positive lambda values in x order, measured in objective units per squared coordinate unit.",
+      "centers": "Length-n list of omega values in x order, measured in the same units as x.",
+      "linear_costs": "Length-k list of d values in y order, measured in objective units per coordinate unit.",
+      "feasibility_witness": "Flat map from every one-based model variable name x_j or y_h to its feasible coordinate value.",
+      "solution_fields": {
+        "x": "Length-n list of nonlinear coordinate values in increasing j order.",
+        "y": "Length-k list of linear coordinate values in increasing h order."
+      },
+      "indexing": "Mathematical indices and model name suffixes start at 1. The value for index 1 occupies the first JSON list position. Solution extraction and reconstruction copy the two coordinate vectors in this order."
+    },
+    "parameter_schema": [
+      {
+        "name": "n",
+        "type": "integer",
+        "default": 50,
+        "minimum": 2,
+        "maximum": 400,
+        "role": "size",
+        "description": "Number of coordinates with strictly negative quadratic curvature."
+      },
+      {
+        "name": "k",
+        "type": "integer",
+        "default": 200,
+        "minimum": 2,
+        "maximum": 1600,
+        "role": "size",
+        "description": "Number of coordinates with linear objective costs."
+      },
+      {
+        "name": "slack_fraction",
+        "type": "number",
+        "default": 0.04,
+        "minimum": 0.0,
+        "maximum": 0.2,
+        "role": "difficulty",
+        "description": "Margin above the witness activity in each shared inequality, as a fraction of the row's full activity range over the coordinate box. Increasing it loosens every shared inequality for fixed draws."
+      }
+    ],
+    "data_recipe": [
+      "1. Set the nonlinear and linear block lengths from the profile. Use the supplied seed for all random choices. [parameter: n, k]",
+      "2. Use the reported computational dimensions to select the default scale of 50 nonlinear and 200 linear coordinates. [source: \"Computational results are presented for problems with 25 and 50 nonlinear variables and up to 400 linear variables.\" https://portal.mardi4nfdi.de/wiki/Item:Q1116888]",
+      "3. In concatenated coordinate order z = (x,y), draw each witness value w[t] independently and uniformly from [1,2]. Set U[t] = 2w[t]. Store w under the exact variable names. Make the first n+k input rows the unit rows z[t] ≤ U[t], in coordinate order. These random caps give explicit finite bounds and place the witness at the box midpoint. [assumed: a midpoint construction certifies boundedness and leaves room on both sides of each witness coordinate]",
+      "4. Add inequalities that contain both x and y coefficients. [source: \"The objective function consists of both a concave part (nonlinear variables) and a strictly linear part, which are coupled by the linear constraints.\" https://portal.mardi4nfdi.de/wiki/Item:Q1116888]",
+      "5. Use q = 2 max(n, ceil(k/4)) shared rows. Independently shuffle each block's coordinate order once. Set p = min(4,n) and r = min(6,k). For shared row s starting at 0, take p consecutive entries starting at position s·p in the cyclic x order and r consecutive entries starting at s·r in the cyclic y order. Each coordinate occurs in a shared row, and each row has distinct coordinates within each block. On these entries draw independent coefficients with equiprobable signs and magnitudes uniform on [0.5,1.5]. Set other entries to zero. [assumed: overlapping sparse rows give both blocks repeated interactions and keep row activities on comparable scales]",
+      "6. For each shared row with concatenated coefficients a, set b = sum_t a[t]w[t] + slack_fraction · sum_t |a[t]|U[t]. Append the row after the cap rows and set m = n+k+q. The second sum is exactly the difference between the largest and smallest row activities on the box. [parameter: slack_fraction]",
+      "7. Draw lambda[j] uniformly from [1,2], omega[j] uniformly from [0.4U[j],0.6U[j]], and d[h] uniformly from [−0.5,0.5], independently conditional on the caps. Store each realized coefficient or center in its named data field. [assumed: interior centers make both endpoints competitive for concave minimization, while signed costs allow the linear coordinates to affect the choice of vertex]"
+    ],
+    "boundary_conditions": [
+      "This is a static optimization problem with no initial state, terminal state, conservation equations, or indicators.",
+      "All coordinates are nonnegative. The generated cap rows bound the whole polytope. Using their limits as explicit variable upper bounds preserves every feasible point.",
+      "The witness satisfies each cap since w[t] = U[t]/2. Its slack in each shared row is slack_fraction · sum_t |a[t]|U[t], which is nonnegative throughout the parameter range, including at zero."
+    ],
+    "assumptions": {
+      "source_supported": "The retrieved MaRDI review describes global minimization over a bounded polyhedral set, with a concave block and a larger linear block coupled by linear constraints. It reports computations with 25 and 50 nonlinear coordinates and up to 400 linear coordinates.",
+      "user_specified": "The problem definition supplies nonnegativity, the two coefficient blocks, the exact separable shifted-square objective, positive curvature magnitudes, the retained objective constant, and the x and y solution fields. The task permits synthetic random instances.",
+      "synthetic_data": "The witness, cap values, shared-row supports and coefficients, limits, curvature magnitudes, centers, and linear costs follow the stated synthetic recipe.",
+      "inferred_model": "The unit cap rows, number and overlap of shared rows, midpoint witness, and slack scaling specify a reproducible distribution of bounded polytopes within the requested problem class."
+    },
+    "evidence_links": [
+      "https://portal.mardi4nfdi.de/wiki/Item:Q1116888"
+    ],
+    "limitations": [
+      "The retrieved Phillips–Rosen review gives computational dimensions and coupling, but the available text does not identify the original matrices, row counts, coefficient distributions, or exact generator. The specification reconstructs the stated model and supplies synthetic instance data.",
+      "The default has 250 continuous variables and 350 inequalities, including 100 shared inequalities. It targets nontrivial global optimization at a documented nonlinear dimension. Its runtime on the validation solver has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "k",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of coordinates with linear objective costs.",
+      "default": 200,
+      "minimum": 2,
+      "maximum": 1600,
+      "adjustable": true
+    },
+    {
+      "name": "n",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of coordinates with strictly negative quadratic curvature.",
+      "default": 50,
+      "minimum": 2,
+      "maximum": 400,
+      "adjustable": true
+    },
+    {
+      "name": "slack_fraction",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Margin above the witness activity in each shared inequality, as a fraction of the row's full activity range over the coordinate box. Increasing it loosens every shared inequality for fixed draws.",
+      "default": 0.04,
+      "minimum": 0.0,
+      "maximum": 0.2,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "6a330aeb4f92332ac81050c3650ffa4e9a5a88b2faf7c3feafda8d2b2d20e8c9",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/nonconvex-qp/concave-quadratic-minimization/6a330aeb4f92/config.json --generator library/nonconvex-qp/concave-quadratic-minimization/6a330aeb4f92/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

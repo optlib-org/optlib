@@ -1,0 +1,92 @@
+{
+  "semantic_checks": [
+    "Each test occupies one uninterrupted interval on exactly one eligible machine. Every requested resource is exclusive for that same interval.",
+    "Machine and resource IDs are one-based. Duration lookups use position i-1, and both solution mappings use the same lexicographic order for test pairs.",
+    "All variables have finite bounds. Assignments, precedence decisions, certificates and endpoint selectors are binary. The assignment equality forces each continuous machine ID to equal the selected integer ID.",
+    "The objective minimizes the exact elapsed makespan. The endpoint constraints establish its value even for a nonoptimal feasible schedule."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign every test to exactly one eligible machine, expanding an empty eligibility list to all machines.",
+      "executable_code": "L0024–L0025: `machines = list(range(1, data['num_machines'] + 1))` and `return [row or machines for row in data['eligible_machines']]`. L0097: `x = {m: model.addVar(name=f'x_{i}_{m}', vtype='B', lb=0, ub=1) for m in boards}`. L0102: `model.addCons(qsum(x.values()) == 1, name=f'assign_{i}')`.",
+      "reason": "The binary row contains exactly the eligible choices and selects one. L0103 links g[i] to its machine ID. L0132 restores implicit ineligible entries as zeros in the dense solution."
+    },
+    {
+      "requirement": "Prevent overlap on an assigned machine or any shared resource for the full duration of both tests.",
+      "executable_code": "L0031–L0036 enumerate every a < b satisfying `if shared_board or shared_resource:`. L0111 initializes `bypass = 0`. L0115 bounds each binary certificate with `ub=int(not shared_resource)`. L0116 enforces `g[a] + 1 <= g[b] + machines * (1 - d)`. L0119–L0120 enforce `s[i] + durations[i - 1] <= s[j] + horizon * (1 - y + bypass)` and `s[j] + durations[j - 1] <= s[i] + horizon * (y + bypass)`.",
+      "reason": "Equal assigned IDs make both strict-order certificates impossible. A common resource fixes both to zero when they exist, and bypass stays zero when eligibility is disjoint. With zero bypass, y=1 requires i to finish before or at j's start, and y=0 enforces the reverse. A single start and fixed duration define the whole interval, including for tests requesting several resources."
+    },
+    {
+      "requirement": "Permit independent tests to overlap and use valid numerical bounds for inactive rows.",
+      "executable_code": "L0091: `horizon = sum(durations)`. L0098 bounds each start with `lb=0, ub=horizon - p`. L0099 bounds each machine ID with `lb=1, ub=machines`. L0114 considers `((i, j), (j, i))`, and L0118 sets `bypass = qsum(certificates)`.",
+      "reason": "For distinct assigned IDs and disjoint requests, the matching strict-order certificate can relax both sequencing rows for either precedence bit. Pairs sharing neither eligibility nor requests have no rows. The largest possible finish minus another start is at most H. The largest possible g[a]+1-g[b] is M, attained at IDs M and 1. Both relaxation constants therefore suffice at their extreme bounds."
+    },
+    {
+      "requirement": "Start with idle equipment, prohibit negative starts and normalize the earliest start to zero.",
+      "executable_code": "L0098 sets `lb=0`. L0100 makes first[i] binary. L0104 enforces `s[i] <= (horizon - p) * (1 - first[i])`. L0107 enforces `qsum(first.values()) == 1`.",
+      "reason": "One selected test starts at zero. Other tests can tie at zero when their assignments and requests permit it. Occupancy begins at each test's start, with no prior machine or resource load."
+    },
+    {
+      "requirement": "Release all machines and resources by the latest finish and minimize latest finish minus earliest start.",
+      "executable_code": "L0101 makes last[i] binary. L0105–L0106 enforce `s[i] + p <= span` and `span <= s[i] + p + horizon * (1 - last[i])`. L0108 enforces `qsum(last.values()) == 1`. L0121 calls `model.setObjective(span, 'minimize')`.",
+      "reason": "Every test finishes by span, and a selected test finishes exactly at span. Together with the zero earliest start, these rows give the required elapsed time. The non-strict sequencing inequalities permit immediate reuse at a finish. No resource inventory carries beyond that endpoint."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification permits continuous start times and translation to a zero origin. A serial schedule has span H, so excluding larger spans preserves an optimum.",
+    "Uniform integer durations, the interpretation of MPri as a restriction share, and the conditional list-length distributions are documented synthetic choices. The excerpt supplies the duration limits and the example's 30% resource-use probability.",
+    "Machine-ID order is a formulation choice used to certify distinct assignments. It imposes no scheduling priority."
+  ],
+  "notes": "L0062 gives every resource capacity one. Pairwise exclusion implements that fixed capacity exactly. L0144–L0149 normalize a supplied schedule and select the lowest-ID test in each endpoint tie. L0161–L0166 preserve supplied precedence bits, including when independent tests overlap.",
+  "source_alignment": "The model matches the problem definition and the supplied CSPLib 073 excerpts. PDF page 1 defines exclusive machine and resource use and elapsed makespan. Pages 3–4 specify empty-list semantics and unit resource capacity. The objective is the requested schedule execution time.",
+  "harness_checked_notes": [
+    "L0067–L0082 construct the serial witness in test-ID order, with cumulative starts, span equal to the sum of durations, forward precedence bits and zero bypass certificates.",
+    "This review did not execute SCIP or measure solve time, model size or roundtrip behavior."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "CSPLib 073 asks for a nonnegative start time and one eligible machine for every test, minimizing the time from earliest start to latest finish while each test runs uninterrupted and has exclusive use of its machine and every resource it requests.",
+    "checks": [
+      {
+        "requirement": "Generate durations from 1 through 800 and give each test a 30% probability of requesting at least one unit-capacity resource.",
+        "executable_code": "L0041–L0044 draw one integer per test uniformly from 1 through 800 inclusive. At L0054–L0058, exactly three of the ten possible draws trigger a request. On that branch the code samples between one and min(3, r) distinct resource IDs, so the probability of a nonempty request is exactly 30% for every supported r. L0060–L0062 give every resource capacity one. The uniform duration distribution and the weights for request size are synthetic choices.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Run every test for its full duration on exactly one eligible machine, with an empty eligibility list permitting all machines.",
+        "executable_code": "L0045–L0053 select approximately 40% of tests for a synthetic restriction to one or three distinct machine IDs and give the others empty lists. L0023–L0025 expand each empty list to all machine IDs. L0095–L0103 create binaries only for eligible machines, require their sum to equal one, and set g[i] to the selected machine ID. Each test has one nonnegative start s[i] and one finish s[i] + p, used throughout L0104–L0106 and L0119–L0120. There is no decision that can split the interval or switch machines.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Cover every pair that could share a machine or that requests a common resource.",
+        "executable_code": "L0028–L0036 inspect every unordered pair i < j and yield it if either the expanded machine sets intersect or the requested resource sets intersect. L0109–L0120 build sequencing rows for every yielded pair. An omitted pair has disjoint eligible machines and disjoint requests, so it can always overlap.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Allow a machine-based exemption from sequencing only when the selected machines differ and the tests share no resource.",
+        "executable_code": "For each direction (a, b), L0112–L0118 impose g[a] + 1 <= g[b] + m(1 - d). With d = 0 the row always holds, including at g[a] = m and g[b] = 1. With d = 1 it requires g[a] < g[b]. Equal machine IDs therefore force both bits to zero. For unequal IDs and no shared resource, only the bit for the increasing direction can be one, and setting it to one permits overlap. Both bits may be zero for an already separated pair. A shared resource fixes both bits to zero through their upper bounds. For disjoint eligible machine sets, L0111 leaves the exemption at zero and the pair is present only if it shares a resource.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Forbid overlap throughout both tests' full intervals whenever their assigned machine or any requested resource is shared, and permit either precedence bit when overlap is allowed.",
+        "executable_code": "At L0119–L0120, with bypass = 0 and y = 1, the first row requires finish[i] <= s[j] and the second is relaxed. With bypass = 0 and y = 0, the second requires finish[j] <= s[i] and the first is relaxed. With bypass = 1, both rows are relaxed for either y. One horizon suffices to relax a row because L0091 and L0098 bound every finish by the horizon and every start below by zero. Thus tests can meet at an endpoint, and every pair requesting the same unit-capacity resource is separated even on different machines.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the actual elapsed makespan and preserve an equally good or better schedule under the time bounds.",
+        "executable_code": "L0104 and L0107 select exactly one first bit. A one forces that test's start to zero, while a zero leaves its ordinary start bound in place. L0105 bounds every finish by span. L0106 and L0108 select exactly one last bit, whose one forces span to equal that finish. A zero gives a redundant upper bound because span <= horizon. Ties at either endpoint are allowed. L0121 minimizes span alone, which equals latest finish minus earliest start. Subtracting the earliest start preserves all intervals and their elapsed span, as L0144–L0146 implement. The horizon at L0091 is the sum of all durations. Every normalized schedule of span at most that sum fits L0094 and L0098, and the serial schedule constructed at L0067–L0076 beats every schedule of greater span.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Retain a genuine scheduling objective whose value can depend on the decisions.",
+        "executable_code": "L0048–L0058 can generate two unrestricted tests with empty resource requests. Run those two first on distinct machines and the remaining tests serially afterward. L0115–L0120 permit the two tests to start together, reducing the span below the fully serial schedule by the shorter of their durations. L0044 makes that reduction strictly positive.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

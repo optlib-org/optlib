@@ -1,0 +1,156 @@
+{
+  "problem": {
+    "title": "Single-row facility layout problem (SRFLP)",
+    "description": "Arrange n facilities of given lengths on a line to minimize sum c_ij * d_ij, the traffic-weighted centre-to-centre distances. Written as a quadratic linear ordering problem: binary ordering variables x_ij with transitivity rows, distances expressed through products of ordering variables. QPLIB_3803 (faclay20h, Heragu-Kusiak 20 departments): 190 = C(20,2) binaries, 2280 rows. The benchmark instance QPLIB_3803 of Hans Mittelmann's Binary Non-Convex QPLIB benchmark is an instance of this problem; its data: Instance data: Heragu and Kusiak 20-department set (lengths and traffic intensities), derived by modifying Nugent et al. QAP flow data. For new instances: positive integer facility lengths l_i and nonnegative traffic c_ij (the literature also uses randomly generated N25/N30 sets).",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. The benchmark instance QPLIB_3803 has 190 variables, 190 of them binary and 2,280 linear constraints. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://www.minlplib.org/faclay20h.html",
+      "https://www.lancaster.ac.uk/staff/letchfoa/articles/2013-srflp.pdf",
+      "https://kups.ub.uni-koeln.de/54924/1/zaik2007-560.pdf",
+      "https://qplib.zib.de/QPLIB_3803.html"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Single-row facility layout as a binary quadratic linear ordering problem",
+    "title": "Traffic-weighted single-row facility layout",
+    "formulation_summary": "Choose a left-to-right order for n departments. One binary decision per unordered pair fixes their relative order. Two linear inequalities per triple exclude both directed cycles, so every feasible assignment represents exactly one permutation. At the H20 size, this gives 190 binary variables and 2,280 linear rows. The objective measures centre-to-centre distances directly from the order.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "binary",
+        "description": "For 1 ≤ i < j ≤ n, x[i,j] equals 1 if i lies left of j and 0 if j lies left of i. In expressions, x[j,i] abbreviates 1 − x[i,j]."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "Σ_{i<j} c[i,j] ((l[i]+l[j])/2 + Σ_{k≠i,j} l[k](x[i,k]x[k,j] + x[j,k]x[k,i])). The products indicate i before k before j and j before k before i, respectively. Include the endpoint constant and expand reversed indices by complementation."
+    },
+    "constraints": [
+      {
+        "name": "translower",
+        "indices": [
+          "i",
+          "j",
+          "k"
+        ],
+        "expression": "x[i,j] + x[j,k] − x[i,k] ≥ 0 for every 1 ≤ i < j < k ≤ n.",
+        "optional": false
+      },
+      {
+        "name": "transupper",
+        "indices": [
+          "i",
+          "j",
+          "k"
+        ],
+        "expression": "x[i,j] + x[j,k] − x[i,k] ≤ 1 for every 1 ≤ i < j < k ≤ n.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "DATA_FIELDS": {
+        "num_facilities": "Number n of departments, with facility IDs 1 through n.",
+        "facility_lengths": "List of n positive integer lengths in a common distance unit. Entry i−1 is the occupied length l[i] of facility i.",
+        "traffic_intensities": "List of n(n−1)/2 nonnegative traffic weights c[i,j], one per unordered pair in lexicographic order of (i,j), i<j. Synthetic weights count transfers during one common planning period. The benchmark specifies no physical traffic unit.",
+        "production_cells": "List in facility ID order giving each department's production cell, numbered from 1. Cell membership describes which departments commonly process the same products.",
+        "product_plans": "List in product ID order. Each record holds a scope ('cell' or 'plant'), a cell ID (0 for plant scope), three distinct facility IDs in processing order, and an integer batch count for the planning period."
+      },
+      "feasibility_witness": "Flat mapping from every x_i_j, using 1-based IDs with i<j, to 1 for the increasing-ID layout.",
+      "SOLUTION_FIELDS": {
+        "precedes": "Binary list in the same lexicographic pair order as traffic_intensities. Entry (i,j) equals 1 exactly when i is left of j. Read and write the corresponding x_i_j value directly in the two solution mappings."
+      }
+    },
+    "parameter_schema": [
+      {
+        "name": "num_facilities",
+        "type": "integer",
+        "default": 20,
+        "minimum": 6,
+        "maximum": 160,
+        "role": "size",
+        "description": "Number of departments in the plant. It determines the number of lengths, pairwise decisions, and transitivity triples. The default matches H20."
+      }
+    ],
+    "data_recipe": [
+      "1. Create n facilities with consecutive IDs from 1 through n. Set aside the increasing-ID order as the feasibility witness. Its transitivity expression equals 1 on every triple. [parameter: num_facilities]",
+      "2. Give every facility a positive integer length in the same distance unit. [source: \"Each facility i ∈ N = {1,..., n} has a positive integer length𝓁i .\" https://www.lancaster.ac.uk/staff/letchfoa/articles/2013-srflp.pdf]",
+      "3. Independently draw each length uniformly from the integers 2 through 12. Assign facility i to cell 1 + ((i−1) mod g), with g = max(1, floor(n/4)). These balanced cells each contain enough departments for a three-operation product. [assumed: modest variation in department footprints and small work cells describe a synthetic flexible manufacturing plant]",
+      "4. Define a product plan draw. With probability one half, select the whole plant. Otherwise select one cell with probability equal to its share of departments. Draw an ordered triple of distinct departments uniformly without replacement from the selected group. Draw the product's batch count uniformly from 1 through 6. Each batch visits the three departments in order and makes one transfer on each of its two legs. [assumed: cell-specific products create recurring local traffic, plant-wide products connect cells, and batch counts distinguish high-volume routes]",
+      "5. Set the number R of independent product plans to the smallest positive integer for which Σ_{i<j}[1−(1−p[i,j])^R] ≥ (141/190)·C(n,2). Here p[i,j] is the probability one plan uses the pair as a leg. Every pair receives the plant-wide contribution (1/2)·2/C(n,2). A pair sharing a cell of size s also receives (1/2)·(s/n)·2/C(s,2). Draw exactly R plans and retain them. This fits expected traffic coverage while allowing individual plants to vary. [fitted: QPLIB_3803 reports 2,538 quadratic terms. In the specified expansion each positive-traffic pair contributes one distinct bilinear monomial for each of the 18 possible intermediate departments, implying 141 active pairs among 190]",
+      "6. Enumerate all unordered facility pairs in lexicographic order. For each pair, sum the batch counts of every plan traversing it on consecutive operations, counting either direction. A pair with no transfers has weight zero. [source: \"For each {i, j}⊂ N, cij denotes the trafﬁc intensity between facilities i and j.\" https://www.lancaster.ac.uk/staff/letchfoa/articles/2013-srflp.pdf]"
+    ],
+    "boundary_conditions": [
+      "The first facility starts at coordinate zero by convention. Each successive facility starts where its predecessor ends. The right endpoint is Σ_i l[i]. Both end facilities are chosen by the order, and either orientation of the row is feasible.",
+      "Facility i occupies rank 1 + Σ_{j≠i} x[j,i]. The transitivity rows give distinct ranks covering 1 through n, so every facility appears exactly once and every position is occupied.",
+      "Total occupied length equals total facility length. For synthetic traffic, Σ_{i<j} c[i,j] equals twice the sum of product batch counts because each batch makes two transfers. There are no time periods or initial or terminal inventories."
+    ],
+    "assumptions": {
+      "source_supported": [
+        "Amaral and Letchford identify H20 as a Heragu–Kusiak modification of Nugent QAP data and report its optimal layout cost as 15,549. Their computational section distinguishes the H instances from the C instances with clearance requirements.",
+        "MINLPLib identifies faclay20h as a quadratic linear ordering model. QPLIB_3803 reports 190 binaries, 2,280 linear constraints, an indefinite objective, and zero square terms. Buchheim, Wiegele and Zheng give both linear transitivity bounds."
+      ],
+      "user_specified": [
+        "Use the bounded binary QP with two separate linear rows per triple and the full traffic-weighted centre distance. Synthetic instances are permitted."
+      ],
+      "synthetic_data": [
+        "The length distribution, cells, product plans, and batch counts generate new plants. The traffic support target is inferred from the benchmark's term count. Cell membership influences traffic generation only. Every permutation remains admissible."
+      ],
+      "inferred_model": [
+        "Distances and ranks are derived expressions. Expanding a positive-traffic pair's contribution through k gives a cross coefficient of magnitude 2·c[i,j]·l[k] on the two comparisons incident to k. Those comparisons uniquely identify the endpoints and intermediate facility. Hence the generated objective has a nonzero off-diagonal Hessian entry and zero diagonal, making it indefinite for every generated plant."
+      ]
+    },
+    "evidence_links": [
+      "https://www.lancaster.ac.uk/staff/letchfoa/articles/2013-srflp.pdf",
+      "https://www.minlplib.org/faclay20h.html",
+      "https://kups.ub.uni-koeln.de/54924/1/zaik2007-560.pdf",
+      "https://qplib.zib.de/QPLIB_3803.html"
+    ],
+    "limitations": [
+      "The retrieved excerpts do not supply the complete H20 lengths, traffic table, or Nugent modification rule. The default reproduces H20's model dimensions and targets its traffic density in expectation. Its objective value depends on the generated plant.",
+      "QPLIB reports a solution-point objective of −7,360, whereas the H20 layout cost is 15,549. The specification uses physical layout cost including the endpoint constant. The excerpts do not establish the exact objective normalization used in the QPLIB file.",
+      "Solver time for the synthetic default has not been measured. The published H20 timings refer to the authors' branch-and-cut implementation."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_facilities",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of departments in the plant. It determines the number of lengths, pairwise decisions, and transitivity triples. The default matches H20.",
+      "default": 20,
+      "minimum": 6,
+      "maximum": 160,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "633b640546ee15f09591dc85fcd2f5e31af46d1cfdff85d88fcc4b17152745d3",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/miqp/single-row-facility-layout/633b640546ee/config.json --generator library/miqp/single-row-facility-layout/633b640546ee/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

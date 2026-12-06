@@ -1,0 +1,395 @@
+{
+  "generator_sha256": "679389640a9bfd0c09a6f70e3214f1f15446161d500fb0db209e1bde2ecd3ddb",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T00:49:05+00:00",
+  "title": "Operating room planning and scheduling with assistant surgeons",
+  "summary": "Assignments $x_{i,r,h,p}$ select elective surgeries and reserve nonoverlapping daily slots for an eligible room from $J_i$, the responsible surgeon $\\tau_i$ and any assistant from $K_i$, all sharing start time $s_i$. Assistant experience determines duration $t_{i,\\ell}$, and schedules respect room closing times $u_{r,h}$ and surgeons\u2019 daily operating limits $a_{k,h}$. The weighted objective rewards surgeries performed and penalizes tardiness, including for deferred cases, and surgeons\u2019 idle time between operations.",
+  "formulation_summary": "A mixed-integer linear model gives each room and surgeon an ordered sequence of slots on each day. A scheduled surgery occupies the same interval in its room, on its responsible faculty surgeon\u2019s schedule, and on its assistant\u2019s schedule if one is used. Room closing times and surgeon operating-minute budgets limit the schedule. The objective rewards the fraction of cases performed and penalizes normalized tardiness and gaps between a surgeon\u2019s operations, counting a deferred case as occurring on the day after the horizon for tardiness.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "w_P * sum_{i in I} R_i / N - w_T * sum_{i in I} (sum_{h in H} max(0, h - d_i) * R_ih + max(0, D + 1 - d_i) * (1 - R_i)) / (D * N) - w_S * sum_{k in K, h in H} (e_{r,h,m_rh} - b_{r,h,1} - sum_{p in P_rh} (e_rhp - b_rhp)) / A, with r = M + k in the idle-time term."
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "r",
+        "h",
+        "p"
+      ],
+      "type": "binary",
+      "description": "Equals one when surgery i occupies slot p of resource r on day h. Created for every compatible surgery i in C_r and every slot p in P_rh."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Start of surgery i in minutes after opening on its assigned day, in [0, B]. Zero for a deferred surgery."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Finish of surgery i in minutes after opening on its assigned day, in [0, B]. Zero for a deferred surgery."
+    },
+    {
+      "name": "c",
+      "indices": [
+        "r",
+        "h",
+        "p",
+        "q"
+      ],
+      "type": "continuous",
+      "description": "Endpoint of slot p on resource r on day h, in minutes after opening. Endpoint q = 0 is the start and q = 1 is the finish. Bounds are [0, u_rh] for a room and [0, B] for a surgeon."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "selection",
+      "indices": [
+        "i"
+      ],
+      "expression": "R_i <= 1.",
+      "optional": false
+    },
+    {
+      "name": "responsibility",
+      "indices": [
+        "i",
+        "h"
+      ],
+      "expression": "V_ih = R_ih.",
+      "optional": false
+    },
+    {
+      "name": "team",
+      "indices": [
+        "i",
+        "h"
+      ],
+      "expression": "Q_ih <= R_ih if gamma_i0 = 1, and Q_ih = R_ih if gamma_i0 = 0.",
+      "optional": false
+    },
+    {
+      "name": "finishdef",
+      "indices": [
+        "i"
+      ],
+      "expression": "f_i = s_i + t_i0 * R_i + sum_{k in K_i, h in H, p in P_{M+k,h}} (t_{i,l_k} - t_i0) * x_{i,M+k,h,p}.",
+      "optional": false
+    },
+    {
+      "name": "completion",
+      "indices": [
+        "i"
+      ],
+      "expression": "f_i <= B * R_i.",
+      "optional": false
+    },
+    {
+      "name": "occupancy",
+      "indices": [
+        "r",
+        "h",
+        "p"
+      ],
+      "expression": "O_rhp <= 1 for each resource with nonempty C_r and each p in P_rh.",
+      "optional": false
+    },
+    {
+      "name": "prefix",
+      "indices": [
+        "r",
+        "h",
+        "p"
+      ],
+      "expression": "O_rhp <= O_{r,h,p-1} for p >= 2 and nonempty C_r. Empty if every resource-day has one slot.",
+      "optional": true
+    },
+    {
+      "name": "length",
+      "indices": [
+        "r",
+        "h",
+        "p",
+        "a"
+      ],
+      "expression": "e_rhp - b_rhp >= 0 for a = 0, and e_rhp - b_rhp <= B * O_rhp for a = 1.",
+      "optional": false
+    },
+    {
+      "name": "sequence",
+      "indices": [
+        "r",
+        "h",
+        "p",
+        "a"
+      ],
+      "expression": "For p >= 2, b_rhp - e_{r,h,p-1} >= 0 for a = 0, and b_rhp - e_{r,h,p-1} <= B * O_rhp for a = 1. Empty if every resource-day has one slot.",
+      "optional": true
+    },
+    {
+      "name": "synchronize",
+      "indices": [
+        "i",
+        "r",
+        "h",
+        "p",
+        "q",
+        "a"
+      ],
+      "expression": "(-1)^a * (c_rhpq - E_iq) <= B * (1 - x_irhp) for i in C_r, p in P_rh, q in {0, 1} and a in {0, 1}, where E_i0 = s_i and E_i1 = f_i.",
+      "optional": false
+    },
+    {
+      "name": "availability",
+      "indices": [
+        "k",
+        "h"
+      ],
+      "expression": "sum_{p in P_rh} (e_rhp - b_rhp) <= a_kh for r = M + k.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the supplied seed for the synthetic draws. Set D = num_days (1 to 8, default 1) and M = num_rooms (1 to 24, default 3). Create days H = {1, ..., D} and rooms J = {1, ..., M}. Each room j closes u_jh = 480 minutes after opening on every day h. Set B = max_{j,h} u_jh = 480. 2. 2. Map workload_level values 1, 2 and 3 to workload factors beta of 0.75, 1.50 and 2.00, respectively. The default is 2. Generate surgeries one at a time using steps 3 and 4. Retain the first surgery that makes cumulative solo duration strictly exceed beta * 480 * M * D, then stop. The waiting list is I = {1, ..., N}, where N is the resulting case count. 3. 3. For each surgery i, independently draw an arithmetic mean mu uniformly from {60, 120, 180, 240} minutes and a coefficient of variation v uniformly from {0.1, 0.2, 0.3, 0.4, 0.5}. Set z = log(1 + v^2) and draw the solo duration t_i0 so that log(t_i0) is normal with mean log(mu) - z/2 and variance z. Independently draw a uniform fractional change for each assistant level, from [0.20, 0.50] for a junior resident, [-0.10, 0.20] for a senior resident and [-0.30, -0.10] for faculty. For levels l = 1, 2, 3 in that order, set t_il = t_i0 * (1 + change). Keep durations in continuous minutes. 4. 4. Draw due day d_i uniformly from the integers 1 through 4D. Draw the admitted levels uniformly from the 15 nonempty subsets of {0, 1, 2, 3}, where level 0 permits solo surgery. Set gamma_il to one for an admitted level and zero otherwise. The solo duration contributes to the workload threshold even if solo surgery is ineligible. 5. 5. Uniformly select max(1, floor(0.30 * M + 0.5)) rooms for specialized equipment and, independently, floor(0.10 * N + 0.5) surgeries that require it, sampling each subset without replacement. Let J_i contain the equipped rooms for a surgery requiring that equipment and all rooms otherwise. 6. 6. For each real experience level l = 1, 2, 3, compute demand_l = sum_{i in I} gamma_il * t_il / (sum_{m in {0,1,2,3}} gamma_im). Generate surgeons of that level one at a time until their total availability strictly exceeds 1.5 * demand_l. This generates at least one surgeon at each level, including when its demand is zero. Number the resulting surgeons consecutively by level to form K and denote each surgeon\u2019s level by l_k. 7. 7. For each surgeon generated in step 6, divide the horizon into consecutive blocks of up to five days. In each full block, draw the number of available days uniformly from {3, 4, 5} and choose that many days uniformly without replacement. In a shorter block, use every day. Draw the daily operating budget a_kh independently and uniformly from {240, 360, 480} minutes on available days and set it to zero on other days. Set A = sum_{k in K, h in H} a_kh. 8. 8. Independently shuffle the faculty surgeons and the waiting list. Assign successive surgeries in the shuffled list to successive faculty surgeons, cycling through the faculty order as needed. Write tau_i for the responsible surgeon and K_i = {k in K with k different from tau_i and gamma_{i,l_k} = 1} for the possible real assistants. 9. 9. Use scenario (1 to 4, default 1) to select the weights (w_P, w_T, w_S) for throughput, tardiness and surgeon idle time, respectively. Scenarios 1 through 4 use (0.33, 0.33, 0.33), (0.6, 0.2, 0.2), (0.2, 0.6, 0.2) and (0.2, 0.2, 0.6), in that order. 10. 10. Derive ordered slots for each resource-day. Resource r = j represents room j and has compatible cases C_r = {i with j in J_i}. Resource r = M + k represents surgeon k and has C_r = {i with tau_i = k or k in K_i}. For each compatible case, use its shortest admitted duration on a room or its responsible surgeon, and t_{i,l_k} on a possible assistant. Sort those lengths in ascending order. Count how many fit cumulatively within the room capacity u_jh or surgeon budget a_kh, allowing equality. Set m_rh to the larger of one and that count, and P_rh = {1, ..., m_rh}. This gives even an unavailable resource one slot. 11. 11. In the formulation, R_ih = sum_{j in J_i, p in P_jh} x_ijhp counts room assignments and R_i = sum_{h in H} R_ih. With r = M + tau_i, V_ih = sum_{p in P_rh} x_irhp counts responsible-surgeon assignments. Q_ih = sum_{k in K_i, p in P_{M+k,h}} x_{i,M+k,h,p} counts assistant assignments. O_rhp = sum_{i in C_r} x_irhp is slot occupancy, b_rhp = c_{r,h,p,0} is its start and e_rhp = c_{r,h,p,1} is its finish.",
+  "changes": [
+    "The model stores each surgery\u2019s finish time in a bounded continuous variable f and adds a finishdef equality. Completion and synchronization use that variable directly."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\frac{w^{\\mathrm{P}}}{N}\\sum_{i \\in I}\\sum_{h \\in H}\\sum_{j \\in J_{i}}\\sum_{p \\in P_{j,h}} x_{i,j,h,p} - \\frac{w^{\\mathrm{T}}}{D N}\\sum_{i \\in I}\\left[\\sum_{h \\in H}\\max\\{0,h-d_{i}\\}\\sum_{j \\in J_{i}}\\sum_{p \\in P_{j,h}} x_{i,j,h,p} + \\max\\{0,D+1-d_{i}\\}\\left(1-\\sum_{h \\in H}\\sum_{j \\in J_{i}}\\sum_{p \\in P_{j,h}} x_{i,j,h,p}\\right)\\right] - \\frac{w^{\\mathrm{S}}}{A}\\sum_{k \\in K}\\sum_{h \\in H}\\left[c_{M+k,h,m_{M+k,h},1}-c_{M+k,h,1,0}-\\sum_{p \\in P_{M+k,h}}\\left(c_{M+k,h,p,1}-c_{M+k,h,p,0}\\right)\\right]",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,r,h,p}",
+        "domain": "x_{i,r,h,p} \\in \\{0,1\\}",
+        "forall": "r \\in \\mathcal{R},\\ i \\in C_{r},\\ h \\in H,\\ p \\in P_{r,h}"
+      },
+      "s": {
+        "symbol": "s_{i}",
+        "domain": "0 \\le s_{i} \\le B",
+        "forall": "i \\in I"
+      },
+      "f": {
+        "symbol": "f_{i}",
+        "domain": "0 \\le f_{i} \\le B",
+        "forall": "i \\in I"
+      },
+      "c": {
+        "symbol": "c_{r,h,p,q}",
+        "domain": "0 \\le c_{r,h,p,q} \\le \\begin{cases} u_{r,h} & r \\le M \\\\ B & r > M \\end{cases}",
+        "forall": "r \\in \\mathcal{R},\\ h \\in H,\\ p \\in P_{r,h},\\ q \\in \\{0,1\\}"
+      }
+    },
+    "constraints": {
+      "selection": {
+        "rows": [
+          "\\sum_{h \\in H}\\sum_{j \\in J_{i}}\\sum_{p \\in P_{j,h}} x_{i,j,h,p} \\le 1"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "responsibility": {
+        "rows": [
+          "\\sum_{p \\in P_{M+\\tau_{i},h}} x_{i,M+\\tau_{i},h,p} = \\sum_{j \\in J_{i}}\\sum_{p \\in P_{j,h}} x_{i,j,h,p}"
+        ],
+        "forall": "i \\in I,\\ h \\in H",
+        "condition": ""
+      },
+      "team": {
+        "rows": [
+          "\\sum_{k \\in K_{i}}\\sum_{p \\in P_{M+k,h}} x_{i,M+k,h,p} \\le \\sum_{j \\in J_{i}}\\sum_{p \\in P_{j,h}} x_{i,j,h,p}",
+          "\\sum_{k \\in K_{i}}\\sum_{p \\in P_{M+k,h}} x_{i,M+k,h,p} = \\sum_{j \\in J_{i}}\\sum_{p \\in P_{j,h}} x_{i,j,h,p}"
+        ],
+        "forall": "i \\in I,\\ h \\in H \\quad \\begin{cases} \\gamma_{i,0}=1 & \\text{for the first row} \\\\ \\gamma_{i,0}=0 & \\text{for the second row} \\end{cases}",
+        "condition": ""
+      },
+      "finishdef": {
+        "rows": [
+          "f_{i} = s_{i} + t_{i,0}\\sum_{h \\in H}\\sum_{j \\in J_{i}}\\sum_{p \\in P_{j,h}} x_{i,j,h,p} + \\sum_{k \\in K_{i}}\\sum_{h \\in H}\\sum_{p \\in P_{M+k,h}}\\left(t_{i,\\ell_{k}}-t_{i,0}\\right)x_{i,M+k,h,p}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "completion": {
+        "rows": [
+          "f_{i} \\le B\\sum_{h \\in H}\\sum_{j \\in J_{i}}\\sum_{p \\in P_{j,h}} x_{i,j,h,p}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "occupancy": {
+        "rows": [
+          "\\sum_{i \\in C_{r}} x_{i,r,h,p} \\le 1"
+        ],
+        "forall": "r \\in \\mathcal{R} \\text{ with } C_{r} \\ne \\varnothing,\\ h \\in H,\\ p \\in P_{r,h}",
+        "condition": ""
+      },
+      "prefix": {
+        "rows": [
+          "\\sum_{i \\in C_{r}} x_{i,r,h,p} \\le \\sum_{i \\in C_{r}} x_{i,r,h,p-1}"
+        ],
+        "forall": "r \\in \\mathcal{R} \\text{ with } C_{r} \\ne \\varnothing,\\ h \\in H,\\ p \\in P_{r,h} \\text{ with } p \\ge 2",
+        "condition": "When at least one resource with compatible surgeries has two or more slots on a day."
+      },
+      "length": {
+        "rows": [
+          "c_{r,h,p,1}-c_{r,h,p,0} \\ge 0",
+          "c_{r,h,p,1}-c_{r,h,p,0} \\le B\\sum_{i \\in C_{r}} x_{i,r,h,p}"
+        ],
+        "forall": "r \\in \\mathcal{R},\\ h \\in H,\\ p \\in P_{r,h}",
+        "condition": ""
+      },
+      "sequence": {
+        "rows": [
+          "c_{r,h,p,0}-c_{r,h,p-1,1} \\ge 0",
+          "c_{r,h,p,0}-c_{r,h,p-1,1} \\le B\\sum_{i \\in C_{r}} x_{i,r,h,p}"
+        ],
+        "forall": "r \\in \\mathcal{R},\\ h \\in H,\\ p \\in P_{r,h} \\text{ with } p \\ge 2",
+        "condition": "When at least one resource has two or more slots on a day."
+      },
+      "synchronize": {
+        "rows": [
+          "(-1)^{\\epsilon}\\left(c_{r,h,p,0}-s_{i}\\right) \\le B\\left(1-x_{i,r,h,p}\\right)",
+          "(-1)^{\\epsilon}\\left(c_{r,h,p,1}-f_{i}\\right) \\le B\\left(1-x_{i,r,h,p}\\right)"
+        ],
+        "forall": "r \\in \\mathcal{R},\\ i \\in C_{r},\\ h \\in H,\\ p \\in P_{r,h},\\ \\epsilon \\in \\{0,1\\}",
+        "condition": ""
+      },
+      "availability": {
+        "rows": [
+          "\\sum_{p \\in P_{M+k,h}}\\left(c_{M+k,h,p,1}-c_{M+k,h,p,0}\\right) \\le a_{k,h}"
+        ],
+        "forall": "k \\in K,\\ h \\in H",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "w^{\\mathrm{P}}",
+        "meaning": "Weight on the fraction of surgeries performed",
+        "field": "objective_weights"
+      },
+      {
+        "symbol": "N",
+        "meaning": "Number of surgeries on the waiting list",
+        "field": "num_surgeries"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Surgeries numbered from one through the waiting-list count",
+        "field": "num_surgeries"
+      },
+      {
+        "symbol": "H",
+        "meaning": "Days numbered from one through the horizon length",
+        "field": "num_days"
+      },
+      {
+        "symbol": "J_{i}",
+        "meaning": "Rooms eligible for surgery i",
+        "field": "room_eligibility"
+      },
+      {
+        "symbol": "P_{r,h}",
+        "meaning": "Ordered slots numbered from one through the derived slot count for resource r on day h",
+        "field": ""
+      },
+      {
+        "symbol": "w^{\\mathrm{T}}",
+        "meaning": "Weight on normalized tardiness",
+        "field": "objective_weights"
+      },
+      {
+        "symbol": "D",
+        "meaning": "Number of days in the scheduling horizon",
+        "field": "num_days"
+      },
+      {
+        "symbol": "d_{i}",
+        "meaning": "Due day of surgery i",
+        "field": "due_days"
+      },
+      {
+        "symbol": "w^{\\mathrm{S}}",
+        "meaning": "Weight on normalized surgeon idle time",
+        "field": "objective_weights"
+      },
+      {
+        "symbol": "A",
+        "meaning": "Total available operating minutes summed over all surgeons and days",
+        "field": ""
+      },
+      {
+        "symbol": "K",
+        "meaning": "Surgeons numbered from one through the surgeon count",
+        "field": "num_surgeons"
+      },
+      {
+        "symbol": "M",
+        "meaning": "Number of rooms",
+        "field": "num_rooms"
+      },
+      {
+        "symbol": "m_{r,h}",
+        "meaning": "Slot count from fitting compatible surgeries shortest first within the room or surgeon budget, with a minimum of one slot. Each room or responsible surgeon uses the shortest admitted duration for the case. Each assistant uses the duration for that assistant\u2019s level.",
+        "field": ""
+      },
+      {
+        "symbol": "\\mathcal{R}",
+        "meaning": "Resources numbered consecutively from the room and surgeon counts, with rooms first and surgeons in surgeon-index order",
+        "field": ""
+      },
+      {
+        "symbol": "C_{r}",
+        "meaning": "Surgeries compatible with resource r according to room eligibility, responsible-surgeon assignment or assistant eligibility",
+        "field": ""
+      },
+      {
+        "symbol": "B",
+        "meaning": "Maximum room capacity in minutes over all rooms and days",
+        "field": ""
+      },
+      {
+        "symbol": "u_{r,h}",
+        "meaning": "Closing time of room r on day h in minutes after opening",
+        "field": "room_capacity_minutes"
+      },
+      {
+        "symbol": "\\tau_{i}",
+        "meaning": "Responsible surgeon for surgery i",
+        "field": "responsible_surgeons"
+      },
+      {
+        "symbol": "K_{i}",
+        "meaning": "Possible assistants for surgery i, derived by selecting surgeons at admitted levels and excluding the responsible surgeon",
+        "field": ""
+      },
+      {
+        "symbol": "\\gamma_{i,\\ell}",
+        "meaning": "Eligibility indicator for surgery i at level \u2113, with level zero denoting solo surgery",
+        "field": "level_eligibility"
+      },
+      {
+        "symbol": "t_{i,\\ell}",
+        "meaning": "Duration in minutes of surgery i at level \u2113, with level zero denoting solo surgery",
+        "field": "duration_minutes"
+      },
+      {
+        "symbol": "\\ell_{k}",
+        "meaning": "Experience level of surgeon k",
+        "field": "surgeon_levels"
+      },
+      {
+        "symbol": "a_{k,h}",
+        "meaning": "Available operating minutes for surgeon k on day h",
+        "field": "surgeon_availability_minutes"
+      }
+    ]
+  }
+}

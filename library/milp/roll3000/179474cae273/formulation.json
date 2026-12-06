@@ -1,0 +1,312 @@
+{
+  "generator_sha256": "179474cae27367227a2e54070f93df3f367105c7b0d16b23eb3354126ac04bf9",
+  "model": null,
+  "created_utc": "2026-11-22T07:38:05+00:00",
+  "title": "Rolling stock and line planning",
+  "summary": "Decide how many train units of each type $j$ to assign to each trip $t$, which composition $c$ to run, and how many units start at each station $s$. Minimize total fleet cost $\\sum_{j \\in J} c^{\\mathrm{fixed}}_{j} y^{\\mathrm{tot}}_{j}$ while covering passenger demand, respecting train length limits, maintaining cyclic inventory balance, and avoiding incompatible transitions $\\mathcal{I}$ between consecutive trips.",
+  "formulation_summary": "The model is an integer multicommodity-flow formulation over a cyclic, event-based time-space network for train units. For each trip it selects exactly one ordered composition and links the selected composition to unit counts by type. Passenger seat constraints by class and train-length limits restrict each trip, while compatibility constraints forbid selected composition pairs on consecutive trips. Inventory balance is enforced by continuous event-inventory variables at each station with cycle closure, and the fleet size is the sum of initial station inventories, minimized through fixed unit costs.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{j in J} fixed_cost_j * ytot_j"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "t",
+        "j"
+      ],
+      "type": "integer",
+      "description": "Number of train units of type j assigned to trip t; nonnegative with upper bound floor(maximum platform length / length_j)."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "t",
+        "c"
+      ],
+      "type": "binary",
+      "description": "Whether composition c is chosen for trip t."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "s",
+        "j"
+      ],
+      "type": "integer",
+      "description": "Initial inventory of train units of type j at station s at the start of the cyclic planning period; nonnegative."
+    },
+    {
+      "name": "ytot",
+      "indices": [
+        "j"
+      ],
+      "type": "integer",
+      "description": "Total number of train units of type j in the fleet; nonnegative."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "s",
+        "j",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Auxiliary nonnegative inventory of type j at station s after the k-th event in the station's chronological event sequence."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "composition_selection",
+      "indices": [
+        "t"
+      ],
+      "expression": "sum_{c in C} y_{t,c} = 1",
+      "optional": false
+    },
+    {
+      "name": "composition_link",
+      "indices": [
+        "t",
+        "j"
+      ],
+      "expression": "x_{t,j} = sum_{c in C} count_{c,j} * y_{t,c}",
+      "optional": false
+    },
+    {
+      "name": "seat_cover",
+      "indices": [
+        "t",
+        "cls"
+      ],
+      "expression": "sum_{j in J} cap_{j,cls} * x_{t,j} >= demand_{t,cls}, where cls=0 uses first-class seats and demand1, and cls=1 uses second-class seats and demand2",
+      "optional": false
+    },
+    {
+      "name": "length_limit",
+      "indices": [
+        "t"
+      ],
+      "expression": "sum_{j in J} length_j * x_{t,j} <= min_platform_length_t",
+      "optional": false
+    },
+    {
+      "name": "transition",
+      "indices": [
+        "t",
+        "c1",
+        "c2"
+      ],
+      "expression": "y_{t,c1} + y_{next_t,c2} <= 1 for each incompatible triple (t,c1,c2), where next_t = (t+1) mod T; no rows if all considered transitions are compatible",
+      "optional": true
+    },
+    {
+      "name": "flow_balance",
+      "indices": [
+        "s",
+        "j",
+        "k"
+      ],
+      "expression": "w_{s,j,k} = prev_{s,j,k} + delta_{s,j,k,t}, where prev_{s,j,0}=z_{s,j} and prev_{s,j,k}=w_{s,j,k-1} for k>0; delta = -x_{t,j} for a departure of trip t from s and +x_{t,j} for an arrival; rows exist only for stations with at least one event",
+      "optional": true
+    },
+    {
+      "name": "flow_balance_cycle",
+      "indices": [
+        "s",
+        "j"
+      ],
+      "expression": "w_{s,j,E_s-1} = z_{s,j}, where E_s is the number of events at station s; rows exist only for stations with at least one event",
+      "optional": true
+    },
+    {
+      "name": "fleet_definition",
+      "indices": [
+        "j"
+      ],
+      "expression": "ytot_j = sum_{s in S} z_{s,j}",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. Set num_trips, num_stations, num_types, and max_units_per_train from the generation profile (defaults 81, 3, 2, and 12). Create stations S = {0,...,num_stations-1}. 2. For each type i=0..num_types-1, set length L = 3 + i and fixed_cost = L. Set first-class seats and second-class seats as: if i=0, seat1=47 and seat2=238; if i=1, seat1=59 and seat2=322; otherwise seat1=47+12*(L-3) and seat2=238+84*(L-3). 3. Enumerate every nonempty ordered list of type indices whose total carriage length is at most max_units_per_train; no pruning beyond the length bound. 4. Let candidates be all compositions with total length at least max(3, max_units_per_train//2), falling back to all compositions if empty. Compute min_cap1 and min_cap2 as the minimum total first-class and second-class seats over candidates. 5. Build a closed walk of station visits of length num_trips+1 using _closed_walk_visits: for even T, K=min(num_stations-1,T//2) and visits 0,1,...,K,K-1,...,0, then alternating 1,0 for remaining edges; for odd T, K=min(num_stations-1,(T-1)//2), start 0,0, then if K>0 visit 1..K..0, then alternating 1,0. 6. Build trips sequentially with current_time=0 and turnaround=5. For each trip t=0..T-1, set origin=visits[t], destination=visits[t+1], duration=5 if origin=destination otherwise 10, start_time=current_time, end_time=start_time+duration, length=abs(origin-destination), demand1=rng.randint(0,min_cap1), demand2=rng.randint(0,min_cap2), min_platform_length=max_units_per_train, next_trip=(t+1) mod T, and current_time=end_time+5. 7. Return stations, train_unit_types, trips under both train_sequences and trips, compositions, transition_pairs [[i,(i+1) mod T] for i in T], and incompatible_transitions. 8. For incompatible transitions, enumerate every trip t and ordered pair of compositions c1,c2. A transition from c1 on t to c2 on next_trip(t) is compatible if c1==c2, or c2 is c1 with one unit added at the front, or c1 is c2 with one unit added at the rear; otherwise append [t,c1,c2] to incompatible_transitions.",
+  "changes": [
+    "Replaces the specification's trip-pair flow balance with event-based station inventory constraints using auxiliary continuous variables w_{s,j,k} plus cycle closure.",
+    "composition_link is coded as equality x_{t,j}=sum_c count_{c,j} y_{t,c}, not as the specification's inequality x_{t,j}>=order_count_{c,j} y_{t,c}.",
+    "fleet_definition is ytot_j=sum_s z_{s,j}, not ytot_j>=max_t x_{t,j}.",
+    "Demand values are sampled uniformly from 0 to the minimum total seats over candidate compositions, rather than from 0 to the planted composition's total seats.",
+    "The built formulation has two seat-cover rows per trip for first and second class, and pairwise transition rows generated by the compatible() test; the transition family is optional and empty when all compositions are compatible."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{j \\in J} c^{\\mathrm{fixed}}_{j} \\cdot y^{\\mathrm{tot}}_{j}",
+    "variables": {
+      "x": {
+        "symbol": "x_{t,j}",
+        "domain": "x_{t,j} \\in \\mathbb{Z}_{\\ge 0}, \\ x_{t,j} \\le \\lfloor \\bar{\\ell}_{t} / \\ell_{j} \\rfloor",
+        "forall": "t \\in T, \\ j \\in J"
+      },
+      "y": {
+        "symbol": "y_{t,c}",
+        "domain": "y_{t,c} \\in \\{0,1\\}",
+        "forall": "t \\in T, \\ c \\in C"
+      },
+      "z": {
+        "symbol": "z_{s,j}",
+        "domain": "z_{s,j} \\in \\mathbb{Z}_{\\ge 0}",
+        "forall": "s \\in S, \\ j \\in J"
+      },
+      "ytot": {
+        "symbol": "y^{\\mathrm{tot}}_{j}",
+        "domain": "y^{\\mathrm{tot}}_{j} \\in \\mathbb{Z}_{\\ge 0}",
+        "forall": "j \\in J"
+      },
+      "w": {
+        "symbol": "w_{s,j,k}",
+        "domain": "w_{s,j,k} \\ge 0",
+        "forall": "s \\in S, \\ j \\in J, \\ k = 0, \\ldots, E_s - 1"
+      }
+    },
+    "constraints": {
+      "composition_selection": {
+        "rows": [
+          "\\sum_{c \\in C} y_{t,c} = 1"
+        ],
+        "forall": "t \\in T",
+        "condition": ""
+      },
+      "composition_link": {
+        "rows": [
+          "x_{t,j} = \\sum_{c \\in C} a_{c,j} \\cdot y_{t,c}"
+        ],
+        "forall": "t \\in T, \\ j \\in J",
+        "condition": ""
+      },
+      "seat_cover": {
+        "rows": [
+          "\\sum_{j \\in J} q^{1}_{j} \\cdot x_{t,j} \\ge d^{1}_{t}",
+          "\\sum_{j \\in J} q^{2}_{j} \\cdot x_{t,j} \\ge d^{2}_{t}"
+        ],
+        "forall": "t \\in T",
+        "condition": "where $q^{1}_{j}$ and $q^{2}_{j}$ are the first-class and second-class seat capacities of type $j$, and $d^{1}_{t}$ and $d^{2}_{t}$ are the first-class and second-class demands of trip $t$"
+      },
+      "length_limit": {
+        "rows": [
+          "\\sum_{j \\in J} \\ell_{j} \\cdot x_{t,j} \\le \\bar{\\ell}_{t}"
+        ],
+        "forall": "t \\in T",
+        "condition": ""
+      },
+      "transition": {
+        "rows": [
+          "y_{t,c_1} + y_{\\tau(t),c_2} \\le 1"
+        ],
+        "forall": "t \\in T, \\ c_1 \\in C, \\ c_2 \\in C \\text{ such that } (t, c_1, c_2) \\in \\mathcal{I}",
+        "condition": "where $\\tau(t) = (t+1) \\bmod |T|$; no rows if all considered transitions are compatible"
+      },
+      "flow_balance": {
+        "rows": [
+          "w_{s,j,k} = w_{s,j,k-1} + \\delta_{s,j,k}"
+        ],
+        "forall": "s \\in S, \\ j \\in J, \\ k = 1, \\ldots, E_s - 1",
+        "condition": "where $w_{s,j,0} = z_{s,j}$, and $\\delta_{s,j,k} = -x_{t,j}$ for a departure of trip $t$ from station $s$ and $+x_{t,j}$ for an arrival; rows exist only for stations with at least one event"
+      },
+      "flow_balance_cycle": {
+        "rows": [
+          "w_{s,j,E_s-1} = z_{s,j}"
+        ],
+        "forall": "s \\in S, \\ j \\in J",
+        "condition": "where $E_s$ is the number of events at station $s$; rows exist only for stations with at least one event"
+      },
+      "fleet_definition": {
+        "rows": [
+          "y^{\\mathrm{tot}}_{j} = \\sum_{s \\in S} z_{s,j}"
+        ],
+        "forall": "j \\in J",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "J",
+        "meaning": "set of train unit types",
+        "field": "train_unit_types"
+      },
+      {
+        "symbol": "c^{\\mathrm{fixed}}_{j}",
+        "meaning": "fixed cost of one train unit of type j",
+        "field": ""
+      },
+      {
+        "symbol": "T",
+        "meaning": "set of trips",
+        "field": "trips"
+      },
+      {
+        "symbol": "C",
+        "meaning": "set of compositions",
+        "field": "compositions"
+      },
+      {
+        "symbol": "S",
+        "meaning": "set of stations",
+        "field": "stations"
+      },
+      {
+        "symbol": "\\ell_{j}",
+        "meaning": "length of a train unit of type j",
+        "field": ""
+      },
+      {
+        "symbol": "\\bar{\\ell}_{t}",
+        "meaning": "minimum platform length of trip t",
+        "field": ""
+      },
+      {
+        "symbol": "a_{c,j}",
+        "meaning": "number of train units of type j in composition c",
+        "field": ""
+      },
+      {
+        "symbol": "q^{1}_{j}",
+        "meaning": "first-class seat capacity of train unit type j",
+        "field": ""
+      },
+      {
+        "symbol": "q^{2}_{j}",
+        "meaning": "second-class seat capacity of train unit type j",
+        "field": ""
+      },
+      {
+        "symbol": "d^{1}_{t}",
+        "meaning": "first-class passenger demand of trip t",
+        "field": ""
+      },
+      {
+        "symbol": "d^{2}_{t}",
+        "meaning": "second-class passenger demand of trip t",
+        "field": ""
+      },
+      {
+        "symbol": "\\tau(t)",
+        "meaning": "successor trip of t in the cyclic sequence",
+        "field": ""
+      },
+      {
+        "symbol": "\\mathcal{I}",
+        "meaning": "set of incompatible transitions (t, c_1, c_2)",
+        "field": "incompatible_transitions"
+      },
+      {
+        "symbol": "E_s",
+        "meaning": "number of events at station s",
+        "field": ""
+      },
+      {
+        "symbol": "\\delta_{s,j,k}",
+        "meaning": "net change in inventory of type j at station s at event k (negative for departure, positive for arrival)",
+        "field": ""
+      }
+    ]
+  }
+}

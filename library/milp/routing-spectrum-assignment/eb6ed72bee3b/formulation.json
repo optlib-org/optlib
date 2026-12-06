@@ -1,0 +1,354 @@
+{
+  "generator_sha256": "eb6ed72bee3ba2b7c44dad2be79c3b2da9876035ff8eabe3314b816ca4062a22",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T00:54:24+00:00",
+  "title": "Routing and spectrum assignment in elastic optical networks",
+  "summary": "For each demand $k \\in K$, choose a route from $o_{k}$ to $d_{k}$ using $x_{k,e,a}$ and assign the same block of $w_{k}$ consecutive slots starting at $f_{k}$ on every fiber of that route. Minimize the highest occupied slot position $p$. Each route's length must stay within its transmission reach $R_{k}$, and demands sharing a fiber must use disjoint blocks regardless of direction.",
+  "formulation_summary": "Each demand selects a directed route through the undirected fiber network. Flow balance connects its endpoints, increasing node ranks exclude cycles, and a length bound enforces transmission reach. Each demand selects one starting slot for its entire route, and a binary ordering decision separates the blocks of any two demands that share a fiber. The model minimizes the highest occupied slot and designates one demand whose block ends there.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "p"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "k",
+        "e",
+        "a"
+      ],
+      "type": "binary",
+      "description": "One if demand k traverses fiber e in direction a. Created only for eligible traversals (e,a) in A_k."
+    },
+    {
+      "name": "r",
+      "indices": [
+        "k",
+        "v"
+      ],
+      "type": "continuous",
+      "description": "Node rank for demand k at site v, bounded from 0 to N - 1 and fixed at 0 at the origin. Ranks increase along selected traversals."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "k",
+        "s"
+      ],
+      "type": "binary",
+      "description": "One if demand k starts its block at slot s. Created for each start s in T_k."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "k"
+      ],
+      "type": "continuous",
+      "description": "First slot of demand k, bounded from 1 to S. The selected start fixes its value."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "k",
+        "h"
+      ],
+      "type": "binary",
+      "description": "Created for every pair k < h. If the routes share a fiber, one places k below h in the spectrum and zero places h below k. Either value is allowed when the routes share no fiber."
+    },
+    {
+      "name": "p",
+      "indices": [],
+      "type": "integer",
+      "description": "Highest occupied slot position across all demands, bounded from 1 to S."
+    },
+    {
+      "name": "m",
+      "indices": [
+        "k"
+      ],
+      "type": "binary",
+      "description": "One if demand k is designated as attaining the highest occupied slot. Exactly one is designated, including when several tie."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "k",
+        "v"
+      ],
+      "expression": "sum_{(e,a) in A_k with tail(e,a) = v} x[k,e,a] - sum_{(e,a) in A_k with head(e,a) = v} x[k,e,a] = 1[v = o_k] - 1[v = d_k]. Omit rows with no eligible incident traversal and zero right-hand side.",
+      "optional": false
+    },
+    {
+      "name": "order",
+      "indices": [
+        "k",
+        "e",
+        "a"
+      ],
+      "expression": "r[k,head(e,a)] >= r[k,tail(e,a)] + 1 - N * (1 - x[k,e,a]) for (e,a) in A_k.",
+      "optional": false
+    },
+    {
+      "name": "reach",
+      "indices": [
+        "k"
+      ],
+      "expression": "sum_{e in E_k} l_e * X[k,e] <= R_k, where X[k,e] = sum_{a with (e,a) in A_k} x[k,e,a].",
+      "optional": false
+    },
+    {
+      "name": "channel",
+      "indices": [
+        "k"
+      ],
+      "expression": "sum_{s in T_k} z[k,s] = 1.",
+      "optional": false
+    },
+    {
+      "name": "firstlink",
+      "indices": [
+        "k"
+      ],
+      "expression": "f[k] = sum_{s in T_k} s * z[k,s].",
+      "optional": false
+    },
+    {
+      "name": "before",
+      "indices": [
+        "k",
+        "h",
+        "e"
+      ],
+      "expression": "f[k] + w_k <= f[h] + S * (3 - X[k,e] - X[h,e] - b[k,h]) for k < h and e in both E_k and E_h. Empty if no pair has a common eligible fiber.",
+      "optional": true
+    },
+    {
+      "name": "after",
+      "indices": [
+        "k",
+        "h",
+        "e"
+      ],
+      "expression": "f[h] + w_h <= f[k] + S * (2 - X[k,e] - X[h,e] + b[k,h]) for k < h and e in both E_k and E_h. Empty if no pair has a common eligible fiber.",
+      "optional": true
+    },
+    {
+      "name": "peak",
+      "indices": [
+        "k"
+      ],
+      "expression": "p >= f[k] + w_k - 1.",
+      "optional": false
+    },
+    {
+      "name": "attain",
+      "indices": [
+        "k"
+      ],
+      "expression": "p <= f[k] + w_k - 1 + S * (1 - m[k]).",
+      "optional": false
+    },
+    {
+      "name": "designate",
+      "indices": [],
+      "expression": "sum_{k in K} m[k] = 1.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set N = sites and D = requests. Sites form V = {1,...,N} and individually numbered demands form K = {1,...,D}. All parameters are integers. The default is 6 sites and 30 requests, with allowed ranges of 3 to 48 and 2 to 240 respectively. The six-site, nine-fiber size and the 30-demand, 80-slot reference come from the supplied benchmark description. The layout, traffic draws, reach allowances and spectrum scaling below are synthetic. The seed controls all random draws. 2. 2. Lay out sites in columns numbered j from zero. Site 2j + 1 has base coordinates (90j,70) km and site 2j + 2, when present, has base coordinates (90j,0) km. Add an independent uniform integer from -8 to 8 km inclusive to each coordinate of each site. 3. 3. Process full columns from left to right. First add the fiber joining the two sites of the column. If the next column is full, add the north-to-north fiber, the south-to-south fiber, then one of the two diagonals with equal probability. If N is odd, finish by joining sites N - 2 and N - 1 to site N, in that order. Number fibers in insertion order to form E = {1,...,2N - 3}. Set l_e to the Euclidean distance between the jittered endpoints of fiber e, rounded to the nearest kilometer. Compute undirected shortest distances dist(u,v) using these rounded lengths. 4. 4. Set C = width_cap, from 3 to 9 with default 3. Independently shuffle batches containing each integer from 1 to C exactly once. Concatenate batches and take the first D entries as the requested widths w_k in demand order. 5. 5. For each demand k, draw origin o_k from V with probability proportional to its fiber degree. Draw destination d_k from the distinct sites within three fiber hops of o_k, with probabilities proportional to their degrees within that candidate set. Ordered endpoint pairs may repeat. Set reach R_k to dist(o_k,d_k) plus an independent uniform integer from 40 to 160 km inclusive. 6. 6. To size the spectrum, process demands in order. For each, follow a shortest-kilometer route from o_k to d_k, choosing at each site the lowest-numbered incident fiber that preserves shortest distance to the destination. Assign the lowest positive starting slot for which all w_k consecutive slots are free on every fiber of that route. Reserve that block on those fibers and let H be the highest slot occupied after all demands have been processed. 7. 7. Set B = ceil(80 * D / 30). Every fiber has slots 1 through S, where S = H + ceil(headroom_percent * max(0,B - H) / 100). The parameter headroom_percent ranges from 0 to 100 with default 100. At the defaults, the widths sum to 60, so H <= 60 and S = 80. The allowed starts for demand k are T_k = {1,...,S - w_k + 1}. 8. 8. For the formulation, direction a = 0 follows the stored endpoint order of each fiber and a = 1 reverses it. Write tail(e,a) = u and head(e,a) = v for that traversal. Include (e,a) in A_k exactly when dist(o_k,u) + l_e + dist(v,d_k) <= R_k. Let E_k contain the fibers with at least one direction in A_k.",
+  "changes": [
+    "The code creates a continuous first-slot variable f for every demand and a firstlink equality tying it to the selected start. The specification used the weighted sum of start indicators directly."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "p",
+    "variables": {
+      "x": {
+        "symbol": "x_{k,e,a}",
+        "domain": "x_{k,e,a} \\in \\{0,1\\}",
+        "forall": "k \\in K,\\ (e,a) \\in \\mathcal{A}_{k}"
+      },
+      "r": {
+        "symbol": "r_{k,v}",
+        "domain": "0 \\le r_{k,v} \\le N-1,\\quad r_{k,o_{k}} = 0",
+        "forall": "k \\in K,\\ v \\in V"
+      },
+      "z": {
+        "symbol": "z_{k,s}",
+        "domain": "z_{k,s} \\in \\{0,1\\}",
+        "forall": "k \\in K,\\ s \\in T_{k}"
+      },
+      "f": {
+        "symbol": "f_{k}",
+        "domain": "1 \\le f_{k} \\le S",
+        "forall": "k \\in K"
+      },
+      "b": {
+        "symbol": "b_{k,h}",
+        "domain": "b_{k,h} \\in \\{0,1\\}",
+        "forall": "k,h \\in K \\text{ with } k < h"
+      },
+      "p": {
+        "symbol": "p",
+        "domain": "p \\in \\mathbb{Z},\\quad 1 \\le p \\le S",
+        "forall": ""
+      },
+      "m": {
+        "symbol": "m_{k}",
+        "domain": "m_{k} \\in \\{0,1\\}",
+        "forall": "k \\in K"
+      }
+    },
+    "constraints": {
+      "balance": {
+        "rows": [
+          "\\sum_{(e,a) \\in \\mathcal{A}_{k}\\,\\text{ with }\\,u_{e,a}=v} x_{k,e,a} - \\sum_{(e,a) \\in \\mathcal{A}_{k}\\,\\text{ with }\\,j_{e,a}=v} x_{k,e,a} = \\delta_{v,o_{k}} - \\delta_{v,d_{k}}"
+        ],
+        "forall": "k \\in K,\\ v \\in V \\text{ with } \\delta_{v,o_{k}} \\ne \\delta_{v,d_{k}} \\text{ or } \\exists (e,a) \\in \\mathcal{A}_{k}\\;\\bigl(v \\in \\{u_{e,a},j_{e,a}\\}\\bigr)",
+        "condition": ""
+      },
+      "order": {
+        "rows": [
+          "r_{k,j_{e,a}} \\ge r_{k,u_{e,a}} + 1 - N\\bigl(1-x_{k,e,a}\\bigr)"
+        ],
+        "forall": "k \\in K,\\ (e,a) \\in \\mathcal{A}_{k}",
+        "condition": ""
+      },
+      "reach": {
+        "rows": [
+          "\\sum_{e \\in E_{k}} \\ell_{e} \\sum_{a\\,\\text{ with }\\,(e,a) \\in \\mathcal{A}_{k}} x_{k,e,a} \\le R_{k}"
+        ],
+        "forall": "k \\in K",
+        "condition": ""
+      },
+      "channel": {
+        "rows": [
+          "\\sum_{s \\in T_{k}} z_{k,s} = 1"
+        ],
+        "forall": "k \\in K",
+        "condition": ""
+      },
+      "firstlink": {
+        "rows": [
+          "f_{k} = \\sum_{s \\in T_{k}} s\\,z_{k,s}"
+        ],
+        "forall": "k \\in K",
+        "condition": ""
+      },
+      "before": {
+        "rows": [
+          "f_{k} + w_{k} \\le f_{h} + S\\left(3 - \\sum_{a\\,\\text{ with }\\,(e,a) \\in \\mathcal{A}_{k}} x_{k,e,a} - \\sum_{a\\,\\text{ with }\\,(e,a) \\in \\mathcal{A}_{h}} x_{h,e,a} - b_{k,h}\\right)"
+        ],
+        "forall": "k,h \\in K \\text{ with } k < h,\\ e \\in E_{k} \\cap E_{h}",
+        "condition": "When at least two distinct demands have a common eligible fiber."
+      },
+      "after": {
+        "rows": [
+          "f_{h} + w_{h} \\le f_{k} + S\\left(2 - \\sum_{a\\,\\text{ with }\\,(e,a) \\in \\mathcal{A}_{k}} x_{k,e,a} - \\sum_{a\\,\\text{ with }\\,(e,a) \\in \\mathcal{A}_{h}} x_{h,e,a} + b_{k,h}\\right)"
+        ],
+        "forall": "k,h \\in K \\text{ with } k < h,\\ e \\in E_{k} \\cap E_{h}",
+        "condition": "When at least two distinct demands have a common eligible fiber."
+      },
+      "peak": {
+        "rows": [
+          "p \\ge f_{k} + w_{k} - 1"
+        ],
+        "forall": "k \\in K",
+        "condition": ""
+      },
+      "attain": {
+        "rows": [
+          "p \\le f_{k} + w_{k} - 1 + S\\bigl(1-m_{k}\\bigr)"
+        ],
+        "forall": "k \\in K",
+        "condition": ""
+      },
+      "designate": {
+        "rows": [
+          "\\sum_{k \\in K} m_{k} = 1"
+        ],
+        "forall": "",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "K",
+        "meaning": "Demands numbered from one through the demand count",
+        "field": "num_demands"
+      },
+      {
+        "symbol": "\\mathcal{A}_{k}",
+        "meaning": "Directed fiber traversals for which the shortest distance from the origin to the tail, plus the fiber length, plus the shortest distance from the head to the destination is within the demand's reach",
+        "field": ""
+      },
+      {
+        "symbol": "N",
+        "meaning": "Number of sites",
+        "field": "num_nodes"
+      },
+      {
+        "symbol": "o_{k}",
+        "meaning": "Origin site of the demand",
+        "field": "demand_endpoints"
+      },
+      {
+        "symbol": "V",
+        "meaning": "Sites numbered from one through the site count",
+        "field": "num_nodes"
+      },
+      {
+        "symbol": "T_{k}",
+        "meaning": "Integer starting slots from one through the slot count minus the requested width plus one",
+        "field": ""
+      },
+      {
+        "symbol": "S",
+        "meaning": "Number of slots on each fiber",
+        "field": "num_slots"
+      },
+      {
+        "symbol": "u_{e,a}",
+        "meaning": "Traversal tail, the first stored endpoint for direction zero and the second for direction one",
+        "field": "edge_endpoints"
+      },
+      {
+        "symbol": "j_{e,a}",
+        "meaning": "Traversal head, the second stored endpoint for direction zero and the first for direction one",
+        "field": "edge_endpoints"
+      },
+      {
+        "symbol": "\\delta_{i,j}",
+        "meaning": "Site equality indicator, one when the two site indices coincide and zero otherwise",
+        "field": ""
+      },
+      {
+        "symbol": "d_{k}",
+        "meaning": "Destination site of the demand",
+        "field": "demand_endpoints"
+      },
+      {
+        "symbol": "E_{k}",
+        "meaning": "Fibers appearing in at least one eligible traversal for the demand",
+        "field": ""
+      },
+      {
+        "symbol": "\\ell_{e}",
+        "meaning": "Fiber length in kilometers",
+        "field": "edge_length_km"
+      },
+      {
+        "symbol": "R_{k}",
+        "meaning": "Transmission reach of the demand in kilometers",
+        "field": "transmission_reach_km"
+      },
+      {
+        "symbol": "w_{k}",
+        "meaning": "Number of consecutive slots requested by the demand",
+        "field": "requested_slots"
+      }
+    ]
+  }
+}

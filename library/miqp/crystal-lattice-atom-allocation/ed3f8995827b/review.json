@@ -1,0 +1,85 @@
+{
+  "semantic_checks": [
+    "Every feasible model assignment represents a valid P1 allocation, and every valid allocation satisfies the model rows. Each site has one binary decision per element and one for the void. The site rows select exactly one label, and the element columns enforce the prescribed counts.",
+    "The objective equals the specified ordered energy for every feasible allocation. Each distinct-site product receives both ordered coefficients. Each occupied site's diagonal coefficient appears once because a binary variable equals its square. Exclusivity makes same-site cross-label products zero, and voids contribute zero energy.",
+    "All allocation variables have finite bounds of zero and one. The problem is static, with no initial or terminal state. Its spatial boundary conditions enter through the periodic energy coefficients."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Retain all g³ distinct sites with fractional coordinates from zero through (g−1)/g on each axis.",
+      "executable_code": "L0164 `sites = [[i, j, h] for i, j, h in product(range(g), repeat=3)]`; L0170 `'fractional_positions': [[i/g, j/g, h/g] for i, j, h in sites],`; L0179 `n = len(data['fractional_positions'])`.",
+      "reason": "The Cartesian product enumerates every site once in the specified order. The model uses the full position count, including sites on opposite sides of the cell."
+    },
+    {
+      "requirement": "Select exactly one element or void at each site.",
+      "executable_code": "L0181–L0182 `x = [[model.addVar(name=f'x_{p}_{l}', vtype='B', lb=0, ub=1) for l in range(k + 1)] for p in range(n)]`; L0183–L0184 `for p in range(n):` and `model.addCons(quicksum(x[p]) == 1, name=f'occupancy_{p}')`.",
+      "reason": "The equality covers every label, including the final void column. It excludes both an unlabeled site and a site with multiple labels."
+    },
+    {
+      "requirement": "Allocate exactly Z times the formula count of each element and exactly n minus the total ion count voids.",
+      "executable_code": "L0158 `stoich = [units * count for count in counts]`; L0169 stores `stoich` as `stoichiometry`. L0185–L0186 `for t, count in enumerate(data['stoichiometry']):` and `model.addCons(quicksum(x[p][t] for p in range(n)) == count, name=f'stoichiometry_{t}')`.",
+      "reason": "Each element equality includes every site. Summing the occupancy rows gives n selected labels. Subtracting the element equalities forces the required void count."
+    },
+    {
+      "requirement": "Include periodic interactions and the on-site self correction while excluding the singular zero-distance interaction.",
+      "executable_code": "L0095–L0099 include both signs of each reciprocal mode within the cutoff. L0111–L0118 compute image radii, skip `norm2 == 0`, and apply both real-space cutoffs. L0119–L0123 compute the reciprocal, background, and on-site corrections. L0133 `energy = 0.5 * (14.39964548 * charges[t] * charges[u] * green + short)`. L0146 `wrap = [min(s, g - s) for s in range(g)]`.",
+      "reason": "Nonzero periodic copies survive at zero displacement. Across a face, sites separated by g−1 grid steps use the one-step displacement block. Reflection preserves the spherical image sums in the cubic cell."
+    },
+    {
+      "requirement": "Minimize the full ordered quadratic energy over element labels.",
+      "executable_code": "L0188 `onsite = (alpha[p][p][t][t] * x[p][t] for p in range(n) for t in range(k))`; L0189–L0190 `pairs = ((alpha[p][q][t][u] + alpha[q][p][u][t]) * x[p][t] * x[q][u] for p in range(n) for q in range(p + 1, n) for t in range(k) for u in range(k))`; L0191–L0192 `energy = quicksum(chain(onsite, pairs))` and `set_nonlinear_objective(model, energy, 'minimize')`.",
+      "reason": "For each p < q the reverse coefficient swaps both site and species indices. The loop includes every distinct site pair and excludes the void label. The diagonal retains each selected ion's half-weighted self energy."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification permits synthetic Buckingham parameters, conventional formal charges, and smaller cells scaled to preserve volume per formula unit.",
+    "The conducting-boundary Ewald convention, truncation limits, and 12 Å Buckingham cutoff are documented numerical assumptions."
+  ],
+  "notes": "L0196–L0205 encode and decode the same site and label indices, including the final void column. The shuffled allocation supplies a witness only. The model leaves every site available for every label.",
+  "source_alignment": "The supplied Gerolymatos et al. excerpt, Section 6.1 and Table 1, supports the five oxide compositions, reference cell geometries, distinct P1 sites, and use of classical pairwise force fields. The problem definition supplies the exact assignment equalities and ordered objective. The excerpt references Gusev et al. for force-field parameters but does not provide their numerical values, so the synthetic coefficients do not establish reproduction of published energies.",
+  "harness_checked_notes": [
+    "The witness construction at L0160–L0163 assigns one label per site using the prescribed multiplicities. This was a static review. Solver execution, witness validation, QPS roundtrip, and runtime were not tested."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Periodic lattice atom allocation minimizes interaction energy per cubic cell by assigning one element or void to each of the g³ P1 grid sites while placing exactly the prescribed number of ions of each element.",
+    "checks": [
+      {
+        "requirement": "Retain every candidate site and construct the cell stoichiometry from the chemical formula.",
+        "executable_code": "L0044–L0058 parse each element and its multiplicity. L0061–L0075 select cells that fit the grid and construct synthetic single-formula-unit cells by preserving volume per formula unit. L0155–L0164 choose g as the largest integer with g³ within the site budget and multiply each formula count by Z. L0170–L0178 enumerate all triples in range(g)³ and divide each coordinate by g. Every resulting site is distinct.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Select exactly one label at every site and enforce every element count.",
+        "executable_code": "L0185–L0190 create k+1 binary variables at each of the n sites and sum the entire row to one. L0191–L0192 sum each element column over all n sites and equate it to c[t]. Summing the row equations and subtracting the element totals gives exactly n − sum(c) voids. These equations admit every allocation with the required counts. The shuffled witness in L0166–L0169 fixes no model variable.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate one Buckingham parameter record per unordered element pair using the composition's referenced force field.",
+        "executable_code": "L0078–L0090 visit every pair t ≤ u. For an oxygen-containing pair, the code reads A, rho and C from L0037–L0041. For every other pair it sets A = C = 0 and rho = 1, giving zero short-range energy. For example, the generated Ti–O record is (754, 0.387, 0). The supplied Section 6.1 excerpt identifies Gusev et al. as the parameter source but gives no numerical records against which to compare these values.",
+        "verdict": "Pair coverage passes. Numerical agreement with the referenced force field is unverified. The available evidence establishes no specific parameter mismatch."
+      },
+      {
+        "requirement": "Compute the periodic energy coefficient for every possible ion-pair allocation independently.",
+        "executable_code": "L0093–L0103 and L0106–L0126 sum reciprocal cosine modes and real-space erfc(eta·r)/r terms, omit the zero-distance singularity, and apply the same-site Ewald self correction. L0128–L0137 add the Buckingham image terms and multiply the combined energy by one half. The implementation uses finite Ewald cutoffs and a 12 Å Buckingham cutoff. L0141–L0151 reuse coefficients by reflected periodic displacement and return a block for every ordered site pair. This reuse preserves the individual allocation variables at all g³ sites.",
+        "verdict": "pass for independent pair construction and complete coverage. The supplied definition specifies no numerical Buckingham cutoff."
+      },
+      {
+        "requirement": "Minimize the ordered energy sum with the correct binary products, pair weights and void contributions.",
+        "executable_code": "L0193–L0198 include alpha[p,p,t,t] once when x[p,t] = 1 and zero times when it is 0, exactly reproducing its binary square. Different labels at the same site have product zero by L0190. For every p < q and every element pair t,u, L0195–L0196 add the two ordered coefficients and multiply by x[p,t]·x[q,u]. Inputs (1,1) contribute their coefficient sum. Inputs (1,0), (0,1) and (0,0) each contribute zero. Both label loops exclude the void. L0198 minimizes the resulting expression. There is no auxiliary binary product or big-M bound.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "The objective must distinguish feasible allocations.",
+        "executable_code": "For the eligible SrTiO3 cell with Z = 1, g = 4 and edge 3.9 Å, the expressions in L0093–L0151 and L0193–L0198 give approximately −147.61 eV with Sr at grid index (0,0,0), Ti at (2,2,2), and O at (2,0,2), (0,2,2) and (2,2,0). Moving only the last O to (1,2,0) preserves every row and column sum and gives approximately −142.11 eV.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

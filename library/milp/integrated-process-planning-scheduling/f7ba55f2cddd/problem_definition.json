@@ -1,0 +1,272 @@
+{
+  "ready": true,
+  "source": "https://arxiv.org/pdf/2409.00968",
+  "citation": {
+    "title": "Solving Integrated Process Planning and Scheduling Problem via Graph Neural Network Based Deep Reinforcement Learning",
+    "authors": [
+      "Hongpei Li",
+      "Han Zhang",
+      "Ziyan He",
+      "Yunkai Jia",
+      "Bo Jiang",
+      "Xiang Huang",
+      "Dongdong Ge"
+    ],
+    "year": 2024
+  },
+  "relation": "problem_class",
+  "problem": "Choose one AND/OR-feasible combination of operations for each job, assign each selected operation to an eligible machine, and schedule those operations in precedence order with at most one operation running per job and at most one per machine at any time, minimizing the latest completion time.",
+  "data": {
+    "num_jobs": "Number of jobs, indexed by i, in jobs.",
+    "num_machines": "Number of shared machines, indexed by k, in machines.",
+    "jobs": "Generated jobs combined into the instance, indexed by job i, all using the shared set of num_machines machines.",
+    "ope_num": "Number of internal operations in each job's initial DAG, indexed by job i, before adding start, end or branch nodes.",
+    "main_path_layer_sizes": "Internal operation counts in the initial DAG, indexed by job i and then by layer in precedence order.",
+    "main_path_edges": "Arcs of the initial DAG, indexed by job i, each an ordered pair of predecessor and successor node identifiers.",
+    "or_insertion_edges": "Main-path edges selected for nested OR-path insertion, indexed by job i and insertion, each recorded as a split–join pair of node identifiers.",
+    "or_paths": "Ordered lists of new operation identifiers on alternative branches before AND-path insertion, indexed by job i, OR split and branch.",
+    "and_paths": "Lists of additional required operation identifiers on AND paths, indexed by job i, enclosing OR branch, insertion edge and AND path.",
+    "auxiliary_join_nodes": "Set of auxiliary supernode identifiers created at nested joins, indexed by job i.",
+    "total_ope_range": "Generator setting giving the lower and upper bounds on a generated job's total operation count, in that order.",
+    "time_range": "Repository generator setting giving the lower and upper bounds on the per-operation mean processing time, in common time units.",
+    "time_bias": "Repository generator setting giving the lower and upper bounds on per-machine jitter around an operation's mean, in common time units.",
+    "operations": "Job-local node identifiers and node types, indexed by job i and node j, distinguishing processing operations from zero-duration start, end and auxiliary supernodes.",
+    "process_graphs": "Directed AND/OR graph indexed by job i, with arcs recorded in predecessor–successor order and alternative outgoing links grouped by OR decision; identifiers and link types are unitless.",
+    "combinations": "Complete family of admissible operation sets derived from process_graphs, indexed by job i and combination h, with members identified by node j; each entry is a set rather than an execution sequence.",
+    "candidate_machines": "Nonempty set of eligible machine identifiers k for each processing operation, indexed by job i and operation j.",
+    "processing_times": "Duration in common time units, indexed by job i, operation j and eligible machine k; processing operations have positive duration and structural supernodes have zero duration."
+  },
+  "solution": {
+    "selected_combination": "Binary Y[i,h], equal to 1 when job i uses combination h.",
+    "machine_assignment": "Binary X[i,h,j,k], equal to 1 when operation j in combination h of job i is assigned to eligible machine k.",
+    "completion_time": "Nonnegative real C[i,h,j] in time units. For a selected processing operation, subtracting its assigned duration gives its start time.",
+    "within_job_order": "Binary Z[i,j,j_prime], specifying which of two selected operations of job i runs first when their graph precedence leaves the order open.",
+    "machine_order": "Binary order decision for a pair of operations from different jobs, indexed by i,j,i_prime,j_prime and effective when both operations use the same machine.",
+    "makespan": "Nonnegative real C_max in time units, equal at optimum to the latest selected operation completion."
+  },
+  "requirements": [
+    {
+      "statement": "Select at least one combination and at most one combination for each job.",
+      "quote": "For each job i, exactly one combination h must be selected.",
+      "source": ""
+    },
+    {
+      "statement": "At each OR decision reached in the selected process plan, process at least one alternative path and at most one alternative path.",
+      "quote": "When processing jobs, only one path in OR-paths beginning with the same OR-connectors is chosen.",
+      "source": ""
+    },
+    {
+      "statement": "Process every operation outside all OR-link paths and every required operation of the selected branches.",
+      "quote": "For nodes that are not in any OR-path, all of them should be visited. Following the rules above, we define the set of indispensable operations for finishing the job without considering precedence relationships between operations as a combination.",
+      "source": ""
+    },
+    {
+      "statement": "Assign each operation in the selected combination to at least one eligible machine and at most one eligible machine. Make at most zero assignments for each operation copy in an unselected combination.",
+      "quote": "gp.quicksum(assignment[i, h, j, k] for k in machine_oper[(i, j)]) == combination[i, h]",
+      "source": "https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/baselines/ipps_gurobi_solve.py"
+    },
+    {
+      "statement": "Give each selected processing operation one uninterrupted interval starting at or after time zero, with length equal to its processing time on the assigned machine.",
+      "quote": "start = complete_times[i, h, j].x - process_time[(i, j, k)]\n                            end = complete_times[i, h, j].x",
+      "source": "https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/baselines/ipps_gurobi_solve.py"
+    },
+    {
+      "statement": "Set each operation copy's completion time in an unselected combination to at most zero.",
+      "quote": "If combination h is not selected, the completion time of all operations in the combination is 0.",
+      "source": ""
+    },
+    {
+      "statement": "Start each selected operation at least zero time units after the completion of each immediate prerequisite required by its selected process plan.",
+      "quote": "feasible operations are those that have not been scheduled and all immediate prerequisite tasks have been completed.",
+      "source": ""
+    },
+    {
+      "statement": "Process at most one operation of each job at any time, including when two selected operations have no graph-imposed order and use different machines.",
+      "quote": "sequence[i, j1, j2] + sequence[i, j2, j1] == 1 ... if (j1 != j2) and (matrix_cal_cumul[j1, j2] + matrix_cal_cumul[j2, j1] == 0) ... complete_times[i, h, j2] >= complete_times[i, h, j1] + gp.quicksum(assignment[i, h, j2, k] * process_time[(i, j2, k)] for k in machine_oper[(i, j2)])\n                      - 30000 * (1 - sequence[i, j1, j2])",
+      "source": "https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/baselines/ipps_gurobi_solve.py"
+    },
+    {
+      "statement": "Process at most one operation on each machine at any time.",
+      "quote": "Guarantee the processing order of operations in the same machines.",
+      "source": ""
+    },
+    {
+      "statement": "Set the makespan to at least the completion time of each operation.",
+      "quote": "Makespan is the maximum completion time of all operations.",
+      "source": ""
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "statement": "Minimize the makespan, measured from time zero to the latest completion of a selected operation across all jobs.",
+    "quote": "The most common objective function used to minimize an IPPS problem is makespan",
+    "source": ""
+  },
+  "objects": [
+    {
+      "kind": "job process graph",
+      "field": "process_graphs",
+      "made_of": "operations",
+      "conditions": [
+        {
+          "statement": "Each job graph is directed and acyclic, with a start node, an end node and directed precedence arcs.",
+          "quote": "each job begins and ends with a starting node and an ending node ... The arrows connecting the nodes represent the precedence between them. ... each job’s production line is a directed acyclic graph.",
+          "source": ""
+        },
+        {
+          "statement": "An OR-link starts at its OR-connector, and its alternative path extends to the point where the alternatives merge.",
+          "quote": "Arrows with the attribute ’OR’ are called OR-links, and the start nodes of OR-links are OR-connectors. An operation path that begins at an OR-link and ends when it merges with other paths is called an OR-link path.",
+          "source": ""
+        },
+        {
+          "statement": "Start and end supernodes have zero processing time on every machine.",
+          "quote": "supernodes representing where the job Ji begins and ends with 0 processing time for all machines.",
+          "source": ""
+        }
+      ]
+    },
+    {
+      "kind": "candidate operation combination",
+      "field": "combinations",
+      "made_of": "operations",
+      "conditions": [
+        {
+          "statement": "Each combination contains the mandatory operations and the operations required by one consistent choice at each reached OR decision. The graph supplies the precedence separately.",
+          "quote": "only one path in OR-paths beginning with the same OR-connectors is chosen. For nodes that are not in any OR-path, all of them should be visited. Following the rules above, we define the set of indispensable operations for finishing the job without considering precedence relationships between operations as a combination.",
+          "source": ""
+        }
+      ]
+    },
+    {
+      "kind": "processing operation",
+      "field": "operations",
+      "made_of": "",
+      "conditions": [
+        {
+          "statement": "Each processing operation belongs to a job and has a set of eligible machines with a positive processing duration for each eligible operation–machine pair.",
+          "quote": "each operation Oij in Oi can be processed on machines belonging to a set of machines Mij ⊆ M. The time machine Mk processes the operation Oij is denoted as pijk ∈ R+.",
+          "source": ""
+        }
+      ]
+    }
+  ],
+  "missing": "Appendix D specifies a parameterized generator. The retrieved JobConfig supplies defaults, but the paper does not identify every numerical setting used for its experimental job pools. In particular, the code excerpt declares a per-operation mean-time range of 100–500 and a machine-jitter range of 3–5, but does not show the executable machine-time draw. These bounds therefore do not establish an independent uniform 100–500 draw for each operation–machine pair. The proposed default of two jobs and three machines is an engineering choice for a small synthetic instance. SCIP incumbent timing remains unverified because this definition includes no SCIP run or configured SCIP time limit.",
+  "task_supplied": [],
+  "generation": [
+    {
+      "fields": [
+        "ope_num"
+      ],
+      "rule": "The repository configuration starts with 10 internal operations by default. If base-count randomization is enabled with the declared range, draw the count uniformly from the integers 4 through 20.",
+      "quote": "randomize_opes: bool = False ... ope_num: int = 10 ... ope_range: Tuple[int, int] = (4, 20) ... if cfg.randomize_opes:\n                ope_num = random.randint(cfg.ope_range[0], cfg.ope_range[1])\n            else:\n                ope_num = cfg.ope_num",
+      "source": "https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py"
+    },
+    {
+      "fields": [
+        "main_path_layer_sizes"
+      ],
+      "rule": "Build a layered main DAG. For n internal operations, set the number of layers to floor(sqrt(n)/alpha), use normal draws centered at n divided by the number of layers with standard deviation beta, and adjust the layer counts to total n. The declared defaults for alpha and beta are both 1.",
+      "quote": "alpha: float = 1.0 ... beta: float = 1.0 ... length = math.floor(math.sqrt(n) / alpha)\n    mean_value = n / length\n    random_num = np.random.normal(loc=mean_value, scale=beta, size=(length,)) ... if generate_num != n:",
+      "source": "https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py"
+    },
+    {
+      "fields": [
+        "main_path_edges"
+      ],
+      "rule": "For an internal node with a nonempty next layer, draw its outgoing count uniformly from 1 through max_out, cap the count at the next layer's size, and sample distinct successors there. The main-DAG default max_out is 2. Connect the start to nodes with zero incoming degree and connect nodes with zero outgoing degree to the end.",
+      "quote": "max_out: int = 2 ... od = random.randrange(1, max_out + 1, 1)\n            od = len(dag_list_update[i + 1]) if len(dag_list_update[i + 1]) < od else od\n            bridge = random.sample(sample_list, od) ... if id_ == 0:\n            edges.append((0, node + 1)) ... if od == 0:\n            edges.append((node + 1, n + 1))",
+      "source": "https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py"
+    },
+    {
+      "fields": [
+        "or_insertion_edges"
+      ],
+      "rule": "Randomly select main-path edges as split and join sites for nested OR paths. Each inserted branch connects through its split and join, with no additional links between the main path and the branch interior.",
+      "quote": "employ a nested approach ... Randomly select n edges from the main path",
+      "source": ""
+    },
+    {
+      "fields": [
+        "or_paths"
+      ],
+      "rule": "The default configuration requests three OR splits. For each insertion, draw the number of alternative branches uniformly from 2 through the configured maximum, default 3. Draw the number of new operations along each OR branch uniformly from 1 through its configured maximum, default 3, before any AND paths are added.",
+      "quote": "or_num: int = 3                            # absolute number of OR splits\n    or_p: float = 0.0                          # overrides `or_num` when > 0: ratio of OR\n    or_road_num: int = 3                       # number of OR branches per split\n    ope_num_orpath: int = 3                    # max ops per OR branch ... def _add_or_paths(edges, ope_num, start_node, join_node, join_or, or_road,\n                  road_num=3, ope_num_orpath=3, and_road_num=3, ope_num_andpath=3,\n                  and_p=0.3, add_super=False): ... or_road[start_node] = {}\n    edge_dict: dict = {}\n    road_num = random.randint(2, road_num) ... for i in range(road_num):\n        current_node = start_node\n        operations = random.randint(1, ope_num_orpath)\n        or_road[start_node][i] = []\n        and_ope: list = []\n        for _ in range(operations):\n            ope_num += 1\n            new_node = ope_num - 1\n            or_road[start_node][i].append(new_node)",
+      "source": "https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py"
+    },
+    {
+      "fields": [
+        "and_paths"
+      ],
+      "rule": "On an edge between successive new operations within an OR branch, add AND paths with default probability 0.3. The AND helper draws 2 through 3 paths with its default maximum, then 1 through 3 operations per path with its default maximum. Both integer draws are uniform.",
+      "quote": "def _add_and_paths(edges, ope_num, start_node, end_node, road_num=3, ope_num_andpath=3): ... road_num = random.randint(2, road_num) ... operations = random.randint(1, ope_num_andpath) ... and_p=0.3, add_super=False): ... if current_node != start_node and random.random() <= and_p: ... _add_and_paths(",
+      "source": "https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py"
+    },
+    {
+      "fields": [
+        "auxiliary_join_nodes"
+      ],
+      "rule": "When insertion requires a separate join for a nested alternative, create an auxiliary supernode and connect it to the original join.",
+      "quote": "if add_super:\n        end_node = ope_num\n        ope_num += 1\n        edges.append((end_node, join_node))\n        super_set.add(end_node)",
+      "source": "https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py"
+    },
+    {
+      "fields": [
+        "total_ope_range"
+      ],
+      "rule": "The repository declares default lower and upper bounds of 10 and 100 for the generated job's total operation count.",
+      "quote": "total_ope_range: Tuple[int, int] = (10, 100) ... total_ope_lb, total_ope_ub = cfg.total_ope_range",
+      "source": "https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py"
+    },
+    {
+      "fields": [
+        "candidate_machines"
+      ],
+      "rule": "Generate machine eligibility using a per-machine, per-operation probability. The repository's declared default is 0.5.",
+      "quote": "mas_p: float = 0.5                         # P(a machine can process a given op)",
+      "source": "https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py"
+    },
+    {
+      "fields": [
+        "processing_times"
+      ],
+      "rule": "Appendix D describes uniform sampling from the input processing-time range.",
+      "quote": "uniformly generated by range of processing time",
+      "source": ""
+    },
+    {
+      "fields": [
+        "time_range",
+        "time_bias"
+      ],
+      "rule": "The repository configuration distinguishes a default per-operation mean range of 100 through 500 from a per-machine jitter range of 3 through 5.",
+      "quote": "time_range: Tuple[int, int] = (100, 500)   # per-op mean processing time\n    time_bias: Tuple[int, int] = (3, 5)        # per-machine jitter around the mean",
+      "source": "https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py"
+    },
+    {
+      "fields": [
+        "jobs"
+      ],
+      "rule": "Randomly combine the requested number of generated jobs using the requested machine count.",
+      "quote": "Randomly combine required jobs number",
+      "source": ""
+    }
+  ],
+  "deterministic": false,
+  "parameter_schema": {
+    "type": "object",
+    "properties": {
+      "num_jobs": {
+        "type": "integer",
+        "minimum": 1,
+        "default": 2,
+        "description": "Number of generated jobs to combine."
+      },
+      "num_machines": {
+        "type": "integer",
+        "minimum": 1,
+        "default": 3,
+        "description": "Number of machines shared by all jobs. Use this count when generating every constituent job."
+      }
+    }
+  }
+}

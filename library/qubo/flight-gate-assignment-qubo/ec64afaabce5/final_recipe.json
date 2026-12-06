@@ -1,0 +1,148 @@
+{
+  "problem": {
+    "title": "Flight gate assignment as a QUBO (Stollenwerk-Lobe-Jung)",
+    "description": "Assign each flight, one aircraft arriving at and departing from a single gate, to a gate so that the total transfer time of all passengers is least: n^arr_i arriving passengers walk from the gate to the baggage claim (time t^arr_alpha), n^dep_i departing passengers from check-in to the gate (t^dep_alpha), and n_ij transfer passengers from the gate alpha of flight i to the gate beta of flight j (t_alphabeta). Stollenwerk, Lobe and Jung (Flight gate assignment with a quantum annealer, 2018, Sections II and III) use binary x_ialpha and the objective T(x) = sum_ialpha (n^arr_i t^arr_alpha + n^dep_i t^dep_alpha) x_ialpha + sum_ialphajbeta n_ij t_alphabeta x_ialpha x_jbeta (1), every flight at exactly one gate (2), and no two flights i, j at the same gate when (i, j) is in P = {(i, j): t^in_i < t^in_j < t^out_i + t_buf}. The QUBO is q(x) = T(x) + lambda_one sum_i (sum_alpha x_ialpha - 1)^2 + lambda_not sum_alpha sum_(i,j) in P x_ialpha x_jalpha, with the worst-case penalty weights lambda_one = T_one + epsilon and lambda_not = T_not + epsilon of Section III.B.1, which make every minimum of q satisfy the constraints. The model uses the binary variables alone, with no other variables and no constraints, every penalty in the objective. As the QP contract requires, the quadratic objective is set with set_nonlinear_objective; the objective variable and the epigraph row that this recipe adds only carry the objective, which the harness reads back as the quadratic form in the binaries, and are not variables or constraints of the QUBO. Data: Their data (Section IV): transfer times and the buffer time from an agent-based simulation, and a one-day flight schedule of a mid-sized German airport for the passenger numbers; flights without arrival or departure time removed, flights on the ground for more than 120 minutes split into two, flights without transfer passengers removed, leaving 89 flights with 80 transfers and over 35 gates; instances are the connected components of the transfer passenger graph and random cuts of its largest component, with 3 to 16 flights and 2 to 16 gates. Synthetic instances: a day of flights with arrival times spread over the day and ground times of 30 to 120 minutes, up to 200 passengers per flight, a sparse transfer graph with up to a few dozen transfer passengers per pair, walking times of 1 to 20 minutes, a buffer of 10 to 20 minutes, 20 to 60 flights and 5 to 20 gates; with times in minutes and passengers as counts every coefficient stays below 1e7.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://arxiv.org/pdf/1811.09465"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Flight gate assignment QUBO",
+    "title": "Flight gate assignment as a QUBO (Stollenwerk–Lobe–Jung)",
+    "formulation_summary": "One binary decision assigns an aircraft visit to a gate for its entire turnaround. Minimize passenger walking time plus the Section III.B.1 penalties for missing or multiple assignments and for simultaneous use of a gate. Both penalties vanish on a valid assignment.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i",
+          "a"
+        ],
+        "type": "binary",
+        "description": "x_i_a is 1 exactly when flight i uses gate a for arrival and departure. Create one variable for every flight and gate."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "q(x) = Σ(i,a) A[i,a] x[i,a] + Σ(i,j,a,b) n[i,j] W[a,b] x[i,a] x[j,b] + λone Σi (Σa x[i,a] − 1)² + λnot Σ((i,j)∈P,a) x[i,a] x[j,a]. Here n = transfer_passengers, W = gate_to_gate_times, A[i,a] = arriving_passengers[i] gate_to_baggage_times[a] + departing_passengers[i] check_in_to_gate_times[a], and P = {(i,j) | arrival_times[i] < arrival_times[j] < departure_times[i] + buffer_time}. Set S[i] = Σj n[i,j], U[i,a] = A[i,a] + S[i] max_b W[a,b], L[i,g] = A[i,g] + S[i] min_b W[g,b], Tone = max_(i,a) U[i,a], and Tnot = max_i (max_a U[i,a] − min_g L[i,g]). Use λone = Tone + ε and λnot = Tnot + ε with the positive ε specified in assumptions. Count each directed passenger flow and each member of P once. Retain the assignment-square constant. Set the complete expression once with set_nonlinear_objective after creating the binaries."
+    },
+    "constraints": [],
+    "data_schema": {
+      "flights": "Ordered list of unique aircraft-visit identifiers. Its length is the flight count.",
+      "gates": "Ordered list of unique gate identifiers. Its length is the gate count.",
+      "arrival_times": "Integer arrival minute from the start of the schedule, by flight i.",
+      "departure_times": "Integer departure minute from the same origin, by flight i.",
+      "buffer_time": "Airport-wide integer clearance allowance after departure, in minutes.",
+      "arriving_passengers": "Passengers ending their air journey and walking to baggage claim, by arriving flight i.",
+      "departing_passengers": "Passengers starting their air journey at check-in, by departing flight i.",
+      "transfer_passengers": "Integer counts indexed first by incoming flight i and then by outgoing flight j. Zero means no such itinerary.",
+      "gate_to_baggage_times": "Walking minutes from gate a to baggage claim, by gate a.",
+      "check_in_to_gate_times": "Walking minutes from check-in to gate a, by gate a.",
+      "gate_to_gate_times": "Walking minutes indexed by origin gate a and destination gate b.",
+      "terminal": "Synthetic simulation inputs. Store pier attachment positions along the hall in metres, each gate's pier and distance down it in gate order, pedestrian speeds in metres per minute, and clearance-agent service durations in minutes.",
+      "flight_loads": "Pairs of inbound and outbound onboard passenger totals in flight order, before separating local and connecting itineraries.",
+      "feasibility_witness": "Flat mapping from every x_i_a name to its planted binary value.",
+      "solution_fields": {
+        "flight_gate_assignment": "The sole solution field is the full flight-by-gate binary matrix in input order. Decode each entry from its corresponding x_i_a and encode each entry back to that same variable, including zeros."
+      }
+    },
+    "parameter_schema": [
+      {
+        "name": "num_flights",
+        "type": "integer",
+        "default": 36,
+        "minimum": 2,
+        "maximum": 288,
+        "role": "size",
+        "description": "Number of aircraft visits. Peak bank size also scales the terminal's gate count."
+      },
+      {
+        "name": "spare_gates",
+        "type": "integer",
+        "default": 1,
+        "minimum": 0,
+        "maximum": 10,
+        "role": "difficulty",
+        "description": "Additional gates above the base terminal capacity. Fewer spare gates tighten competition during arrival banks."
+      }
+    ],
+    "data_recipe": [
+      "1. Create N aircraft visits from num_flights. Give each a stable identifier. [parameter: num_flights]",
+      "2. Represent a full operating day by up to six arrival banks. Use B = min(6, 2 floor(N/2)) banks, distribute visits evenly with the first N mod B banks receiving one extra, and create max(2, ceil(N/B)) + spare_gates gates. [assumed: banks provide peak traffic and make every size combination schedulable]",
+      "3. In bank k, sample distinct integer arrival offsets from 0 through 54 without replacement, with weights 1 + min(offset, 54 − offset). Add 60 + 215k minutes. Draw each ground time uniformly from 30 through 120 minutes and add it to arrival. Record both times. Independently permute the gates in each bank and assign its visits to distinct gates for the witness. [assumed: banked synthetic timetable within the user's turnaround range]",
+      "4. Estimate airport times with pedestrian and gate-clearance agents. [source: \"From [2], applying agent based simulation techniques of [10], we extract the data to estimate the transfer times\" https://arxiv.org/pdf/1811.09465]",
+      "5. Put check-in and baggage claim at opposite ends of a 120-metre hall. Attach two piers at metres 20 and 100. Alternate gates between piers, placing them in successive equal-length bays along each 450-metre pier, uniformly within the middle half of each bay. Simulate three pedestrians with independently sampled integer speeds of 60–84 metres/minute on each required shortest corridor path, reusing the same three speeds across paths. Round up their mean journey time including one minute of gate-area circulation, also for a same-gate connection. Simulate three clearance agents working concurrently after departure with integer service durations drawn uniformly from 10–20 minutes. The last completion gives buffer_time. [assumed: a reproducible agent model substitutes for the original simulation and yields walking times within 1–20 minutes]",
+      "6. Derive passenger categories from bookings on the synthetic day's scheduled visits. [source: \"The second part of our data source consists of a ﬂight schedule of a mid-sized German airport for a full day. This gives us the number of passengers\" https://arxiv.org/pdf/1811.09465]",
+      "7. Draw inbound and outbound loads independently from 90–200 passengers per visit. An eligible itinerary connects distinct visits with 30–390 minutes from incoming arrival to outgoing departure. Pair consecutive banks (0,1), (2,3), and so on. Within each bank pair, independently shuffle both flight lists and match corresponding positions, cycling the shorter list until every visit participates. All these itineraries meet the connection window. [assumed: each retained visit serves connecting passengers, and loads respect the user's aircraft capacity]",
+      "8. In random order consider the remaining eligible itineraries, favoring shorter waits by sampling without replacement with inverse-wait weights. Add itineraries until there are round(80N/89) distinct pairs or candidates are exhausted. Skip additions that would exceed three destinations per inbound visit or three origins per outbound visit. Keep the initial matches even for small N. [fitted: the preprocessed day contained 80 transfer links among 89 retained flights]",
+      "9. Book a group of 1–30 passengers uniformly on each selected itinerary. Aggregate bookings by directed flight pair. Subtract each row total from its inbound load to obtain arriving_passengers and each column total from its outbound load to obtain departing_passengers. At most 90 passengers connect on either side of any visit. [assumed: small booking groups reproduce sparse transfers within the requested passenger ranges]"
+    ],
+    "boundary_conditions": [
+      "The airport starts with the modeled gates clear. Every visit has an explicit arrival and departure within the day. Its assigned gate remains occupied throughout the visit. No interday continuation or final-state decision is required.",
+      "Both tests defining P are strict. Equal arrivals do not create a pair, and an arrival exactly at the earlier departure plus the buffer is permitted. Derive P from the supplied times even when reading data with ties.",
+      "Inbound onboard load equals baggage-claim passengers plus outgoing transfer-row bookings. Outbound onboard load equals check-in passengers plus incoming transfer-column bookings. A connecting passenger contributes one gate-to-gate journey."
+    ],
+    "assumptions": {
+      "source_supported": "Sections II–III give the binary indicators, walking objective, strict conflict set, penalties and worst-case weight expressions. Section IV removes incomplete visits, splits stays over 120 minutes and removes transfer-isolated flights. Connected components and random cuts yielded 163 instances with 3–16 flights and 2–16 gates.",
+      "user_specified": "Use the unbinned Section III.B.1 QUBO. Its only mathematical variables are the gate-assignment binaries. The objective carrier introduced by the required PySCIPOpt recipe is an export detail.",
+      "synthetic_data": "The timetable, bookings, terminal and agents are synthetic. The default gives 36 visits, seven gates and 252 binaries. The profile range also permits small validation cases and larger scaling experiments beyond the nominal 20–60-flight scenario.",
+      "inferred_model": "Choose ε = 1 + (max_j Σi n[i,j]) max_(a,b) W[a,b], in passenger-minutes. This uses the positive margin left open in Section III.B.1 to cover changes to incoming directed bookings when assigning or moving a flight. With at most one gate per other visit, an insertion increases walking time by at most Tone + ε − 1, and a move by at most Tnot + ε − 1. Removing a duplicate assignment strictly reduces its square penalty and cannot increase the other terms. Each generated bank has enough gates for every visit and no conflicts with another bank, so a missing or colliding visit can use a free gate in its bank. These repairs strictly reduce q. The witness supplies a valid assignment independently of its walking cost."
+    },
+    "evidence_links": [
+      "https://arxiv.org/pdf/1811.09465"
+    ],
+    "limitations": [
+      "The retrieved material supplies aggregate statistics and the simulation provenance. The original airport timetable, passenger manifests and numerical simulation outputs were unavailable for reconstruction.",
+      "Section V.B used bisection weights for its precision study. Section V.C tested bin-packed instances with factors of one-half or one on the worst-case estimates, conditional on solution validity. Those experimental settings differ from the requested objective.",
+      "Default solve time has not been measured. The coefficient bound follows from the generated loads and walking-time ranges. Even with 288 visits, the retained assignment-square constant and all expanded QUBO coefficients stay below 10^7."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_flights",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of aircraft visits. Peak bank size also scales the terminal's gate count.",
+      "default": 36,
+      "minimum": 2,
+      "maximum": 288,
+      "adjustable": true
+    },
+    {
+      "name": "spare_gates",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Additional gates above the base terminal capacity. Fewer spare gates tighten competition during arrival banks.",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 10,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "ec64afaabce59981cbdd7563940a6892b849cc71dc94e183b6b7546108c25dae",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/qubo/flight-gate-assignment-qubo/ec64afaabce5/config.json --generator library/qubo/flight-gate-assignment-qubo/ec64afaabce5/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

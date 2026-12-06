@@ -1,0 +1,163 @@
+{
+  "problem": {
+    "title": "Airline crew scheduling set partitioning problem",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance air05 (Airline crew scheduling set partitioning problem). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://arxiv.org/pdf/2010.00134v1"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "air05"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Airline crew pairing by set partitioning",
+    "title": "Minimum-cost exact coverage of scheduled flights by crew pairings",
+    "formulation_summary": "Let F be the scheduled legs and P the supplied pool of feasible pairings. For each p, expand its ordered duties into the sequence L(p) of operated legs. A pairing enters the pool only after its connections, duty limits, rests and return to base have been checked. The MILP selects whole pairings. Its only coupling across pairings is exact coverage of each leg.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "p"
+        ],
+        "type": "binary",
+        "description": "For p in P, x_p is 1 if an anonymous crew operates pairing p and 0 otherwise."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_{p in P} pairing_costs[p] * x_p"
+    },
+    "constraints": [
+      {
+        "name": "cover",
+        "indices": [
+          "f"
+        ],
+        "expression": "sum_{p in P with f in L(p)} x_p = 1 for every f in F. Derive each incidence from pairings and duties. Each leg occurs at most once within a pairing.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "DATA_FIELDS": {
+        "airports": "Airport identifiers in airport-index order.",
+        "crew_bases": "Airport identifiers at which crews are based, in base-index order.",
+        "flights": "One record per leg in flight-ID order. departure_airport and arrival_airport are airport identifiers. departure_minute and arrival_minute are integer minutes from a common midnight. aircraft is the index of the aircraft operating the leg.",
+        "duties": "For each duty ID, a nonempty list of flight IDs in operating order.",
+        "pairings": "For each pairing ID, a nonempty list of duty IDs in chronological order.",
+        "pairing_costs": "Total crew cost in integer monetary units, in pairing-ID order.",
+        "min_connection_minutes": "Minimum arrival-to-departure interval within a duty, in minutes.",
+        "max_landings_per_duty": "Maximum landing count in one duty.",
+        "max_flying_minutes_per_duty": "Maximum sum of operated leg durations in one duty, in minutes.",
+        "max_flights_per_duty": "Maximum leg count in one duty.",
+        "max_duty_span_minutes": "Maximum minutes from first departure to last arrival in one duty.",
+        "min_rest_minutes": "Minimum minutes from one duty's last arrival to the next duty's first departure.",
+        "max_days_per_pairing": "Maximum inclusive count of calendar days in one pairing.",
+        "max_duties_per_pairing": "Maximum duty count in one pairing."
+      },
+      "SOLUTION_FIELDS": {
+        "pairing_selected": "One binary value per candidate in pairing-ID order, equal to 1 when a crew operates it."
+      },
+      "solution_mapping": "Read pairing_selected[p] from x_p using the nearest integer for a solver incumbent. In reverse, assign every x_p its pairing_selected[p] value.",
+      "feasibility_witness": "Flat dictionary with an entry named x_p for every actual integer pairing index p, using decimal indices such as x_0."
+    },
+    "parameter_schema": [
+      {
+        "name": "aircraft",
+        "type": "integer",
+        "default": 24,
+        "minimum": 4,
+        "maximum": 192,
+        "role": "size",
+        "description": "Aircraft operating three daily round trips each over three days. The timetable has 18 legs per aircraft, giving 72 legs at minimum and 432 at default."
+      },
+      {
+        "name": "pairings_per_leg",
+        "type": "integer",
+        "default": 14,
+        "minimum": 2,
+        "maximum": 16,
+        "role": "difficulty",
+        "description": "Distinct randomly sampled alternatives anchored at each leg before pooling. Larger values expand crew connection choices. A leg can also appear in alternatives sampled for other legs."
+      }
+    ],
+    "data_recipe": [
+      "1. Use aircraft as the fleet count N. Give aircraft and scheduled legs distinct integer IDs, including flights with identical endpoints and times. [parameter: aircraft]",
+      "2. Create one hub crew base and floor(N/3) regional spokes. In each bank randomly permute the aircraft and distribute them as evenly as possible across the spokes. Each spoke then has several outbound and inbound services in every bank. [assumed: repeated service to common spokes creates realistic opportunities to change aircraft]",
+      "3. Plant the aircraft itinerary first. On each of three days, each aircraft flies one nonstop hub–spoke–hub round trip in each of three banks. Relative to midnight, bank b starts at minute 360+200b for b=0,1,2. Outbound and inbound departures are independently uniform integer offsets of 0–8 and 96–103 minutes from bank start. For spoke index s starting at zero, each directional block takes 42+(s modulo 19) minutes plus an independent integer variation uniform from −3 to 3. Store both endpoints and absolute times on each leg. [assumed: regional stage lengths, clustered departures and staggered turns give a flyable banked timetable]",
+      "4. Set the minimum connection to 20 minutes, maximum landings and flights to 6 each, maximum flying to 380 minutes, maximum duty span to 600 minutes, minimum rest to 600 minutes, maximum calendar days to 3 and maximum duties to 3. Count one landing per leg. [assumed: synthetic work rules for one fleet and crew category]",
+      "5. Build duties from actual legs. Require station continuity and the minimum connection at every join. Check landing count, total block minutes, flight count and elapsed span separately. Intern identical ordered duties under one ID. [source: \"minimum connection time between two consecutive flights\" and \"maximum number of landings, maximum flying time, and maximum number of flights per duty\" https://arxiv.org/pdf/2010.00134v1]",
+      "6. Build pairings from duties. Check station continuity and minimum rest at each duty boundary, duty count, inclusive calendar-day count, and closure at the starting crew base. Apply these checks also to planted pairings. [source: \"the first duty period starts and the last duty period ends at the same station (base)\" and \"minimum rest-time between two duties and maximum span of a duty\" https://arxiv.org/pdf/2010.00134v1]",
+      "7. Include every aircraft round trip as a one-duty pairing. Also include the legal one-duty combination of each aircraft's first two trips each day. This gives a cheaper way to cover those same four legs under the dispatch and duty guarantee below. [assumed: dispatching a separate crew for each short trip supplies a feasible, deliberately inefficient partition]",
+      "8. For each leg sample K distinct additional pairings containing it, where K is pairings_per_leg. Make up to 4K random proposals. Start with the anchor leg and choose its opposite-direction mate at the same spoke and bank. Randomly extend through compatible banks, changing aircraft freely. Allow same-day hub connections, subsequent-day duties, and an overnight spoke layover connecting an outbound leg to a next-morning inbound leg. Retain only complete legal pairings of at most eight legs. Favor shorter connection waits with positive sampling weight proportional to 1/(30+wait in minutes). Stop upon obtaining K distinct alternatives for the anchor. [parameter: pairings_per_leg]",
+      "9. To fill any shortfall without retries, use a randomly ordered sample without replacement from the following indexed choices. Take the anchor's aircraft round trip and one round trip on an adjacent day, in chronological order as separate duties. Use the next day if available, otherwise the preceding day. Choose any of that day's 3N outbound legs and either its own return or the next aircraft's return cyclically within its spoke and bank. These 6N choices are distinct for the anchor, legal and disjoint from the planted single-duty pairings. Skip alternatives already credited to the anchor. Union the resulting lists across anchors, deduplicating identical ordered pairings. [assumed: the bank structure guarantees at least 24 fallback choices even at minimum fleet size]",
+      "10. Compute a common tariff from operational attributes. For each duty let its pay credit be max(165, flying minutes, 0.60 × span minutes). Raw pairing cost is 65 plus the larger of total duty credit and 0.15 × minutes away, plus 0.04 × minutes away and 110 per away-from-base layover. [source: \"The cost of a pairing approximates the crew’s salary as well as other expenditures, such as hotel costs.\" https://arxiv.org/pdf/2010.00134v1]",
+      "11. Fit one monetary conversion factor for the pool: take the geometric mean of the reference-to-raw quantile ratios at 5%, 25%, 50%, 75% and 95%, using nearest-rank raw quantiles. Round each scaled cost to the nearest monetary unit. This preserves operational cost differences and gives equal prices to equal work. [fitted: air05 costs are positive integers with corresponding quantiles 240, 408, 490, 648 and 975, and observed extremes 35 and 2679]",
+      "12. After final indexing, set witness values to 1 exactly for the individual aircraft round trips and 0 elsewhere. Each leg has one aircraft, day and bank and belongs to exactly one such trip. [source: \"Constraints (2) ensure that each leg is covered exactly once\" https://arxiv.org/pdf/2010.00134v1]"
+    ],
+    "boundary_conditions": [
+      "Every pairing starts and ends at the same crew base within the finite timetable. Times increase throughout. Calendar days spanned equal 1 + floor(last arrival/1440) − floor(first departure/1440).",
+      "Crew location is conserved across every connection and rest. Exact coverage conserves operated legs across selected pairings. There is no crew inventory state or terminal inventory value."
+    ],
+    "assumptions": {
+      "source_supported": "The publication's equations (1)–(3) give the objective, leg equalities and binary decisions. Section 3.1 also describes supplementary base flight-time limits in its industrial solver. Section 5.1 describes a separate monthly airline benchmark. MIPLIB reports 426 set-partitioning rows and 7,195 binaries for air05.",
+      "user_specified": "Optimize over the supplied feasible, costed pool. Each scheduled leg requires exactly one operating crew. Synthetic instances are permitted.",
+      "synthetic_data": "The fleet, airport network, three-day timetable, connection banks, aircraft rotations and sampled pairing pool are generated.",
+      "inferred_model": "One fleet and one crew category share the stated numeric work rules. Every listed leg is operated. Duty span uses scheduled endpoints. The tariff formula, its numerical rates and the sampling weights are synthetic. The specified master has no base workload budgets or deadhead decisions."
+    },
+    "evidence_links": [
+      "https://arxiv.org/pdf/2010.00134v1",
+      "https://miplib.zib.de/instance_details_air05.html"
+    ],
+    "limitations": [
+      "The retrieved evidence does not establish air05's historical timetable, contractual thresholds or salary tariff. The cost fit calibrates scale and does not reproduce every quantile or extreme.",
+      "At default, the 432 coverage rows and 14 distinct alternatives per anchor imply at least 756 candidate columns and 6,048 nonzeros, since each sampled pairing contains at most eight legs. Actual pool size depends on shared alternatives. The witness establishes feasibility. SCIP time to an unaided incumbent has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "aircraft",
+      "type": "integer",
+      "role": "size",
+      "description": "Aircraft operating three daily round trips each over three days. The timetable has 18 legs per aircraft, giving 72 legs at minimum and 432 at default.",
+      "default": 24,
+      "minimum": 4,
+      "maximum": 192,
+      "adjustable": true
+    },
+    {
+      "name": "pairings_per_leg",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Distinct randomly sampled alternatives anchored at each leg before pooling. Larger values expand crew connection choices. A leg can also appear in alternatives sampled for other legs.",
+      "default": 14,
+      "minimum": 2,
+      "maximum": 16,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "12f65bb3ea7df510338951dda38acf1db898bba988590421a227fd577895e065",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "inconclusive",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/air05/12f65bb3ea7d/config.json --generator library/milp/air05/12f65bb3ea7d/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

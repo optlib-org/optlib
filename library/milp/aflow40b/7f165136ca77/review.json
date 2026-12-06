@@ -1,0 +1,90 @@
+{
+  "semantic_checks": [
+    "Each candidate arc has one binary installation decision and one bounded continuous flow. The objective minimizes the one-time cost of installed arcs. Flow has zero objective coefficient.",
+    "The model builds exactly the three required row families. Each binary appears in its capacity link and its head's parent equation. Each flow appears in its link and its head's balance, and also in its tail's balance when the tail is nonroot.",
+    "Every feasible installation is a spanning arborescence. If a nonempty set of sites were unreachable from the root, no installed arc could enter that set. Summing its balances would give nonpositive net inflow despite strictly positive total demand. Reachability and one parent per site imply a tree.",
+    "Conversely, every capacity-feasible parent tree on the candidate arcs extends to a model solution. Assign each installed arc its head's subtree demand and every other arc zero. This satisfies every balance and link and preserves the tree's installation cost."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "V1 and V2 have the prescribed domains and arc-specific bounds.",
+      "executable_code": "L0095: x = [model.addVar(name=f'x_{a}', vtype='B', lb=0, ub=1) for a in range(len(arcs))]\nL0096: f = [model.addVar(name=f'f_{a}', vtype='C', lb=0, ub=cap) for a, cap in enumerate(capacity)]",
+      "reason": "L0077–L0079 append one integer rating from 10 through 100 per arc. Enumeration therefore assigns each continuous variable its own arc's rating."
+    },
+    {
+      "requirement": "R1 links each flow to installation of the same arc.",
+      "executable_code": "L0099: for a, (u, v) in enumerate(arcs):\nL0102: model.addCons(f[a] - capacity[a] * x[a] <= 0, name=f'capacity_{a}')",
+      "reason": "With the lower bound at L0096, closing an arc forces zero flow. Opening it permits flow through its rated capacity. The link coefficient is the physical rating."
+    },
+    {
+      "requirement": "R2 selects exactly one incoming arc at each nonroot vertex.",
+      "executable_code": "L0100: incoming[v].append(a)\nL0103: for v in range(1, n):\nL0104: parents = [x[a] for a in incoming[v]]\nL0106: if parents:\nL0107: model.addCons(pyscipopt.quicksum(parents) == 1, name=f'parent_{v}')",
+      "reason": "The loop covers vertices 1 through n−1. L0069 includes a parent candidate for each of them, so the guard emits every required equation."
+    },
+    {
+      "requirement": "R3 enforces full demand at every site, including leaves.",
+      "executable_code": "L0101: outgoing[u].append(a)\nL0105: net_flow = [f[a] for a in incoming[v]] + [-f[a] for a in outgoing[v]]\nL0108: if net_flow:\nL0109: model.addCons(pyscipopt.quicksum(net_flow) == data['demand'][v], name=f'balance_{v}')",
+      "reason": "Each site's incoming list is nonempty. At a leaf, every outgoing flow is zero by L0102, so its parent supplies exactly its demand. At an internal site, the parent supplies local demand plus all outgoing flow."
+    },
+    {
+      "requirement": "The root has zero demand, no parent and no entering arc. Its outflow equals total site demand. The network has no initial or final period state.",
+      "executable_code": "L0061: demand = [0] + rng.choices(range(1, 11), weights=[2, 5, 2, 7, 5, 2, 4, 3, 4, 5], k=n - 1)\nL0069: arcs = [[parent[v], v] for v in range(1, n)]\nL0070: remaining = [[u, v] for u in range(n) for v in range(1, n) if u != v and u != parent[v]]",
+      "reason": "Both arc lists exclude root heads and self-loops. Summing L0109 over L0103 cancels every flow between sites, leaving root outflow equal to their total demand. L0095–L0096 create only arc-indexed decisions."
+    },
+    {
+      "requirement": "Minimize the sum of fixed installation prices.",
+      "executable_code": "L0085: 'rate': rate, 'cost': [capacity[a] * rate[a] for a in range(m)]}\nL0110: model.setObjective(pyscipopt.quicksum(cost * x[a] for a, cost in enumerate(data['cost'])), 'minimize')",
+      "reason": "Each selected arc contributes its stored price exactly once. L0080–L0083 use endpoint distances to assign rates from 1 through 5, giving prices within 10 through 500."
+    },
+    {
+      "requirement": "The sole solution field is parent, with root marker −1 and subtree-demand flow on each installed arc.",
+      "executable_code": "L0115: parent = [-1] * data['n']\nL0117: if values[f'x_{a}'] > 0.5:\nL0118: parent[v] = u\nL0119: return {'parent': parent}\nL0130: installed = int(parent[v] == u)\nL0131: values[f'x_{a}'] = installed\nL0132: values[f'f_{a}'] = installed * loads[v]",
+      "reason": "Only nonroot heads can overwrite the marker. L0049–L0052 accumulate each child's demand into its parent in reverse traversal order. Encoding therefore recovers the unique flows forced by the balances for any feasible tree."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification interprets the omitted vertex balance as the supply root and each binary–continuous pair as installation and flow on the same directed arc.",
+    "Site coordinates, positive demands, candidate arcs, ratings, distance tariffs and the planted tree are synthetic. The task permits these documented choices."
+  ],
+  "notes": "With m arcs, n vertices and h arcs leaving the root, the executable rows give 2m variables, m+2(n−1) rows and 5m−h nonzeros. The planted tree ensures incoming candidates exist. Any capacity-feasible tree on the generated graph remains available to the optimizer.",
+  "source_alignment": "The retrieved MIPLIB entry identifies the 40-node arborescence flow instance and its density of 0.9. The supplied problem definition governs the variable and row groups. Uchoa et al., equations (7b)–(7c), support the one-parent and demand-balance interpretation in a related CMST formulation. Bentz et al. study uniform-demand robustness and failure scenarios. Neither excerpt establishes the original aflow40b sampling procedure.",
+  "harness_checked_notes": [
+    "This was a static semantic audit. Per-instance witness validation, measured model size, MPS roundtrip and SCIP time to first incumbent remain harness checks."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The aflow40b arborescence flow problem minimizes the total installation cost of a directed spanning tree rooted at vertex 0, with one parent per nonroot vertex and enough capacity on each selected arc to carry the demand of its downstream subtree.",
+    "checks": [
+      {
+        "requirement": "Generate a graph and numerical inputs consistent with the supplied aflow40b structure.",
+        "executable_code": "L0057–L0073 generate n vertices, give each nonroot vertex demand from 1 through 10, and choose round(0.9 * (n - 1)^2) distinct directed arcs from the loop-free pairs whose head is nonroot. L0075–L0085 draw integer capacities from 10 through 100 and multiply each capacity by a distance-ranked rate from 1 through 5, giving installation costs within 10 through 500. The placement, sampling weights and pricing rule are synthetic choices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Build the two arc-variable groups and the complete R1 capacity-link family.",
+        "executable_code": "L0095–L0102 create one binary x[a] and one continuous f[a] bounded from zero to capacity[a] per generated arc. Each arc gets the two-entry inequality f[a] - capacity[a] * x[a] <= 0. When x[a] is zero, the row and lower bound force f[a] to zero. When x[a] is one, the row permits the full interval from zero to the generated capacity. The multiplier is the arc's actual capacity.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Build one R2 parent-choice equality and one R3 demand-balance equality for every nonroot vertex.",
+        "executable_code": "L0097–L0109 index every arc by its actual head and tail. For each v from 1 through n - 1, the first equality sums all incoming binaries to one. The second sums all incoming flows with coefficient +1 and all outgoing flows with coefficient -1 to demand[v]. L0069 places an incoming arc at every such vertex, so both guards succeed. Each binary appears in two rows. Each flow appears in its capacity row and head balance, plus its tail balance when the tail is nonroot.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent exactly the capacity-feasible rooted spanning arborescences.",
+        "executable_code": "Under L0102–L0109, the set of vertices unreachable from the root has zero incoming selected flow. If nonempty, summing its balances would require strictly positive net inflow because of L0061. Thus every vertex is reachable, and the one-parent equalities give a rooted spanning tree. Conversely, on any capacity-feasible rooted tree, assigning each selected arc its head's subtree demand and every other arc zero satisfies all three row families. The generated parent array in L0065–L0079 helps construct the data and imposes no parent choice in build_model.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the selected arcs' installation costs with zero objective coefficient on flow.",
+        "executable_code": "L0110 minimizes the sum of cost[a] * x[a] over every generated arc. Feasible trees can have different costs. For example, the generator can include every root arc and an arc (i,j), with all demands one. The root star and the tree obtained by moving j under i are both feasible because each needs at most two units on any arc. Their costs differ by cost[i,j] - cost[0,j], and the capacity draws in L0077–L0079 allow either arc to be cheaper even at the extreme rates of 1 and 5.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

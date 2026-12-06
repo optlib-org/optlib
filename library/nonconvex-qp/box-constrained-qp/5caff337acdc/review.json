@@ -1,0 +1,76 @@
+{
+  "semantic_checks": [
+    "The feasible set is exactly [0,1]^n. Every coordinate, including x_0 and x_{n-1}, has the same continuous domain and finite bounds.",
+    "The objective equals (1/2)xᵀQx + cᵀx at every feasible x, including fractional points. Its sense is maximize and its Hessian is Q.",
+    "The generated Q is symmetric and strictly indefinite for every supported n. Opposite-sign diagonal entries give coordinate directions in which the quadratic form takes opposite signs.",
+    "There are no initial or final state conditions. The index i identifies a coordinate. The definition has no time periods, conservation laws, capacities, indicators, linking constraints or big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Allow every real coordinate from 0 through 1, including both endpoints.",
+      "executable_code": "L0050: x = [model.addVar(name=f'x_{i}', vtype='C', lb=0.0, ub=1.0) for i in range(n)]",
+      "reason": "range(n) covers indices 0 through n−1. The type and bounds permit every real value in the closed interval. L0051–L0057 construct the objective and return the model without imposing any coupling among the coordinates."
+    },
+    {
+      "requirement": "Use a symmetric indefinite coefficient matrix.",
+      "executable_code": "L0023: q = [[0] * n for i in range(n)]\nL0028: q[i][j] = q[j][i] = value\nL0031: q[i][i] = rng.randint(1, 50) * rng.choice([-1, 1])\nL0032: positive_count = sum(q[i][i] > 0 for i in range(n))\nL0033: if positive_count in (0, n):\nL0034:     i = rng.randrange(n)\nL0035:     q[i][i] = -q[i][i]",
+      "reason": "Each selected pair receives equal entries in both positions, and unselected pairs retain two zeros. Every diagonal entry is nonzero. For n ≥ 2, reversing one sign when all signs agree guarantees indices p and m with Q_pp > 0 and Q_mm < 0. Evaluating the form at their unit vectors proves strict indefiniteness regardless of the interactions."
+    },
+    {
+      "requirement": "Globally maximize (1/2)xᵀQx + cᵀx using the stored coefficients.",
+      "executable_code": "L0051: coordinate_terms = quicksum(c[i] * x[i] + 0.5 * q[i][i] * x[i] * x[i] for i in range(n))\nL0052–L0055: interactions = quicksum(\n    q[i][j] * x[i] * x[j]\n    for i in range(n) for j in range(i + 1, n) if q[i][j] != 0\n)\nL0056: set_nonlinear_objective(model, coordinate_terms + interactions, 'maximize')",
+      "reason": "Every linear term and half-weighted square appears once. For i < j, the two symmetric entries in the full matrix expression combine to give Q_ij x_i x_j. The inner loop includes that product once, including pairs with j = n−1. An empty interaction sum contributes zero."
+    },
+    {
+      "requirement": "Represent the solution by x alone and preserve coordinate order and fractional values in both directions.",
+      "executable_code": "L0061: return {'x': [float(values[f'x_{i}']) for i in range(data['n'])]}\nL0065: return {f'x_{i}': float(solution['x'][i]) for i in range(data['n'])}",
+      "reason": "Both mappings use the variable names created at L0050 and the same index range. Neither rounds coordinates to integers."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies maximization, strict indefiniteness, the integer coefficient range and the off-diagonal selection probability.",
+    "The coefficients are synthetic. The documented recipe uses independent pair selections, a fully populated diagonal and a single sign reversal when all diagonal signs agree. Density is a probability, so the realized fraction of nonzero pairs can vary."
+  ],
+  "notes": "An algebraic check at x = (e_i + e_j)/2 for i < j gives (c_i + c_j)/2 + (Q_ii + Q_jj)/8 + Q_ij/4 in both formulations. This fractional assignment checks the diagonal and interaction factors separately.",
+  "source_alignment": "Equation (1) in the retrieved Bonami, Günlük and Linderoth excerpts gives the continuous unit-box problem with symmetric Q. Using −Q and −c in its minimization convention gives the same optimizing vectors and the negative of the implemented maximum. Equation (2) confirms the half-weighted squares and one full-weight interaction per unordered pair. Section 2.2 identifies binary decisions as a restriction. Section 2.3 reports mixed eigenvalue signs in the benchmark. The specific sampling rules come from the task and its documented synthetic assumptions.",
+  "harness_checked_notes": [
+    "L0021 supplies zero for every coordinate name created at L0050. The origin satisfies every coordinate bound and has objective zero.",
+    "This review used the supplied executable expressions. Harness execution, QPS roundtrip, solver optimality and runtime on the synthetic default were not independently measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "BoxQP globally maximizes ½xᵀQx + cᵀx over all continuous vectors x in [0,1]ⁿ for a symmetric indefinite matrix Q.",
+    "checks": [
+      {
+        "requirement": "Generate the prescribed linear coefficients and off-diagonal pairs.",
+        "executable_code": "L0022 draws each of the n entries of c uniformly from the integers −50 through 50. L0023–L0028 start Q at zero and visit every i < j once. Each pair is selected with probability density and receives a uniform magnitude from 1 through 50 and an equiprobable sign. The assignment copies that value to both Qᵢⱼ and Qⱼᵢ.",
+        "verdict": "Pass. The synthetic draws implement the task's coefficient range, pair density and symmetry."
+      },
+      {
+        "requirement": "Return an n-by-n matrix with both a strictly positive and a strictly negative eigenvalue.",
+        "executable_code": "L0023 allocates n rows of length n. L0030–L0035 draw signed nonzero diagonals and flip one uniformly selected sign if all signs agree. For n ≥ 2, the resulting quadratic form takes opposite signs on two coordinate unit vectors because eᵢᵀQeᵢ = Qᵢᵢ. Symmetry then guarantees eigenvalues of both signs. The repair preserves each diagonal entry's uniform signed marginal by sign symmetry.",
+        "verdict": "Pass. Mixed diagonal signs are the generator's construction for ensuring the required indefiniteness."
+      },
+      {
+        "requirement": "Allow every real vector in the unit box and preserve its coordinate order.",
+        "executable_code": "L0050 creates one continuous variable with bounds 0.0 and 1.0 for every i in range(n). L0021 and L0041 store the zero witness as data. L0046–L0056 use only n, Q and c to build the model, so the witness fixes no coordinate. L0060–L0065 map each solution entry i to and from x_i in the same order.",
+        "verdict": "Pass. The feasible decision vectors are exactly [0,1]ⁿ."
+      },
+      {
+        "requirement": "Globally maximize the specified quadratic objective, including every nonzero interaction.",
+        "executable_code": "L0051 sums cᵢxᵢ + ½Qᵢᵢxᵢ² over every coordinate. L0052–L0055 add Qᵢⱼxᵢxⱼ once for every i < j with Qᵢⱼ ≠ 0. Since Qᵢⱼ = Qⱼᵢ, that coefficient equals ½(Qᵢⱼ + Qⱼᵢ). L0056 passes the complete sum to the nonlinear objective helper with sense 'maximize'. The products use the continuous coordinates directly, so there are no binary cases or product linearizations to verify.",
+        "verdict": "Pass. The expression equals ½xᵀQx + cᵀx at every feasible x."
+      },
+      {
+        "requirement": "Preserve a nonconstant objective whose optimizer depends on the instance.",
+        "executable_code": "L0030–L0035 and L0051 give each coordinate a nonzero squared coefficient, so the objective varies on each coordinate axis. As a concrete check, the pair draws in L0025–L0028 can leave all off-diagonals zero at density 0.2. For such a matrix, cᵢ = 50 for all i makes each coordinate term strictly increasing on [0,1], while cᵢ = −50 for all i makes each strictly decreasing. L0022 allows both vectors.",
+        "verdict": "Pass. These instances have distinct unique maximizers, the all-ones and all-zeros vectors respectively."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

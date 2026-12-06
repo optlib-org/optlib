@@ -1,0 +1,242 @@
+{
+  "generator_sha256": "27a2d410cb8d459df27e3c95156da74a8c0214369d3d37486d0fb90a91e85ae8",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T13:27:58+00:00",
+  "title": "Bond portfolio dedication with whole lots and transaction costs",
+  "summary": "Choose the number of whole lots $y_{i}$ to buy of each bond, the surplus $s_{t}$ to reinvest and the amount $b_{t}$ to borrow for one year. Minimize initial funding $v$ plus fixed trade charges $\\sum_{i\\in I} f z_{i}$ and fees proportional to face value $\\sum_{i\\in I} g x_{i}$. Each annual cash balance must cover the liability $L_{t}$ and repay the previous year's loan with interest.",
+  "formulation_summary": "At purchase, initial funding and one-year borrowing pay for the bonds and any initial deposit. Each annual balance uses bond receipts, the preceding deposit with interest, and any new borrowing to cover the liability, repay the preceding loan with interest, and carry a surplus. Integer lot counts determine purchased face value, and a positive purchase activates the issue\u2019s fixed charge. The objective adds those charges and a proportional fee on purchased face value to initial funding.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "v + sum_{i in I} (fixed_cost * z_i + variable_cost * x_i)"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Face value of issue i purchased at year zero, with 0 <= x_i <= U_i for i in I."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "i"
+      ],
+      "type": "integer",
+      "description": "Number of whole lots of issue i purchased, with 0 <= y_i <= K_i for i in I."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "i"
+      ],
+      "type": "binary",
+      "description": "Trade indicator for issue i in I. A positive purchase requires z_i = 1. Setting z_i = 1 incurs the fixed charge even if the purchase is zero."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Cash remaining after the balance at date t, with 0 <= s_t <= M for t = 0 through H. It earns deposit interest when t < H. The final surplus may be positive."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "One-year loan taken at date t and repaid at date t+1, with 0 <= b_t <= M for t = 0 through H-1."
+    },
+    {
+      "name": "v",
+      "indices": [],
+      "type": "continuous",
+      "description": "Signed initial funding in currency units, with no explicit lower or upper bound."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "lot",
+      "indices": [
+        "i"
+      ],
+      "expression": "x_i = q * y_i for i in I",
+      "optional": false
+    },
+    {
+      "name": "activation",
+      "indices": [
+        "i"
+      ],
+      "expression": "x_i <= U_i * z_i for i in I",
+      "optional": false
+    },
+    {
+      "name": "purchase",
+      "indices": [],
+      "expression": "v + b_0 = sum_{i in I} P_i * x_i + s_0",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "t"
+      ],
+      "expression": "sum_{i in I} F_ti * x_i + (1 + r_(t-1)) * s_(t-1) + B_t = L_t + s_t + (1 + r_(t-1) + d) * b_(t-1) for t in T, where B_t equals b_t for t < H and equals 0 for t = H",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the seed for all random draws. The size parameter num_bonds sets N, an integer from 2 to 200 with default 20. The issue set is I = {0, ..., N-1}. The generator sets num_years to H = min(N, 10) + min(20, floor(4 * max(N-10, 0) / 5)). Purchase takes place at date 0 and liabilities fall due on T = {1, ..., H}. This synthetic sizing rule gives 18 payment dates at the default and 30 for N >= 35. 2. 2. For N >= 10, begin the ordered bonds list with the ten reference issues in the supplied specification: DS-8-06, DS-8-03, DS-7-07, DS-7-04, DS-6-11, DS-6-09, DS-6-02, DS-5-05, DS-5-03 and DS-4-02. Interpret the middle number as the annual coupon in percent and the suffix as a year in the 2000s. The maturity m_i is that calendar year minus 2001. For N < 10, start with an empty list. 3. 3. Fill the remaining positions with synthetic issues named SYN-1, SYN-2 and so on. For each issue, draw m_i uniformly from the years in T currently containing the fewest issues, counting all issues already listed. Group maturities into pairs of years starting with years 1 and 2, with a final single year when H is odd. Within the chosen maturity\u2019s group, count coupons in two bands using integer ticks of one eighth of a percentage point. The lower band contains ticks 8 through 44 and the upper band contains ticks 45 through 80. Choose the less common band, choosing either with equal probability on a tie. Draw a tick uniformly from that band\u2019s quotes still unused at the exact maturity. Record maturity_years as m_i and coupon_rates as the decimal coupon c_i = tick / 800, giving the requested 1% to 10% range. 4. 4. Draw one shared curve_premium uniformly from 0.014 to 0.016. For each tenor k in T, the synthetic annual spot rate is a_k = 0.04 + curve_premium - 0.002 * exp(-k / 4), and the discount factor is D_k = (1 + a_k)^(-k). For every issue, including the named issues, set its bond_prices entry P_i to c_i * sum_{k=1}^{m_i} D_k + D_(m_i), rounded to the nearest 0.0001 per unit of face value. The annual balance uses undiscounted cash flow F_ti per unit of face value, equal to c_i before maturity, c_i + 1 at maturity, and 0 afterward. 5. 5. Set liabilities L_t for the first min(H, 10) dates to the corresponding entries of the supplied reference sequence 80000, 100000, 110000, 120000, 140000, 120000, 90000, 50000, 75000 and 150000. For each later date, take A from the same position in the repeating ten-year sequence and independently draw L_t uniformly from the whole currency amounts from 0.92 * A through 1.08 * A, inclusive. 6. 6. Use the supplied financing and trading terms. Set reinvestment_rates to r_t = 0.04 for each loan or deposit starting at t = 0 through H-1. Set borrowing_spread to d = 0.02, giving a loan rate of 0.06. Set lot_size to q = 1000 face value per lot, fixed_cost to 20 per activated issue, and variable_cost to 0.01 per unit of purchased face value. 7. 7. To derive the model bounds, let A_due = sum_{t in T} L_t. Set the lot cap K_i = ceil(A_due / (P_i * q)) and the face-value cap U_i = q * K_i. The common cap on surplus and borrowing is M = A_due + sum_{i in I} U_i * (1 + m_i * c_i), which adds total liabilities to the principal and coupons payable on holdings at their caps.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "v + \\sum_{i \\in I} \\left(f z_{i} + g x_{i}\\right)",
+    "variables": {
+      "x": {
+        "symbol": "x_{i}",
+        "domain": "0 \\le x_{i} \\le U_{i}",
+        "forall": "i \\in I"
+      },
+      "y": {
+        "symbol": "y_{i}",
+        "domain": "y_{i} \\in \\{0,1,\\ldots,K_{i}\\}",
+        "forall": "i \\in I"
+      },
+      "z": {
+        "symbol": "z_{i}",
+        "domain": "z_{i} \\in \\{0,1\\}",
+        "forall": "i \\in I"
+      },
+      "s": {
+        "symbol": "s_{t}",
+        "domain": "0 \\le s_{t} \\le M",
+        "forall": "t \\in \\{0,\\ldots,H\\}"
+      },
+      "b": {
+        "symbol": "b_{t}",
+        "domain": "0 \\le b_{t} \\le M",
+        "forall": "t \\in \\{0,\\ldots,H-1\\}"
+      },
+      "v": {
+        "symbol": "v",
+        "domain": "v \\in \\mathbb{R}",
+        "forall": ""
+      }
+    },
+    "constraints": {
+      "lot": {
+        "rows": [
+          "x_{i} = q y_{i}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "activation": {
+        "rows": [
+          "x_{i} \\le U_{i} z_{i}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "purchase": {
+        "rows": [
+          "v + b_{0} = \\sum_{i \\in I} P_{i} x_{i} + s_{0}"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "\\sum_{i \\in I} F_{t,i} x_{i} + (1+r_{t-1})s_{t-1} + \\begin{cases} b_{t} & t < H \\\\ 0 & t = H \\end{cases} = L_{t} + s_{t} + (1+r_{t-1}+d)b_{t-1}"
+        ],
+        "forall": "t \\in T",
+        "condition": "where $F_{t,i}=c_{i}$ for $t<m_{i}$, $F_{t,i}=c_{i}+1$ for $t=m_{i}$, and $F_{t,i}=0$ for $t>m_{i}$."
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Issue indices from zero through the number of bonds minus one",
+        "field": "num_bonds"
+      },
+      {
+        "symbol": "f",
+        "meaning": "Fixed charge per activated issue",
+        "field": "fixed_cost"
+      },
+      {
+        "symbol": "g",
+        "meaning": "Fee per unit of purchased face value",
+        "field": "variable_cost"
+      },
+      {
+        "symbol": "U_{i}",
+        "meaning": "Face-value cap from lot size times the issue's lot cap",
+        "field": ""
+      },
+      {
+        "symbol": "K_{i}",
+        "meaning": "Lot cap from total liabilities divided by the issue's price per lot, rounded up",
+        "field": ""
+      },
+      {
+        "symbol": "M",
+        "meaning": "Common cash and loan cap from total liabilities plus all principal and coupons payable at the face-value caps",
+        "field": ""
+      },
+      {
+        "symbol": "H",
+        "meaning": "Final payment year",
+        "field": "num_years"
+      },
+      {
+        "symbol": "q",
+        "meaning": "Face value per lot",
+        "field": "lot_size"
+      },
+      {
+        "symbol": "P_{i}",
+        "meaning": "Issue price per unit of face value",
+        "field": "bond_prices"
+      },
+      {
+        "symbol": "F_{t,i}",
+        "meaning": "Cash receipt per unit of face value from the issue's coupon rate and maturity",
+        "field": ""
+      },
+      {
+        "symbol": "r_{t}",
+        "meaning": "Deposit rate for the year starting at date t",
+        "field": "reinvestment_rates"
+      },
+      {
+        "symbol": "L_{t}",
+        "meaning": "Liability due at date t",
+        "field": "liabilities"
+      },
+      {
+        "symbol": "d",
+        "meaning": "Borrowing spread above the deposit rate",
+        "field": "borrowing_spread"
+      },
+      {
+        "symbol": "T",
+        "meaning": "Annual payment dates from year one through the final year",
+        "field": "num_years"
+      },
+      {
+        "symbol": "c_{i}",
+        "meaning": "Annual coupon rate",
+        "field": "coupon_rates"
+      },
+      {
+        "symbol": "m_{i}",
+        "meaning": "Issue maturity year",
+        "field": "maturity_years"
+      }
+    ]
+  }
+}

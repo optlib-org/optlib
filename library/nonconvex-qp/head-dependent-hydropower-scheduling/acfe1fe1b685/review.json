@@ -1,0 +1,81 @@
+{
+  "semantic_checks": [
+    "The loop at L0106–L0116 creates three continuous decisions, two linear equalities and one bilinear revenue term for each hour. JSON position u corresponds to mathematical hour t = u + 1, including the final hour.",
+    "The objective uses the head after the current release. Each generated market value is positive, so the release–head Hessian block has eigenvalues +w_t and −w_t. The quadratic form is indefinite.",
+    "L0035 and L0121–L0133 map water_release, hydraulic_head and reservoir_storage directly to x, y and s. Both directions use the same chronological order and preserve all three decisions."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Hour 1 opens with the given initial storage. Each subsequent hour opens with the preceding hour's closing storage.",
+      "executable_code": "L0102: opening = data['initial_storage']\nL0106: for u in range(data['num_periods']):\nL0107:     t = u + 1\nL0113:     model.addCons(s - opening == data['inflows'][u] - x, name=f'balance_{t}')\nL0116:     opening = s",
+      "reason": "The first balance fixes s_1 = S_0 + I_1 − x_1. Each later balance uses the preceding storage variable. Summing the rows through any hour gives closing storage equal to initial storage plus cumulative inflow minus cumulative release."
+    },
+    {
+      "requirement": "Release satisfies both turbine limits, and head equals the affine function of closing storage within the hourly head limits.",
+      "executable_code": "L0108: low = data['min_heads'][u]\nL0109: high = data['max_heads'][u]\nL0110: x = model.addVar(name=f'x_{t}', vtype='C', lb=data['min_releases'][u], ub=data['max_releases'][u])\nL0111: y = model.addVar(name=f'y_{t}', vtype='C', lb=low, ub=high)\nL0112: s = model.addVar(name=f's_{t}', vtype='C', lb=(low - intercept) / slope, ub=(high - intercept) / slope)\nL0114: model.addCons(y == intercept + slope * s, name=f'head_{t}')",
+      "reason": "The bounds apply directly to the corresponding hour's variables. L0042–L0046 give a positive area and slope, so the storage interval is exactly the head interval transformed by the inverse head relation. All bounds are finite."
+    },
+    {
+      "requirement": "Final storage is free within the last water balance and operating limits. Retained water has zero salvage value.",
+      "executable_code": "L0106: for u in range(data['num_periods']):\nL0113:     model.addCons(s - opening == data['inflows'][u] - x, name=f'balance_{t}')\nL0114:     model.addCons(y == intercept + slope * s, name=f'head_{t}')\nL0115:     revenue.append(data['market_values'][u] * x * y)\nL0116:     opening = s\nL0117: set_nonlinear_objective(model, quicksum(revenue), 'maximize')",
+      "reason": "At u = T − 1, the balance determines s_T from s_(T−1), I_T and x_T. L0108–L0112 enforce the final operating limits. Assigning s_T to the Python name opening adds no terminal equality. Final storage affects final-hour revenue through y_T and receives no separate payment."
+    },
+    {
+      "requirement": "Maximize the sum of exact same-hour release–head products weighted by market value.",
+      "executable_code": "L0115: revenue.append(data['market_values'][u] * x * y)\nL0117: set_nonlinear_objective(model, quicksum(revenue), 'maximize')",
+      "reason": "Every hour contributes its own coefficient times its release and closing head exactly once. L0081 includes the energy conversion in that coefficient."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies one reservoir, one-hour periods, turbine release limits and synthetic seasonal inflows and daily and weekly market patterns.",
+    "The specification assumes constant reservoir surface area, fixed tailwater and constant turbine efficiency. These choices give the positive affine head slope and the fixed energy conversion.",
+    "Tributary discharges and electricity prices are synthetic inputs. L0061 aggregates discharge into hourly inflow volume, and L0081 converts price into the hourly revenue coefficient."
+  ],
+  "notes": "As a terminal-state check, start from the pass-through schedule and increase only the final release by a sufficiently small positive volume δ. Reducing final storage by δ and final head by kδ satisfies both final equalities and stays within the generated bounds. This feasible schedule ends below initial storage, confirming that the model permits terminal drawdown.",
+  "source_alignment": "The implementation matches Ploussard et al., Section 4.1, equations (14)–(18), in the supplied excerpts on pages 11–12. Section 5.1.2, page 15, supports randomized initial storage, inflows and market values and reports ten seeds at each of four horizons. The detailed synthetic distributions and physical scales come from the specification.",
+  "harness_checked_notes": [
+    "L0092–L0096 encode the pass-through witness using the same variable mapping as the solution interface. Setting release equal to inflow keeps storage and head constant in every balance.",
+    "This was a static semantic review. No solver run, QPS roundtrip or runtime measurement was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Schedule continuous hourly releases from one reservoir to maximize the sum of market value times release times end-of-hour head, subject to hourly water balance, an affine head-storage relation, and finite release and head bounds.",
+    "checks": [
+      {
+        "requirement": "Generate the hourly inflows, market values, reservoir geometry, initial storage, and operating bounds used by the model.",
+        "executable_code": "L0039–L0061 use a seeded draw for each tributary's reference discharge, vary discharge around a seasonal mean with noise and persistence, and multiply summed discharge by 3,600 to obtain each hour's inflow volume. L0063–L0081 generate hourly prices with daily peaks, a midday reduction, a weekend adjustment, and noise, then convert price per MWh to revenue per cubic metre times metre. L0043–L0048 and L0082–L0087 derive a positive head slope from reservoir area, draw initial storage within the reservoir limits, and produce T finite release and head bounds. These numerical recipes are synthetic assumptions permitted by the task. The supplied Section 5.1.2 supports seeded random initial storage, inflows, and market values.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent release, head, and end storage as continuous decisions for every period.",
+        "executable_code": "L0106–L0112 iterate over every index u from 0 through T−1 and create one continuous x, y, and s for period u+1. L0035 and L0121–L0133 map those variables to and from the three solution fields in chronological order. The witness constructed at L0092–L0096 supplies values only. L0100–L0118 build the model independently of those values.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the water balance from initial storage through the final hour, as in equation (15).",
+        "executable_code": "L0102 initializes opening to initial_storage. On each iteration, L0113 enforces s = opening + inflows[u] − x, and L0116 assigns that same s to opening for the next iteration. This gives one balance for each of the T hours and leaves final storage free within its bounds.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use end-of-hour storage for head and enforce the release and head bounds in equations (16)–(18).",
+        "executable_code": "L0108–L0111 apply the lower and upper bounds at index u directly to x and y. L0114 sets y = intercept + slope × s using the current hour's storage. The slope is strictly positive because L0042–L0046 compute it as the reciprocal of a positive area. Thus the storage interval at L0112 is exactly the inverse image of the allowed head interval and preserves every feasible storage value, including both endpoints.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize the exact sum of same-hour bilinear revenues in equation (14).",
+        "executable_code": "Within the full T-hour loop, L0115 appends market_values[u] × x × y using the current hour's release and end head. L0117 passes the sum of these T terms to set_nonlinear_objective with sense 'maximize'. Each product uses the two continuous variables directly. There are no binary inputs or logical product cases to check.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Retain a genuine scheduling choice with revenue that varies across feasible schedules.",
+        "executable_code": "Let V be hourly_volume at L0043. The recurrence at L0050–L0061 keeps each discharge-to-reference ratio in [0.69, 1.31], so releasing each inflow keeps storage at its initial level with release strictly inside [0.1V, 2V]. Increasing only the final release by 0.1V remains feasible because initial storage is at least 4V above its lower limit (L0044–L0048). With area = 2V, that change lowers final head by 0.05 m. Initial head is at least 16 m, so the gain from the additional release exceeds the loss from the lower head, and the positive final market value gives strictly higher revenue. The objective therefore distinguishes these two feasible schedules.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

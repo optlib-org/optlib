@@ -1,0 +1,155 @@
+{
+  "id": "multiload-free-material-optimization/152ec9e0a0cc",
+  "family_id": "multiload-free-material-optimization",
+  "version": "152ec9e0a0cc",
+  "collection": "sdp",
+  "title": "Multiple-load free material optimization (dual SDP)",
+  "miplib_instance": null,
+  "description": "Problem (3.4) of Ben-Tal, Kocvara, Nemirovski & Zowe (1999): min alpha*nu - 2 sum_l f_l^T v_l over the displacements v_1, v_2 of two load cases and scalars nu, lambda_1, lambda_2. For each finite element there is an 11x11 PSD block [nu I_3, zeta(v_1), zeta(v_2); zeta(v_1)^T, lambda_1 I_4, 0; zeta(v_2)^T, 0, lambda_2 I_4]. zeta(v) is 3x4: its columns are the Gauss-point strains in Mandel form, scaled by quadrature weights. Further constraints: nu >= 0 and 1 - lambda_1 - lambda_2 >= 0. The optimal elasticity matrices E_e (3x3 PSD) are the dual variables of the element blocks. The benchmark instance mater-6 of Hans Mittelmann's Several SDP codes on sparse and other SDP problems benchmark is an instance of this problem; its data: Kocvara's PENNON test set: a 10x5 rectangle meshed with unstructured quadrilaterals; only the 4 corner nodes are fixed. Two separate unit vertical point loads act, one at the bottom-edge midpoint (downward) and one at the top-edge midpoint (upward). Levels 1-6 refine the same geometry (20, 92, 326, 1136, 2438, 4966 elements). The mater-3 geometry was rebuilt exactly from its strain operators; level 6 is inferred from the page and the file header (4966 blocks of order 11 plus two 1x1).",
+  "formulation_summary": "Choose one planar material distribution for the worse of two separate static load cases. The underlying design has one elasticity matrix E_e \u227d 0 per element and a shared budget \u03a3_e \u03c9_e tr(E_e) \u2264 \u03b1. The requested minimization form of (3.4) represents the design through load-weighted displacements, two load weights and one budget multiplier. Each element couples both load cases in a single PSD block. If Y_e is the PSD dual multiplier of that block, the recovered material tensor is its leading 3\u00d73 principal block divided by \u03c9_e.",
+  "problem_class": "engineering",
+  "tags": [],
+  "created_utc": "2026-11-26T20:35:32.417534+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "152ec9e0a0cc852007fe19dc819e07bfc3f308e2697dd70b42029021dd8143b4",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "target_elements",
+      "type": "integer",
+      "role": "size",
+      "description": "Target number of physical quadrilaterals. The construction gives M between target_elements \u2212 3 and target_elements inclusive. It realizes 6, 624 and 4966 exactly at those settings.",
+      "default": 550,
+      "minimum": 6,
+      "maximum": 5000,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "target_elements": 624
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "medium": 2
+    },
+    "diversity": "ok",
+    "fidelity": null,
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 43865,
+        "constraints": 41186,
+        "nonzeros": 127768,
+        "integer_variables": 0,
+        "matrices": 626,
+        "largest_matrix": 11,
+        "scalars": 2679
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://www2.isye.gatech.edu/~nemirovs/SIOPT_FMO_1999.pdf",
+    "relation": "cited",
+    "title": "Free Material Design via Semidefinite Programming: The Multiload Case with Contact Conditions",
+    "authors": [
+      "A. Ben-Tal",
+      "M. Ko\u010dvara",
+      "A. Nemirovski",
+      "J. Zowe"
+    ],
+    "year": 1999
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "node_coordinates",
+      "rule": "Read t by converting profile['target_elements'] to an integer. Initialize one Python random.Random generator with seed. Set k = \u230a\u221a\u230a5t/12\u230b\u230b, C = 2k, s = C + 1 and h = 5/k. Visit grid rows r = 0,\u2026,k from bottom to top and columns c = 0,\u2026,C from left to right. Start node rs + c at (5c/k, 5r/k). Only when 0 < r < k and 0 < c < C, draw an x offset and then a y offset in two independent uniform draws on [\u22120.1h, 0.1h], and add each to its coordinate. Boundary nodes consume no draws. After all grid nodes exist, select cells using the shuffle described in element_nodes. Visit selected cells in ascending base-cell index. For each, compute the arithmetic mean m of its four perturbed or boundary vertices. In outer-corner order, append four new nodes at (p + m)/2, one for each outer vertex p. The mean itself is never appended. Return the grid nodes followed by these appended nodes.",
+      "basis": "assumed",
+      "evidence": "The problem statement specifies the 10 by 5 rectangle and permits synthetic meshing. The grid-sizing formula, uniform jitter, draw order, cell selection and halfway placement of inner vertices are generator choices."
+    },
+    {
+      "field": "element_nodes",
+      "rule": "Vary the discretization with target_elements while retaining the rectangle, supports and physical loads. Using t, k, C and s defined in node_coordinates, set B = Ck. After the coordinate jitter, shuffle the complete list of base-cell indices 0,\u2026,B\u22121 in place with the same seeded generator. Select the first \u230a(t\u2212B)/4\u230b entries as a set, a uniform selection without replacement. Visit all base cells i in ascending index, irrespective of shuffle order. Set r = \u230ai/C\u230b, c = i mod C and f = rs + c. The ordered outer corners O are [f, f+1, f+s+1, f+s]. For an unselected cell, append O once. For a selected cell, assign the four newly appended nodes their consecutive indices I in outer-corner order. Append I as the central quadrilateral first. Then, for a = 0,1,2,3 and b = (a+1) mod 4, append [O[a], O[b], I[b], I[a]].",
+      "basis": "assumed",
+      "evidence": "The PENNON description establishes that the physical problem stays fixed across discretizations. The generator chooses the base grid, shuffle, selection count, subdivision into five quadrilaterals and connectivity order for the synthetic mesh."
+    },
+    {
+      "field": "fixed_nodes",
+      "rule": "Set top = ks, the first index of the top grid row. Return [0, C, top+C, top], in bottom-left, bottom-right, top-right, top-left order. These original grid indices survive refinement because all inner nodes are appended. Both translations at each listed node are fixed in both load cases.",
+      "basis": "parameter",
+      "evidence": "target_elements determines k, C and s. The row-major ordering in node_coordinates determines the four indices. Fixing exactly the corners is a requirement of the problem statement."
+    },
+    {
+      "field": "num_nodes",
+      "rule": "Return the length of node_coordinates after all insertions. If R is the number of selected base cells, the count is (k+1)s + 4R.",
+      "basis": "parameter",
+      "evidence": "node_coordinates supplies the final list. target_elements determines the base dimensions and the number of selected cells."
+    },
+    {
+      "field": "num_elements",
+      "rule": "Return the length of element_nodes. Each of the R selected base cells contributes five quadrilaterals and each other base cell contributes one, giving B + 4R. Any remainder of (t\u2212B) modulo 4 is left unused.",
+      "basis": "parameter",
+      "evidence": "element_nodes supplies the final list. target_elements determines B and the shuffle-prefix length R."
+    },
+    {
+      "field": "num_free_dofs",
+      "rule": "Compute D = 2(num_nodes \u2212 length(fixed_nodes)) and return D as the displacement dimension for one load case.",
+      "basis": "parameter",
+      "evidence": "num_nodes and fixed_nodes determine the number of unsupported nodes. The model uses two translations per unsupported node."
+    },
+    {
+      "field": "load_vectors",
+      "rule": "Preserve the two physical loads across discretizations. Take grid indices k and top+k as the bottom and top midpoints. Initialize every node's free-coordinate start to \u22121. Scan all node indices in ascending order, skip fixed_nodes, and assign each remaining node the next pair of free coordinates, starting at 0 and advancing by 2, with x first and y second. Initialize two length-num_free_dofs vectors to 0. Set case 0 at start[k]+1 to \u22121 and case 1 at start[top+k]+1 to +1. All other entries retain zero.",
+      "basis": "assumed",
+      "evidence": "The PENNON description establishes that loads stay fixed across discretizations. The problem statement specifies the two separate unit vertical forces, their midpoint locations and their directions. The generator assigns the case order and free-coordinate indices."
+    },
+    {
+      "field": "element_areas",
+      "rule": "Visit element_nodes in its stored order and gather each cell's four coordinates p\u2080,\u2026,p\u2083 from node_coordinates. With p\u2090 = (x\u2090,y\u2090), append the signed area A = ((x\u2082\u2212x\u2080)(y\u2083\u2212y\u2081) \u2212 (y\u2082\u2212y\u2080)(x\u2083\u2212x\u2081))/2. Use this value directly, without taking an absolute value.",
+      "basis": "parameter",
+      "evidence": "element_nodes fixes the corner order and node_coordinates supplies the diagonal vectors used in the area calculation."
+    },
+    {
+      "field": "quadrature_points",
+      "rule": "For each cell in element_nodes order, use the sign pairs (\u22121,\u22121), (1,\u22121), (1,1), (\u22121,1), in that order for both local corners and Gauss points. For each Gauss sign pair (u,v), set \u03be = u/\u221a3 and \u03b7 = v/\u221a3. For corner a with signs (s\u2090,t\u2090), compute N\u2090 = (1+s\u2090\u03be)(1+t\u2090\u03b7)/4, d\u03be\u2090 = s\u2090(1+t\u2090\u03b7)/4 and d\u03b7\u2090 = t\u2090(1+s\u2090\u03be)/4. Append the physical point \u03a3\u2090 N\u2090p\u2090, summing over the four corners separately for x and y. The derivatives are used immediately for that point's weight and strain operator.",
+      "basis": "parameter",
+      "evidence": "element_nodes and node_coordinates determine each mapped point under the generator's bilinear quadrilateral map and fixed two-point Gauss rule on each reference axis."
+    },
+    {
+      "field": "quadrature_weights",
+      "rule": "At each quadrature point, compute x\u03be = \u03a3\u2090 d\u03be\u2090x\u2090, x\u03b7 = \u03a3\u2090 d\u03b7\u2090x\u2090, y\u03be = \u03a3\u2090 d\u03be\u2090y\u2090 and y\u03b7 = \u03a3\u2090 d\u03b7\u2090y\u2090. Append det = x\u03bey\u03b7 \u2212 x\u03b7y\u03be in the same element and point order. The reference product weight is one. Store the signed determinant directly, with no clipping, absolute value or area normalization.",
+      "basis": "parameter",
+      "evidence": "element_nodes and node_coordinates supply the ordered vertices. The reference points and derivatives specified in the quadrature_points rule determine the Jacobian."
+    },
+    {
+      "field": "strain_operators",
+      "rule": "Immediately after computing each determinant, initialize a 3 by 8 matrix to zero. For each local corner a = 0,\u2026,3, compute g\u2093 = (y\u03b7 d\u03be\u2090 \u2212 y\u03be d\u03b7\u2090)/det and g\u1d67 = (x\u03be d\u03b7\u2090 \u2212 x\u03b7 d\u03be\u2090)/det. In columns (2a, 2a+1), store row pairs (g\u2093, 0), (0, g\u1d67) and (g\u1d67/\u221a2, g\u2093/\u221a2), respectively. Append this matrix in element and Gauss-point order. Keep all eight local displacement columns, including those belonging to fixed nodes. The returned coefficients are unscaled. During model assembly, each Gauss-point strain is multiplied by \u221a(quadrature_weights[e][g]/element_areas[e]) and only free displacement coordinates contribute.",
+      "basis": "parameter",
+      "evidence": "element_nodes and node_coordinates determine the mapped gradients through the reference derivatives in the quadrature_points rule and the determinant stored in quadrature_weights. The problem statement specifies Mandel strain components."
+    },
+    {
+      "field": "alpha",
+      "rule": "Return the literal floating-point material budget 1.0 for every mesh and seed.",
+      "basis": "assumed",
+      "evidence": "The formulation includes a global material budget \u03b1. Its numerical value is a generator assumption."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Create a scalar entry v_l_d = 0.0 for each case l = 0,1 and each free coordinate d = 0,\u2026,num_free_dofs\u22121. Then set nu = 1.0, lambda_0 = 0.25 and lambda_1 = 0.25. For each e = 0,\u2026,num_elements\u22121, create a full 11 by 11 matrix S_e with nu on the first three diagonal positions, lambda_0 on the next four, lambda_1 on the last four, and 0.0 everywhere off the diagonal. Finally set U = [[nu]] and T = [[1.0\u2212lambda_0\u2212lambda_1]], giving T = [[0.5]]. Return the scalar entries under scalars and the matrices under matrices. Zero displacements make both element strain blocks zero for every generated mesh, so the witness satisfies the matrix equalities and has positive definite element blocks and positive scalar slacks.",
+      "basis": "assumed",
+      "evidence": "The generator chooses these feasible scalar values. num_free_dofs and num_elements determine how many entries to construct. The witness is computed after the physical data and constrains only its own matrix values. No mesh, load, budget or strain coefficient is chosen to fit it."
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 1,
+    "reason": "A 10-by-5 rectangle is meshed by shifting interior grid nodes at random and splitting randomly chosen cells into five quadrilaterals each. The four corners are fixed, separate unit loads pull down at the bottom midpoint and up at the top midpoint, and each element's geometry gives its integration weights and strain coefficients."
+  }
+}

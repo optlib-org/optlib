@@ -1,0 +1,255 @@
+{
+  "ready": true,
+  "family": "Integrated process planning and scheduling with AND/OR process graphs",
+  "title": "Minimum-makespan process-plan selection and machine scheduling",
+  "formulation_summary": "Use the combination-indexed MILP of Appendix C. For job i, R[i,h] is the node set of legal plan h. Its active precedence arcs follow the chosen OR links and every required AND link. Write D[i,h,j]=sum_k p[i,j,k] X[i,h,j,k] and S[i,h,j]=C[i,h,j]-D[i,h,j]. For physical operation a=(i,j), write F[a]=sum_h C[i,h,j], B[a]=sum_h S[i,h,j], and A[a,k]=sum_h X[i,h,j,k], summing only existing copies. These are linear expressions. Exactly one plan per job can contribute. This gives the benchmark's shared-machine disjunction without a Cartesian product of plan copies. Set H=sum_i max_h sum_{j in R[i,h]} max_k p[i,j,k]. Serial execution fits within H for every choice of plans and assignments.",
+  "variables": [
+    {
+      "name": "Y",
+      "indices": [
+        "i",
+        "h"
+      ],
+      "type": "binary",
+      "description": "One selects plan h of job i."
+    },
+    {
+      "name": "X",
+      "indices": [
+        "i",
+        "h",
+        "j",
+        "k"
+      ],
+      "type": "binary",
+      "description": "One assigns plan member j to eligible machine k. A structural node has zero duration on every machine."
+    },
+    {
+      "name": "C",
+      "indices": [
+        "i",
+        "h",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Completion of plan member j in [0,H], in shop time units."
+    },
+    {
+      "name": "Z",
+      "indices": [
+        "i",
+        "j",
+        "q"
+      ],
+      "type": "binary",
+      "description": "For j<q, create a bit for processing pairs incomparable in the full DAG or incomparable in some plan containing both. One orders j before q when a selected plan leaves their order open. Zero orders q before j."
+    },
+    {
+      "name": "W",
+      "indices": [
+        "i",
+        "j",
+        "r",
+        "q"
+      ],
+      "type": "binary",
+      "description": "For processing operations a=(i,j), b=(r,q), i<r, one orders a before b and zero reverses them when both use the same machine. Otherwise the bit is free."
+    },
+    {
+      "name": "T",
+      "indices": [],
+      "type": "continuous",
+      "description": "Makespan in shop time units, bounded by [0,H]."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "T"
+  },
+  "constraints": [
+    {
+      "name": "choose",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_h Y[i,h]=1",
+      "optional": false
+    },
+    {
+      "name": "assign",
+      "indices": [
+        "i",
+        "h",
+        "j"
+      ],
+      "expression": "sum_k X[i,h,j,k]=Y[i,h] for j in R[i,h], over eligible k",
+      "optional": false
+    },
+    {
+      "name": "activate",
+      "indices": [
+        "i",
+        "h",
+        "j"
+      ],
+      "expression": "C[i,h,j] <= H Y[i,h]",
+      "optional": false
+    },
+    {
+      "name": "release",
+      "indices": [
+        "i",
+        "h",
+        "j"
+      ],
+      "expression": "S[i,h,j] >= 0 for processing members",
+      "optional": false
+    },
+    {
+      "name": "precedence",
+      "indices": [
+        "i",
+        "h",
+        "j",
+        "q"
+      ],
+      "expression": "S[i,h,q] >= C[i,h,j] for each active arc j to q of plan h, including structural endpoints",
+      "optional": false
+    },
+    {
+      "name": "joborder",
+      "indices": [
+        "i",
+        "h",
+        "j",
+        "q",
+        "d"
+      ],
+      "expression": "For co-selected-capable processing members j<q incomparable in plan h, d=0: S[i,h,q] >= C[i,h,j]-H(1-Z[i,j,q]); d=1: S[i,h,j] >= C[i,h,q]-H Z[i,j,q]. Empty if every plan orders all its processing members.",
+      "optional": true
+    },
+    {
+      "name": "machineorder",
+      "indices": [
+        "i",
+        "j",
+        "r",
+        "q",
+        "k",
+        "d"
+      ],
+      "expression": "For a=(i,j), b=(r,q), i<r and common eligible k, let L=2-A[a,k]-A[b,k], w=W[i,j,r,q]. For d=0, B[b] >= F[a]-H(L+1-w). For d=1, B[a] >= F[b]-H(L+w). Empty if no cross-job processing pair shares an eligible machine.",
+      "optional": true
+    },
+    {
+      "name": "span",
+      "indices": [
+        "i",
+        "h",
+        "j"
+      ],
+      "expression": "T >= C[i,h,j] for every plan member",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "indexing": "Zero-based integer identifiers. Dense collections are lists. Set-valued entries are sorted unique lists. All times use one common unit.",
+    "num_jobs": "Number of jobs.",
+    "num_machines": "Number of shared machines.",
+    "jobs": "Job records in instance order, with job ID, shared machine IDs and sampled per-processing-operation time means and jitter magnitudes in local node order.",
+    "ope_num": "Initial internal operation count per job.",
+    "main_path_layer_sizes": "Internal node counts by job and initial layer.",
+    "main_path_edges": "Initial DAG arcs [predecessor,successor] per job.",
+    "or_insertion_edges": "Original [split,join] edges by job and insertion.",
+    "or_paths": "New operation IDs in chain order by job, insertion and alternative, before AND insertion.",
+    "and_paths": "By job, insertion and alternative, records of each expanded interior edge and its list of required operation chains.",
+    "auxiliary_join_nodes": "Auxiliary zero-duration join IDs per job.",
+    "total_ope_range": "Inclusive final node-count bounds, including structural nodes.",
+    "time_range": "Inclusive integer bounds on an operation's mean duration.",
+    "time_bias": "Inclusive integer bounds on jitter magnitude.",
+    "operations": "Node records by job and local ID with type processing, start, end or auxiliary.",
+    "process_graphs": "One directed graph per job with typed arcs and OR groups identifying split, alternative first arcs and matching join. Other outgoing arcs remain mandatory.",
+    "combinations": "Complete list per job of distinct admissible member sets, including reached structural nodes. The graph determines each set's active arcs.",
+    "candidate_machines": "Eligible machine IDs by job and local node.",
+    "processing_times": "Durations by job and local node, aligned with its candidate_machines list.",
+    "feasibility_witness": "Flat map from exact model variable names to serial-schedule values.",
+    "solution_fields": {
+      "selected_combination": "Y by i,h.",
+      "machine_assignment": "X by i,h,j,k.",
+      "completion_time": "C by i,h,j.",
+      "within_job_order": "Z by i,j,q in canonical orientation.",
+      "machine_order": "W by i,j,r,q in canonical orientation.",
+      "makespan": "Scalar T."
+    },
+    "solution_mapping": "Represent indexed solution entries as lists of index-and-value records. Decode and encode by the declared index order. Include inactive copies and order bits. A reverse orientation of an effective pair has the complementary order."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_jobs",
+      "type": "integer",
+      "default": 2,
+      "minimum": 2,
+      "maximum": 20,
+      "role": "size",
+      "description": "Jobs sharing the shop."
+    },
+    {
+      "name": "num_machines",
+      "type": "integer",
+      "default": 3,
+      "minimum": 1,
+      "maximum": 25,
+      "role": "size",
+      "description": "Machines available to all jobs."
+    },
+    {
+      "name": "ope_num",
+      "type": "integer",
+      "default": 10,
+      "minimum": 4,
+      "maximum": 20,
+      "role": "other",
+      "description": "Initial internal nodes per job in fixed-count mode."
+    },
+    {
+      "name": "randomize_opes",
+      "type": "boolean",
+      "default": false,
+      "minimum": false,
+      "maximum": true,
+      "role": "data",
+      "description": "Enable the repository's uniform 4–20 initial count."
+    }
+  ],
+  "data_recipe": [
+    "1. Generate num_jobs independent job graphs for the same num_machines machine IDs and randomly permute the jobs into instance order. [source: \"Randomly combine required jobs number\" https://arxiv.org/pdf/2409.00968]",
+    "2. Use ope_num unless randomize_opes enables an independent discrete uniform draw on [4,20] per job. [source: \"if cfg.randomize_opes: ... ope_num = random.randint(cfg.ope_range[0], cfg.ope_range[1]) ... else: ... ope_num = cfg.ope_num\" https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py]",
+    "3. For n internal nodes take floor(sqrt(n)) layers. Draw normal sizes with mean n/layers and standard deviation 1, ceiling and flooring counts at zero. Add missing nodes to uniformly chosen layers or remove excess nodes uniformly among layers of size above one until the total is n. [source: \"random_num = np.random.normal(loc=mean_value, scale=beta, size=(length,))\" https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py]",
+    "4. For each node facing a nonempty next layer, draw out-degree uniformly on {1,2}, cap at next-layer size and sample distinct successors. Connect start to all internal sources and all internal sinks to end. [source: \"bridge = random.sample(sample_list, od)\" https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py]",
+    "5. Choose three random original edges with distinct split nodes. Replace each edge with an OR group of internally disjoint chains between its endpoints. Keep every unrelated main-DAG arc. [source: \"Randomly select n edges from the main path\" https://arxiv.org/pdf/2409.00968]",
+    "6. Draw 2–3 alternatives uniformly per split and 1–3 new operations uniformly per alternative. Record each chain before expansion. [source: \"road_num = random.randint(2, road_num)\" and \"operations = random.randint(1, ope_num_orpath)\" https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py]",
+    "7. On each edge between successive new operations, independently propose AND insertion with probability 0.3. Keep the edge and add 2–3 parallel required paths, each with 1–3 operations, using uniform integer draws. [source: \"if current_node != start_node and random.random() <= and_p:\" and \"operations = random.randint(1, ope_num_andpath)\" https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py]",
+    "8. Give an alternative group a separate zero-duration merge when its original join also receives another incoming edge. Connect that merge to the original join. [source: \"edges.append((end_node, join_node))\" https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py]",
+    "9. Store [10,100]. Realize the proposed path draws conditional on this final node budget using finite remaining-count probabilities for the interior-edge expansions. Even with maximum OR lengths, omitting all AND additions fits. [source: \"total_ope_range: Tuple[int, int] = (10, 100)\" https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py]",
+    "10. Traverse from start, retaining every mandatory arc and one alternative per reached OR group. At each merge continue after the active prerequisites. Enumerate and deduplicate all reached node sets. [source: \"only one path in OR-paths beginning with the same OR-connectors is chosen\" https://arxiv.org/pdf/2409.00968]",
+    "11. For each processing node use independent machine eligibility probability 0.5 conditioned on nonemptiness. Sample a positive binomial count from its conditional distribution, then a uniform subset of that size. [source: \"mas_p: float = 0.5\" https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py]",
+    "12. Store mean range [100,500] and bias range [3,5]. Draw integer mean and jitter magnitude uniformly within their ranges per operation. Draw each eligible duration uniformly among integers from mean minus magnitude through mean plus magnitude. Give structural nodes zero time on every machine. [source: \"per-op mean processing time\" and \"per-machine jitter around the mean\" https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py]",
+    "13. Choose a uniform legal plan per job and a uniform eligible machine per selected node. Execute jobs serially in instance order and each selected DAG in topological order. Set inactive copies to zero, derive effective order bits from execution and set free bits to zero. Record all six variable families using their declared names and underscore-separated indices. [assumed: serial execution supplies a feasible witness for every generated shop]"
+  ],
+  "boundary_conditions": "Jobs and machines are available at time zero. A selected processing interval is [S,C), allowing adjoining intervals to meet. Structural events consume zero capacity. The witness timestamps start, join and end at the current clock. The model allows waiting. Each job conserves one unit of plan selection and each member copy assigns exactly its plan's selection mass. Every selected path reaches end. Terminal completion is free within H and T equals the latest completion at optimum.",
+  "assumptions": {
+    "source_supported": "Section 3.1 defines complete combinations. Appendix C reports the Jin et al. formulation used with CP-SAT. The retrieved Gurobi baseline also sequences incomparable members of one job across different machines.",
+    "user_specified": "Generate synthetic jobs and retain every legal combination. Scale job and machine counts independently.",
+    "synthetic_data": "All graph realizations, eligibilities and processing times are synthetic. Distinct split tails, the separate-join trigger, conditional budget sampling, nonempty eligibility sampling and symmetric integer jitter specify implementation choices.",
+    "inferred_model": "Canonical pair orientation replaces complementary order bits. Aggregation across mutually exclusive plan copies preserves the machine disjunction. H is valid because compacting any feasible resource order gives a schedule no longer than its total processing time."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/2409.00968",
+    "https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/src/ipps_drl/generator/jobs_generator.py",
+    "https://raw.githubusercontent.com/Lhongpei/ipps-drl/main/baselines/ipps_gurobi_solve.py"
+  ],
+  "limitations": [
+    "The retrieved generator excerpts establish the time settings and path helpers but do not establish the complete jitter, join-site and final-size sampling distributions. Exact repository seed parity is unverified.",
+    "The 2-job, 3-machine default targets incumbent discovery below the reported training sizes. SCIP runtime and incumbent discovery have not been measured for this specification."
+  ]
+}

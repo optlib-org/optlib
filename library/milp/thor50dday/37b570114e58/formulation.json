@@ -1,0 +1,135 @@
+{
+  "generator_sha256": "37b570114e5841c152d7d93f8f120c5252068dc54638ed344b0819fa529116e6",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T07:33:34+00:00",
+  "title": "Minimum Steiner tree in a graph",
+  "summary": "Choose arcs $(i,j) \\in A$ with $x_{i,j}=1$ to form a tree rooted at $r$ that reaches every terminal in $T$ and may use optional cities in $V \\setminus T$. Minimize the total length $\\sum_{(i,j) \\in A} c_{i,j} x_{i,j}$, where each arc length $c_{i,j}$ is rounded to the nearest kilometre.",
+  "formulation_summary": "The model orients the tree away from the first terminal and minimizes the total rounded length of its selected edges. Every other terminal has exactly one parent, and each optional city has at most one. Flow can travel only on selected arcs, and each city with a parent consumes one unit. These conditions make every selected edge part of a single tree rooted at the first terminal, even when rounding gives an edge zero cost.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{(i,j) in A} c[i,j] * x[i,j]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For each arc (i,j) in A, equals 1 when city i is the parent of city j and 0 otherwise."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Flow on arc (i,j) in A, bounded between 0 and n - 1. On a selected arc it equals the number of cities in the subtree rooted at j, including j."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "parent",
+      "indices": [
+        "v"
+      ],
+      "expression": "sum_{i: (i,v) in A} x[i,v] = 1 for v in T except r; sum_{i: (i,v) in A} x[i,v] <= 1 for v in V outside T.",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "f[i,j] <= (n - 1) * x[i,j] for (i,j) in A.",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "v"
+      ],
+      "expression": "sum_{i: (i,v) in A} f[i,v] - sum_{j: (v,j) in A} f[v,j] = sum_{i: (i,v) in A} x[i,v] for v in V except r.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set n to the integer size parameter num_vertices, which ranges from 8 to 592 and defaults to 74. The city set V contains identifiers 1 through n. Set the terminal count to t = max(2, floor(50 * n / 231 + 0.5)), scaling the reference count of 50 terminals among 231 cities. The terminal set T contains cities 1 through t, and the root r is city 1. The default gives 16 terminals. 2. 2. Construct the complete undirected edge set E by listing every pair (i,j) with 1 <= i < j <= n in lexicographic order. Its size is num_edges = n * (n - 1) / 2. 3. 3. Use the seed to draw a synthetic location for each city in identifier order. The regional centres, given as longitude and latitude in degrees, are Paris (2, 49), Cairo (31, 30), Nairobi (37, -1), Delhi (77, 29), Beijing (116, 40), Canberra (149, -35), Washington DC (-77, 39) and Brasilia (-48, -16). For each terminal, choose Paris with probability 0.6 and each other centre with probability 0.4 / 7. For each optional city, choose each centre with probability 1 / 8. Add independent uniform offsets from [-9, 9] degrees to longitude and [-6, 6] degrees to latitude. Store the centre name and resulting geographic coordinates. 4. 4. Give each city preliminary planar coordinates (65 * longitude, 111 * latitude). Compute the Euclidean separation of every pair in E. Let D be the maximum and M the median, averaging the two middle separations when the count is even. Choose the smaller available ratio among 19931 / D and 7821 / M, omitting any ratio with a zero denominator and using 1 if both are omitted. Multiply both coordinates of every city by this common scale and store the scaled coordinates in kilometres. 5. 5. Recompute each edge length L from the scaled coordinates and store floor(L + 0.5) in distances at the edge's position in E. Costs are whole kilometres from 0 through 19931. To form the model's arc set A, take both orientations of each edge except any orientation entering r. Each arc (i,j) inherits the stored cost c[i,j] of its undirected edge. There are (n - 1)^2 arcs, and the same size parameter n sets the flow bound and arc capacity to n - 1.",
+  "changes": [
+    "The generator enumerates the complete edge list before drawing city locations. The specification places enumeration after scaling. Both orders give the same edges and costs."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{(i,j) \\in A} c_{i,j} x_{i,j}",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,j}",
+        "domain": "x_{i,j} \\in \\{0,1\\}",
+        "forall": "(i,j) \\in A"
+      },
+      "f": {
+        "symbol": "f_{i,j}",
+        "domain": "0 \\le f_{i,j} \\le n - 1",
+        "forall": "(i,j) \\in A"
+      }
+    },
+    "constraints": {
+      "parent": {
+        "rows": [
+          "\\sum_{i \\in V\\, :\\, (i,v) \\in A} x_{i,v} = 1",
+          "\\sum_{i \\in V\\, :\\, (i,v) \\in A} x_{i,v} \\le 1"
+        ],
+        "forall": "v \\in T \\setminus \\{r\\} \\text{ for the first row},\\qquad v \\in V \\setminus T \\text{ for the second row}",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "f_{i,j} \\le (n - 1) x_{i,j}"
+        ],
+        "forall": "(i,j) \\in A",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "\\sum_{i \\in V\\, :\\, (i,v) \\in A} f_{i,v} - \\sum_{j \\in V\\, :\\, (v,j) \\in A} f_{v,j} = \\sum_{i \\in V\\, :\\, (i,v) \\in A} x_{i,v}"
+        ],
+        "forall": "v \\in V \\setminus \\{r\\}",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "A",
+        "meaning": "Arcs derived from both orientations of each graph edge, excluding arcs entering the first terminal",
+        "field": ""
+      },
+      {
+        "symbol": "c_{i,j}",
+        "meaning": "Rounded length in kilometres of the edge joining cities i and j",
+        "field": "distances"
+      },
+      {
+        "symbol": "n",
+        "meaning": "Number of cities",
+        "field": "num_vertices"
+      },
+      {
+        "symbol": "V",
+        "meaning": "Set of all cities",
+        "field": "vertices"
+      },
+      {
+        "symbol": "T",
+        "meaning": "Set of terminal cities",
+        "field": "terminals"
+      },
+      {
+        "symbol": "r",
+        "meaning": "Root city taken from the first entry in the terminal list",
+        "field": ""
+      }
+    ]
+  }
+}

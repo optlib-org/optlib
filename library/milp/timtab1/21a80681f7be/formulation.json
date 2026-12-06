@@ -1,0 +1,132 @@
+{
+  "generator_sha256": "21a80681f7bedf0b787b34eb4e309c79333f0eea06f74d76c5a5a1ee01e7674c",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T01:30:09+00:00",
+  "title": "Periodic public transport timetabling",
+  "summary": "Choose dwell, transfer and turnaround durations $x_{a}$ to minimize passenger and vehicle waiting costs in a repeating train timetable. Running times are fixed, and duration bounds $\\ell_{a} \\le x_{a} \\le u_{a}$ enforce timing windows, including safe train separation. On each fundamental cycle $C_{k}$, the signed, offset-adjusted durations must sum to an integer multiple $T p_{k}$ of the timetable period $T$.",
+  "formulation_summary": "The model contracts events joined by fixed-duration activities and chooses a continuous duration for each remaining activity. Each fundamental cycle has an integer winding number that makes its signed duration, adjusted for the offsets of contracted events, a whole number of periods. Activity bounds enforce the operating intervals, and the objective charges both variable and fixed durations at their assigned rates.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{a in V} c_a * x_a + sum_{a in D} c_a * l_a"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "a"
+      ],
+      "type": "continuous",
+      "description": "Elapsed minutes on activity a in V, with inclusive bounds l_a <= x_a <= u_a."
+    },
+    {
+      "name": "p",
+      "indices": [
+        "k"
+      ],
+      "type": "integer",
+      "description": "Signed number of periods around the fundamental cycle indexed by chord k in K, with inclusive bounds ceil(L_k / T) <= p_k <= floor(U_k / T). This family includes windings fixed by their bounds and those restricted to zero or one."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "periodicity",
+      "indices": [
+        "k"
+      ],
+      "expression": "sum_{a in C_k} gamma_ka * (x_a - h_a) = T * p_k for each k in K",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set the period T to 60 minutes. The size parameter line_pairs gives the number n of bidirectional services, from 2 to 132 with default 11. Number services from zero and group consecutive services in pairs. There are g = floor(n / 2) complete pairs and G = ceil(n / 2) groups, including a final singleton when n is odd. Each service has an eastbound and a westbound line, giving 2n directed lines. The network, traffic and operating data below are synthetic. Random draws use the supplied seed, and integer ranges are inclusive. 2. 2. Create one interchange H with a platform group for each service group. In west-to-east order, each route visits its group's west terminal and junction, a service-specific town P, H, four group-local stops, the group's station F, a service-specific town Q and an east terminal. The first s = ceil(3g / 5) complete pairs share an east terminal within the pair. Each remaining service has its own east terminal. This gives 1 + 7G + 3n - s stations. Draw a walking minimum uniformly from 3 to 6 minutes for each station. The minimum at H sets the passenger transfer bounds. 3. 3. Each group has one single track from its west terminal to the junction and five consecutive double tracks from H to F. Each service has four additional double tracks, two through P and two through Q, giving 6G + 4n physical tracks. For each group draw ten independent uniform integer running times from 3 to 8 minutes, one per west-to-east route segment. Reuse each segment time for both directions and for corresponding segments of paired services. Set every track's signaling headway to 3 minutes. 4. 4. For each group and direction draw one dwell template in west-to-east station order. Set terminal dwells to zero. Draw independent uniform integer dwells of 2 to 4 minutes at P and H and 1 to 2 minutes at every other interior stop. Draw the group's first eastbound origin phase uniformly from 0 to 59 minutes. Set the first westbound line's departure at the junction to 15 minutes after that eastbound origin phase, working backward through its running times and dwells to obtain its east-terminal origin phase. In each direction the second service starts 30 minutes after the first. Propagate phases in travel order using the running times and the direction's dwell template, reducing event times modulo T. Each line has an origin departure, an arrival and departure at each of nine interior stops, and a terminal arrival, giving 40n events. Write t_i for the reference phase of event i. 5. 5. Draw one train type uniformly from {0, 1} per group. Its vehicle-minute value is 1000 plus the type. For each passenger volume or interior through load, independently choose with equal probability between two distributions: a uniform choice from {250, 500, 520, 650, 1001} and a uniform integer from 227 to 1001. Terminal through loads are zero. The use of these loads and vehicle values as per-minute cost rates is a synthetic cost assumption. 6. 6. For each activity a, let l_a, u_a and c_a denote its lower bound, upper bound and per-minute cost. Add one run per line segment, giving 20n runs with both bounds equal to the segment time and zero cost. Add one stop activity per interior visit, giving 18n stops. At each P or H visit set l_a = 2 and independently draw u_a = 2 + z with z uniform on {2, 3, 4}. These 4n stops have adjustable duration. At every other visit fix both bounds to the template dwell. Charge each stop its through load plus the line's vehicle-minute value. 7. 7. For each complete pair and direction, add a synchronization activity from the first service's departure to the second's at entry to the five-track section, at H eastbound and F westbound. Fix its duration to 30 minutes. Add two headway activities in the same service order, one between entry departures on the single track and one between entry departures on the five-track section. Give both bounds [3, 57] minutes. In each group with m services, add m squared clearance activities, one from each eastbound arrival at the junction to each westbound departure there. Their bounds are [0, T - 2r], where r is that group's single-track running time. Synchronization, headway and clearance activities all have zero cost. 8. 8. At H there are 4n(n - 1) ordered directed-line pairs from distinct services. Uniformly sample min(5n, 4n(n - 1)) pairs without replacement. For each sampled pair add a passenger change from the incoming arrival i to the outgoing departure j. Set l_a to H's walking minimum, c_a to a fresh passenger volume and the ordinary upper bound to l_a + 59. Designate every third change in sample order, starting with the third, as a priority change. For these compute w_a = l_a + ((t_j - t_i - l_a) mod T) and set u_a = min(l_a + 59, w_a + connection_margin). The integer parameter connection_margin ranges from 0 to 59 with default 12 and applies only to these priority changes. 9. 9. From each terminal arrival add a turnover to every line originating at that terminal with the same train type. This gives 6g + 2s + 2(n - 2g) turnovers. All have bounds [5, 64] minutes. Under the synthetic cost-sharing rule, each turnover costs the incoming line's vehicle-minute value divided by its number of eligible outgoing lines. 10. 10. Partition the activities into D, those with l_a = u_a, and V, those with l_a < u_a. Within each connected component of fixed activities assign offset zero to its smallest event ID. Traversing a fixed activity forward adds its duration and traversing it backward subtracts its duration, modulo T. Contract each component, including isolated events. For each remaining activity a from i to j, set h_a to the head offset minus the tail offset, using the ordinary signed difference. 11. 11. Process V in increasing order of (u_a - l_a, activity ID). Add an activity to the spanning forest if it joins two previously disconnected components. The remaining activities form the chord set K. For each chord k, form C_k by traversing the chord forward and returning along the forest path, with gamma_ka equal to +1 for forward traversal and -1 for reverse traversal. Parallel activities are retained, and a self-loop forms a one-activity cycle. To compute L_k, sum gamma_ka * (b_a - h_a) over C_k using b_a = l_a for positive signs and b_a = u_a for negative signs. For U_k, use u_a for positive signs and l_a for negative signs. These extrema determine the winding bounds.",
+  "changes": [
+    "The supplied default build has 178 variable-duration activities and 123 cycle equations. The specification cites 226 arcs and 171 cycle equations for the reference instance.",
+    "The code tightens every third sampled passenger change. Every turnover retains its full interval of 5 to 64 minutes."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{a \\in V} c_{a} x_{a} + \\sum_{a \\in D} c_{a} \\ell_{a}",
+    "variables": {
+      "x": {
+        "symbol": "x_{a}",
+        "domain": "\\ell_{a} \\le x_{a} \\le u_{a}",
+        "forall": "a \\in V"
+      },
+      "p": {
+        "symbol": "p_{k}",
+        "domain": "p_{k} \\in \\mathbb{Z},\\quad \\left\\lceil \\frac{L_{k}}{T} \\right\\rceil \\le p_{k} \\le \\left\\lfloor \\frac{U_{k}}{T} \\right\\rfloor",
+        "forall": "k \\in K"
+      }
+    },
+    "constraints": {
+      "periodicity": {
+        "rows": [
+          "\\sum_{a \\in C_{k}} \\gamma_{k,a} \\left(x_{a} - h_{a}\\right) = T p_{k}"
+        ],
+        "forall": "k \\in K",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "V",
+        "meaning": "Activities whose lower bound is strictly below their upper bound",
+        "field": ""
+      },
+      {
+        "symbol": "c_{a}",
+        "meaning": "Cost per minute of activity a",
+        "field": "cost_coefficients"
+      },
+      {
+        "symbol": "D",
+        "meaning": "Activities with equal lower and upper bounds",
+        "field": ""
+      },
+      {
+        "symbol": "\\ell_{a}",
+        "meaning": "Lower duration bound for activity a in minutes",
+        "field": "lower_bounds"
+      },
+      {
+        "symbol": "u_{a}",
+        "meaning": "Upper duration bound for activity a in minutes",
+        "field": "upper_bounds"
+      },
+      {
+        "symbol": "L_{k}",
+        "meaning": "Minimum signed, offset-adjusted duration of cycle k over its activity bounds",
+        "field": ""
+      },
+      {
+        "symbol": "T",
+        "meaning": "Timetable period in minutes",
+        "field": "period"
+      },
+      {
+        "symbol": "U_{k}",
+        "meaning": "Maximum signed, offset-adjusted duration of cycle k over its activity bounds",
+        "field": ""
+      },
+      {
+        "symbol": "K",
+        "meaning": "Chords left after building the spanning forest on the contracted graph in increasing order of activity bound width, then activity ID",
+        "field": ""
+      },
+      {
+        "symbol": "C_{k}",
+        "meaning": "Activities on chord k's fundamental cycle, comprising the chord and its forest return path",
+        "field": ""
+      },
+      {
+        "symbol": "\\gamma_{k,a}",
+        "meaning": "Traversal sign of activity a on cycle k, equal to +1 forward and \u22121 backward",
+        "field": ""
+      },
+      {
+        "symbol": "h_{a}",
+        "meaning": "Head offset minus tail offset for activity a, using event offsets derived from fixed activity durations modulo the period",
+        "field": ""
+      }
+    ]
+  }
+}

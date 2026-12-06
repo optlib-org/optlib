@@ -1,0 +1,75 @@
+{
+  "semantic_checks": [
+    "The matrix has one row and column for every vertex, including isolated vertices. Generated vertex identifiers equal their zero-based matrix positions.",
+    "The feasible set consists exactly of real symmetric PSD matrices with trace one and zeros on all edges. Nonedge entries may have either sign subject to positive semidefiniteness.",
+    "The objective maximizes the sum over all ordered vertex pairs. Each diagonal entry contributes once and each off-diagonal pair contributes twice.",
+    "Initial conditions and terminal conditions are both inapplicable because the model is static. It has no flows, capacities, indicators, integer variables, or big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "One continuous symmetric PSD matrix indexed by all vertices in order.",
+      "executable_code": "L0025 `vertices = list(range(n))`; L0040 `n = len(data['vertices'])`; L0060 `'matrices': [{'name': 'X', 'size': n}],`; L0061 `'scalars': [],`",
+      "reason": "The SDP format gives X the symmetric PSD domain. Taking its order from the complete vertex list preserves even vertices absent from every edge."
+    },
+    {
+      "requirement": "The trace must equal one.",
+      "executable_code": "L0043 `'terms': [[['X', i, i], 1.0] for i in range(n)],`; L0044 `'lower': 1.0,`; L0045 `'upper': 1.0`",
+      "reason": "The row includes every diagonal entry from 0 through n−1 exactly once. Its two bounds enforce equality."
+    },
+    {
+      "requirement": "Every edge has a zero matrix entry in both orientations.",
+      "executable_code": "L0029 `for i, j in itertools.combinations(vertices, 2):`; L0033 `edges.append([i, j])`; L0047 `for i, j in data['edges']:`; L0050 `'terms': [[['X', i, j], 1.0]],`; L0051 `'lower': 0.0,`; L0052 `'upper': 0.0`",
+      "reason": "Each stored pair has i < j. The loop fixes its entry to zero, and symmetry fixes the reverse entry. Only listed edges receive these rows."
+    },
+    {
+      "requirement": "Maximize the sum of all entries with zero constant.",
+      "executable_code": "L0055 `[['X', i, j], 1.0 if i == j else 2.0]`; L0056 `for i in range(n) for j in range(i, n)`; L0059 `'sense': 'maximize',`; L0062 `'objective': {'constant': 0.0, 'terms': objective_terms},`",
+      "reason": "The inner loop includes the diagonal and visits each upper-triangular entry once. Doubling precisely the strict upper triangle gives the full ordered-pair sum."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic graphs. The specification chooses uniform sampling with exactly floor(nd/2) edges. This distribution and the degree parameter are synthetic design choices.",
+    "The problem definition specifies consecutive vertex identifiers in matrix order. The SDP requires no further inferred model assumptions."
+  ],
+  "notes": "For any nonedge {i,j}, let v have entries +1 and −1 at its endpoints and zero elsewhere. Then X = vvᵀ/2 satisfies every emitted row and has X[i,j] = −1/2. This checks that the code preserves valid negative entries. For every graph, I/n is feasible. The sandwich bounds describe the optimum and require no additional rows.",
+  "source_alignment": "In the supplied Knuth excerpt, equation (4.2) sets all vertex weights to one. Section 7 identifies the trace-one PSD Gram matrix with zeros on edges, and equation (7.1) maximizes its ordered-pair sum. Equation (12.1) identifies that optimum with Lovász theta.",
+  "harness_checked_notes": [
+    "The declared defaults imply a matrix of order 300, 3,300 edge equalities, and one trace equality. Solver timing and SDPA roundtrip were not measured in this semantic review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Lovász theta number of a nonempty simple undirected graph is the maximum sum of all entries of a real symmetric positive semidefinite matrix indexed by its vertices, subject to trace one and a zero entry on every edge.",
+    "checks": [
+      {
+        "requirement": "Generate a nonempty vertex set and distinct undirected edges with endpoints in increasing order.",
+        "executable_code": "L0006–L0007 and L0022–L0036 create vertices 0 through n−1 and sample exactly floor(n·degree/2) edges. combinations(vertices, 2) visits each pair i < j once. The selection probability is edges_needed/pairs_left, so selection becomes certain if every remaining pair is needed. The declared ranges ensure degree ≤ 30 < n−1. Returning the full vertex list preserves isolated vertices. Uniform sampling at a fixed edge count is the synthetic data choice.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use one real symmetric positive semidefinite matrix in vertex order.",
+        "executable_code": "L0040 and L0058–L0061 declare one order-n matrix block X in the SDP representation and zero scalar variables. The block represents a real symmetric positive semidefinite matrix. Its indices agree with the vertex order generated at L0025.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce trace one and zero on every edge.",
+        "executable_code": "L0041–L0046 sum X[i,i] with coefficient 1 for every i from 0 through n−1 and set both bounds to 1. L0047–L0053 iterate over every returned edge [i,j] and set both bounds on X[i,j] to 0. Symmetry fixes X[j,i] to the same value. L0063 returns exactly these rows, leaving nonedge entries subject only to the matrix domain and trace constraint.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize the sum over all ordered vertex pairs.",
+        "executable_code": "L0054–L0057 visit every pair with 0 ≤ i ≤ j < n. Each diagonal entry has coefficient 1, and each strict upper-triangular entry has coefficient 2, accounting for X[i,j] and X[j,i]. L0059 and L0062 maximize this sum with zero constant. This is the unweighted objective in the supplied definition and Knuth’s equation (7.1).",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve variation in the objective on the generated graphs.",
+        "executable_code": "L0027–L0029 give every generated graph fewer than n(n−1)/2 edges, so some pair u,v is a nonedge. Under L0041–L0063, I/n is feasible with objective 1. A matrix with all four entries of the u,v principal block equal to 1/2 and all other entries zero is also feasible: it is positive semidefinite, has trace one, and vanishes on every edge. Its objective is 2. The formulation uses no binary products, logical terms, or derived decision-variable bounds.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

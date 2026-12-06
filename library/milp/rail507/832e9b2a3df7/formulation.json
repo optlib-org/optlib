@@ -1,0 +1,78 @@
+{
+  "generator_sha256": "832e9b2a3df788cb8dd8e9d28b26a4a26e90bbeb21d3697ee5bb096671098add",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T03:41:12+00:00",
+  "title": "Railway crew scheduling by set covering",
+  "summary": "From the set $J$ of feasible crew duties, choose which duties to select ($x_{j}=1$) to minimize total cost $\\sum_{j\\in J} c_{j}x_{j}$. Every train task $k\\in K$ must appear in the task set $T_{j}$ of at least one selected duty, and duties may overlap.",
+  "formulation_summary": "Each supplied duty is a column with one binary selection variable and a cost of one or two units. Each surviving train task has one covering row, with a coefficient of one for every duty containing that task. The objective minimizes total selected duty cost. The generator enforces duty legality when it constructs the columns, so task coverage is the only constraint coupling duty selections.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{j in J} column_costs[j] * x_j"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "j"
+      ],
+      "type": "binary",
+      "description": "For each duty j in J, x_j is 1 if the duty is selected and 0 otherwise."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "cover",
+      "indices": [
+        "k"
+      ],
+      "expression": "sum_{j in J such that k in T_j} x_j >= 1 for every k in K",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the seed for all random draws. The integer size parameter corridors ranges from 1 to 32 and defaults to 4. Place corridors + 1 large stations on the integer grid with both coordinates from 0 to 499, assigning station IDs in placement order. Draw the first cell uniformly. Draw each later cell uniformly from unoccupied cells whose Euclidean distance from at least one earlier station is between 10 and 50 inclusive. Distances are in travel-minute units. 2. 2. Build a Euclidean minimum spanning tree on the large stations, breaking equal-length ties by the ordered pair of station IDs. Its corridors edges carry train services. For additional infrastructure, consider segments that neither pass through another large station nor cross an existing edge. Repeatedly add the segment giving the greatest reduction in the sum of shortest-path distances over ordered station pairs, updating the distances and crossing exclusions each time. Scan candidates in station-ID order and replace the current best only if its gain is exceeded by more than 0.000000001. Stop when no candidate clears that threshold above zero. Choose the large station of highest degree in this infrastructure as the initial depot, taking the lowest ID on a tie. 3. 3. Project every grid cell onto its nearest infrastructure segment, breaking ties by the ordered pair of endpoint IDs. Draw a cell uniformly from those whose projected point is between 5 and 15 units inclusive from its nearest existing station. Add a small station at the projected point, which may have fractional coordinates, and update the distances. Cells with the same projection each count in the draw. Stop after corridors small stations in total or when no cell qualifies. Split each segment at its small stations in order along the track. 4. 4. Create four synthetic hourly services on each tree corridor. For service q on that corridor, with q from 0 to 3, draw one integer departure phase uniformly from 15*q through 15*q + 14 minutes past the hour. Use that phase in both directions. Each service visits the corridor's stations in track order and takes the ceiling of the distance between its large endpoints plus one minute per intermediate stop. 5. 5. Run each service in both directions in each of 16 hourly slots. In slot h from 0 to 15, departure is 360 + 60*h + phase minutes after midnight, and arrival is departure plus running time. Each trip is one raw task between large stations, giving 128 raw tasks per corridor. Assign rolling stock separately for each service, initially with one unit at each endpoint. Take the earliest available unit at the origin or allocate a new unit if none is ready. The unit becomes available at the destination five minutes after arrival. 6. 6. Connect a task to every subsequent task departing from its arrival station with a gap from 0 to 120 minutes inclusive. A change of stock unit requires at least 10 minutes. A gap of at least 40 minutes admits a meal break. The inferred placement rule starts it five minutes after arrival and sets its duration, meal_break_minutes, to 30. A legal duty returns to its starting base, has at most 12 tasks, and spans at most max_duty_minutes = 570 minutes from first departure to last arrival. It must contain a meal break for which both the time from first departure to break start and the time from that same break's end to last arrival are at most max_without_break_minutes = 330 minutes. 7. 7. Filter raw tasks using the initial depot. Search forward and backward over transfers with task-count budgets to identify tasks on legal duties starting and finishing there, allowing the task to fall on either side of the qualifying break. Among those tasks, repeatedly remove any lacking an incoming connection or an outgoing connection, counting starts and finishes at the depot, until the set is stable. Reindex survivors in raw task order to form K, with size num_tasks. Retain transfers and meal intervals between survivors. All large stations are now crew bases, with a start connection at each surviving task's origin and a finish connection at its destination. 8. 8. Build the initial duty pool from surviving pairs on the same service. In each consecutive four-hour block, pair each trip in the first two slots with the opposite-direction trip two slots later if both survived. Then visit surviving tasks in order. Whenever a task is still uncovered, add its recovered legal duty from the initial depot and mark every task in that duty covered. Throughout pool construction, store each chronological task sequence only on its first occurrence, assign duty IDs in insertion order, and use the first task's origin as the duty base. 9. 9. Use each surviving task in turn as an anchor. The integer parameter duties_per_task ranges from 2 to 60 and defaults to 48. Enumerate the 64 ways to choose one of the corridor's four services at each of three extensions, reversing direction at every extension. Extend forward from anchors in the first eight hourly slots and backward from the rest. At each step take the closest trip of the chosen service leaving at least a 40-minute gap. Discard the alternative if that trip falls outside the timetable or was removed by filtering. Sample surviving four-task alternatives uniformly without replacement, taking duties_per_task or all available alternatives, whichever is fewer. 10. 10. For the same anchor, make duties_per_task additional path draws on the surviving transfer network. Starting with the anchor, choose uniformly from all allowable single-task extensions at either end that keep elapsed time within 570 minutes. Stop at 12 tasks or when no extension remains. Enumerate contiguous subpaths containing the anchor that return to their starting base and satisfy the meal limits. If any qualify, draw one uniformly and add it subject to deduplication. Then continue to the next anchor. 11. 11. Let J be the resulting duty IDs, with size num_duties, and let T_j be the chronological task list of duty j. Compute column_task_counts[j] as its number of distinct tasks. Initially set every column_costs[j] to 2. To allocate the two rail cost classes, the generator uses an inferred productivity rule. Rank duties with at least four tasks by the sum of their between-task gaps divided by their distinct task count, smallest first, breaking ties by duty ID. Set column_costs[j] to 1 for the first round(num_duties * 3593 / 63009) ranked duties, capped by the eligible count. These costs enter the objective, and membership in T_j determines the covering coefficients.",
+  "changes": [
+    "The specification lists four-task sampling and network path sampling as successive stages. The code performs both for each anchor before moving to the next, which fixes the random draw order and the duty IDs used to break cost-ranking ties."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{j \\in J} c_{j} x_{j}",
+    "variables": {
+      "x": {
+        "symbol": "x_{j}",
+        "domain": "x_{j} \\in \\{0,1\\}",
+        "forall": "j \\in J"
+      }
+    },
+    "constraints": {
+      "cover": {
+        "rows": [
+          "\\sum_{j \\in J \\text{ with } k \\in T_{j}} x_{j} \\ge 1"
+        ],
+        "forall": "k \\in K",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "J",
+        "meaning": "Set of supplied duty IDs",
+        "field": "duties"
+      },
+      {
+        "symbol": "c_{j}",
+        "meaning": "Cost of selecting duty j",
+        "field": "column_costs"
+      },
+      {
+        "symbol": "T_{j}",
+        "meaning": "Tasks in duty j",
+        "field": "duties"
+      },
+      {
+        "symbol": "K",
+        "meaning": "Set of surviving train task IDs",
+        "field": "tasks"
+      }
+    ]
+  }
+}

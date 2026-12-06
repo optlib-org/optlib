@@ -1,0 +1,74 @@
+{
+  "ready": true,
+  "family": "Semidefinite relaxation of minimum-weight graph bisection",
+  "title": "SDP relaxation of minimum graph bisection",
+  "formulation_summary": "Given a weighted undirected graph on an even number n of vertices, minimize ⟨L,X⟩/4 subject to X ≽ 0, diag(X) = e and eᵀXe = 0, where e is the all-ones vector and L is the graph Laplacian. The model has one PSD block, n diagonal equalities and one dense balance equality. At n = 7,000 this gives 7,001 rows, 24,503,500 distinct upper-triangular entries and 24,510,500 constraint coefficients, matching the G60_mb structural report.",
+  "variables": {
+    "vertex_gram_matrix": "The model variable X is a real symmetric PSD matrix of order n with unrestricted rank. Entry X[i−1,j−1] is the dimensionless inner product associated with graph vertices i and j, whose labels start at 1."
+  },
+  "objective": {
+    "sense": "minimize",
+    "constant": 0.0,
+    "expression": "Let d_i be the sum of weights incident to vertex i. Emit coefficient d_i/4 on X[i−1,i−1] for each nonzero d_i and coefficient −w/2 on X[i−1,j−1] once per stored edge [i,j,w]. This gives ⟨Diag(Ae)−A,X⟩/4. With the unit diagonal, the contribution of each edge is w(1−X[i−1,j−1])/2 in cut-weight units."
+  },
+  "constraints": [
+    {
+      "name": "diag_i",
+      "indices": "One row for each vertex label i from 1 through n, including isolated vertices.",
+      "expression": "X[i−1,i−1]",
+      "lower": 1.0,
+      "upper": 1.0
+    },
+    {
+      "name": "balance",
+      "indices": "One row over the entire upper triangle of X, including vertex pairs without an edge.",
+      "expression": "Σ_a X[a,a] + 2 Σ_{a<b} X[a,b], with 0 ≤ a,b < n.",
+      "lower": 0.0,
+      "upper": 0.0
+    }
+  ],
+  "data_schema": {
+    "num_vertices": "Even integer n counting all graph vertices. Their labels are 1 through n, including labels absent from the edge list.",
+    "num_edges": "Integer m counting undirected edges. It equals the length of edge_weights.",
+    "edge_weights": "Sparse list of m triples [i,j,w] in endpoint order, with 1 ≤ i < j ≤ n and each pair appearing once. Weight w is in cut-weight units and supplies both A[i,j] and A[j,i]. All omitted entries, including the diagonal, are zero."
+  },
+  "parameter_schema": [
+    {
+      "name": "vertices_per_side",
+      "type": "integer",
+      "default": 400,
+      "minimum": 8,
+      "maximum": 3500,
+      "role": "size",
+      "description": "Number of vertices on each side of an integral bisection. The graph has twice this many vertices. The default gives an order-800 PSD block and 320,400 entries in the balance row. The maximum gives the original G60 order."
+    }
+  ],
+  "data_recipe": [
+    "1. Set n = 2 × vertices_per_side and create vertex labels 1 through n. [parameter: vertices_per_side]",
+    "2. Before drawing edges, take the first n/2 labels and the last n/2 labels as a feasible reference bisection. Every edge set admits this split, so edge sampling is independent of side membership. [source: \"Given an edge-weighted graph G with an even number of vertices, the problem is to find a partitioning of the vertices into two sets of equal cardinality which minimizes the weight of the edges joining the two sets.\" https://optimization-online.org/wp-content/uploads/2005/06/1150.pdf]",
+    "3. Set m to the nearest integer to 17,148n/7,000. This preserves the reference mean degree up to rounding across sizes and gives exactly 17,148 edges at the benchmark order. [fitted: user-supplied G60 statistics of 17,148 edges on 7,000 vertices, giving mean degree 4.8994]",
+    "4. Use the supplied seed to draw a uniform m-element subset of the n(n−1)/2 unordered pairs. For bounded sampling, use Floyd's subset algorithm on integer pair ranks with one draw per selected rank, then unrank into lexicographic endpoint pairs. Retain isolated vertices. [assumed: a uniform simple graph conditional on the edge count models the stated random graph without requiring the original rudy seed]",
+    "5. Give every selected edge weight 1.0 and store the triples in increasing endpoint order. [fitted: the user specifies unit weight for every G60 edge]"
+  ],
+  "boundary_conditions": {
+    "initial_and_final_states": "The problem is static and has no initial or terminal state.",
+    "balance": "Writing X as a Gram matrix of unit vectors v_i gives eᵀXe = ‖Σ_i v_i‖². The dense equality therefore requires the vector sum to vanish. Equivalently, Xe = 0, so every feasible X is singular.",
+    "indicator_meaning": "For an integral bisection, x_i ∈ {−1,+1} labels the side of vertex i, Σ_i x_i = 0 enforces equal cardinalities, and (1−x_i x_j)/2 indicates a crossing edge. In the SDP, (1−X[i−1,j−1])/2 is the relaxed crossing value. The reference split gives a feasible X = xxᵀ for every generated graph."
+  },
+  "assumptions": {
+    "source_supported": "Jansson, Section 4, gives the Laplacian objective, the removal of the rank-one constraint and the single eeᵀ balance row. The Gset directory lists G60. The MOSEK log confirms the benchmark dimensions and maximization sense.",
+    "user_specified": "G60_mb uses the rudy G60 random graph with 7,000 vertices, 17,148 edges and unit weights. The user identifies the DIMACS construction and the benchmark objective −⟨L,X⟩/4, and permits synthetic graphs.",
+    "synthetic_data": "The generator samples fresh edge endpoints. At the reference size it reproduces the reported vertex count, edge count and weights. At smaller sizes it preserves mean degree up to rounding to retain sparse graphs of comparable local connectivity.",
+    "inferred_model": "The SDP is fully specified. The uniform fixed-edge-count distribution and the scaling by mean degree are assumptions about synthetic graph generation. The proposed rudy invocation with a 0.07 percent density argument is a user-supplied inference."
+  },
+  "evidence_links": [
+    "https://optimization-online.org/wp-content/uploads/2005/06/1150.pdf",
+    "https://web.stanford.edu/~yyye/yyye/Gset/",
+    "https://plato.asu.edu/ftp/sparse_logs/MOSEK/G60_mb.msk"
+  ],
+  "limitations": [
+    "The retrieved Gset evidence is a directory listing. The original edge list, rudy invocation and seed were not recovered. The supplied retrieved material also omits the DIMACS script text.",
+    "For the original G60_mb graph, MOSEK reported a maximization primal objective of −1928.0682198, corresponding to approximately +1928.0682 under the requested minimization convention. The log reports UNKNOWN status. This value is specific to the original graph.",
+    "The default order of 800 targets a solve lasting several seconds or more. COPT runtime at that size has not been measured."
+  ]
+}

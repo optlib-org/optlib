@@ -1,0 +1,159 @@
+{
+  "generator_sha256": "f4367fbe94123a8bbf9193a24ba5ecf974726bdd28c7bffcbb597fc4494eff86",
+  "model": null,
+  "created_utc": "2026-11-22T00:55:11+00:00",
+  "title": "Pipe routing with flexibility constraints",
+  "summary": "Select directed paths for each pipe $k$ through a three-dimensional grid of open vertices $V$, from start $s_k$ to goal $g_k$. Binary variables $x_{k,u,v}$ mark traversed edges and $y_{k,v}$ mark occupied vertices, with flow conservation imposed at every vertex. The objective minimizes total edge usage while ensuring each open vertex is occupied by at most one pipe.",
+  "formulation_summary": "The problem chooses a directed path for each pipe on a cubic grid. Binary variable x[k,u,v] indicates that pipe k traverses the directed arc from u to v, while y[k,v] indicates that pipe k occupies vertex v. Flow conservation at every open vertex enforces that each pipe leaves its start once, enters its goal once, and is balanced elsewhere; a zero-length pipe has special constraints fixing its start occupancy and forbidding incident arcs. Edge-use variables are linked to endpoint occupancy, and each open vertex can be used by at most one pipe. The objective minimizes the sum of all directed arc variables.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{k in K} sum_{{u,v} in E} (x[k,u,v] + x[k,v,u])"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "k",
+        "u",
+        "v"
+      ],
+      "type": "binary",
+      "description": "x[k,u,v] = 1 if pipe k uses the directed edge from open vertex u to open vertex v, where {u,v} is an undirected grid edge in E."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "k",
+        "v"
+      ],
+      "type": "binary",
+      "description": "y[k,v] = 1 if pipe k occupies open vertex v; blocked vertices are never assigned an occupancy variable."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "flow_conservation",
+      "indices": [
+        "k",
+        "v"
+      ],
+      "expression": "For each k in K and each open vertex v: sum_{w: {v,w} in E} x[k,v,w] - sum_{u: {u,v} in E} x[k,u,v] = b[k,v], where b[k,v] = 1 if v = start_k and start_k != goal_k, -1 if v = goal_k and start_k != goal_k, and 0 otherwise including start_k = goal_k.",
+      "optional": false
+    },
+    {
+      "name": "link",
+      "indices": [
+        "k",
+        "u",
+        "v"
+      ],
+      "expression": "For each k in K and each undirected edge {u,v} in E: x[k,u,v] <= y[k,u], x[k,u,v] <= y[k,v], x[k,v,u] <= y[k,v], and x[k,v,u] <= y[k,u].",
+      "optional": false
+    },
+    {
+      "name": "vertex_capacity",
+      "indices": [
+        "v"
+      ],
+      "expression": "For each open vertex v: sum_{k in K} y[k,v] <= 1.",
+      "optional": false
+    },
+    {
+      "name": "zero_length",
+      "indices": [
+        "k"
+      ],
+      "expression": "For each pipe k with start_k = goal_k: y[k,start_k] = 1; y[k,v] = 0 for every open vertex v != start_k; and x[k,start_k,w] = 0 and x[k,w,start_k] = 0 for every w with {start_k,w} in E.",
+      "optional": true
+    }
+  ],
+  "data_recipe": "1. Set grid size N from the declared parameter grid_size (default 7, range 4..200). Index the N^3 vertices by x*N^2 + y*N + z with coordinates 0..N-1. 2. Set blocked_count = floor(obstacle_density * N^3) using parameter obstacle_density (default 0.1, range 0.0..0.4), capped to [0,N^3], and choose that many distinct vertices uniformly at random without replacement as initial blocked vertices. 3. Compute connected components of the open vertices in the 6-neighbor grid. If there is more than one component, run BFS from the largest component; whenever it first reaches a vertex of another component, unblock every closed vertex on the BFS-tree path from that vertex back to the largest component, making the open graph connected. 4. If parameter num_pipes (default 7, range 1..200) exceeds the number of currently open vertices, unblock additional closed vertices in random order until there are at least num_pipes open vertices or no blocked vertices remain. 5. Set actual_K = min(num_pipes, number of open vertices), with a minimum of 1. If actual_K > half the number of open vertices, choose actual_K distinct open vertices uniformly at random and make each one both start and goal of a separate pipe. Otherwise route pipes sequentially: for each pipe, candidates are open vertices not already occupied; prefer boundary vertices when at least two boundary candidates exist. Try up to 5 random ordered pairs from the candidates. For each pair, compute a shortest path through open vertices that avoids occupied vertices; if found, occupy all path vertices and record the pair as the pipe's start and goal. If no such path is found or fewer than two candidates remain, fall back to a zero-length pipe at one remaining open vertex, or stop. 6. For every open vertex v and each open neighbor w with w > v, add the undirected edge [v,w]. Sort the edge list lexicographically by (u,w). These edges define the directed arc variables and all edge-use costs.",
+  "changes": [
+    "The code introduces binary vertex-occupancy variables y[k,v] and link constraints; the original specification had only x and stated vertex capacity as incident-edge constraints.",
+    "Flow-conservation rows are emitted only for open vertices with incident arcs or nonzero net supply, so blocked vertices and isolated zero-balance vertices are omitted."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{k \\in K} \\sum_{\\{u,v\\} \\in E} \\left( x_{k,u,v} + x_{k,v,u} \\right)",
+    "variables": {
+      "x": {
+        "symbol": "x_{k,u,v}",
+        "domain": "x_{k,u,v} \\in \\{0,1\\}",
+        "forall": "k \\in K,\\ \\{u,v\\} \\in E"
+      },
+      "y": {
+        "symbol": "y_{k,v}",
+        "domain": "y_{k,v} \\in \\{0,1\\}",
+        "forall": "k \\in K,\\ v \\in V"
+      }
+    },
+    "constraints": {
+      "flow_conservation": {
+        "rows": [
+          "\\sum_{w: \\{v,w\\} \\in E} x_{k,v,w} - \\sum_{u: \\{u,v\\} \\in E} x_{k,u,v} = b_{k,v}"
+        ],
+        "forall": "k \\in K,\\ v \\in V",
+        "condition": "where $b_{k,v} = 1$ if $v = s_k$ and $s_k \\ne g_k$, $b_{k,v} = -1$ if $v = g_k$ and $s_k \\ne g_k$, and $b_{k,v} = 0$ otherwise, including when $s_k = g_k$"
+      },
+      "link": {
+        "rows": [
+          "x_{k,u,v} \\le y_{k,u}",
+          "x_{k,v,u} \\le y_{k,u}",
+          "x_{k,u,v} \\le y_{k,v}",
+          "x_{k,v,u} \\le y_{k,v}"
+        ],
+        "forall": "k \\in K,\\ \\{u,v\\} \\in E",
+        "condition": ""
+      },
+      "vertex_capacity": {
+        "rows": [
+          "\\sum_{k \\in K} y_{k,v} \\le 1"
+        ],
+        "forall": "v \\in V",
+        "condition": ""
+      },
+      "zero_length": {
+        "rows": [
+          "y_{k,s_k} = 1",
+          "y_{k,v} = 0",
+          "x_{k,s_k,w} = 0",
+          "x_{k,w,s_k} = 0"
+        ],
+        "forall": "k \\in K \\text{ with } s_k = g_k,\\ v \\in V \\setminus \\{s_k\\},\\ w \\in V \\text{ such that } \\{s_k,w\\} \\in E",
+        "condition": "when $s_k = g_k$"
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "K",
+        "meaning": "set of pipes",
+        "field": "K"
+      },
+      {
+        "symbol": "E",
+        "meaning": "set of undirected grid edges between open vertices",
+        "field": "edges"
+      },
+      {
+        "symbol": "V",
+        "meaning": "set of open (non-blocked) vertices of the grid",
+        "field": "grid_size"
+      },
+      {
+        "symbol": "s_k",
+        "meaning": "start vertex of pipe k",
+        "field": ""
+      },
+      {
+        "symbol": "g_k",
+        "meaning": "goal vertex of pipe k",
+        "field": ""
+      },
+      {
+        "symbol": "b_{k,v}",
+        "meaning": "coefficient defined from start and goal; +1 at start, \\u22121 at goal, 0 elsewhere (with zero-length case handled by zero_length constraints)",
+        "field": ""
+      }
+    ]
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "principle": "An instance is trivial when its structure makes it so or when its problem stays easy as it grows, not when one solver finishes a small default instance quickly. A default instance may be small and fast to solve; the problem it comes from must become hard when the entry's scale factor makes it larger.",
+  "seeds": [1, 2],
+  "aggregation": "Each criterion is measured on every generated seed at the defaults and is met when it holds for at least one seed; identical-seeds compares every pair of seeds, and easy-at-scale measures seed 1 at a larger scale factor.",
+  "threads": 1,
+  "time_limit_seconds": 60,
+  "reference_solvers": {
+    "milp": ["highs", "scip"],
+    "convex-qp": ["highs", "scip"],
+    "nonconvex-qp": ["scip"],
+    "miqp": ["scip"],
+    "qubo": ["scip"],
+    "sdp": ["brisk"]
+  },
+  "reference_solvers_note": "The first solver of a collection's list solves each model; the second solves it when the first cannot read the model or ends with an error, and checks a verdict of infeasible or unbounded. BRISK, an interior-point solver that reads SDPA files, solves the SDP collection's models.",
+  "criteria": [
+    {
+      "id": "identical-seeds",
+      "name": "Identical seeds",
+      "rule": "Two different seeds produce the same model.",
+      "measure": "The model files of the seeds are compared after their comment lines and the NAME line are removed and each row and column name is replaced by its order of first appearance.",
+      "threshold": null,
+      "action": "fail",
+      "collections": "all",
+      "rationale": "Almost every problem admits randomness in its data, so a generator whose seeds give the same model has a flawed data recipe."
+    },
+    {
+      "id": "infeasible-or-unbounded",
+      "name": "Infeasible or unbounded",
+      "rule": "The reference solver proves a generated instance infeasible or unbounded at the defaults.",
+      "measure": "The collection's reference solver solves each seed's model on one thread within the time limit, and the criterion is met by the status infeasible, unbounded or infeasible or unbounded, unless the collection's second reference solver refutes it: a feasible solution refutes infeasibility and a finite bound refutes unboundedness.",
+      "threshold": null,
+      "action": "fail",
+      "collections": "all",
+      "rationale": "An instance without an optimal solution does not measure how well a solver optimizes."
+    },
+    {
+      "id": "fragmented",
+      "name": "Fragmented model",
+      "rule": "The model splits into independent parts and the largest part is small.",
+      "measure": "For a MILP, QP, MIQP or QUBO, the connected components of the graph that joins each variable to the constraints it appears in and to the variables it shares an off-diagonal quadratic objective term with; the criterion is met when the largest component holds less than largest_component_share of the variables. For an SDP, each positive semidefinite block splits into the connected components of its aggregate sparsity pattern (the off-diagonal entries that are nonzero in the objective or in any constraint), and these parts and the scalar entries are joined through the constraints they share; a part of order k holds k(k+1)/2 variables. The criterion is met when the largest component holds less than largest_component_share of the variables, or when every block of order above psd_component_order splits into parts of that order or smaller.",
+      "threshold": {"largest_component_share": 0.1, "psd_component_order": 4},
+      "action": "fail",
+      "collections": "all",
+      "rationale": "Independent parts are solved one at a time, so a model made of many small parts is only as hard as its largest part."
+    },
+    {
+      "id": "presolve-collapse",
+      "name": "Presolve collapse",
+      "rule": "A standard presolve solves the model or leaves almost none of its variables.",
+      "measure": "SCIP's presolve (PySCIPOpt, default settings) runs on each seed's model on one thread within the time limit; the criterion is met when presolve decides the model or leaves less than remaining_variable_share of its variables.",
+      "threshold": {"remaining_variable_share": 0.05},
+      "action": "fail",
+      "collections": ["milp", "convex-qp", "nonconvex-qp", "miqp", "qubo"],
+      "rationale": "A model that presolve reduces to almost nothing tests the presolve, not the method that solves the reduced model."
+    },
+    {
+      "id": "root-solved",
+      "name": "Solved at the root",
+      "rule": "SCIP solves the model at the root node, without branching.",
+      "measure": "SCIP (PySCIPOpt, default settings) solves each seed's model on one thread within the time limit; the criterion is met when it proves optimality within the given number of nodes.",
+      "threshold": {"nodes": 1},
+      "action": "fail",
+      "collections": ["milp", "miqp"],
+      "rationale": "A MILP or MIQP that SCIP closes at the root node without branching at the defaults has no difficulty."
+    },
+    {
+      "id": "easy-at-scale",
+      "name": "Easy at scale",
+      "rule": "The problem stays easy when the entry's scale factor makes its instance larger.",
+      "measure": "Seed 1 is generated at a factor of the entry's scale ladder (scale.json, generate.py --scale): the largest factor above 1 whose recorded step has at most max_variables variables, at most max_nonzeros nonzeros (linear and quadratic) and at most max_build_seconds of build time, at least min_factor whenever such a step fits these bounds. The collection's reference solver solves it on one thread within the time limit, and the criterion is met when it reaches optimality in less than seconds. The solver's node or iteration count is recorded beside the time; no threshold on it is applied. An entry without a step above factor 1 within the bounds is not checked.",
+      "threshold": {"max_variables": 50000, "max_nonzeros": 1000000, "max_build_seconds": 60, "min_factor": 4, "seconds": 1.0},
+      "action": "fail",
+      "collections": "all",
+      "rationale": "A default instance may be small and quick to solve, but a problem that a solver still finishes within a second at a larger scale offers no difficulty."
+    },
+    {
+      "id": "zero-solution",
+      "name": "Zero solution",
+      "rule": "The optimal solution found is zero in every variable.",
+      "measure": "The reference solver's optimal solution of each seed's model; the criterion is met when no variable's value exceeds the tolerance in absolute value.",
+      "threshold": {"tolerance": 1e-06},
+      "action": "warn",
+      "collections": "all",
+      "rationale": "An all-zero optimum indicates data that never moves a variable from its bound, and some problems have such optima by design, so the reviewers judge the result."
+    }
+  ]
+}

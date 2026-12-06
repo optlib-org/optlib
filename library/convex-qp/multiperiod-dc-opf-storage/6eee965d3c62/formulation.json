@@ -1,0 +1,457 @@
+{
+  "generator_sha256": "6eee965d3c62e03853544241122a42823e091d3658f329b0ece4dd03226452be",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T03:48:49+00:00",
+  "title": "Multi-period optimal power flow with storage and generator ramping",
+  "summary": "Each period $t\\in H$, the operator schedules conventional output $p_{t,g}$, renewable output $w_{t,r}$, charging $x_{t,s}$, discharging $y_{t,s}$ and demand curtailment $q_{t,b}$. The schedule minimizes generation, ramping and curtailment costs plus initial storage cost, less a credit for deliverable terminal energy $\\eta^{\\mathrm{dis}}_{\\max H,s}e_{\\max H,s}$. Nodal balance, direct current power flow and operating bounds constrain each period, while generator ramp limits and storage energy balance link successive periods.",
+  "formulation_summary": "The model is a deterministic convex quadratic program with hourly dispatch and a direct current approximation of transmission flows. Bus voltage angles determine signed line flows, and each bus balances generation, battery injections and incoming power against served demand, shunt demand and outgoing power. Generator output changes incur quadratic wear and directional ramp charges, while stored energy evolves with charging efficiency, discharging efficiency and standing losses. The objective also charges for initial stored energy and credits the energy deliverable from the final battery inventory.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "h * sum_{t in H, g in G} (a[t,g] * p[t,g]^2 + bcost[t,g] * p[t,g] + c[t,g]) + h * sum_{t in H, b in B} curtailment_price[t,b] * shed[t,b] + sum_{t in K, g in G} (ramp_wear_coefficient[t,g] * (p[t,g] - Pprev[t,g])^2 + ramp_up_price[t,g] * up[t,g] + ramp_down_price[t,g] * down[t,g]) + sum_{s in S} (initial_energy_price[s] * initial_energy[s] - terminal_energy_price[s] * discharge_efficiency[T-1,s] * e[T-1,s])"
+  },
+  "variables": [
+    {
+      "name": "p",
+      "indices": [
+        "t",
+        "g"
+      ],
+      "type": "continuous",
+      "description": "Conventional output in MW, from generator_min_output[t,g] to generator_max_output[t,g]."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "t",
+        "r"
+      ],
+      "type": "continuous",
+      "description": "Dispatched renewable output in MW, from zero to renewable_availability[t,r]."
+    },
+    {
+      "name": "shed",
+      "indices": [
+        "t",
+        "b"
+      ],
+      "type": "continuous",
+      "description": "Curtailed demand in MW, from zero to curtailable_load[t,b]."
+    },
+    {
+      "name": "theta",
+      "indices": [
+        "t",
+        "b"
+      ],
+      "type": "continuous",
+      "description": "Bus voltage angle in radians. The lowest-index bus in each connected component has both bounds set to zero. All other angles have unrestricted variable bounds."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "t",
+        "l"
+      ],
+      "type": "continuous",
+      "description": "Signed flow in MW, positive from the first endpoint to the second. Bounds are minus and plus branch_flow_limit[l], or unrestricted if the rating is null."
+    },
+    {
+      "name": "ch",
+      "indices": [
+        "t",
+        "s"
+      ],
+      "type": "continuous",
+      "description": "Power withdrawn from the grid for charging in MW, from zero to charge_limit[t,s]."
+    },
+    {
+      "name": "dis",
+      "indices": [
+        "t",
+        "s"
+      ],
+      "type": "continuous",
+      "description": "Power delivered to the grid by discharging in MW, from zero to discharge_limit[t,s]. Charging and discharging have independent power bounds."
+    },
+    {
+      "name": "e",
+      "indices": [
+        "t",
+        "s"
+      ],
+      "type": "continuous",
+      "description": "End-of-period stored energy in MWh, from min_energy[t,s] to max_energy[t,s]."
+    },
+    {
+      "name": "up",
+      "indices": [
+        "t",
+        "g"
+      ],
+      "type": "continuous",
+      "description": "Upward ramp allowance in MW for a transition ending in t in K, from zero to h * ramp_up_rate[t,g]."
+    },
+    {
+      "name": "down",
+      "indices": [
+        "t",
+        "g"
+      ],
+      "type": "continuous",
+      "description": "Downward ramp allowance in MW for a transition ending in t in K, from zero to h * ramp_down_rate[t,g]."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "t",
+        "b"
+      ],
+      "expression": "sum_{g in G at b} p[t,g] + sum_{r in R at b} w[t,r] + sum_{s in S at b} (dis[t,s] - ch[t,s]) + shed[t,b] + sum_{l in L with to(l) = b} f[t,l] - sum_{l in L with from(l) = b} f[t,l] = bus_load[t,b] + bus_shunt_demand[b]",
+      "optional": false
+    },
+    {
+      "name": "flow",
+      "indices": [
+        "t",
+        "l"
+      ],
+      "expression": "f[t,l] = branch_flow_coefficient[l] * (theta[t,from(l)] - theta[t,to(l)] - branch_phase_shift[l])",
+      "optional": false
+    },
+    {
+      "name": "ramp",
+      "indices": [
+        "t",
+        "g"
+      ],
+      "expression": "up[t,g] - down[t,g] = p[t,g] - Pprev[t,g] for t in K and g in G",
+      "optional": false
+    },
+    {
+      "name": "energy",
+      "indices": [
+        "t",
+        "s"
+      ],
+      "expression": "e[t,s] - Eprev[t,s] = h * (charge_efficiency[t,s] * ch[t,s] - dis[t,s] / discharge_efficiency[t,s] - storage_loss_rate[t,s] * (Eprev[t,s] + e[t,s]) / 2)",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set n from districts (integer 1 to 96, default 12) and T from periods (integer 2 to 168, default 24). The period set H runs from 0 to T-1, starts at 08:00 and uses h = period_hours = 1 hour. Each district d from 0 to n-1 has buses A_d = 3d, B_d = 3d+1 and C_d = 3d+2. The bus set B and conventional generator set G each have 3n members. The storage set S has n members, and the renewable set R has n + floor(n/2). All indices start at zero. 2. 2. Use the supplied tutorial equipment layout and ratings at unit scale. Use seeded synthetic draws for the profiles and unspecified equipment characteristics. For one district, fix scale z = 1, clock offset o = 0 hours, fuel price F = 4 dollars per million British thermal units, curtailable fraction v = 1 and battery duration D = 2.5 hours. For multiple districts, draw these independently per district from uniform ranges [0.7,1.3], [-1,1], [3,6], [0.1,0.3] and [1,4], respectively. District attributes stay fixed across the horizon. 3. 3. Form the branch set L from three oriented lines per district, A_d to B_d, A_d to C_d and B_d to C_d, with branch_flow_limit values 300z, 240z and 300z MW in that order. Draw one reactance uniformly from [0.08,0.12] per unit per district and set branch_flow_coefficient to 100 divided by that reactance on all three lines. Add n-1 ties from A_d to A_(d+1). For n at least 3, add one more from A_(n-1) to A_0. Each tie has a 100 MW limit and coefficient 100/0.15. Thus L has 3n local lines plus the ties. The ordered endpoints define from(l) and to(l). Set all branch_phase_shift and bus_shunt_demand values to zero. 4. 4. For hour t in district d, set u = 8+t+o, angle k = 2*pi*(u-19)/24 and demand Q_d(t) = 450z * (0.80 + 0.12*cos(k) + 0.08*cos(2k)) MW. Set bus_load to Q_d(t) at C_d and zero at A_d and B_d. At every bus set curtailable_load to v times bus_load and curtailment_price to 1000 dollars per MWh. 5. 5. Place three conventional generators per district, in order at A_d, A_d and B_d. Set generator_min_output to zero and generator_max_output to 200z, 200z and 500z MW, respectively. For each generator independently draw one ramp fraction uniformly from [0.2,0.5] and multiply it by that generator's capacity to obtain both ramp_up_rate and ramp_down_rate in MW per hour. Set the quadratic, linear and constant generation_cost_coefficients (a, bcost, c) to (0.002F, 7F, 0). Set ramp_wear_coefficient to 0.01 dollars per squared MW for all three units. Set both ramp_up_price and ramp_down_price to 0, 0 and 10 dollars per MW, respectively. Repeat these bounds, rates and costs every hour. 6. 6. Evaluate the same district demand formula at t = -1. Set initial_generator_output for the three local generators to one quarter, one quarter and one half of Q_d(-1), respectively. Pprev[t,g] denotes initial_generator_output[g] at t = 0 and p[t-1,g] thereafter. K contains the periods with a preceding dispatch. Generated instances supply the initial dispatch, so K = H. If initial_generator_output is empty, K runs from 1 to T-1. 7. 7. Place a wind unit of nameplate N = 100z MW at every B_d. Draw one wind phase uniformly from [0,2*pi] radians per district. Each hour set m = 0.5 + 0.25*cos(2*pi*t/36 + phase). The two equiprobable wind forecasts are N*(m-0.1) and N*(m+0.1) MW. Their arithmetic mean, N*m, is the wind unit's renewable_availability. In each odd-indexed district also place an 80z MW solar unit at C_d. For local clock hour u modulo 24, its renewable_availability is 80z*sin(pi*((u modulo 24)-6)/12) MW strictly between 06:00 and 18:00 and zero otherwise. 8. 8. Place one battery at each C_d. Set charge_limit and discharge_limit to 80z MW, min_energy to zero, max_energy to 80z*D MWh and initial_energy to half that capacity. Independently draw charge_efficiency and discharge_efficiency uniformly from [0.85,0.95] and storage_loss_rate uniformly from [0.0001,0.001] per hour for each battery. Repeat its bounds, efficiencies and loss rate every hour. Eprev[t,s] denotes initial_energy[s] at t = 0 and e[t-1,s] thereafter. Set initial_energy_price and terminal_energy_price to 7F dollars per MWh. The terminal credit applies to final stored energy multiplied by final-period discharge efficiency.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "h\\sum_{t\\in H}\\sum_{g\\in G}\\left(\\alpha_{t,g}p_{t,g}^{2}+\\beta_{t,g}p_{t,g}+\\gamma_{t,g}\\right)+h\\sum_{t\\in H}\\sum_{b\\in B}c^{\\mathrm{curt}}_{t,b}q_{t,b}+\\sum_{t\\in K}\\sum_{g\\in G}\\left(\\kappa_{t,g}\\left(p_{t,g}-\\pi_{t,g}\\right)^{2}+c^{\\mathrm{up}}_{t,g}u_{t,g}+c^{\\mathrm{down}}_{t,g}v_{t,g}\\right)+\\sum_{s\\in S}\\left(c^{\\mathrm{init}}_{s}I_{s}-c^{\\mathrm{term}}_{s}\\eta^{\\mathrm{dis}}_{\\max H,s}e_{\\max H,s}\\right)",
+    "variables": {
+      "p": {
+        "symbol": "p_{t,g}",
+        "domain": "\\underline{p}_{t,g}\\le p_{t,g}\\le\\bar{p}_{t,g}",
+        "forall": "t\\in H,\\quad g\\in G"
+      },
+      "w": {
+        "symbol": "w_{t,r}",
+        "domain": "0\\le w_{t,r}\\le\\bar{w}_{t,r}",
+        "forall": "t\\in H,\\quad r\\in R"
+      },
+      "shed": {
+        "symbol": "q_{t,b}",
+        "domain": "0\\le q_{t,b}\\le\\bar{q}_{t,b}",
+        "forall": "t\\in H,\\quad b\\in B"
+      },
+      "theta": {
+        "symbol": "\\theta_{t,b}",
+        "domain": "\\theta_{t,b}\\in\\begin{cases}\\{0\\} & b\\in A \\\\ \\mathbb{R} & b\\in B\\setminus A\\end{cases}",
+        "forall": "t\\in H,\\quad b\\in B"
+      },
+      "f": {
+        "symbol": "f_{t,l}",
+        "domain": "-\\bar{f}_{l}\\le f_{t,l}\\le\\bar{f}_{l}",
+        "forall": "t\\in H,\\quad l\\in L"
+      },
+      "ch": {
+        "symbol": "x_{t,s}",
+        "domain": "0\\le x_{t,s}\\le\\bar{x}_{t,s}",
+        "forall": "t\\in H,\\quad s\\in S"
+      },
+      "dis": {
+        "symbol": "y_{t,s}",
+        "domain": "0\\le y_{t,s}\\le\\bar{y}_{t,s}",
+        "forall": "t\\in H,\\quad s\\in S"
+      },
+      "e": {
+        "symbol": "e_{t,s}",
+        "domain": "\\underline{e}_{t,s}\\le e_{t,s}\\le\\bar{e}_{t,s}",
+        "forall": "t\\in H,\\quad s\\in S"
+      },
+      "up": {
+        "symbol": "u_{t,g}",
+        "domain": "0\\le u_{t,g}\\le h\\rho^{\\mathrm{up}}_{t,g}",
+        "forall": "t\\in K,\\quad g\\in G"
+      },
+      "down": {
+        "symbol": "v_{t,g}",
+        "domain": "0\\le v_{t,g}\\le h\\rho^{\\mathrm{down}}_{t,g}",
+        "forall": "t\\in K,\\quad g\\in G"
+      }
+    },
+    "constraints": {
+      "balance": {
+        "rows": [
+          "\\sum_{\\substack{g\\in G\\\\\\nu^{\\mathrm{gen}}_{g}=b}}p_{t,g}+\\sum_{\\substack{r\\in R\\\\\\nu^{\\mathrm{ren}}_{r}=b}}w_{t,r}+\\sum_{\\substack{s\\in S\\\\\\nu^{\\mathrm{stor}}_{s}=b}}\\left(y_{t,s}-x_{t,s}\\right)+q_{t,b}+\\sum_{\\substack{l\\in L\\\\j_{l}=b}}f_{t,l}-\\sum_{\\substack{l\\in L\\\\i_{l}=b}}f_{t,l}=d_{t,b}+d^{\\mathrm{sh}}_{b}"
+        ],
+        "forall": "t\\in H,\\quad b\\in B",
+        "condition": ""
+      },
+      "flow": {
+        "rows": [
+          "f_{t,l}=k_{l}\\left(\\theta_{t,i_{l}}-\\theta_{t,j_{l}}-\\phi_{l}\\right)"
+        ],
+        "forall": "t\\in H,\\quad l\\in L",
+        "condition": ""
+      },
+      "ramp": {
+        "rows": [
+          "u_{t,g}-v_{t,g}=p_{t,g}-\\pi_{t,g}"
+        ],
+        "forall": "t\\in K,\\quad g\\in G",
+        "condition": "where $\\pi_{t,g}=\\iota_{g}$ for $t=0$ when initial generator output is supplied, and $\\pi_{t,g}=p_{t-1,g}$ for $t\\ge 1$."
+      },
+      "energy": {
+        "rows": [
+          "e_{t,s}-\\xi_{t,s}=h\\left(\\eta^{\\mathrm{ch}}_{t,s}x_{t,s}-\\frac{y_{t,s}}{\\eta^{\\mathrm{dis}}_{t,s}}-\\lambda_{t,s}\\frac{\\xi_{t,s}+e_{t,s}}{2}\\right)"
+        ],
+        "forall": "t\\in H,\\quad s\\in S",
+        "condition": "where $\\xi_{t,s}=I_{s}$ for $t=0$, and $\\xi_{t,s}=e_{t-1,s}$ for $t\\ge 1$."
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "h",
+        "meaning": "Period duration in hours",
+        "field": "period_hours"
+      },
+      {
+        "symbol": "H",
+        "meaning": "Dispatch periods indexed consecutively from zero",
+        "field": "n_periods"
+      },
+      {
+        "symbol": "G",
+        "meaning": "Conventional generators",
+        "field": "n_generators"
+      },
+      {
+        "symbol": "\\alpha_{t,g}",
+        "meaning": "Quadratic generation cost coefficient",
+        "field": "generation_cost_coefficients"
+      },
+      {
+        "symbol": "\\beta_{t,g}",
+        "meaning": "Linear generation cost coefficient",
+        "field": "generation_cost_coefficients"
+      },
+      {
+        "symbol": "\\gamma_{t,g}",
+        "meaning": "Constant generation cost coefficient",
+        "field": "generation_cost_coefficients"
+      },
+      {
+        "symbol": "B",
+        "meaning": "Network buses",
+        "field": "n_buses"
+      },
+      {
+        "symbol": "c^{\\mathrm{curt}}_{t,b}",
+        "meaning": "Demand curtailment price per MWh",
+        "field": "curtailment_price"
+      },
+      {
+        "symbol": "K",
+        "meaning": "All dispatch periods when initial generator output is supplied, otherwise all periods after period zero",
+        "field": ""
+      },
+      {
+        "symbol": "\\kappa_{t,g}",
+        "meaning": "Quadratic ramp wear coefficient",
+        "field": "ramp_wear_coefficient"
+      },
+      {
+        "symbol": "\\pi_{t,g}",
+        "meaning": "Preceding dispatch from initial or prior-period generator output",
+        "field": ""
+      },
+      {
+        "symbol": "c^{\\mathrm{up}}_{t,g}",
+        "meaning": "Upward ramp price per MW",
+        "field": "ramp_up_price"
+      },
+      {
+        "symbol": "c^{\\mathrm{down}}_{t,g}",
+        "meaning": "Downward ramp price per MW",
+        "field": "ramp_down_price"
+      },
+      {
+        "symbol": "S",
+        "meaning": "Storage units",
+        "field": "n_storage"
+      },
+      {
+        "symbol": "c^{\\mathrm{init}}_{s}",
+        "meaning": "Price per MWh of initial stored energy",
+        "field": "initial_energy_price"
+      },
+      {
+        "symbol": "I_{s}",
+        "meaning": "Initial stored energy in MWh",
+        "field": "initial_energy"
+      },
+      {
+        "symbol": "c^{\\mathrm{term}}_{s}",
+        "meaning": "Credit per MWh deliverable from terminal storage",
+        "field": "terminal_energy_price"
+      },
+      {
+        "symbol": "\\eta^{\\mathrm{dis}}_{t,s}",
+        "meaning": "Discharging efficiency",
+        "field": "discharge_efficiency"
+      },
+      {
+        "symbol": "\\underline{p}_{t,g}",
+        "meaning": "Minimum generator output",
+        "field": "generator_min_output"
+      },
+      {
+        "symbol": "\\bar{p}_{t,g}",
+        "meaning": "Maximum generator output",
+        "field": "generator_max_output"
+      },
+      {
+        "symbol": "\\bar{w}_{t,r}",
+        "meaning": "Available renewable output",
+        "field": "renewable_availability"
+      },
+      {
+        "symbol": "R",
+        "meaning": "Renewable generators",
+        "field": "n_renewables"
+      },
+      {
+        "symbol": "\\bar{q}_{t,b}",
+        "meaning": "Maximum curtailable demand",
+        "field": "curtailable_load"
+      },
+      {
+        "symbol": "A",
+        "meaning": "Lowest-index bus in each connected component determined by the buses and branch endpoints",
+        "field": ""
+      },
+      {
+        "symbol": "\\bar{f}_{l}",
+        "meaning": "Branch flow limit, with positive infinity for a null rating",
+        "field": "branch_flow_limit"
+      },
+      {
+        "symbol": "L",
+        "meaning": "Oriented transmission branches",
+        "field": "n_branches"
+      },
+      {
+        "symbol": "\\bar{x}_{t,s}",
+        "meaning": "Maximum charging power",
+        "field": "charge_limit"
+      },
+      {
+        "symbol": "\\bar{y}_{t,s}",
+        "meaning": "Maximum discharging power",
+        "field": "discharge_limit"
+      },
+      {
+        "symbol": "\\underline{e}_{t,s}",
+        "meaning": "Minimum end-of-period stored energy",
+        "field": "min_energy"
+      },
+      {
+        "symbol": "\\bar{e}_{t,s}",
+        "meaning": "Maximum end-of-period stored energy",
+        "field": "max_energy"
+      },
+      {
+        "symbol": "\\rho^{\\mathrm{up}}_{t,g}",
+        "meaning": "Upward ramp rate in MW per hour",
+        "field": "ramp_up_rate"
+      },
+      {
+        "symbol": "\\rho^{\\mathrm{down}}_{t,g}",
+        "meaning": "Downward ramp rate in MW per hour",
+        "field": "ramp_down_rate"
+      },
+      {
+        "symbol": "\\nu^{\\mathrm{gen}}_{g}",
+        "meaning": "Bus of conventional generator",
+        "field": "generator_bus"
+      },
+      {
+        "symbol": "\\nu^{\\mathrm{ren}}_{r}",
+        "meaning": "Bus of renewable generator",
+        "field": "renewable_bus"
+      },
+      {
+        "symbol": "\\nu^{\\mathrm{stor}}_{s}",
+        "meaning": "Bus of storage unit",
+        "field": "storage_bus"
+      },
+      {
+        "symbol": "j_{l}",
+        "meaning": "Receiving bus, the second branch endpoint",
+        "field": "branch_buses"
+      },
+      {
+        "symbol": "i_{l}",
+        "meaning": "Sending bus, the first branch endpoint",
+        "field": "branch_buses"
+      },
+      {
+        "symbol": "d_{t,b}",
+        "meaning": "Bus demand before curtailment",
+        "field": "bus_load"
+      },
+      {
+        "symbol": "d^{\\mathrm{sh}}_{b}",
+        "meaning": "Bus shunt demand",
+        "field": "bus_shunt_demand"
+      },
+      {
+        "symbol": "k_{l}",
+        "meaning": "Branch flow coefficient",
+        "field": "branch_flow_coefficient"
+      },
+      {
+        "symbol": "\\phi_{l}",
+        "meaning": "Branch phase shift in radians",
+        "field": "branch_phase_shift"
+      },
+      {
+        "symbol": "\\iota_{g}",
+        "meaning": "Initial generator output in MW",
+        "field": "initial_generator_output"
+      },
+      {
+        "symbol": "\\xi_{t,s}",
+        "meaning": "Beginning inventory from initial or prior-period stored energy",
+        "field": ""
+      },
+      {
+        "symbol": "\\eta^{\\mathrm{ch}}_{t,s}",
+        "meaning": "Charging efficiency",
+        "field": "charge_efficiency"
+      },
+      {
+        "symbol": "\\lambda_{t,s}",
+        "meaning": "Storage standing loss rate per hour",
+        "field": "storage_loss_rate"
+      }
+    ]
+  }
+}

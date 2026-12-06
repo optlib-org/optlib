@@ -1,0 +1,206 @@
+{
+  "problem": {
+    "title": "Radio link frequency assignment (CELAR RLFAP, weighted CSP as binary QP)",
+    "description": "Assign a frequency from each link's domain to every radio link so that interference constraints |f_i - f_j| > d_ij (or = d_ij) are met as far as possible, minimizing the total weighted violation cost. QP encoding: binary x_{v,a} per link and frequency, one assignment row per link, pairwise violation costs as quadratic terms. QPLIB_6324 (celar6-sub0): 16 links x 40 frequencies = 640 binaries. The benchmark instance QPLIB_6324 of Hans Mittelmann's Binary Non-Convex QPLIB benchmark is an instance of this problem; its data: CELAR instances are simplified versions of a real military radio network (scen01-scen11); the same paper describes the GRAPH instances generated in the CALMA project as a synthetic counterpart. celar6-sub0 is a subproblem of scen06 from the cost function network benchmark.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. The benchmark instance QPLIB_6324 has 640 variables, 640 of them binary and 16 linear constraints. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://miat.inrae.fr/schiex/rlfap.shtml",
+      "https://miat.inrae.fr/schiex/Export/CELAR.pdf",
+      "https://fap.zib.de/problems/",
+      "https://www.minlplib.org/celar6-sub0.html",
+      "https://qplib.zib.de/QPLIB_6324.html"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Duplex radio link frequency assignment as a binary quadratic program",
+    "title": "CELAR6-SUB0 weighted frequency assignment with synthetic network generation",
+    "formulation_summary": "One decision selects both frequencies of a duplex connection. Interference is scored at the original directed endpoints, so rules involving opposite directions of the same connection can have different costs. The default has 16 duplex groups, 32 directed links, 640 binaries and 16 assignment equalities. The published instance has 223 original constraints, 64,032 quadratic terms and optimum 159. These last three figures are reference statistics for the synthetic instances.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "g",
+          "a"
+        ],
+        "type": "binary",
+        "description": "x_g_a is 1 exactly when group g selects entry a of its representative's sorted domain. Both indices are zero-based. Bounds are 0 and 1."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "Minimize sum_r P_r. For record r with directed endpoints i,j in groups g,h, define V_r(a,b) using D = |F(i,a)-F(j,b)|. It equals 1 if the operator is '>' and D <= d_r, or if the operator is '=' and D != d_r. Otherwise it equals 0. For g != h, P_r = w_r sum_{a,b} V_r(a,b) x_g_a x_h_b. For g = h, P_r = w_r sum_a V_r(a,a) x_g_a. Visit each record once, aggregate coefficients of identical unordered products and omit zero coefficients."
+    },
+    "constraints": [
+      {
+        "name": "assign",
+        "indices": [
+          "g"
+        ],
+        "expression": "sum_a x_g_a = 1 for every duplex group g.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "num_assignment_groups": "Number of duplex groups in the extracted network.",
+      "link_ids": "List of distinct original integer directed-link IDs. Extraction preserves IDs, which may have gaps.",
+      "assignment_groups": "List indexed by g of [representative_link_id, reverse_link_id]. Each directed link belongs to exactly one group.",
+      "frequency_domains": "Dictionary keyed by decimal link ID strings. Each value is an increasing list of distinct allowed integer frequencies in benchmark frequency units.",
+      "duplex_separations": "Required absolute frequency difference in frequency units, indexed by g.",
+      "constraint_endpoints": "List indexed by r of two original directed-link IDs for each weighted rule. Preserve separate records even when their group endpoints coincide.",
+      "constraint_operators": "List indexed by r containing '>' or '='. Generated interference records use '>'.",
+      "constraint_deviations": "Nonnegative integer comparison threshold in frequency units, indexed by r.",
+      "interference_costs": "Positive cost in objective units for failing record r, indexed by r.",
+      "link_sites": "Dictionary keyed by decimal link ID strings giving [transmitting_site_id, receiving_site_id]. Site IDs identify relay locations.",
+      "service_classes": "Integer service priority from 0 through 3, indexed by retained group g, with 3 highest.",
+      "feasibility_witness": "Flat dictionary containing every x_g_a at its planted binary value.",
+      "solution_fields": {
+        "frequency_selected": "The sole solution field. Row g contains binary entries in representative-domain order. Entry a gives x_g_a in both solution mappings."
+      }
+    },
+    "parameter_schema": [
+      {
+        "name": "num_assignment_groups",
+        "type": "integer",
+        "default": 16,
+        "minimum": 4,
+        "maximum": 128,
+        "role": "size",
+        "description": "Number of physical duplex connections retained. Each adds two directed links, 40 binary choices and one assignment equality."
+      },
+      {
+        "name": "tightening_probability",
+        "type": "number",
+        "default": 0.55,
+        "minimum": 0,
+        "maximum": 1,
+        "role": "difficulty",
+        "description": "Probability of increasing a retained interference threshold after constructing the initially compatible frequency plan. Larger values tighten more soft rules."
+      }
+    ],
+    "data_recipe": [
+      "1. Read the retained circuit count n and tightening probability from the profile.",
+      "2. Construct a parent chain of 2n duplex circuits. Circuit t joins sites floor(t/4) and floor(t/4)+1, with four parallel circuits per complete span.",
+      "3. Give circuit t directed-link IDs 2t+1 and 2t+2, opposite site orientations and mandatory duplex separation 238.",
+      "4. For distinct circuits sharing a site, consider each of the four directed endpoint combinations once.",
+      "5. Reuse complete records from a fixed domain collection. The supplied material establishes a 48-frequency CELAR collection but omits the link-level entries. The synthetic reconstruction has two increasing 40-entry records covering 48 distinct frequencies together. Assign them alternately by original circuit number, use the assigned record for both directions, and retain its entries through extraction.",
+      "6. Derive each record's 20 duplex pairs by value at separation 238. Put the 16 shared pairs first in increasing lower-frequency order, followed by each record's four exclusive pairs in increasing lower-frequency order. Shuffle the 20 positions once, cycle through that permutation by parent circuit number, and choose the orientation independently for each circuit.",
+      "7. Compute the planted absolute frequency difference L for each candidate edge. Circuits sharing a relay use different positions with disjoint frequencies, so L is positive in all four endpoint combinations.",
+      "8. Use initial deviation floor(3L/4). Retain the representative edge between consecutive circuits and independently retain each other candidate with probability 0.70.",
+      "9. Draw each circuit's service class uniformly from 0 through 3. Assign each surviving record the lower of its endpoints' circuit classes.",
+      "10. Assign a record of class c the violation cost 10 raised to c.",
+      "11. Independently increase each surviving threshold by 64 frequency units with probability tightening_probability. All these records are soft, so the planted assignment remains feasible.",
+      "12. Partition the parent into two connected blocks of n whole circuits by simulated annealing on the total weight of crossing soft records. Test connectivity on the undirected graph obtained by contracting each mandatory duplex pair.",
+      "13. Start with consecutive halves and make 20n random cross-block swap proposals. Skip disconnected proposals. Accept a nonincreasing cut and accept a cut increase z with probability exp(-z/T), cooling geometrically from 1000 to 1. Keep the best visited partition including the initial one. Output the block containing circuit zero, its groups in original order, every induced record and the complete binary witness."
+    ],
+    "boundary_conditions": [
+      "For a representative link i, F(i,a) is domain entry a. For its reverse j, F(j,a) is the unique value in j's domain at absolute distance duplex_separations[g] from F(i,a). Compute this match by value. Its sorted position can differ from a.",
+      "One selected entry assigns both directions and enforces the hard duplex equality. A failed soft record incurs its weight once, regardless of the magnitude of the violation.",
+      "The assignment is static. There are no initial or terminal states, flow balances or preassigned frequencies. The planted frequencies are witness values and impose no restrictions on the decision."
+    ],
+    "assumptions": {
+      "source_supported": "CELAR6-SUB0 specializes the MAX criterion to a connected subinstance. Unique duplex matching permits one decision per pair. Table 3 reports 32 directed links and optimum 159. QPLIB reports an indefinite binary quadratic objective and 16 linear rows.",
+      "user_specified": "Use weighted pairwise violations only, support weighted equality records, and use the 16-by-40 default encoding. Synthetic inputs are permitted.",
+      "synthetic_data": "The parent relay chain, actual frequencies, service classes, thresholds, retained records and extracted block are generated. The shared catalog substitutes for the original CELAR domain file.",
+      "inferred_model": "Duplex matching eliminates reverse-link decisions exactly. Within-group records reduce to unary costs. Across groups, the product of two selected indicators charges the directed-endpoint violation exactly once."
+    },
+    "evidence_links": [
+      "https://link.springer.com/content/pdf/10.1023/A:1009812409930.pdf",
+      "https://fap.zib.de/problems/",
+      "https://miat.inrae.fr/schiex/rlfap.shtml",
+      "https://www.minlplib.org/celar6-sub0.html",
+      "https://qplib.zib.de/QPLIB_6324.html"
+    ],
+    "limitations": [
+      "The retrieved material establishes the benchmark formulation and dimensions. The original link-level domain lists, weighted records and exact partition were not recovered. Synthetic objective values, term counts and record counts therefore vary.",
+      "The default matches the benchmark dimensions. Solve time for the synthetic default has not been measured."
+    ],
+    "amendments": [
+      {
+        "attempt": 1,
+        "reason": "source_conflict",
+        "data_recipe": [
+          "1. Read n from num_assignment_groups.",
+          "2. Construct a parent chain of 2n duplex circuits. Circuit t joins relay sites floor(t/4) and floor(t/4)+1. Four parallel circuits per complete span are a synthetic network assumption.",
+          "3. Give circuit t directed-link IDs 2t+1 and 2t+2, opposite site orientations and mandatory duplex separation 238.",
+          "4. For distinct circuits sharing a site, consider each of the four directed endpoint combinations once. The mandatory duplex relation connects the two directions of each circuit.",
+          "5. Reuse a complete 40-entry frequency domain assigned to a CELAR link. Preserve its integer values. Use that entire domain for both directions of every parent circuit and retain it through extraction. The single-domain choice is a synthetic network assumption. The published entries are the outstanding input to this step.",
+          "6. Derive the 20 disjoint duplex pairs from that domain by matching frequencies at absolute separation 238. Permute the pairs once. Plant pair t modulo 20 in circuit t, independently choosing its orientation. This randomization affects the witness and the interference thresholds only.",
+          "7. Compute the planted absolute frequency difference L at each candidate edge. Circuits sharing a site use distinct pairs, so L is positive for every endpoint orientation.",
+          "8. Use initial deviation floor(3L/4). Protect the representative edge between consecutive circuits and independently retain each other candidate with probability 0.70.",
+          "9. Draw each circuit's service class uniformly from 0 through 3. Give each retained record the lower of its endpoints' circuit classes.",
+          "10. Assign a record of class c the violation cost 10^c.",
+          "11. Independently increase each surviving threshold by 64 frequency units with probability tightening_probability. Keep the planted assignment as a feasible witness because all interference records are soft.",
+          "12. Partition the parent into two connected blocks of n whole circuits by simulated annealing on the total weight of crossing soft records. Connectivity is evaluated on the undirected graph with mandatory duplex edges contracted.",
+          "13. Start from consecutive halves and make 20n random cross-block swap proposals. Skip disconnected proposals. Accept a nonincreasing cut, and accept a cut increase z with probability exp(-z/T), cooling geometrically from 1000 to 1. Keep the best visited partition including the initial one. Output the block containing circuit zero, its groups in original circuit order, every induced record and the complete binary witness."
+        ]
+      },
+      {
+        "attempt": 2,
+        "reason": "source_conflict",
+        "data_recipe": [
+          "1. Read the retained circuit count n and tightening probability from the profile.",
+          "2. Construct a parent chain of 2n duplex circuits. Circuit t joins sites floor(t/4) and floor(t/4)+1, with four parallel circuits per complete span.",
+          "3. Give circuit t directed-link IDs 2t+1 and 2t+2, opposite site orientations and mandatory duplex separation 238.",
+          "4. For distinct circuits sharing a site, consider each of the four directed endpoint combinations once.",
+          "5. Reuse complete records from a fixed domain collection. The supplied material establishes a 48-frequency CELAR collection but omits the link-level entries. The synthetic reconstruction has two increasing 40-entry records covering 48 distinct frequencies together. Assign them alternately by original circuit number, use the assigned record for both directions, and retain its entries through extraction.",
+          "6. Derive each record's 20 duplex pairs by value at separation 238. Put the 16 shared pairs first in increasing lower-frequency order, followed by each record's four exclusive pairs in increasing lower-frequency order. Shuffle the 20 positions once, cycle through that permutation by parent circuit number, and choose the orientation independently for each circuit.",
+          "7. Compute the planted absolute frequency difference L for each candidate edge. Circuits sharing a relay use different positions with disjoint frequencies, so L is positive in all four endpoint combinations.",
+          "8. Use initial deviation floor(3L/4). Retain the representative edge between consecutive circuits and independently retain each other candidate with probability 0.70.",
+          "9. Draw each circuit's service class uniformly from 0 through 3. Assign each surviving record the lower of its endpoints' circuit classes.",
+          "10. Assign a record of class c the violation cost 10 raised to c.",
+          "11. Independently increase each surviving threshold by 64 frequency units with probability tightening_probability. All these records are soft, so the planted assignment remains feasible.",
+          "12. Partition the parent into two connected blocks of n whole circuits by simulated annealing on the total weight of crossing soft records. Test connectivity on the undirected graph obtained by contracting each mandatory duplex pair.",
+          "13. Start with consecutive halves and make 20n random cross-block swap proposals. Skip disconnected proposals. Accept a nonincreasing cut and accept a cut increase z with probability exp(-z/T), cooling geometrically from 1000 to 1. Keep the best visited partition including the initial one. Output the block containing circuit zero, its groups in original order, every induced record and the complete binary witness."
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_assignment_groups",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of physical duplex connections retained. Each adds two directed links, 40 binary choices and one assignment equality.",
+      "default": 16,
+      "minimum": 4,
+      "maximum": 128,
+      "adjustable": true
+    },
+    {
+      "name": "tightening_probability",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Probability of increasing a retained interference threshold after constructing the initially compatible frequency plan. Larger values tighten more soft rules.",
+      "default": 0.55,
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "ed56afd6551df5c061c53845bb57dc510b044323a7742da7ba9a5c751d10dfe5",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/miqp/radio-link-frequency-assignment/ed56afd6551d/config.json --generator library/miqp/radio-link-frequency-assignment/ed56afd6551d/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

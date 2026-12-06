@@ -1,0 +1,149 @@
+{
+  "problem": {
+    "title": "Quadratic assignment problem (Koopmans-Beckmann)",
+    "description": "Assign n facilities to n locations one-to-one (binary x_{ik} with 2n assignment rows) to minimize sum flow_ij * dist_kl * x_ik x_jl. QPLIB_3413 is QAPLIB chr20a (n=20, 400 binaries, 40 rows, optimum 2192). The benchmark instance QPLIB_3413 of Hans Mittelmann's Binary Non-Convex QPLIB benchmark is an instance of this problem; its data: QAPLIB Christofides-Benavent (chr) class: one matrix is the adjacency matrix of a weighted tree, the other the adjacency matrix of a complete graph. Other QAPLIB classes give alternative recipes, e.g. Taillard tai*a with uniformly generated matrices.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. The benchmark instance QPLIB_3413 has 400 variables, 400 of them binary and 40 linear constraints. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://coral.ise.lehigh.edu/data-sets/qaplib/qaplib-problem-instances-and-solutions/",
+      "https://qplib.zib.de/QPLIB_3413.html"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Koopmans-Beckmann quadratic assignment",
+    "title": "Facility assignment with weighted-tree flows and complete location distances",
+    "formulation_summary": "Assign each of n facilities to a distinct location. If p(i) is the location assigned to facility i, its assignment contributes to a total cost of Σ_i Σ_j flow[i,j] distance[p(i),p(j)]. The binary formulation has n² variables and 2n linear equalities. At the default n = 20, the synthetic tree has 19 edges, each contributing 20 × 19 distinct quadratic terms after combining the two flow directions. This gives 7,220 terms, matching the reference count.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i",
+          "k"
+        ],
+        "type": "binary",
+        "description": "For facility i and location k in 1 through n, x_i_k is 1 exactly when i occupies k and 0 otherwise."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "Σ_{i=1}^n Σ_{j=1}^n Σ_{k=1}^n Σ_{l=1}^n flow[i,j] distance[k,l] x[i,k] x[j,l]. For the generated symmetric matrices, equivalently sum 2 flow[i,j] distance[k,l] x[i,k] x[j,l] over positive flow edges i < j and all ordered location pairs k ≠ l. Both location orders are required."
+    },
+    "constraints": [
+      {
+        "name": "placement",
+        "indices": [
+          "i"
+        ],
+        "expression": "Σ_{k=1}^n x[i,k] = 1 for each facility i.",
+        "optional": false
+      },
+      {
+        "name": "occupancy",
+        "indices": [
+          "k"
+        ],
+        "expression": "Σ_{i=1}^n x[i,k] = 1 for each location k.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "indexing": "Facility and location labels run from 1 through n. JSON list position 0 represents label 1 on each indexed axis.",
+      "DATA_FIELDS": {
+        "n": "Positive integer count of facilities and also of locations.",
+        "flow": "Square numeric matrix indexed by origin facility and destination facility, in benchmark flow units. A generated unit represents one transfer batch per planning period in that direction.",
+        "distance": "Square numeric matrix indexed by origin location and destination location, in benchmark distance units. A generated unit represents one unit of aisle length.",
+        "facility": "List in facility order. Each entry is [parent facility label, batches exchanged in each direction per period with that parent]. Facility 1 has entry [0,0].",
+        "location": "List in location order. Each entry is [horizontal coordinate, vertical coordinate] of a plant bay in aisle-length units."
+      },
+      "SOLUTION_FIELDS": {
+        "assignment": "Binary n by n matrix indexed by facility and location. Entry [i,k] is 1 exactly when facility i occupies location k. Read each entry from x_i_k using a 0.5 threshold and map it back to that same variable when encoding a solution."
+      },
+      "feasibility_witness": "Flat dictionary containing every x_i_k, with value 1 when i = k and 0 otherwise. Every placement and occupancy sum is exactly one."
+    },
+    "parameter_schema": [
+      {
+        "name": "n",
+        "type": "integer",
+        "default": 20,
+        "minimum": 2,
+        "maximum": 160,
+        "role": "size",
+        "description": "Number of facilities and number of available plant bays. The default reproduces the dimensions of chr20a. The minimum permits a positive tree edge and a pair of distinct locations."
+      }
+    ],
+    "data_recipe": [
+      "1. Create n facility labels and n location labels. Choose the identity assignment as the feasibility witness before generating either network. [parameter: n]",
+      "2. Model a branching material-handling process. Start with facility 1 as the root. For each facility i from 2 through n, choose one parent uniformly from facilities 1 through i−1 and draw an independent integer batch count uniformly from 1 through 12. Store both attributes in facility. Attaching each new facility once produces a connected tree with n−1 edges for every draw. [assumed: the task specifies a weighted tree, and positive integer batch counts represent recurring traffic between adjacent process stages]",
+      "3. Lay out the n bays in rows of width w = ceil(sqrt(n)), filling rows from left to right. For the bay in zero-based column c and row r, draw independent integer offsets u and v uniformly from 0 through 2 and store coordinates [4c+u, 4r+v]. Distinct grid cells always yield distinct sites. [assumed: a rectangular plant with cross aisles and unevenly spaced bays gives structured, positive pairwise travel distances]",
+      "4. For each unordered facility pair, use its recorded parent-child batch count if it is a tree edge and zero otherwise. For each unordered location pair, use the sum of the absolute coordinate differences, representing a horizontal and vertical aisle trip. Set both self-flow and self-distance to zero. [assumed: the weighted tree represents facility exchanges, the complete graph represents travel between bays, and each plant trip can follow a shortest rectilinear route]",
+      "5. Populate flow and distance by copying each unordered pair's value into both ordered entries of its matrix. [source: \"If not stated otherwise the examples are symmetric.\" https://coral.ise.lehigh.edu/data-sets/qaplib/qaplib-problem-instances-and-solutions/]"
+    ],
+    "boundary_conditions": [
+      "The assignment is static. Initial and terminal states do not apply.",
+      "The placement and occupancy equalities conserve all n assignments. Every facility occupies one location and every location receives one facility.",
+      "Flow is input traffic in each direction. Moving a facility changes the distance traveled by that traffic. The model has no routing decisions or flow-balance rows."
+    ],
+    "assumptions": {
+      "source_supported": [
+        "QAPLIB gives the ordered-pair permutation objective and states the symmetry convention. Section 4.3.3 of Burer and Vandenbussche gives the binary formulation with both assignment equalities for the QAPLIB tests.",
+        "QPLIB reports 400 binary variables, 40 linear constraints, an indefinite minimization objective, 7,220 quadratic terms, zero square terms, and a feasible solution value of 2192 for QPLIB_3413."
+      ],
+      "user_specified": [
+        "The task identifies QPLIB_3413 as chr20a, gives its optimum as 2192, and specifies the Christofides-Benavent weighted-tree and complete-graph structure. Synthetic instances are permitted."
+      ],
+      "synthetic_data": [
+        "The facility parent labels, traffic volumes, and bay coordinates are generated. The flow and distance matrices are derived from those records."
+      ],
+      "inferred_model": [
+        "The synthetic interpretation uses the tree for process traffic and the complete graph for travel distances. The attachment law, traffic range, and aisle geometry are generator assumptions.",
+        "For every supported size, a positive flow edge and a positive distance give two assignment variables whose objective Hessian principal submatrix has zero diagonal and positive off-diagonal entries. Its eigenvalues have opposite signs, so the quadratic objective is indefinite."
+      ]
+    },
+    "evidence_links": [
+      "https://coral.ise.lehigh.edu/data-sets/qaplib/qaplib-problem-instances-and-solutions/",
+      "https://optimization-online.org/wp-content/uploads/2004/06/890.pdf",
+      "https://qplib.zib.de/QPLIB_3413.html"
+    ],
+    "limitations": [
+      "The retrieved excerpts do not supply the numerical chr20a matrices or their weight distributions. The value 2192 applies to the original instance. Synthetic optima depend on the generated traffic and layout.",
+      "The default matches the benchmark dimensions and quadratic term count. Solve time for generated instances has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "n",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of facilities and number of available plant bays. The default reproduces the dimensions of chr20a. The minimum permits a positive tree edge and a pair of distinct locations.",
+      "default": 20,
+      "minimum": 2,
+      "maximum": 160,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "f8c3797b801dde6803516558164d26a310c8fbc65f4b91059bd81247117478c2",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/miqp/quadratic-assignment/f8c3797b801d/config.json --generator library/miqp/quadratic-assignment/f8c3797b801d/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

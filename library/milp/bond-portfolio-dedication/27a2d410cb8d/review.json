@@ -1,0 +1,99 @@
+{
+  "semantic_checks": [
+    "The purchase and annual balances conserve cash exactly. Each liability is paid on its date, and each loan is repaid one year after origination.",
+    "The last balance includes the final liability, bond receipts and repayment of the preceding loan. It permits positive final surplus and excludes new borrowing.",
+    "Purchases are nonnegative whole lots. The lot ceiling and trade activation use the same bond-specific face-value cap.",
+    "The model minimizes signed upfront investment plus one fixed charge per activated bond and a proportional charge per unit of face value.",
+    "Both solution conversions preserve all six required fields, including the trade indicator independently of the lot count and the surplus at year H (L0113–L0118, L0123–L0131)."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "At purchase, initial investment and borrowing fund bond purchases and initial surplus, with no inherited balances, liability or bond receipts.",
+      "executable_code": "L0096: model.addCons(v + b[0] == quicksum(prices[i] * x[i] for i in issues) + s[0], name='purchase')",
+      "reason": "This equality contains exactly the four purchase-date terms. L0089–L0090 make initial surplus and borrowing independent nonnegative decisions. L0091 declares v with lb=None and ub=None. The equality and finite bounds on the other variables bound its feasible value."
+    },
+    {
+      "requirement": "Each bond pays its coupon annually through maturity and repays principal once at maturity.",
+      "executable_code": "L0097: for t in range(1, h + 1):\nL0102: inflows.extend((coupons[i] + int(t == maturities[i])) * x[i] for i in issues if t <= maturities[i])",
+      "reason": "The loop starts in year 1. The filter stops all payments after maturity, and the equality test adds one unit of principal per unit of face value exactly in the maturity year."
+    },
+    {
+      "requirement": "Each annual balance applies the preceding year's rates to savings and debt and pays the current liability.",
+      "executable_code": "L0098: gross = 1 + rates[t - 1]\nL0099: inflows = [gross * s[t - 1]]\nL0103: model.addCons(quicksum(inflows) == liabilities[t - 1] + s[t] + (gross + spread) * b[t - 1], name=f'balance_{t}')",
+      "reason": "Year t receives the preceding surplus with interest and repays the preceding principal with interest and spread. The liability at list position t−1 is due in year t. The equality fixes the balance residual at zero."
+    },
+    {
+      "requirement": "Debt may originate through H−1. Final surplus may be positive and earns no further return.",
+      "executable_code": "L0089: s = [model.addVar(name=f's_{t}', vtype='C', lb=0, ub=cash_cap) for t in range(h + 1)]\nL0090: b = [model.addVar(name=f'b_{t}', vtype='C', lb=0, ub=cash_cap) for t in range(h)]\nL0100: if t < h:\nL0101:     inflows.append(b[t])",
+      "reason": "At t=H the guard excludes new borrowing. L0103 still charges repayment of b[H−1] and includes s[H] on the right. Final surplus is the remaining cash, bounded between zero and cash_cap. L0097 ends the loop at H."
+    },
+    {
+      "requirement": "Enforce whole lots, the liability-based ceiling K_i and binary trade activation.",
+      "executable_code": "L0082: lot_cap = [math.ceil(total_due / (p * q)) for p in prices]\nL0083: face_cap = [q * k for k in lot_cap]\nL0094: model.addCons(x[i] == q * y[i], name=f'lot_{i}')\nL0095: model.addCons(x[i] <= face_cap[i] * z[i], name=f'activation_{i}')",
+      "reason": "L0081 sums all liabilities. L0086–L0088 bound face value from 0 to qK_i, integer lots from 0 to K_i, and the binary indicator from 0 to 1. A positive purchase forces activation, including at the lot ceiling."
+    },
+    {
+      "requirement": "Use the specified finite cash bound M for surplus and borrowing.",
+      "executable_code": "L0084: cash_cap = total_due + sum(face_cap[i] * (1 + maturities[i] * coupons[i]) for i in issues)",
+      "reason": "Every generated bond matures within H, so its cumulative receipts per unit face are one principal payment plus maturity_years times the annual coupon. L0084 therefore computes the specified M, which L0089–L0090 apply at every applicable date."
+    },
+    {
+      "requirement": "Minimize investment plus fixed and proportional transaction costs, with fees charged separately from the purchase balance.",
+      "executable_code": "L0104: fees = quicksum(data['fixed_cost'] * z[i] + data['variable_cost'] * x[i] for i in issues)\nL0105: model.setObjective(v + fees, 'minimize')",
+      "reason": "The fixed fee multiplies the indicator and the proportional fee multiplies face value. L0096 excludes both fees, so each enters total cost exactly once."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification treats coupon and maturity decoding from the ten named identifiers as an inference. All purchase prices come from the documented synthetic spot curve.",
+    "Additional issues, the horizon rule and liabilities after the first ten years are synthetic. The first ten liability amounts, the 4% reinvestment rate, the 2% borrowing spread and the trading constants appear in the supplied source excerpt.",
+    "The finite cash cap is a documented modeling assumption. For fixed holdings, backward funding from zero final surplus discounts each net requirement at the applicable saving or borrowing rate. Both gross rates exceed one, so total liabilities plus maximum total receipts bounds the magnitude of each resulting position."
+  ],
+  "notes": "A direct terminal check is to set purchases and borrowing to zero, choose final surplus of one currency unit, and fund each preceding surplus backward using L0103. Setting v equal to initial surplus then satisfies L0096. Thus positive terminal cash is genuinely feasible. An activated zero purchase is also represented faithfully and incurs the specified fixed fee.",
+  "source_alignment": "The implementation matches the combined DedicationMIPAll solve in the supplied GAMS excerpt. It substitutes CostDef and TransDef directly into the objective and uses the executable reinvestment rate of 0.04. The excerpt references BondData.inc without displaying its price table, so the generated prices are synthetic.",
+  "harness_checked_notes": [
+    "L0036 supplies zero for every integer lot count and binary indicator. With zero purchases and debt, backward funding of liabilities from zero terminal surplus gives a continuous completion.",
+    "This review inspected the supplied code. No solver run, timing measurement or MPS roundtrip was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Bond portfolio dedication chooses whole-lot purchases, annual surplus reinvestment and one-year borrowing to pay every liability when due while minimizing upfront investment plus fixed and variable trading costs.",
+    "checks": [
+      {
+        "requirement": "Generate bond and liability data with the quantities and timing specified in the problem.",
+        "executable_code": "L0033–L0070 build aligned bond identifiers, maturities and coupons. For n ≥ 10, the first ten identifiers encode the FIN bonds' coupons and maturities. Additional bonds mature in years 1 through H and have coupons from 8/800 to 80/800. L0071–L0079 price every bond, including the first ten, by discounting its coupons and principal on a synthetic spot curve. L0081–L0096 use the source's ten annual liabilities where the horizon includes them, generate later payments around the repeating schedule, and set the reinvestment rate, spread, lot size, fixed cost and variable cost to 0.04, 0.02, 1000, 20 and 0.01.",
+        "verdict": "Pass. The curve prices and extended liabilities are synthetic. The coupon, maturity and liability arrays retain the inputs needed for every annual balance."
+      },
+      {
+        "requirement": "Enforce whole lots, the specified per-bond lot ceiling and fixed-charge activation for every bond.",
+        "executable_code": "L0103, L0111–L0119 and L0124–L0126 compute K_i = ceil(sum(liabilities)/(price_i × lot_size)), restrict integer y_i to 0 through K_i, and impose x_i = lot_size × y_i and x_i ≤ lot_size × K_i × z_i for every i. With z_i = 0, nonnegativity forces x_i = y_i = 0. With z_i = 1, every integer lot count from 0 through K_i is allowed. A positive purchase therefore forces z_i = 1. For a zero purchase, changing z_i from 1 to 0 preserves all balances and saves 20.",
+        "verdict": "Pass. Both binary cases implement the specified activation inequality, and the separate face-value ceiling follows from the lot ceiling."
+      },
+      {
+        "requirement": "Account for purchases at year 0 and pay coupons and principal on their specified dates.",
+        "executable_code": "L0122 and L0127 give v unrestricted sign and impose v + b_0 = sum_i(price_i × x_i) + s_0. L0128–L0133 add bond receipts only in years 1 through H. For each bond the coefficient of x_i is its coupon before maturity, its coupon plus one at maturity, and zero afterward.",
+        "verdict": "Pass. The purchase balance has no coupon, liability or transaction fee, and each bond repays principal exactly once."
+      },
+      {
+        "requirement": "Balance cash exactly in every liability year, using the previous year's rates and allowing new borrowing only before the horizon.",
+        "executable_code": "L0120–L0121 create nonnegative surplus for dates 0 through H and borrowing for dates 0 through H−1. For every t from 1 through H, L0128–L0134 equate bond receipts plus (1 + r_{t−1})s_{t−1} and any new b_t to L_t + s_t + (1 + r_{t−1} + spread)b_{t−1}. The conditional at L0131 omits new borrowing at H. The equality still includes s_H on the right.",
+        "verdict": "Pass. Every payment date has an equality, previous debt incurs the spread, and final surplus may be positive."
+      },
+      {
+        "requirement": "Check whether the additional upper bounds on surplus and borrowing can exclude a better financing schedule.",
+        "executable_code": "L0115 and L0120–L0121 cap each cash position at C = sum(liabilities) + sum_i(face_cap_i × (1 + maturity_i × coupon_i)). For any allowed portfolio, C bounds total liabilities plus all its undiscounted receipts. To check the cap, fix that portfolio, write R_t for its receipts, and start with net cash w_H = 0. Working backward, set d = L_t + w_t − R_t. If d ≥ 0, deposit d/(1 + r_{t−1}) at t−1. If d < 0, borrow −d/(1 + r_{t−1} + spread). The resulting signed position w_{t−1} is the deposit minus the borrowing. Both divisors exceed one, so |w_{t−1}| ≤ L_t + R_t + |w_t|. Recursion bounds every position by C. This schedule minimizes upfront cash for the fixed portfolio: at a given net position, simultaneous borrowing and depositing loses the spread on their overlapping amount, and a larger terminal surplus can only increase the earlier cash requirement.",
+        "verdict": "Pass under the stated dominance rule. The cap excludes schedules such as depositing arbitrarily large extra upfront cash, but every excluded schedule has a schedule within the cap with the same purchases and equal or lower cost."
+      },
+      {
+        "requirement": "Minimize upfront investment plus one fixed charge per activated bond and a variable charge per unit of face value, with a meaningful portfolio choice.",
+        "executable_code": "L0135–L0136 minimize v + sum_i(20 × z_i + 0.01 × x_i) over all bonds. L0127 leaves both fees out of the purchase balance. The objective varies even for a fixed zero-purchase portfolio because activating an unused issue costs 20. Purchases can also improve the objective: for n ≥ 10, one 1000-face-value lot of DS-8-06 pays 80 in years 1 through 4 and 1080 in year 5. Those receipts replace about 1178 of upfront deposits at 4%. The generated spot rates exceed 5.2%, so the lot costs less than 1122 before its 30 in fees. Each receipt fits within that year's liability.",
+        "verdict": "Pass. The objective charges the specified quantities, and the feasible all-deposit schedule is not a universal optimum."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

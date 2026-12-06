@@ -1,0 +1,71 @@
+{
+  "semantic_checks": [
+    "The feasible set is exactly the real symmetric positive semidefinite matrices of order n with unit diagonal. The diagonal loop includes isolated vertices and the final vertex.",
+    "Each edge of weight w contributes w(X_ii + X_jj − 2X_ij)/4, which equals w(1 − X_ij)/2 on the feasible set. For a cut matrix X = xxᵀ, this gives w for a crossing edge and zero for an uncut edge.",
+    "Positive semidefiniteness and unit diagonal imply |X_ij| ≤ 1 from each two-vertex principal minor. The relaxation requires neither integrality nor a rank-one constraint.",
+    "The graph is static. There are no initial states, terminal states, flow balances, capacities, binary indicators or big-M bounds to enforce."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Declare one real symmetric PSD matrix indexed by all vertices and maximize the objective.",
+      "executable_code": "L0059: n = data['num_vertices']\nL0076: return {'sense': 'maximize', 'matrices': [{'name': 'X', 'size': n}],\nL0077:         'scalars': [], 'objective': {'constant': 0.0, 'terms': terms},",
+      "reason": "Under the specified model format, the matrix declaration imposes the PSD domain. Its order comes from the full vertex count, including vertices absent from the edge list."
+    },
+    {
+      "requirement": "Fix every diagonal entry to one.",
+      "executable_code": "L0060:     degrees = [0.0] * n\nL0070:     for a, degree in enumerate(degrees):\nL0071:         if degree != 0.0:\nL0072:             terms.append([['X', a, a], 0.25 * degree])\nL0073:         constraints.append({'name': f'diag_{a + 1}', 'terms': [[['X', a, a], 1.0]],\nL0074:                             'lower': 1.0, 'upper': 1.0})",
+      "reason": "The constraint append is outside the degree test. It fixes X[a,a] to 1 for every a from 0 through n−1, even when the corresponding objective coefficient is zero."
+    },
+    {
+      "requirement": "Encode one quarter of the Laplacian inner product, counting each undirected edge once.",
+      "executable_code": "L0062:     for (i, j), weight in zip(data['edges'], data['edge_weights']):\nL0063:         a, b = i - 1, j - 1\nL0064:         degrees[a] += weight\nL0065:         degrees[b] += weight\nL0066:         if weight != 0.0:\nL0067:             terms.append([['X', a, b], -0.5 * weight])\nL0072:             terms.append([['X', a, a], 0.25 * degree])",
+      "reason": "Each ordered endpoint pair maps to one upper-triangular entry. Its coefficient combines both symmetric Laplacian entries, and both endpoints receive their weighted-degree contribution. The edge and weight lists encode the same W as the symmetric adjacency rows constructed at L0048–L0051."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic graphs and specifies the quarter-Laplacian objective. The reported Mittelmann value of 22078.92 uses the user's half-Laplacian normalization.",
+    "Uniform sampling of a fixed number of distinct pairs, unit weights and the rounding rule implement the amended synthetic recipe. The historical rudy command is inferred and its seed is unknown."
+  ],
+  "notes": "The amended recipe and the historical G55 dimensions differ. At n = 5000, L0029 (`m = (n * n + 2000) // 4000`) gives 6250 edges and 12500 symmetric nonzeros. The SuiteSparse record gives 24996 nonzeros, corresponding to 12498 undirected edges. The implementation follows the amended formula, so the specification's claim that it reproduces the reference edge count is inaccurate. This concerns the data recipe. The SDP correctly models the graph it receives.",
+  "source_alignment": "Goemans and Williamson §4.1 gives the unit-diagonal PSD Gram formulation and §4.3 defines the weighted Laplacian. The implemented objective agrees with both. SuiteSparse documents the original G55 dimensions and binary symmetry. The Stanford listing and retrieved rudy excerpts do not establish the historical seed or command.",
+  "harness_checked_notes": [
+    "L0005 declares a default of 1000 vertices, while parameter_schema in the specification gives 2000. L0025 uses the supplied profile value. Default size and solver runtime are harness checks.",
+    "The identity matrix satisfies every diagonal row and is positive definite for every generated graph. This review inspected the supplied code and did not run the solver or the roundtrip harness."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Goemans–Williamson max-cut relaxation maximizes ⟨L,X⟩/4 over real symmetric positive semidefinite matrices X with one row and column per vertex and X_ii = 1 for every vertex.",
+    "checks": [
+      {
+        "requirement": "Generate a uniformly distributed adjacency pattern at the specified 0.05% matrix density.",
+        "executable_code": "L0025–L0035 set m to the nearest integer to n²/4000 and sample m distinct ranks from the n(n−1)/2 unordered vertex pairs. At each iteration, a uniform draw from 0 through last adds the drawn rank if new, or adds last on a collision. This preserves uniform sampling without replacement. Mirroring the edges at L0048–L0051 gives 2m nonzero matrix entries.",
+        "verdict": "Pass. At n = 5000 the synthetic graph has 6250 edges and 12500 nonzeros, exactly 0.05% of the matrix. The supplied G55 record reports 12498 edges in the historical instance. The generator follows the percentage explicitly selected by the problem definition."
+      },
+      {
+        "requirement": "Represent each undirected edge once and give both adjacency entries its unit weight.",
+        "executable_code": "L0037–L0045 decode sorted ranks in successive rows of lengths n−1, n−2, …, 1. Each rank maps to a unique pair with 1 ≤ i < j ≤ n. L0047–L0054 assign one weight of 1.0 per edge, populate both endpoint rows, and return the edge-list length. Initializing all n rows preserves isolated vertices.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Use the full PSD Gram matrix and impose one diagonal equality per vertex.",
+        "executable_code": "L0059–L0060 and L0076–L0078 declare one order-n SDP matrix block X and zero scalar variables. L0070–L0074 iterate over all n degree entries and append a row with lower and upper bounds both equal to 1 on X[a,a]. The degree test controls only an objective term, so isolated vertices receive the same equality. These are all the constraint rows.",
+        "verdict": "Pass. The feasible set is the full set of order-n correlation matrices. There are no binary products, logical auxiliaries, or derived bounds to check."
+      },
+      {
+        "requirement": "Maximize the quarter-Laplacian objective in cut-weight units.",
+        "executable_code": "L0062–L0067 add each edge weight w to both endpoint degrees and contribute −wX_ab/2 once. L0070–L0072 contribute d_a X_aa/4 for each nonzero degree. L0076–L0078 maximize their sum with zero constant. Regrouping by edge gives w(X_aa + X_bb − 2X_ab)/4, which equals w(1 − X_ab)/2 on the unit diagonal.",
+        "verdict": "Pass. Summing over edges gives exactly ⟨L,X⟩/4."
+      },
+      {
+        "requirement": "Retain a nonconstant objective whose optimizer can depend on the graph.",
+        "executable_code": "L0029 and L0047 give positive total weight m throughout the declared size range. The objective at L0062–L0077 gives 0 for the all-ones Gram matrix and m/2 for the identity, both feasible. At n = 100, m = 3 and the sampler can generate three disjoint edges. Their optimum of 3 requires X_ab = −1 on each selected edge. Any pair can occur in such a matching, while three unit vectors cannot all be pairwise antipodal.",
+        "verdict": "Pass. The objective varies over feasible matrices, and no fixed matrix optimizes every generated graph at this size."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

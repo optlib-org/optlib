@@ -1,0 +1,82 @@
+{
+  "generator_sha256": "d6d814f29c280aab01465209b3503514c2262d785e9f28671d0484af368d24e2",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T09:56:35+00:00",
+  "title": "Semidefinite relaxation of three-dimensional pose graph estimation",
+  "summary": "The model chooses entries $Z_{u,v}$ of a symmetric matrix whose blocks represent relaxed relative orientations between robot poses. It minimizes a linear cost with coefficients $Q_{u,v}$ that capture disagreement with measured rotations and displacements after translations are eliminated. The matrix must be positive semidefinite, and the three-by-three diagonal block for each pose $i \\in V$ must equal the identity.",
+  "formulation_summary": "The model eliminates pose translations and optimizes a single rotation Gram matrix. Its objective combines a rotation penalty on every measured edge with a translation penalty that captures inconsistency around graph cycles. Six equalities per pose fix the corresponding diagonal block to the identity. The semidefinite relaxation allows the matrix to have rank greater than three.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "trace(Q * Z) = sum_{u in U} Q[u,u] * Z[u,u] + 2 * sum_{u,v in U, u < v} Q[u,v] * Z[u,v]"
+  },
+  "variables": [
+    {
+      "name": "Z",
+      "indices": [
+        "u",
+        "v"
+      ],
+      "type": "continuous",
+      "description": "Symmetric positive semidefinite matrix of order 3n, with rows and columns indexed by U. Its three-by-three block for poses i and j represents the relaxed relative orientation R_i^T * R_j."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "id",
+      "indices": [
+        "i",
+        "a",
+        "b"
+      ],
+      "expression": "Z[g(i,a),g(i,b)] = 1 if a = b, and Z[g(i,a),g(i,b)] = 0 if a < b, for i in V and a,b in C with a <= b.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. Set the spatial dimension to three. The integer parameter s ranges from 3 to 7 and defaults to 6. Place one pose at each site of {0,...,s-1} cubed, using one-meter spacing. Starting at the origin, traverse the bottom layer in increasing y, moving along x in alternating directions, first in increasing x. Visit layers in increasing z, reversing the planar traversal on every other layer. The n = s^3 sites have traversal IDs V = {1,...,n} and positions p_i. Let C = {0,1,2} be the local coordinates, U = {0,...,3n-1} the matrix indices, and g(i,a) = 3(i-1)+a. 2. Construct the body frame R_i at each site. Its first column h is the outgoing unit step, with the final pose retaining the incoming step. Use world z as the reference up vector for horizontal steps and world y for vertical steps. The second column is up cross h, and the third is h crossed with the second column. The spacing, traversal order and body frames are synthetic construction choices. 3. Use the seed for all random draws. In traversal order, inspect each site's existing neighbors in the positive x, y and z directions, so each of the K = 3s^2(s-1) lattice edges is considered once. Include all n-1 consecutive pairs as odometry. Include each remaining pair independently with probability p_LC, which ranges from 0 to 1 and defaults to 0.1. This uses immediate lattice adjacency to define nearby poses in the requested cube experiment. Orient every selected edge from the lower to the higher traversal ID. The resulting connected edge set E has size m distributed as n-1 plus a binomial draw with K-(n-1) trials and probability p_LC. 4. On every edge e = (i,j), set the translation precision tau_e to tau, in inverse square meters, and the rotation concentration kappa_e to kappa. The range of tau is [1,300] with default 75, and the range of kappa is [0.5,64] with default 16.67. Form the observed translation t_e = R_i^T * (p_j-p_i) + epsilon_e in the tail frame. The three components of epsilon_e are independent zero-mean Gaussian draws, each with variance 1/tau_e and support on the real line. 5. Form the observed rotation M_e = R_i^T * R_j * F_e using independent isotropic rotation noise on each edge, independent of translation noise. To approximate the specified Langevin law, sample an angle on [0,pi] with density proportional to w * exp(-4 * kappa_e * w), where w = sin(angle/2)^2. Accumulate Simpson quadrature masses on 2,048 equal intervals, select the interval containing a uniform cumulative-mass draw, and use 32 bisections with Simpson quadrature within that interval. Draw the axis independently and uniformly on the sphere using a vertical coordinate uniform on [-1,1] and an azimuth uniform on [0,2pi). Form F_e from the axis and angle by Rodrigues' formula. 6. Assemble the objective matrix from the observations. Start L at zero. For each e = (i,j), add kappa_e times the three-dimensional identity to blocks (i,i) and (j,j), subtract kappa_e * M_e from block (i,j), and subtract its transpose from block (j,i). If m = n-1, set Q = L. Otherwise, let A be the n by m incidence matrix with -1 at each tail and +1 at each head, let W be diagonal with entries tau_e, and let row e of T contain -t_e^T in the tail's three columns and zeros elsewhere. Accumulate H = A * W * A^T, B = A * W * T and D = T^T * W * T. Remove the last row and column of H to obtain H_r and the last row of B to obtain B_r. Solve H_r * Y = B_r and set Q = L + D - B_r^T * Y. In both cases replace Q by (Q + Q^T)/2 and emit only nonzero upper-triangle coefficients, doubling off-diagonal entries.",
+  "changes": [
+    "For a tree, the code skips translation assembly and the linear solve, implementing the specified zero translation term directly.",
+    "For a graph with cycles, the code accumulates the full pose-indexed H and B before removing the last pose for the solve. The specification describes accumulating the reduced matrices directly."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{u \\in U} Q_{u,u} Z_{u,u} + 2 \\sum_{\\substack{u,v \\in U \\\\ u < v}} Q_{u,v} Z_{u,v}",
+    "variables": {
+      "Z": {
+        "symbol": "Z_{u,v}",
+        "domain": "Z \\succeq 0",
+        "forall": "u \\in U,\\ v \\in U"
+      }
+    },
+    "constraints": {
+      "id": {
+        "rows": [
+          "Z_{3(i-1)+a,3(i-1)+b} = \\begin{cases} 1 & a = b \\\\ 0 & a < b \\end{cases}"
+        ],
+        "forall": "i \\in V,\\ a,b \\in C \\text{ with } a \\le b",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "U",
+        "meaning": "Zero-based matrix indices derived from the pose count times the spatial dimension",
+        "field": ""
+      },
+      {
+        "symbol": "Q_{u,v}",
+        "meaning": "Symmetric objective coefficient derived from measurement edges, relative rotations and translations, rotation concentrations, and translation precisions",
+        "field": ""
+      },
+      {
+        "symbol": "V",
+        "meaning": "Pose indices from one through the pose count",
+        "field": "pose_count"
+      },
+      {
+        "symbol": "C",
+        "meaning": "Local coordinate indices zero, one, and two",
+        "field": "dimension"
+      }
+    ]
+  }
+}

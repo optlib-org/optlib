@@ -1,0 +1,76 @@
+{
+  "semantic_checks": [
+    "Every feasible binary assignment defines one permutation. Each pair has exactly one direction, and the two transitivity rows exclude both directed cycles on every triple. Conversely, every permutation satisfies both rows.",
+    "The objective minimizes the full traffic-weighted centre distance. For each unordered pair it includes half of each endpoint length and the full length of each facility strictly between them. Reversing the entire row preserves every distance.",
+    "As an arithmetic check, the order (3,1,2) from Amaral and Letchford’s example gives d12 = 4, d13 = 4.5 and d23 = 8.5 under L0093–L0096. The weighted cost is 4×4 + 8×4.5 + 9×8.5 = 128.5, matching the excerpt.",
+    "Every ordering variable has finite binary bounds. The quadratic form has zero diagonal because each product uses two distinct comparisons. A positive traffic pair and any third facility give a nonzero cross coefficient of magnitude twice the traffic weight times the third facility’s length. Those two comparisons uniquely identify the intermediate facility and endpoint pair, so the coefficient cannot cancel. The resulting two-variable principal submatrix is indefinite."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "One binary decision per unordered pair, with the opposite direction given by its complement.",
+      "executable_code": "L0080: ids = range(1, data['num_facilities'] + 1)\nL0083: for i, j in combinations(ids, 2):\nL0084:     x = model.addVar(name=_xname(i, j), vtype='B', lb=0, ub=1)\nL0085:     before[i, j] = x\nL0086:     before[j, i] = 1 - x",
+      "reason": "The range includes facility n. Each increasing pair receives one bounded binary, and its two directed comparisons sum to one."
+    },
+    {
+      "requirement": "Both linear transitivity bounds on every increasing triple, with every facility occupying a distinct rank.",
+      "executable_code": "L0087: for i, j, k in combinations(ids, 3):\nL0088:     row = before[i, j] + before[j, k] - before[i, k]\nL0089:     model.addCons(row >= 0, name=f'translower_{i}_{j}_{k}')\nL0090:     model.addCons(row <= 1, name=f'transupper_{i}_{j}_{k}')",
+      "reason": "In the order (x_ij,x_jk,x_ik), the cyclic assignments (0,0,1) and (1,1,0) yield −1 and 2. The bounds exclude exactly those two assignments. The resulting total order gives predecessor counts 0 through n−1 and hence occupies every rank once. At n = 20 the loops give 190 decisions and 2,280 transitivity rows."
+    },
+    {
+      "requirement": "The first facility starts at zero, successive facilities touch, and the last facility ends at the total length. Either orientation is feasible.",
+      "executable_code": "L0093: endpoints = (lengths[i - 1] + lengths[j - 1]) / 2\nL0094: return endpoints + quicksum(\nL0095:     lengths[k - 1] * (before[i, k] * before[k, j] + before[j, k] * before[k, i])\nL0096:     for k in ids if k != i and k != j)",
+      "reason": "Coordinates are derived from the order enforced at L0083–L0090. A facility’s start is the sum of its predecessors’ lengths. The empty sum places the first start at zero, each next start equals the preceding end, and adding the last length gives the total length. L0093–L0096 compute exactly the centre distances of this placement. Both end facilities are chosen by the order. There is no independent terminal state."
+    },
+    {
+      "requirement": "Minimize the weighted distance once per unordered pair, with traffic and solution decisions indexed consistently.",
+      "executable_code": "L0028: i, j = sorted((a, b))\nL0029: return (i - 1) * (2 * n - i) // 2 + j - i - 1\nL0098: objective = quicksum(weight * distance(i, j) for (i, j), weight in\nL0099:                      zip(combinations(ids, 2), data['traffic_intensities']) if weight)\nL0100: set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "The offset counts pairs with a smaller first ID, then pairs earlier within the same first ID. It matches the objective’s lexicographic traversal. L0071–L0073 add one batch count for each of two legs, giving total traffic equal to twice the sum of batch counts. Skipping zero weights preserves cost. L0104–L0111 use the same pair order in both directions for the sole solution field, precedes."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic instances and specifies the bounded binary quadratic formulation. The length distribution, production cells, product routes and batch counts are documented synthetic choices. Cell membership influences traffic generation and imposes no layout restriction.",
+    "The traffic coverage target of 141/190 is a documented inference from QPLIB’s 2,538 quadratic terms and 18 possible intermediate facilities per pair at n = 20. It is an expectation for generated instances."
+  ],
+  "notes": "The default matches H20’s ordering dimensions. Its cost depends on the generated lengths and traffic. The retrieved excerpts do not establish the exact normalization connecting QPLIB’s reported −7,360 to H20’s physical layout cost of 15,549.",
+  "source_alignment": "Amaral and Letchford, §1 and equation (1), support positive integer lengths, permutation layouts and traffic-weighted centroid distances. MINLPLib’s faclay20h excerpt specifies nonnegative pair weights and minimization. Buchheim, Wiegele and Zheng, equation (4), give both implemented transitivity bounds. The QPLIB_3803 excerpt reports 190 binaries, 2,280 linear constraints and an indefinite objective with zero square terms.",
+  "harness_checked_notes": [
+    "By inspection, L0056 assigns one to every ordering binary in the increasing-ID witness. Substitution makes every transitivity expression equal to one.",
+    "This was a semantic review of the supplied code. Solver runtime, QPS roundtrip and harness execution were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The single-row facility layout problem chooses a permutation of all facilities placed end to end on one line, enforces transitivity for every facility triple, and minimizes the traffic-weighted sum of centre-to-centre distances.",
+    "checks": [
+      {
+        "requirement": "Generate a positive integer length for every facility and a nonnegative weight for every unordered pair in lexicographic order.",
+        "executable_code": "L0054–L0058 draw one integer from 2 through 12 for each ID from 1 through n. L0063–L0073 initialize all C(n,2) weights to zero and add a positive batch count to each of two consecutive operation pairs per synthetic plan. L0027–L0029 sort each pair and compute its zero-based lexicographic index. The production cells and plans generate traffic and impose no restrictions on the layout.",
+        "verdict": "Pass. The generated lengths and traffic satisfy the specified domains, including zero traffic for unvisited pairs. The batch process is a synthetic data assumption."
+      },
+      {
+        "requirement": "Represent exactly the permutations using one binary decision per unordered pair and both transitivity rows for every triple.",
+        "executable_code": "L0080–L0086 create one binary x_ij for each i<j and set the reverse comparison to 1−x_ij. L0087–L0090 impose 0≤x_ij+x_jk−x_ik≤1 for every i<j<k. If x_ij and x_jk are both 1, the upper row forces x_ik=1. If both are 0, the lower row forces x_ik=0. In either mixed case both values of x_ik are feasible. These rows exclude exactly the two cyclic orientations of each triple, so every feasible assignment is a total order and every permutation satisfies the rows. L0104–L0111 use the same pair order in both solution conversions.",
+        "verdict": "Pass. At n=20 the loops create 190 ordering binaries and 2,280 linear transitivity rows."
+      },
+      {
+        "requirement": "Count the full length of a third facility exactly when it lies strictly between the endpoints.",
+        "executable_code": "L0094–L0096 visit every k distinct from i and j. With a=before[i,k] and b=before[k,j], the multiplier of length k is ab+(1−b)(1−a). For (a,b)=(1,1), the products are (1,0) and the order is i,k,j. For (0,0), they are (0,1) and the order is j,k,i. For (1,0), k follows both endpoints, and for (0,1), k precedes both. Both products are zero in those last two cases.",
+        "verdict": "Pass. The quadratic expression computes betweenness exactly in all four cases."
+      },
+      {
+        "requirement": "Minimize the full traffic-weighted centre-to-centre distance over all unordered pairs.",
+        "executable_code": "L0092–L0096 add half of each endpoint length to the sum of intervening lengths, giving the centre distance when facilities touch end to end. L0098–L0100 pair each distance with its generated traffic weight, skip only zero contributions, and minimize the sum using the nonlinear-objective recipe. Its auxiliary objective variable can attain the calculated cost for every permutation.",
+        "verdict": "Pass. Each layout has the specified cost at minimization, including the endpoint contribution."
+      },
+      {
+        "requirement": "Let the data determine which layouts minimize cost.",
+        "executable_code": "At n=6, L0058 and L0063–L0073 allow all lengths to be 2 and every plan to visit (1,2,3) with one batch. For P such plans, L0092–L0100 give layout (1,2,3,4,5,6) cost 4P and layout (2,1,3,4,5,6) cost 6P. Generating the operation order (2,1,3) instead exchanges those costs and requires facility 1 in the middle of the three for optimality, where the first instance requires facility 2.",
+        "verdict": "Pass. The objective varies across layouts, and the generator permits instances with incompatible optimal orders."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

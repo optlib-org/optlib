@@ -1,0 +1,180 @@
+{
+  "ready": true,
+  "family": "Discrete-time maritime inventory routing with vessel-class arc flows",
+  "title": "MIRPLIB Group 2 single-product maritime inventory routing",
+  "formulation_summary": "One loading terminal supplies D discharging terminals. Each vessel class k has a network on shared port-period nodes and two artificial endpoints. Let H(k,j,t) contain the travel and sink arcs leaving (j,t). Write f(k,a) for x(k,a) on travel and sink arcs and w(k,a) otherwise. Each departure in H uses one berth and transfers exactly Q[k] product units. The same departure therefore couples vessel routing, berth occupancy and inventory. The objective uses the cost-minimization convention stated beneath Group 2 equation (1a).",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "k",
+        "a"
+      ],
+      "type": "binary",
+      "description": "One if a class-k vessel takes travel or sink arc a. Each such arc admits one vessel of that class."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "k",
+        "a"
+      ],
+      "type": "integer",
+      "description": "Vessel count on a source or waiting arc. Fix each source flow to initial_arrivals at its head. Waiting flow ranges from zero to the supplied class count F[k]."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "j",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "End-of-period inventory in product units, with lower and upper bounds inventory_min[j,t] and inventory_max[j,t]."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "j",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Nonnegative units of lost production at the loader or stockout at a consumer. Inventory balance and finite inventory and vessel bounds imply a finite upper bound."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_(k,a) arc_cost[k,a] f(k,a) + sum_(j,t) shortage_penalty[j,t] u[j,t]"
+  },
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "k",
+        "n"
+      ],
+      "expression": "sum_(a leaving n) f(k,a) - sum_(a entering n) f(k,a) = b[k,n], where b is F[k] at the source, -F[k] at the sink and zero at every regular node. F[k] is the sum of initial_arrivals for k.",
+      "optional": false
+    },
+    {
+      "name": "inventory",
+      "indices": [
+        "j",
+        "t"
+      ],
+      "expression": "s[j,t] = s[j,t-1] + delta[j] (production_or_consumption[j,t] - sum_k sum_(a in H(k,j,t)) vessel_capacity[k] x[k,a] - u[j,t]), using initial_inventory[j] for s[j,0].",
+      "optional": false
+    },
+    {
+      "name": "berth",
+      "indices": [
+        "j",
+        "t"
+      ],
+      "expression": "sum_k sum_(a in H(k,j,t)) x[k,a] <= berth_limit[j].",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "indexing": "Use dense JSON lists in the stated index order. Port, class, node and class-local arc IDs start at zero. Operating period t occupies list offset t-1.",
+    "num_periods": "T, the number of operating periods.",
+    "num_discharging_ports": "D, the number of consumption ports.",
+    "num_vessel_classes": "K, the number of distinct vessel classes.",
+    "periods": "Ordered operating-period IDs 1 through T, each representing one day.",
+    "ports": "Port IDs in region order, with the loader first.",
+    "port_role": "Production or consumption by port j, defining delta[j] as +1 or -1 respectively.",
+    "vessel_classes": "Ordered class IDs k.",
+    "initial_arrivals": "[k][j][t-1], vessels first available at port j in period t.",
+    "vessel_capacity": "[k], product units on a full vessel.",
+    "berth_limit": "[j], simultaneous full-vessel operations per period.",
+    "production_or_consumption": "[j][t-1], nonnegative units produced or required during the period.",
+    "initial_inventory": "[j], product units immediately before period 1.",
+    "inventory_min": "[j][t-1], minimum ending stock in product units.",
+    "inventory_max": "[j][t-1], maximum ending stock in product units.",
+    "shortage_penalty": "[j][t-1], currency per unit of loss or stockout.",
+    "lane_distance": "[j], nautical miles along the shipping lane from the loader, zero at the loader.",
+    "service_speed": "[k], nautical miles traveled per day at sea.",
+    "travel_periods": "[k][i][j], integer duration including handling for an opposite-role voyage, null for inapplicable pairs.",
+    "nodes": "Node records in ID order giving kind and, for regular nodes, port and operating period.",
+    "arcs": "[k][a], a record containing tail node ID, head node ID and type.",
+    "arc_cost": "[k][a], currency per vessel traversing the arc.",
+    "feasibility_witness": "Flat mapping of every x_k_a and w_k_a to its planted integer flow.",
+    "solution_fields": {
+      "vessel_flow": "[k][a], vessel count on every arc in data order. Encode and decode using the arc type to select x or w.",
+      "ending_inventory": "[j][t-1], ending product units, mapped directly to s.",
+      "lost_production_or_stockout": "[j][t-1], loss or unmet demand in product units, mapped directly to u."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "num_discharging_ports",
+      "type": "integer",
+      "default": 4,
+      "minimum": 1,
+      "maximum": 32,
+      "role": "size",
+      "description": "Number of LNG receiving terminals. Their contracts determine production scale and their count scales the fleet."
+    },
+    {
+      "name": "num_periods",
+      "type": "integer",
+      "default": 64,
+      "minimum": 45,
+      "maximum": 512,
+      "role": "size",
+      "description": "Number of operating days. The range includes the reference horizon of 360 days."
+    }
+  ],
+  "data_recipe": [
+    "1. Read D and T from num_discharging_ports and num_periods. Enumerate operating days 1 through T.",
+    "2. Create one export terminal and D receiving terminals, each in its own region, as required by the supplied problem definition.",
+    "3. Assign synthetic receiver contracts in shuffled blocks of four (daily rate, tank capacity) pairs, sampled without replacement within each block from (28,392), (43,688), (29,377), and (31,465). Keep rates constant by day. Set export production equal to total contracted demand, export storage to max(300, 8 times daily production), and all inventory minima to zero. Use one receiving berth per terminal and ceil(3D/4) export berths.",
+    "4. Use K=min(5,D+1) vessel classes and 4D+1 ships. From the synthetic catalog of 150, 180, 220, 260, and 300 product units, keep only capacities strictly below the smallest tank at any port. Sample K distinct capacities uniformly without replacement from those entries. Distribute ships round-robin over classes.",
+    "5. The strict storage rule applies on every day because each tank has constant capacity. When D=1, at least the four capacities through 260 qualify for K=2. When D>=2, export storage is at least 448 and receiving storage is at least 377, so all five catalog entries qualify.",
+    "6. Cycle through shuffled near, middle, and distant lane bands of 900–1600, 1800–3000, and 3200–4600 nautical miles. Draw an integer distance uniformly within the assigned band for each receiver. Draw each class speed uniformly in whole nautical miles per day from 320 through 420. The bands and speeds are synthetic.",
+    "7. Use ceil(distance/service_speed)+1 whole days in each direction on a loader–receiver lane. The duration includes a synthetic allowance of one day for the required handling operation.",
+    "8. Plant an early-exit schedule by shuffling ships and distributing them cyclically over receivers. Assign successive ships at a receiver exit days 1, 12, 23, 34, and 45 as needed. Each ship first becomes available loaded at that receiver on a uniformly drawn day from 1 through its exit day. Aggregate releases into initial_arrivals. Draw initial receiving stock uniformly in whole units from zero through tank capacity minus 300, and export stock from zero through export capacity. These deployment and stock choices are synthetic.",
+    "9. Create all port-day nodes and the shared source and sink. For each class add a source arc for every positive release cell, a sink arc at every regular node, every consecutive same-port waiting arc, and every direct opposite-role voyage arriving within T.",
+    "10. Use synthetic voyage costs of (distance/service_speed) times 65(Q/220) plus 35 for handling. Charge 35 for sink handling and zero for release and waiting arcs.",
+    "11. Set p[j]=6+lane_distance[j]/1500 and P[j,t]=p[j](1-0.05(t-1)/T) without rounding. These synthetic magnitudes give the required strictly decreasing penalty at every port.",
+    "12. Record the planted release, waiting, and exit flows and zero voyage flows. Complete the witness by recording lost production when export stock would exceed its maximum and stockout when receiving stock would fall below zero. Initial receiver headroom covers the first discharge. Successive discharges are 11 days apart, with at least 308 units of consumption between corresponding end-of-day balances and at most 300 units per discharge. Each receiver handles at most one exit per day."
+  ],
+  "boundary_conditions": [
+    "Initial inventory is data. A vessel enters only at its supplied port and first available period. At a receiver it carries a full load, including while waiting to discharge. Outbound voyages from the loader sail full and returns sail empty.",
+    "Travel and sink departures transfer cargo immediately at their tail. Source and waiting arcs transfer zero. All vessels ultimately exit through the sink. At T only exit is available to a vessel at a regular node. Final port inventories retain their period-T bounds."
+  ],
+  "assumptions": {
+    "source_supported": "Group 2 equations (1a)–(1h) specify class flows, inventory balance, berth use, domains and costs. The computational local search in section 4.4 of the ADP paper explicitly reroutes multiple vessels within a class.",
+    "user_specified": "Implement supplied initial arrivals, full transfers on sink departures, the three named solution fields and the minimization objective. Synthetic instances are permitted.",
+    "synthetic_data": "The contract-to-tank pairing, fleet scaling, lane bands, speeds, initial deployment, operating tariffs and penalty levels are constructed. The one-day handling allowance and five-percent penalty decline specify magnitudes for the documented timing rules.",
+    "inferred_model": "Use supplied class totals at the artificial endpoints and fix source flows by release cell. This reconciles the printed unit endpoint RHS with the multi-vessel computational setting and the task's availability requirement."
+  },
+  "evidence_links": [
+    "https://mirplib.scl.gatech.edu/sites/default/files/Group2_MIP_Model.pdf",
+    "https://optimization-online.org/wp-content/uploads/2013/08/3990.pdf",
+    "https://miplib.zib.de/instance_details_lr1dr04vc05v17a-t360.html"
+  ],
+  "limitations": [
+    "The retrieved evidence establishes the formulation. Exact reference release records, lane economics and the interpretation of individual signed MPS objective coefficients were not recovered.",
+    "The default has 2,250 rows and approximately 6,000 variables, depending on voyage durations and distinct release cells. The witness supplies a feasible incumbent candidate. SCIP time to an unaided incumbent has not been measured."
+  ],
+  "amendments": [
+    {
+      "attempt": 1,
+      "reason": "source_conflict",
+      "data_recipe": [
+        "1. Read D and T from num_discharging_ports and num_periods. Enumerate operating days 1 through T.",
+        "2. Create one export terminal and D receiving terminals, each in its own region, as required by the supplied problem definition.",
+        "3. Assign synthetic receiver contracts in shuffled blocks of four (daily rate, tank capacity) pairs, sampled without replacement within each block from (28,392), (43,688), (29,377), and (31,465). Keep rates constant by day. Set export production equal to total contracted demand, export storage to max(300, 8 times daily production), and all inventory minima to zero. Use one receiving berth per terminal and ceil(3D/4) export berths.",
+        "4. Use K=min(5,D+1) vessel classes and 4D+1 ships. From the synthetic catalog of 150, 180, 220, 260, and 300 product units, keep only capacities strictly below the smallest tank at any port. Sample K distinct capacities uniformly without replacement from those entries. Distribute ships round-robin over classes.",
+        "5. The strict storage rule applies on every day because each tank has constant capacity. When D=1, at least the four capacities through 260 qualify for K=2. When D>=2, export storage is at least 448 and receiving storage is at least 377, so all five catalog entries qualify.",
+        "6. Cycle through shuffled near, middle, and distant lane bands of 900–1600, 1800–3000, and 3200–4600 nautical miles. Draw an integer distance uniformly within the assigned band for each receiver. Draw each class speed uniformly in whole nautical miles per day from 320 through 420. The bands and speeds are synthetic.",
+        "7. Use ceil(distance/service_speed)+1 whole days in each direction on a loader–receiver lane. The duration includes a synthetic allowance of one day for the required handling operation.",
+        "8. Plant an early-exit schedule by shuffling ships and distributing them cyclically over receivers. Assign successive ships at a receiver exit days 1, 12, 23, 34, and 45 as needed. Each ship first becomes available loaded at that receiver on a uniformly drawn day from 1 through its exit day. Aggregate releases into initial_arrivals. Draw initial receiving stock uniformly in whole units from zero through tank capacity minus 300, and export stock from zero through export capacity. These deployment and stock choices are synthetic.",
+        "9. Create all port-day nodes and the shared source and sink. For each class add a source arc for every positive release cell, a sink arc at every regular node, every consecutive same-port waiting arc, and every direct opposite-role voyage arriving within T.",
+        "10. Use synthetic voyage costs of (distance/service_speed) times 65(Q/220) plus 35 for handling. Charge 35 for sink handling and zero for release and waiting arcs.",
+        "11. Set p[j]=6+lane_distance[j]/1500 and P[j,t]=p[j](1-0.05(t-1)/T) without rounding. These synthetic magnitudes give the required strictly decreasing penalty at every port.",
+        "12. Record the planted release, waiting, and exit flows and zero voyage flows. Complete the witness by recording lost production when export stock would exceed its maximum and stockout when receiving stock would fall below zero. Initial receiver headroom covers the first discharge. Successive discharges are 11 days apart, with at least 308 units of consumption between corresponding end-of-day balances and at most 300 units per discharge. Each receiver handles at most one exit per day."
+      ]
+    }
+  ]
+}

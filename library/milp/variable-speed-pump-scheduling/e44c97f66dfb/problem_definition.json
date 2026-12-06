@@ -1,0 +1,277 @@
+{
+  "ready": true,
+  "source": "https://arxiv.org/pdf/2309.04715",
+  "citation": {
+    "title": "Optimal Scheduling of Variable Speed Pumps using Mixed Integer Linear Programming - Towards an Automated Approach",
+    "authors": [
+      "Tomasz Janus",
+      "Bogumil Ulanicki",
+      "Kegong Diao"
+    ],
+    "year": 2023
+  },
+  "relation": "other",
+  "problem": "Choose each variable-speed pump's on/off status and speed in each time step to minimize the electricity cost of pumping while delivering the prescribed nodal demands, satisfying the piecewise-linear network hydraulics, and respecting tank storage and terminal-level constraints.",
+  "data": {
+    "num_time_steps": "Number K of scheduling periods, indexed chronologically from 1 through K. The reference case uses 24.",
+    "step_hours": "Duration of one scheduling period in hours. The reference case uses 1 hour.",
+    "junctions": "Ordered identifiers of the connection nodes, including demand nodes and zero-demand junctions. The reference case has one fixed-demand node.",
+    "reservoirs": "Ordered identifiers of fixed-head supply nodes. The reference case has one reservoir.",
+    "tanks": "Ordered identifiers of storage nodes. The reference case has one cylindrical tank.",
+    "pipes": "Ordered pipe records, each with an origin node and a destination node. Flow is positive from origin to destination. The reference case has four pipes.",
+    "pumps": "Ordered pump records, each with a suction node and a discharge node. The reference case has two equal parallel pumps.",
+    "pump_groups": "Lists of identical parallel pump identifiers, indexed by group and then from lowest to highest activation priority. The reference case has one group.",
+    "reservoir_heads": "Prescribed hydraulic head in metres above the network datum, indexed by reservoir and time step.",
+    "nodal_demands": "Prescribed water withdrawal in L/s, indexed by junction and time step, including zero at junctions without withdrawal.",
+    "average_demands": "Mean withdrawal in L/s by demand node over the horizon, used when generating demand profiles. The reference case uses 42.70 L/s.",
+    "electricity_tariffs": "Price of electricity in GBP/kWh by time step, in the same chronological order as the demands.",
+    "pipe_resistances": "Coefficient R in the signed headloss law R times absolute flow times flow, in metres per (L/s) squared, indexed by pipe.",
+    "pipe_breakpoints": "Ordered signed flow coordinates in L/s by pipe and breakpoint, including the two domain endpoints. Adjacent coordinates define one segment, with headloss ordinates obtained from the pipe law.",
+    "tank_elevations": "Elevation of each tank's level datum in metres above the network datum. The reference value is 230 m.",
+    "tank_diameters": "Internal diameter in metres by cylindrical tank. The reference value is 15.00 m, and the cross-sectional area is pi times diameter squared divided by four.",
+    "initial_tank_levels": "Initial water depth in metres above the tank's level datum, indexed by tank. The reference value is 2.50 m.",
+    "minimum_tank_levels": "Lower water-depth bounds in metres, indexed by tank and time point.",
+    "maximum_tank_levels": "Upper water-depth bounds in metres, indexed by tank and time point.",
+    "terminal_change_limits": "Signed upper bound in metres on final head minus initial head, indexed by tank, as printed in Eq. 33.",
+    "target_terminal_changes": "Prescribed final-minus-initial depth in metres by tank for experiments specifying a final level. An entry may be null when only the Eq. 33 bound is specified. The default experiment prescribes 0.00 m.",
+    "pump_speed_bounds": "Minimum and maximum on-state speeds as fractions of nominal speed, indexed by pump and then by lower and upper bound.",
+    "pump_power_coefficients": "Coefficients [a3, a2, a1, a0] of the nominal-speed per-pump power polynomial, indexed by pump in descending degree. For flow in L/s, the coefficient of degree r has units kW/(L/s)^r.",
+    "pump_head_coefficients": "Coefficients [A, B, C] of the nominal-speed head polynomial, indexed by pump in descending degree. For flow in L/s, the coefficient of degree r has units m/(L/s)^r.",
+    "nominal_efficiency_flows": "Flow in L/s at maximum efficiency and relative speed 1.0, indexed by pump. This locates the power tangent and the nominal vertex of the published head surface.",
+    "pump_head_facets": "Triangular surface patches indexed by pump, facet, and vertex. Each vertex stores flow in L/s, relative speed, and head gain in metres. The paper constructs four facets per pump."
+  },
+  "solution": {
+    "pump_on": "Binary by pump and time step, with 1 meaning on.",
+    "pump_speeds": "Nonnegative continuous relative speed by pump and time step.",
+    "pump_flows": "Nonnegative continuous discharge in L/s by pump and time step.",
+    "pump_powers": "Nonnegative continuous electric input power in kW by pump and time step.",
+    "pipe_flows": "Signed continuous flow in L/s by pipe and time step.",
+    "junction_heads": "Continuous hydraulic head in metres above the network datum by junction and time step.",
+    "tank_heads": "Continuous water-surface head in metres above the network datum by tank and time point.",
+    "tank_net_inflows": "Signed continuous net incident inflow in L/s by tank and time step, positive when the tank fills.",
+    "pipe_segment_active": "Binary by pipe, segment, and time step, selecting the line used for headloss.",
+    "pipe_segment_flows": "Signed continuous contribution in L/s by pipe, segment, and time step.",
+    "pump_facet_active": "Binary by pump, triangular facet, and time step, selecting the plane used for head gain.",
+    "pump_facet_flows": "Nonnegative continuous contribution in L/s by pump, facet, and time step.",
+    "pump_facet_speeds": "Nonnegative continuous contribution to relative speed by pump, facet, and time step."
+  },
+  "requirements": [
+    {
+      "statement": "At each reservoir and time step, use its prescribed head at every incident pipe or pump endpoint.",
+      "quote": "hc are the calculated heads and hf are the fixed heads, e.g. heads in tanks and reservoirs.",
+      "source": ""
+    },
+    {
+      "statement": "At each junction and time step, total incident inflow minus total incident outflow must equal that junction's prescribed demand.",
+      "quote": "Mass balance in nodes for each time step k ∈ 1 . . . Kis calculated as ... where d is the matrix of nodal demands.",
+      "source": ""
+    },
+    {
+      "statement": "For each pipe and time step, select at least one and at most one segment. Its flow must be at least its lower breakpoint and at most its upper breakpoint. Each inactive segment carries zero flow, and the sum of segment flows equals the pipe flow.",
+      "quote": "If the binary segment selection variable BBj,i is zero, wwj,i is forced to become zero. Otherwise, wwj,i is bound between ˜qj,i−1 and ˜qj,i. Eq. 21 relates the pipe flow variable q to the auxiliary flow variable ww. Eq. 22 ascertains that only one segment in the piece-linear equation is active at a time.",
+      "source": ""
+    },
+    {
+      "statement": "For each pipe and time step, origin head minus destination head must equal the selected segment's affine interpolation of R times absolute flow times flow.",
+      "quote": "Each segment i of pipe j is described ... with a linear equation ∆hj = mj,i qj + cj,i ... Finally, Eq. 23 describes the linear pipe headloss.",
+      "source": ""
+    },
+    {
+      "statement": "For each on-state pump and time step, select at least one and at most one head facet. For each off-state pump and time step, select at most zero facets.",
+      "quote": "Only one segment is allowed to be active if the pump is ON, i.e. nj = 1 Otherwise, if the pump is OFF, i.e. nj = 0, no segments are allowed to be active.",
+      "source": ""
+    },
+    {
+      "statement": "For each pump and time step, sum the facet flows to obtain discharge and sum the facet speeds to obtain speed. Inactive facets contribute zero to each sum. An active facet has speed at least the pump's minimum on-speed and at most its maximum on-speed, and flow at least zero and at most its maximum intercept flow.",
+      "quote": "Eq. 24 and Eq. 25 link the auxiliary segment speeds and segment flows to the original pump speeds and pump flows, respectively. ... If AAj,i = 0, then ssj,i and qqj,i are forced to be zero. Otherwise, ssj,i and qqj,i are bound with box constraints",
+      "source": ""
+    },
+    {
+      "statement": "For each on-state pump and time step, the flow-speed point must lie in the selected facet's projected triangle, and discharge head minus suction head must equal that facet's plane height. The head-gain equation is conditional on the pump being on.",
+      "quote": "For each plane Ai, the point (q, s) must lie within the triangular domain ∆i defined by the plane’s projection onto the q − s space ... The linearized pump characteristic is represented with the following formula using the ‘big-U’ trick.",
+      "source": ""
+    },
+    {
+      "statement": "For each on-state pump and time step, power must equal the affine tangent to its individual power characteristic at nominal speed and maximum-efficiency flow. For each off-state pump and time step, power must be at most zero kW.",
+      "quote": "Since each pump is linearized individually, the linearized equations are derived for n = 1. ... Eq, 15 holds only if the pump status is ON. ... To ensure that power is null when the pump is OFF",
+      "source": ""
+    },
+    {
+      "statement": "For each tank, initial head must equal tank elevation plus initial depth. For each storage transition, the change in stored volume must equal net incident inflow times elapsed time. With the published indexing and the units used here, area times the head change from k−1 to k equals 3.6 times step_hours times tank_net_inflows at k, for k from 2 through K.",
+      "quote": "Tanks are modelled with a backward finite-difference equation describing the change in tank headht between time steps k and k − 1 as a function of the net flow qt(k) in/out of the tank in time steps k = 1 . . . K, where K is the optimization time horizon. ... with initial condition",
+      "source": ""
+    },
+    {
+      "statement": "At each tank and time point, head minus tank elevation must be at least the specified minimum depth and at most the specified maximum depth.",
+      "quote": "heads in tanks, which need to be additionally constrained with box-constraints such that the levels do not violate restrictions imposed by the tanks’ minimum (hj t,min) and maximum (hj t,max) levels",
+      "source": ""
+    },
+    {
+      "statement": "For each tank, final head minus initial head must be at most its signed terminal_change_limits value under Eq. 33.",
+      "quote": "the tank level difference between the final time N and the initial time 1 is bound to a small threshold δht",
+      "source": ""
+    },
+    {
+      "statement": "When a case-study scenario prescribes a terminal change, final depth minus initial depth must be at least that target and at most that target for the tank. In the default scenario both bounds are 0.00 m.",
+      "quote": "final tank level xend t = 2.50 m = initial tank level xinit t ... final tank level difference of +0.5m, i.e. final level 0.5m above the initial level. ... final tank level difference of -0.5m, i.e. final level 0.5m below the initial level.",
+      "source": ""
+    },
+    {
+      "statement": "For each adjacent pair in an identical parallel pump group's priority order and each time step, the lower-priority pump's on-status must be at most the higher-priority pump's on-status.",
+      "quote": "the lower priority pumps can be switched ON iff the higher priority pumps are also switched ON, thus preventing the optimizer from needlessly exploring equivalent solutions with different permutations of ON/OFF statuses among equal pump units.",
+      "source": ""
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "statement": "Minimize total pumping electricity cost in GBP. For every time step, multiply the sum of individual pump powers in kW by that step's tariff in GBP/kWh and its duration in hours, then sum over the horizon.",
+    "quote": "The objective is the total cost of pumping over time horizon K, given the energy tariff T (k) and the linearized pumping cost model for each pump Pj(k).",
+    "source": ""
+  },
+  "objects": [
+    {
+      "kind": "pipe",
+      "field": "pipes",
+      "made_of": "",
+      "conditions": [
+        {
+          "statement": "Each pipe has an upstream reference endpoint and a downstream reference endpoint for its signed head difference.",
+          "quote": "the downstream and the upstream head of pipe j, respectively.",
+          "source": ""
+        }
+      ]
+    },
+    {
+      "kind": "identical parallel pump group",
+      "field": "pump_groups",
+      "made_of": "pumps",
+      "conditions": [
+        {
+          "statement": "Group members operate in parallel in one pumping station and share the same pump characteristic.",
+          "quote": "parallel pumps within one pumping station have the same characteristic.",
+          "source": ""
+        }
+      ]
+    },
+    {
+      "kind": "cylindrical storage tank",
+      "field": "tanks",
+      "made_of": "",
+      "conditions": [
+        {
+          "statement": "Each cylindrical tank has a constant horizontal cross-sectional area.",
+          "quote": "For cylindrical tanks, the tank’s surface area At = const.",
+          "source": ""
+        }
+      ]
+    },
+    {
+      "kind": "pump head facet",
+      "field": "pump_head_facets",
+      "made_of": "three flow-speed-head vertices stored in the facet record",
+      "conditions": [
+        {
+          "statement": "Each facet is planar through its three vertices and projects to a triangle in the flow-speed plane.",
+          "quote": "The equations of each of the four planes Ai are derived from the three vertices of the polyhedron that are contained within it. The domain for each plane is defined by three inequality constraints derived from the equations of the lines containing the three sides of its projection",
+          "source": ""
+        }
+      ]
+    }
+  ],
+  "missing": [
+    "The retrieved text identifies the reference topology, equipment counts, and selected operating data. It does not tabulate a complete hourly demand and tariff series, numeric pipe resistances, pump coefficients, pump speed limits, reservoir heads, or tank operating bounds sufficient to reproduce the reported cost.",
+    "The source uses the group laws P = n s³ times the nominal cubic at q/(n s) and H = A q² + B q n s + C n² s² in its nonlinear simulation. Its MILP approximates each pump individually with n = 1. A common speed for all running pumps is a simulator convention, not a scheduling constraint in the published MILP.",
+    "Eq. 33 prints a one-sided upper bound on final-minus-initial head. That inequality alone permits a tank to end below its target. The separate target_terminal_changes field records the interpretation used for Section 3 experiments that specify a final level. A free terminal level subject only to Eq. 33 is represented by a null target.",
+    "Eq. 9 fixes the first head and starts storage transitions at k = 2. The factor 3.6 times step_hours is the explicit conversion from L/s to cubic metres over one period. A formulation using K+1 storage states to account for K full intervals would change the paper's printed indexing.",
+    "Larger station and tank layouts, diurnal profile generation, numeric day/night rates and hours, resistance calculations from chosen pipe dimensions, and synthetic pump coefficient selection require documented generator assumptions. The task permits 3 through 8 pieces per component. The retrieved construction specifies three pipe segments and four pump facets in detail.",
+    "The parameter defaults below describe the published reference scale. The paper reports CPLEX runs. No SCIP solve limit was supplied and no SCIP incumbent or runtime has been verified."
+  ],
+  "task_supplied": [],
+  "generation": [
+    {
+      "fields": [
+        "tank_elevations",
+        "average_demands",
+        "tank_diameters"
+      ],
+      "rule": "Generate the 81 case-study scenarios as the Cartesian product of elevations {225, 230, 235} m, terminal depth changes {−0.5, 0.0, +0.5} m, mean demands {34.16, 42.70, 47.00} L/s, and diameters {12.75, 15.00, 17.25} m.",
+      "quote": "a batch of pump schedule optimization was performed for 81 combinations of network parameters and inputs. The ranges of parameters were as follows: tank elevations zt ∈ [225, 230, 235] m, tank level differences xend t − xinit t ∈ [−0.5 m, 0.0 m, +0.5 m], average demands ¯d ∈ [34.16, 42.70, 47.00] L/s, tank diameters Dt ∈ [12.75, 15.00, 17.25] m.",
+      "source": ""
+    },
+    {
+      "fields": [
+        "pipe_breakpoints"
+      ],
+      "rule": "For the three-segment pipe construction, take the first reference breakpoint from a simulated operating state, choose the outer breakpoint to cover the observed pipe flows, and reflect both points through the origin to obtain their opposite-flow counterparts. Noon is an example of a simulation time.",
+      "quote": "The breakpoint (˜qj,1, ∆hj,1) is fixed for every pipe j and taken from the simulator, e.g. from the model state at 12.00 o’clock. The breakpoint (˜qj,2, ∆hj,2) is chosen arbitrarily for every pipej and should be made large enough to cover the ... entire range of observed pipe flows. ... can be derived by exploiting the symmetry of the pipe’s characteristic around point (0, 0).",
+      "source": ""
+    },
+    {
+      "fields": [
+        "pump_head_facets"
+      ],
+      "rule": "For the published four-facet construction, use zero flow at minimum and maximum speed for two outer vertices. Use the zero-head intercept flow at each of those speeds for the other two. Join the nominal point at speed 1.0 and maximum-efficiency flow to each successive pair of outer vertices.",
+      "quote": "a piece-linear approximation of the pump characteristic is a top surface of a polyhedron whose sides are defined by vertices p1 = ( smin, qmin, H1), p2 = (smax, qmin, H2), p3 = (smax, qsmax int , H3), p4 = (smin, qsmin int , H4), and the nominal point pn = (sn, qn, Hn) ... The nominal point is derived for the nominal speed sn = 1.0 and the maximum efficiency flow qn = qηmax. ... qmin = 0 is the minimum pump flow and qsmin int and qsmax int are the intercept flows, i.e. the flows for which the pump head H = 0 at the minimum and at the maximum pump speed, respectively.",
+      "source": ""
+    }
+  ],
+  "deterministic": false,
+  "parameter_schema": {
+    "type": "object",
+    "description": "Size parameters for the reference network and the permitted synthetic family. Equipment counts describe the reference case. Segment-count ranges come from the task.",
+    "properties": {
+      "num_time_steps": {
+        "type": "integer",
+        "minimum": 1,
+        "default": 24
+      },
+      "num_reservoirs": {
+        "type": "integer",
+        "minimum": 1,
+        "default": 1
+      },
+      "num_tanks": {
+        "type": "integer",
+        "minimum": 1,
+        "default": 1
+      },
+      "num_demand_nodes": {
+        "type": "integer",
+        "minimum": 1,
+        "default": 1
+      },
+      "num_pipes": {
+        "type": "integer",
+        "minimum": 1,
+        "default": 4
+      },
+      "num_pumping_stations": {
+        "type": "integer",
+        "minimum": 1,
+        "default": 1
+      },
+      "pumps_per_station": {
+        "type": "integer",
+        "minimum": 1,
+        "default": 2,
+        "description": "Uniform group size for synthetic generation. Each generated station contains one group of identical parallel pumps."
+      },
+      "pipe_segments": {
+        "type": "integer",
+        "minimum": 3,
+        "maximum": 8,
+        "default": 3
+      },
+      "pump_facets": {
+        "type": "integer",
+        "minimum": 3,
+        "maximum": 8,
+        "default": 4
+      }
+    }
+  },
+  "search": {
+    "queries": [],
+    "candidate_urls": []
+  }
+}

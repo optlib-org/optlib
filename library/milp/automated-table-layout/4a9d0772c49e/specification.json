@@ -1,0 +1,212 @@
+{
+  "ready": true,
+  "family": "Automated table layout by discrete text configuration selection",
+  "title": "Automated table layout minimizing table height (Bilauca–Healy)",
+  "formulation_summary": "Use the GAMS row-height formulation with explicit cell choices so that every feasible layout, including a nonoptimal one, retains its chosen line breakings and exact dimensions. Let K[r,c] index the listed rectangles, with width w[r,c,k] and height d[r,c,k]. Let H[r] contain the distinct heights in row r at which every cell in that row has at least one fitting configuration. For h in H[r], define m[r,c,h] as the minimum width among configurations with d[r,c,k] <= h. Derive these sets and coefficients from the rectangles in build_model.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "r",
+        "c",
+        "k"
+      ],
+      "type": "binary",
+      "description": "One exactly when cell (r,c) uses local configuration k."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "r",
+        "h"
+      ],
+      "type": "binary",
+      "description": "One exactly when the actual height of row r equals h in H[r]. Use the integer height as the name index."
+    },
+    {
+      "name": "width",
+      "indices": [
+        "c"
+      ],
+      "type": "continuous",
+      "description": "Actual column width in character positions, bounded between zero and U[c] = max over r,k of w[r,c,k]."
+    },
+    {
+      "name": "a",
+      "indices": [
+        "r",
+        "c"
+      ],
+      "type": "binary",
+      "description": "One designates row r as a cell attaining the maximum width in column c. One attaining row suffices when several tie."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{r,h in H[r]} h*b[r,h]"
+  },
+  "constraints": [
+    {
+      "name": "choose",
+      "indices": [
+        "r",
+        "c"
+      ],
+      "expression": "sum_k x[r,c,k] = 1",
+      "optional": false
+    },
+    {
+      "name": "rowlevel",
+      "indices": [
+        "r"
+      ],
+      "expression": "sum_{h in H[r]} b[r,h] = 1",
+      "optional": false
+    },
+    {
+      "name": "heightfit",
+      "indices": [
+        "r",
+        "c"
+      ],
+      "expression": "sum_k d[r,c,k]*x[r,c,k] <= sum_{h in H[r]} h*b[r,h]",
+      "optional": false
+    },
+    {
+      "name": "heightattain",
+      "indices": [
+        "r",
+        "h"
+      ],
+      "expression": "sum_{c,k : d[r,c,k]=h} x[r,c,k] >= b[r,h] for h in H[r]",
+      "optional": false
+    },
+    {
+      "name": "minimumwidth",
+      "indices": [
+        "r",
+        "c"
+      ],
+      "expression": "width[c] >= sum_{h in H[r]} m[r,c,h]*b[r,h]",
+      "optional": false
+    },
+    {
+      "name": "widthfit",
+      "indices": [
+        "r",
+        "c"
+      ],
+      "expression": "width[c] >= sum_k w[r,c,k]*x[r,c,k]",
+      "optional": false
+    },
+    {
+      "name": "designate",
+      "indices": [
+        "c"
+      ],
+      "expression": "sum_r a[r,c] = 1",
+      "optional": false
+    },
+    {
+      "name": "widthattain",
+      "indices": [
+        "r",
+        "c"
+      ],
+      "expression": "width[c] <= sum_k w[r,c,k]*x[r,c,k] + (U[c] - min_k w[r,c,k])*(1-a[r,c])",
+      "optional": false
+    },
+    {
+      "name": "page",
+      "indices": [],
+      "expression": "sum_c width[c] <= page_width",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_rows": "Number of table rows.",
+    "num_columns": "Number of table columns.",
+    "page_width": "Available horizontal space for the whole table, in character positions.",
+    "cell_texts": "cell_texts[r][c] is the list of words of cell (r,c) in reading order.",
+    "cell_configurations": "cell_configurations[r][c][k] is [width,height] for local line breaking k, measured in character positions and lines. Greedy wrapping at the stored width reconstructs its lines.",
+    "feasibility_witness": "Flat mapping from every binary variable name to its value in the narrowest-cell layout. Continuous column widths may be omitted."
+  },
+  "parameter_schema": [
+    {
+      "name": "table_size",
+      "type": "integer",
+      "default": 5,
+      "minimum": 2,
+      "maximum": 40,
+      "role": "size",
+      "description": "Number of rows and columns of the square table."
+    },
+    {
+      "name": "configurations_per_cell",
+      "type": "integer",
+      "default": 6,
+      "minimum": 3,
+      "maximum": 8,
+      "role": "difficulty",
+      "description": "Number of distinct legal rectangles offered in each cell, including its narrowest and single-line choices."
+    },
+    {
+      "name": "page_fraction",
+      "type": "number",
+      "default": 0.35,
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "role": "difficulty",
+      "description": "Fraction of the available width range granted above the narrowest feasible table. Smaller values tighten the page budget."
+    }
+  ],
+  "data_recipe": [
+    "1. Read table_size as the row count. [parameter: table_size]",
+    "2. Set the column count equal to the row count. [source: the supplied GAMS problem definition states that benchmark tables have as many columns as rows]",
+    "3. Draw a base word count uniformly from 72 through 104 for each row. Independently add 0 through 48 words uniformly for each cell in that row. Draw each word independently and uniformly from its column's fixed vocabulary, cycling through materials, processing, inspection and delivery. Keep the words in reading order. [user: generate random word sequences; synthetic assumption: entries in one technical record share a typical level of detail, with additional detail varying by field]",
+    "4. Enumerate integer line limits from the longest word to the single-line width. At each limit, pack the longest fitting prefix of whole remaining words on each successive line, counting one character per letter or interword space. Record a rectangle at the limit equal to its actual longest line. Keep the narrowest rectangle and rectangles with fewer lines than that narrowest choice. Rewrapping at the recorded width preserves the breaks. [user: each rectangle must come from its own text and one actual line breaking; assumed: monospaced, unhyphenated greedy wrapping and unit line height]",
+    "5. Reserve the narrowest and single-line rectangles. Let s be configurations_per_cell minus two. If s is one, choose compact or expanded with equal probability. Otherwise draw the compact slot count uniformly from 1 through s minus one and allocate the rest to expanded settings. For compact settings, use a target width interval of 2 through 9 times the mean word length including one space. For expanded settings, use 20% through 82% of the cell's single-line width. Split each occupied interval into as many equal bands as it has slots and draw one target uniformly per band. Process compact bands first and each interval in increasing order. Choose the rectangle closest in width to each target among those with an unused line count, breaking ties toward smaller width. Sort the final rectangles by width to assign their local indices. [parameter: configurations_per_cell; synthetic assumption: compact and expanded presentation settings offer different reading widths for detailed entries]",
+    "6. The word-count range guarantees enough distinct heights even for eight requested configurations. Write S for the total letter count plus one space per word, so S is at least 288. In this accounting a line has capacity one greater than its printed width and a word consumes 4 through 9 positions. For each h from 2 through 6, use capacity ceil(S/h)+8. Each nonfinal greedy line consumes at least ceil(S/h) positions, so h lines suffice. The capacity is less than S/(h-1), so h-1 lines cannot suffice. This supplies heights 2 through 6 alongside the single-line choice. Width 26 fits at least three of the longest words and at most six of the shortest per full line, giving a height above six and below the narrowest height, where at most two words fit per line. Each of these heights recurs at its actual longest line width. [derived: availability under the synthetic vocabulary and word-count bounds]",
+    "7. For each column find the maximum of its cells' narrowest widths. Sum these maxima to obtain L. Repeat with single-line widths to obtain B. Set page_width to L + floor(page_fraction times (B-L)). [parameter: page_fraction; user: the available page width spans the narrowest through widest table layouts]",
+    "8. Select local configuration zero in every cell for the witness. Compute row heights and column widths from these choices, designate the first attaining row in each column, and encode every binary decision and continuous width. The witness occupies L positions, which fits the generated page including at page_fraction zero. [derived: feasibility from attained dimensions and the page-width rule]"
+  ],
+  "boundary_conditions": {
+    "layout": "All indices except the numeric height label h are zero-based. Each cell contributes exactly one complete wrapping of its own text. Words retain their order and appear once. The width budget includes the column widths alone.",
+    "state": "The layout is static. There are no initial or terminal states and no interperiod balances.",
+    "solution_fields": {
+      "chosen_configuration": "Local integer configuration index for each cell [r][c].",
+      "column_widths": "Maximum chosen cell width in each column [c], in character positions.",
+      "row_heights": "Maximum chosen cell height in each row [r], in lines."
+    },
+    "solution_mapping": "Decode each chosen_configuration from x and compute both dimension lists from the chosen rectangles. To encode a feasible solution, set x from its indices, b from its row heights, width from its column widths, and a at the smallest attaining row per column. The objective then equals the supplied layout's total height even for nonoptimal choices."
+  },
+  "assumptions": {
+    "source_supported": "The retrieved GAMS model identifies the 5-by-5 free_trial instance, uses square tables, and defaults to selecting row heights. Its rows MIP filters infeasible height levels, computes minimum compatible cell widths, bounds column widths from below and couples all columns through one page budget.",
+    "user_specified": "Generate word sequences and derive rectangles from line breakings. Preserve one listed choice per cell and attained column and row maxima. Synthetic data are permitted. The described benchmark sizes span 5 through 40 per side.",
+    "synthetic_data": "The texts, vocabulary, typography, wrapping convention, sampled configuration pools and interpolated budgets are synthetic. Size 2 permits validation below the reference size.",
+    "inferred_model": "Explicit cell choices and maximum-attainment rows extend the retrieved rows MIP to represent every requested solution. The minimumwidth rows retain the source's precomputed width bound. The widthattain coefficient is valid because no column exceeds U[c] and no chosen cell is narrower than its own minimum."
+  },
+  "evidence_links": [
+    "https://www.gams.com/latest/gamslib_ml/libhtml/gamslib_tablelayout.html"
+  ],
+  "limitations": [
+    "The retrieved GAMS text identifies the include file but the supplied evidence does not contain its rectangle values or original cell texts. The specification reconstructs benchmark-style instances.",
+    "The default size matches the documented 5-by-5 reference. Incumbent timing for this explicit-choice MILP has not been measured."
+  ],
+  "amendments": [
+    {
+      "attempt": 1,
+      "reason": "trivial",
+      "data_recipe": [
+        "1. Read table_size as the row count. [parameter: table_size]",
+        "2. Set the column count equal to the row count. [source: the supplied GAMS problem definition states that benchmark tables have as many columns as rows]",
+        "3. Draw a base word count uniformly from 72 through 104 for each row. Independently add 0 through 48 words uniformly for each cell in that row. Draw each word independently and uniformly from its column's fixed vocabulary, cycling through materials, processing, inspection and delivery. Keep the words in reading order. [user: generate random word sequences; synthetic assumption: entries in one technical record share a typical level of detail, with additional detail varying by field]",
+        "4. Enumerate integer line limits from the longest word to the single-line width. At each limit, pack the longest fitting prefix of whole remaining words on each successive line, counting one character per letter or interword space. Record a rectangle at the limit equal to its actual longest line. Keep the narrowest rectangle and rectangles with fewer lines than that narrowest choice. Rewrapping at the recorded width preserves the breaks. [user: each rectangle must come from its own text and one actual line breaking; assumed: monospaced, unhyphenated greedy wrapping and unit line height]",
+        "5. Reserve the narrowest and single-line rectangles. Let s be configurations_per_cell minus two. If s is one, choose compact or expanded with equal probability. Otherwise draw the compact slot count uniformly from 1 through s minus one and allocate the rest to expanded settings. For compact settings, use a target width interval of 2 through 9 times the mean word length including one space. For expanded settings, use 20% through 82% of the cell's single-line width. Split each occupied interval into as many equal bands as it has slots and draw one target uniformly per band. Process compact bands first and each interval in increasing order. Choose the rectangle closest in width to each target among those with an unused line count, breaking ties toward smaller width. Sort the final rectangles by width to assign their local indices. [parameter: configurations_per_cell; synthetic assumption: compact and expanded presentation settings offer different reading widths for detailed entries]",
+        "6. The word-count range guarantees enough distinct heights even for eight requested configurations. Write S for the total letter count plus one space per word, so S is at least 288. In this accounting a line has capacity one greater than its printed width and a word consumes 4 through 9 positions. For each h from 2 through 6, use capacity ceil(S/h)+8. Each nonfinal greedy line consumes at least ceil(S/h) positions, so h lines suffice. The capacity is less than S/(h-1), so h-1 lines cannot suffice. This supplies heights 2 through 6 alongside the single-line choice. Width 26 fits at least three of the longest words and at most six of the shortest per full line, giving a height above six and below the narrowest height, where at most two words fit per line. Each of these heights recurs at its actual longest line width. [derived: availability under the synthetic vocabulary and word-count bounds]",
+        "7. For each column find the maximum of its cells' narrowest widths. Sum these maxima to obtain L. Repeat with single-line widths to obtain B. Set page_width to L + floor(page_fraction times (B-L)). [parameter: page_fraction; user: the available page width spans the narrowest through widest table layouts]",
+        "8. Select local configuration zero in every cell for the witness. Compute row heights and column widths from these choices, designate the first attaining row in each column, and encode every binary decision and continuous width. The witness occupies L positions, which fits the generated page including at page_fraction zero. [derived: feasibility from attained dimensions and the page-width rule]"
+      ]
+    }
+  ]
+}

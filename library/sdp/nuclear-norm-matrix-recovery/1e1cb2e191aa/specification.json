@@ -1,0 +1,105 @@
+{
+  "ready": true,
+  "family": "Nuclear norm minimization under linear measurements",
+  "title": "Low-rank matrix recovery by nuclear norm minimization (Recht–Fazel–Parrilo)",
+  "formulation_summary": "Given A and b, recover a real m × n matrix X minimizing its nuclear norm subject to A vec(X) = b. Use the primal SDP in equation (2.8). Section 6 applies this same SDP to synthetic square matrices, coupling each measurement vector to its own planted matrix through b = A vec(Y₀). The formulation also accepts rectangular matrices.",
+  "variables": {
+    "matrix": "One symmetric PSD variable Z of order m+n. All block indices below are zero-based.",
+    "scalars": [],
+    "solution_fields": {
+      "recovered_matrix": "X[i,j] = Z[i,m+j] for 0 ≤ i < m and 0 ≤ j < n. Each entry can have either sign.",
+      "row_trace_matrix": "W₁[i,h] = Z[i,h] for 0 ≤ i,h < m, the symmetric m × m row-side auxiliary matrix.",
+      "column_trace_matrix": "W₂[j,l] = Z[m+j,m+l] for 0 ≤ j,l < n, the symmetric n × n column-side auxiliary matrix."
+    }
+  },
+  "objective": {
+    "sense": "minimize",
+    "expression": "½ tr(Z) = ½(tr(W₁) + tr(W₂)). Use constant 0.0 and coefficient 0.5 on each diagonal entry. For fixed X, the minimum over its PSD completions equals the sum of the singular values of X.",
+    "dual_reference": "The corresponding dual maximizes bᵀz over z ∈ ℝᵖ subject to [[Iₘ, A*(z)], [A*(z)ᵀ, Iₙ]] ⪰ 0, where A*(z)[i,j] = Σₖ A[k,i+mj]z[k]."
+  },
+  "constraints": [
+    "Z = [[W₁,X],[Xᵀ,W₂]] ⪰ 0 through the single matrix variable. This couples both trace matrices to the same recovered matrix.",
+    "For k = 0,…,p−1, equality meas_k has both sides b[k] and left side Σⱼ Σᵢ A[k,i+mj] Z[i,m+j]. Each referenced upper-triangular entry occurs once with its actual measurement coefficient. In entry mode the row reduces to Z[I−1,m+J−1] = b[k] for the recorded one-based pair (I,J)."
+  ],
+  "data_schema": {
+    "num_rows": "Integer m, number of rows of the unknown matrix.",
+    "num_cols": "Integer n, number of columns of the unknown matrix.",
+    "measurement_count": "Integer p, number of scalar observations.",
+    "measurement_coefficients": "Dimensionless p × (mn) operator. Gaussian mode stores dense rows with column c = i+mj for zero-based matrix position (i,j). Entry mode stores each row as a singleton list containing its zero-based column c, with implicit value 1.0 and all other values zero.",
+    "observations": "Length-p real vector b in synthetic measurement units, in operator-row order.",
+    "measurement_mode": "String selecting the operator representation, either gaussian or entry.",
+    "available_entries": "Entry mode stores p one-based [row,column] pairs in observation order. Gaussian mode stores an empty list.",
+    "reference_rank": "Integer r, the planted matrix rank.",
+    "reference_matrix": "Y₀[i][j], synthetic ground truth in matrix-entry units, stored by row and then column.",
+    "left_factor": "L[i][a], left latent loading of row i on component a, in square-root matrix-entry units, shape m × r.",
+    "right_factor": "R[j][a], right latent loading of column j on component a, in square-root matrix-entry units, shape n × r."
+  },
+  "parameter_schema": [
+    {
+      "name": "additional_side",
+      "type": "integer",
+      "default": 5,
+      "minimum": 0,
+      "maximum": 40,
+      "role": "size",
+      "description": "Rows and columns added to the requested minimum square side of 20. The resulting side ranges from 20 to 60 and includes both published square benchmark sizes."
+    },
+    {
+      "name": "measurement_fraction",
+      "type": "number",
+      "default": 0.72,
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "role": "difficulty",
+      "description": "Fraction of n² scalar measurements, rounded to the nearest integer with ties upward. Increasing it adds measurement equations. Every integer count from 0 to n² is selectable."
+    },
+    {
+      "name": "rank_fraction",
+      "type": "number",
+      "default": 0.45,
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "role": "data",
+      "description": "Selects one rank from the complete admissible rank sweep at fixed n and p. If h is the largest admissible rank, choose r = floor(h × rank_fraction + 0.5)."
+    },
+    {
+      "name": "measurement_mode",
+      "type": "string",
+      "default": "gaussian",
+      "minimum": null,
+      "maximum": null,
+      "role": "data",
+      "description": "Allowed values are gaussian for independent Gaussian sensing and entry for uniform fixed-count matrix completion."
+    }
+  ],
+  "data_recipe": [
+    "1. Set m = n = 20 + additional_side. [parameter: additional_side]",
+    "2. Set p = floor(n² × measurement_fraction + 0.5). [parameter: measurement_fraction]",
+    "3. Determine the admissible integer ranks 0 through h using the exact test r(2n−r) ≤ p for 0 ≤ r ≤ n. [source: \"For a fixed n and p, we generated all possible ranks such that r(2n−r)≤p.\" https://arxiv.org/pdf/0706.4138]",
+    "4. Select one sweep cell using r = floor(h × rank_fraction + 0.5). For a complete sweep at fixed n,p with h > 0, the settings rank_fraction = s/h for s = 0,…,h produce every admissible rank exactly once. When h = 0 the sole rank is zero. [parameter: rank_fraction]",
+    "5. Use independent standard normal draws for the latent entries of both factors, using the harness seed. [assumed: the quoted factor rule specifies i.i.d. entries and leaves their marginal law open in the retrieved experimental passage]",
+    "6. Draw L and R of shape n × r and form Y₀[i,j] = Σₐ L[i,a]R[j,a]. The continuous factors have full column rank almost surely. At r = 0 the empty sum gives the zero matrix. [source: \"A matrix of rank r was generated by choosing two random n×r factors YL and YR with i.i.d. random entries and setting Y0 = YLY′ R.\" https://arxiv.org/pdf/0706.4138]",
+    "7. In Gaussian mode with p > 0, draw each of the p × n² operator entries independently of the factors and one another, with mean zero and standard deviation 1/√p. For p = 0, store zero rows. [source: \"The most well known is the ensemble with independent, identically distributed (i.i.d.) Gaussian entries\" (4.5), Aij ∼ N(0,1/p), https://arxiv.org/pdf/0706.4138]",
+    "8. In entry mode, sample p distinct column-major indices uniformly without replacement from 0,…,mn−1. For each sampled c record the one-based pair [1+(c mod m),1+floor(c/m)] and the corresponding unit coefficient row in the same order. [source: \"some prior probability distribution (such as a Bernoulli model or uniform distribution on subsets) is assumed to generate the set of available entries.\" https://arxiv.org/pdf/0706.4138]",
+    "9. Compute b from the stored operator and Y₀ using column-major vectorization. For a sampled position read its value directly from Y₀. The stacked factors give a feasible PSD completion Z = [L;R][L;R]ᵀ. [source: \"Set b :=A(X0)\" and equation (6.1), \"A vec(X) = A vec(Y0)\" https://arxiv.org/pdf/0706.4138]"
+  ],
+  "boundary_conditions": {
+    "initial_and_final_states": "The problem is static. Initial and terminal states do not apply.",
+    "conservation_laws": "There are no flow or inventory balances. The p measurement equalities express all observed-data consistency conditions.",
+    "indicators": "There are no decision indicators. A stored unit coefficient in entry mode selects exactly one observed matrix position.",
+    "endpoints": "At p = 0 the measurement family is empty and the zero matrix attains objective zero. At p = mn entry sampling fixes every entry exactly once."
+  },
+  "assumptions": {
+    "source_supported": "Equations (2.8), (4.4), (4.5), and (6.1) support the primal and dual, column-major indexing, normalized Gaussian ensemble, and noiseless observation coupling. Section 6 reports square experiments at n = 30 and 40. For nonzero Y₀, its recovery criterion is ‖X−Y₀‖F/‖Y₀‖F < 10⁻³.",
+    "user_specified": "Generate synthetic square instances with sides 20–60, emphasizing ranks 1–5 near the recovery transition, with Gaussian sensing or sampled entries. Build the primal SDP.",
+    "synthetic_data": "The latent loadings, reference matrix, sensing operator, and observations belong to the generated experiment. Only dimensions, A, and b enter the optimization.",
+    "inferred_model": "The profile selects one experimental cell per call. The default gives n = 25, p = 450, r = 5, hence p = 2r(2n−r). This uses the reported logo transition scale to choose a working point. For rank zero, use absolute Frobenius error because relative error has zero denominator."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/0706.4138"
+  ],
+  "limitations": [
+    "The default COPT solve time is unmeasured. The default has one PSD block of order 50 and 450 dense measurement equalities.",
+    "The 46 × 81 rank-five MIT logo is a separate published experiment. The generated ground truth follows the random-factor experiment. Recovery of the planted matrix depends on the realized measurements and is evaluated after optimization."
+  ]
+}

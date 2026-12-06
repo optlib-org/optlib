@@ -1,0 +1,170 @@
+{
+  "ready": true,
+  "family": "Area-restricted timber harvest scheduling with generalized management units",
+  "title": "Discounted timber revenue from a hypothetical hardwood forest",
+  "formulation_summary": "Let i index original stands, g index feasible openings, and t=0,...,T−1 index periods. Each opening is a nonempty connected set of stands within the area limit. Define y(i,t)=sum_{g containing i} x[g,t] as an expression. For each shared boundary, one packing row per period prevents distinct selected openings from touching either end of that boundary. A single opening containing both ends is counted once. Together with the once-per-stand rows, this makes the selected openings exactly the connected components harvested in that period.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "g",
+        "t"
+      ],
+      "type": "binary",
+      "description": "One selects the entire opening g for harvest in period t. Create every opening-period variable, with upper bound zero if any member is ineligible and one otherwise."
+    },
+    {
+      "name": "h",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Volume harvested in period t, in units of 10 cubic metres. Lower bound zero and upper bound sum_i harvest_volumes[i][t]."
+    }
+  ],
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{i,t} discounted_net_revenues[i][t] * y(i,t)"
+  },
+  "constraints": [
+    {
+      "name": "once",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_t y(i,t) <= 1",
+      "optional": false
+    },
+    {
+      "name": "separation",
+      "indices": [
+        "e",
+        "t"
+      ],
+      "expression": "For adjacency edge e={i,j}, sum_{g intersecting {i,j}} x[g,t] <= 1, with distinct g in the sum.",
+      "optional": false
+    },
+    {
+      "name": "volume",
+      "indices": [
+        "t"
+      ],
+      "expression": "h[t] = sum_i harvest_volumes[i][t] * y(i,t)",
+      "optional": false
+    },
+    {
+      "name": "flowlower",
+      "indices": [
+        "t"
+      ],
+      "expression": "h[t] >= lower_flow_ratio * h[t−1] for t=1,...,T−1",
+      "optional": false
+    },
+    {
+      "name": "flowupper",
+      "indices": [
+        "t"
+      ],
+      "expression": "h[t] <= upper_flow_ratio * h[t−1] for t=1,...,T−1",
+      "optional": false
+    },
+    {
+      "name": "ending",
+      "indices": [],
+      "expression": "sum_i unit_areas[i] * (ending_ages_if_uncut[i] + sum_t (ending_ages_if_cut[i][t] − ending_ages_if_uncut[i]) * y(i,t)) >= target_ending_age * sum_i unit_areas[i]",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "data_fields": {
+      "num_management_units": "Number N of original forest stands.",
+      "num_periods": "Number T of consecutive harvest periods.",
+      "management_units": "Ordered integer stand IDs 0 through N−1.",
+      "forest_map": "Polygon per stand i, given by counterclockwise [east,north] vertices in decametres, with implicit closure.",
+      "unit_areas": "Area of each stand i in hectares.",
+      "adjacency_edges": "Lexicographically ordered [i,j] pairs with i<j that share a positive-length polygon boundary.",
+      "forest_types": "Forest type ID per stand i, with 0 denoting hardwood.",
+      "site_classes": "Productivity class ID per stand i, with 0 denoting the common site class.",
+      "initial_age_classes": "Initial 20-year age-band ID per stand i, starting at 1 for ages 0–20.",
+      "initial_ages": "Age in completed years of each stand i at horizon start.",
+      "period_length_years": "Years per planning period.",
+      "minimum_rotation_ages": "Minimum harvest age in years by forest type ID.",
+      "harvest_eligible": "Boolean by stand i and period t, true when age at harvest reaches the rotation age.",
+      "harvest_volumes": "Whole-stand merchantable volume by i,t, in tens of cubic metres.",
+      "net_prices": "Net timber price by stand i, in base-year dollars per cubic metre before time discounting.",
+      "discounted_net_revenues": "Whole-stand net harvest proceeds by i,t, in horizon-start dollars.",
+      "ending_ages_if_cut": "End-of-horizon age in years by stand i and harvest period t.",
+      "ending_ages_if_uncut": "End-of-horizon age in years by stand i if retained.",
+      "lower_flow_ratio": "Minimum current-to-previous harvest volume ratio.",
+      "upper_flow_ratio": "Maximum current-to-previous harvest volume ratio.",
+      "target_ending_age": "Minimum area-weighted mean terminal forest age in years.",
+      "max_opening_area": "Maximum contiguous clear-cut area per period in hectares.",
+      "generalized_management_units": "Complete list of feasible openings g, each a sorted list of stand IDs, ordered by cardinality then lexicographically."
+    },
+    "feasibility_witness": "Flat mapping with every x_g_t and h_t equal to zero.",
+    "solution_fields": {
+      "harvest_selected": "Binary list indexed by g,t indicating which complete openings are harvested.",
+      "period_harvest_volume": "Nonnegative volume by t in tens of cubic metres."
+    },
+    "solution_mapping": "Decode x to harvest_selected and h to period_harvest_volume in data order. Encode both fields directly to their corresponding named variables."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_management_units",
+      "type": "integer",
+      "default": 64,
+      "minimum": 8,
+      "maximum": 512,
+      "role": "size",
+      "description": "Number of original stands in the polygon map."
+    },
+    {
+      "name": "flow_tolerance",
+      "type": "number",
+      "default": 0.2,
+      "minimum": 0.05,
+      "maximum": 0.35,
+      "role": "difficulty",
+      "description": "Allowed fractional change in either direction between consecutive harvest volumes. Smaller values tighten even flow."
+    }
+  ],
+  "data_recipe": [
+    "1. Set N from the profile and number the stands in map order. Use the unharvested forest as the feasibility witness. [parameter: num_management_units]",
+    "2. Use five periods, interpreting the five continuous benchmark variables as period harvest totals. [fitted: 5 continuous variables and 5 volume-accounting rows]",
+    "3. Use ten years per period. [source: \"The length of the planning periods was 10 years for each problem except El Dorado and Shulkell where it was 5\" https://faculty.washington.edu/toths/Publications/Toth_et_al_2012.pdf]",
+    "4. Generate a seeded hypothetical polygon map. Group consecutive seed triples by integer quotient on division by three for the map stream. [source: \"Both example forests were created with M AKELAND, a program which generates hypothetical random forest maps\" https://faculty.washington.edu/toths/Presentations/Lecture%2010/McDill_etal_2002.pdf]",
+    "5. Use round(sqrt(N)) horizontal strips of height 40 decametres. Distribute N stands as evenly as possible across strips, aligned at the west edge. Allocate 50 decametres of strip width per stand. At both margins of each strip, perturb every interior division point independently by an integer drawn uniformly from −10 to 10 decametres. Join corresponding divisions across the strip. This produces contiguous trapezoidal parcels with irregular shared boundaries. [assumed: reproducible polygon construction with bounded parcel areas]",
+    "6. Compute polygon areas in hectares. The strip dimensions give exactly 20 hectares per stand on average. [source: \"In both hypothetical forests, the average area of a management unit is 20 ha.\" https://faculty.washington.edu/toths/Presentations/Lecture%2010/McDill_etal_2002.pdf]",
+    "7. Derive edges from positive-length shared segments, including partial overlaps across strip margins. The displaced division points determine neighborhood degrees. [source: \"Neighborhood adjacency (vertex degree) was varied by changing the initial number of points that MakeLand was instructed to use to construct the polygons.\" https://faculty.washington.edu/toths/Publications/Toth_et_al_2012.pdf]",
+    "8. Assign hardwood type 0 and productivity class 0 throughout. [source: \"The hypothetical problems had one forest type and one site class\" https://faculty.washington.edu/toths/Publications/Toth_et_al_2012.pdf]",
+    "9. Use six successive 20-year bands through age 120. Use synthetic shares of 6%, 10%, 19%, 33%, 24% and 8%, respectively. Allocate integer counts by largest remainder, breaking ties in band order. [assumed: mature-dominated Pennsylvania hardwood age profile, with younger regeneration and an older tail]",
+    "10. Shuffle the age classes over polygons and draw an integer age uniformly within each assigned band, using a separate age stream for each member of the seed triple. The second band starts at 21 years. [source: \"This random age-class assignment was done three times for each of twenty maps\" https://faculty.washington.edu/toths/Publications/Toth_et_al_2012.pdf]",
+    "11. Use a 60-year minimum rotation. Harvest at year d=10(t+1), when stand age is b=initial_ages[i]+d. Set eligibility to b>=60. Immediate regeneration gives terminal age 50−d after cutting and initial_ages[i]+50 otherwise. [assumed: end-of-period cutting and a hardwood rotation exceeding the 50-year horizon]",
+    "12. Compute merchantable yield as 240(1−exp(−b/55))² cubic metres per hectare. Multiply by polygon area and divide by ten for harvest_volumes. [fitted: opening-level volume coefficients have median magnitude 213.727 and 95th percentile 413.512, motivating whole-opening volumes measured in tens of cubic metres]",
+    "13. Draw each stand's net price uniformly from 22 to 30 dollars per cubic metre. Compute revenue as 10 * harvest_volumes[i][t] * net_prices[i] / 1.025^d. [fitted: predominantly distinct opening revenues with median magnitude 31616.9 and 95th percentile 84182.2, expressed as positive proceeds for maximization]",
+    "14. Set lower_flow_ratio=1−flow_tolerance and upper_flow_ratio=1+flow_tolerance. [parameter: flow_tolerance]",
+    "15. Use a 40-hectare opening limit and the initial area-weighted mean age as the terminal target. The witness attains that target plus 50 years, with zero volume in every period. [assumed: opening limit inferred from the instance label and a no-decline forest age policy]",
+    "16. Starting from all singletons, extend each feasible set by one neighboring stand at a time while total area permits. Deduplicate by sorted membership. Use exact polygon area arithmetic for the threshold. [source: \"Algorithm I, which also generates the set of feasible clusters ( Λ−), uses the adjacency table, the areas of the management units and Amax as inputs\" https://faculty.washington.edu/toths/Publications/Konnyu_Toth_EJOR.pdf]"
+  ],
+  "boundary_conditions": [
+    "Every stand begins uncut at its recorded initial age. An original stand supplies harvest volume at most once. Each harvest resets its age to zero.",
+    "Period volume equals the entire volume of all selected members, counted once. The first period has no predecessor. The last volume is governed by harvest accounting and the preceding-period ratios.",
+    "Green-up lasts one period. Adjacent stands can be harvested in consecutive periods. The terminal age calculation includes every hectare, including stands never cut."
+  ],
+  "assumptions": {
+    "source_supported": "The GMU formulation selects connected area-feasible openings. The benchmark couples these decisions through harvest frequency, even flow, terminal forest age and one-period opening restrictions.",
+    "user_specified": "Include all legal GMUs, rotation eligibility, explicit period volumes and retained stands' terminal ages. Maximize the sum of discounted unit harvest revenues.",
+    "synthetic_data": "Polygons, stand ages, prices, yields and the resulting opening revenues describe a generated forest. The age shares and economic calibration are approximate.",
+    "inferred_model": "End-of-period harvest and immediate regeneration determine ages. Boundary-edge packing is an exact compact representation of the required conflicts. Any two touching openings meet the same edge row, while overlap is also excluded across the horizon by the stand rows."
+  },
+  "evidence_links": [
+    "https://faculty.washington.edu/toths/Publications/Konnyu_Toth_EJOR.pdf",
+    "https://faculty.washington.edu/toths/Publications/Toth_et_al_2012.pdf",
+    "https://faculty.washington.edu/toths/Presentations/Lecture%2010/McDill_etal_2002.pdf",
+    "https://miplib.zib.de/instance_details_gmu-35-40.html"
+  ],
+  "limitations": [
+    "The retrieved evidence does not establish the named instance's exact map, stand count, age frequencies, yield tables, discount rate or ending-age target. The cited experiments include several distinct forest datasets.",
+    "The default size is an analytical choice. The specification provides a feasible incumbent for every seed and profile. Solver runtime and empirical coefficient quantiles have not been measured."
+  ]
+}

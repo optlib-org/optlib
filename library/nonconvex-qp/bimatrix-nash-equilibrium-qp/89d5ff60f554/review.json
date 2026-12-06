@@ -1,0 +1,93 @@
+{
+  "semantic_checks": [
+    "The model implements the Mangasarian–Stone maximization. Weighting the row inequalities by x and the column inequalities by y gives xᵀAy ≤ alpha and xᵀBy ≤ beta. The objective is therefore at most zero.",
+    "At value zero, both payoff gaps vanish. Each player earns the highest payoff available against the other player's strategy. Conversely, any Nash equilibrium attains zero by setting alpha and beta to the players' expected payoffs. Mixed-equilibrium existence gives a global maximum of zero.",
+    "The objective has the required curvature. For C = A+B, the strategy Hessian has zero diagonal blocks and off-diagonal blocks C and Cᵀ. Each nonzero singular value of C gives eigenvalues of both signs.",
+    "The game has one simultaneous move. There are no initial or terminal states, flows, capacities, indicators, or big-M conditions. L0084 and L0085 enforce the two probability totals.",
+    "L0101–L0103 and L0108–L0113 map exactly x, y, alpha, and beta in both directions. They preserve strategy order and the supplied scalar values, including feasible loose bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each player chooses a continuous, nonnegative probability vector of the correct length and total mass one.",
+      "executable_code": "L0074–L0075: `rows = range(data['m'])`, `columns = range(data['n'])`. L0079–L0080: `x = [model.addVar(name=f'x_{i+1}', vtype='C', lb=0.0, ub=1.0) for i in rows]`, `y = [model.addVar(name=f'y_{j+1}', vtype='C', lb=0.0, ub=1.0) for j in columns]`. L0084–L0085: `model.addCons(quicksum(x) == 1.0, name='rowmass')`, `model.addCons(quicksum(y) == 1.0, name='columnmass')`.",
+      "reason": "The separate ranges give m row probabilities and n column probabilities, including the last strategy of each player. The equalities enforce both sides of each mass requirement and allow mixed strategies."
+    },
+    {
+      "requirement": "Bound every pure row deviation against y by alpha.",
+      "executable_code": "L0086–L0088: `for i in rows:`\n        `payoff = quicksum(A[i][j] * y[j] for j in columns)`\n        `model.addCons(payoff <= alpha, name=f'rowdeviation_{i+1}')`",
+      "reason": "For each row i, the sum weights that row of A by the opponent's column probabilities. The inequality applies even when x[i] is zero."
+    },
+    {
+      "requirement": "Bound every pure column deviation against x by beta.",
+      "executable_code": "L0089–L0091: `for j in columns:`\n        `payoff = quicksum(B[i][j] * x[i] for i in rows)`\n        `model.addCons(payoff <= beta, name=f'columndeviation_{j+1}')`",
+      "reason": "Holding j fixed and summing over i computes component j of Bᵀx with the correct orientation, including for asymmetric payoff matrices."
+    },
+    {
+      "requirement": "Give each continuous payoff scalar the finite bounds specified for its own matrix.",
+      "executable_code": "L0081: `alpha = model.addVar(name='alpha', vtype='C', lb=min(map(min, A)), ub=max(map(max, A)))`. L0082: `beta = model.addVar(name='beta', vtype='C', lb=min(map(min, B)), ub=max(map(max, B)))`.",
+      "reason": "Every pure deviation payoff is a convex combination of entries of the corresponding matrix. Its maximum lies in the same interval, so these bounds preserve every equilibrium, including equilibria with negative payoffs."
+    },
+    {
+      "requirement": "Maximize xᵀ(A+B)y − alpha − beta over every outcome.",
+      "executable_code": "L0093–L0095: `joint_payoff = quicksum((A[i][j] + B[i][j]) * x[i] * y[j]` \n`                           for i in rows for j in columns)`\n`set_nonlinear_objective(model, joint_payoff - alpha - beta, 'maximize')`",
+      "reason": "Each outcome contributes once with joint probability x[i]y[j]. Both scalars have coefficient −1, and the objective is installed once after all game constraints exist."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies synthetic square games. L0063 sets m and n to actions, while the model retains separate row and column dimensions.",
+    "The documented synthetic choices are the uniform interval [−1,1], standard normal marginals for covariant games, and independent draws across outcomes. L0033–L0057 select the distribution and use one correlation for the entire covariant game.",
+    "The specification explicitly adopts matrix extrema as scalar bounds. For fixed strategies, reducing a scalar above its matrix maximum to the best pure deviation payoff preserves feasibility and improves the objective."
+  ],
+  "notes": "CovariantGame-Zero means zero correlation. Its two payoff matrices need not cancel. A feasible point with negative objective is permitted by the quadratic program and supplies no equilibrium certificate.",
+  "source_alignment": "Nishizaki's retrieved equation (19a–e), specialized to one payoff matrix per player with unit weights, supports the objective, both deviation families, and both simplex constraints. The retrieved Amiet et al. excerpt supports mixed-equilibrium existence for finite games. GAMUT pages 4–5 support the independent uniform and correlated normal game classes and the Pos, Zero, and Rand correlation choices. The original 1964 article was outside the supplied retrieved excerpts.",
+  "harness_checked_notes": [
+    "At the first-action profile in L0065–L0069, the row deviations are the entries of A's first column and the column deviations are the entries of B's first row. The witness assigns their respective maxima to alpha and beta.",
+    "This was a static semantic review. No harness run, QPS roundtrip, solver certificate, or default-instance timing was supplied or measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Mangasarian–Stone quadratic program finds a Nash equilibrium of a finite bimatrix game by maximizing xᵀ(A+B)y − alpha − beta over mixed strategies, with alpha bounding every pure row payoff against y and beta bounding every pure column payoff against x.",
+    "checks": [
+      {
+        "requirement": "Generate two payoff matrices with one entry per player at every outcome.",
+        "executable_code": "L0031 and L0046–L0064 build one row of each matrix per outer iteration and append one payoff to each row per inner iteration. Both loops run over range(actions), and the returned m and n both equal actions. L0008 declares actions as the size parameter with default 40.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "RandomGame draws all payoff entries independently from a uniform distribution.",
+        "executable_code": "L0033–L0034 select the uniform branch. At each pair (i,j), L0052–L0054 make two separate uniform draws on [−1,1], one for A[i,j] and one for B[i,j].",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "CovariantGame uses a bivariate normal payoff pair with one correlation shared across all outcomes.",
+        "executable_code": "L0035–L0045 set rho once per game to 0.9 for Pos, 0 for Zero, or 1−2U for Rand, where U is a uniform draw on [0,1). L0055–L0057 use fresh independent standard normals Z and W at each outcome to produce (Z, rho·Z + √(1−rho²)·W). Conditional on rho, both variances are one and the covariance is rho. Unit marginal variance is the generator's synthetic scale choice. The formula gives B=A at rho=1 and B=−A at rho=−1.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Each player may use any probability distribution over their pure strategies.",
+        "executable_code": "L0074–L0080 create m continuous x coordinates and n continuous y coordinates, each in [0,1]. L0084–L0085 require each full vector to sum to one. The upper bound of one already follows from nonnegativity and unit mass.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Bound the payoff from every unilateral pure deviation.",
+        "executable_code": "For every i in range(m), L0086–L0088 sum A[i,j]·y[j] over all n columns and require the result to be at most alpha. For every j in range(n), L0089–L0091 sum B[i,j]·x[i] over all m rows and require the result to be at most beta. These loops include strategies assigned zero probability.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Any derived bounds on alpha and beta must preserve every optimum.",
+        "executable_code": "L0081–L0082 bound each scalar by the smallest and largest entries of its own payoff matrix. Each pure deviation payoff is a convex combination of entries, so the best row payoff and best column payoff lie within their respective bounds. For any feasible point excluded by an upper bound, replacing the scalars by those two best payoffs keeps x and y feasible and strictly improves the objective at L0095. Every optimum therefore satisfies the bounds.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Maximize the stated bilinear objective, with global value zero certifying equilibrium.",
+        "executable_code": "L0093–L0095 sum (A[i,j]+B[i,j])·x[i]·y[j] over all m·n outcomes, subtract alpha and beta once each, and maximize. The products use the continuous probabilities directly. Weighting the row inequalities by x and the column inequalities by y gives two nonnegative gaps, alpha−xᵀAy and beta−xᵀBy. The objective is their negative sum. Zero requires both gaps to vanish, so each player's strategy attains their best response payoff. Conversely, every Nash equilibrium attains zero with its expected payoffs as alpha and beta. Thus zero is the global maximum, while a feasible profile with a profitable deviation has negative value.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

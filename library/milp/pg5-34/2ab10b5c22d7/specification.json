@@ -1,0 +1,136 @@
+{
+  "ready": true,
+  "family": "Multiproduct partial shipment",
+  "title": "Multiproduct partial shipment model for pg5_34",
+  "formulation_summary": "A distributor allocates a single inventory of each product across customer orders. A customer earns a fixed reward once its shipment reaches 60% of its total requested quantity. Each product also earns revenue proportional to the fraction of that customer's demand filled. Use demand fractions as continuous variables. Since every demand is positive, this gives an exact formulation of Section IV, equations (10a–e). The default of 100 customers and 25 products gives 2,600 variables, 225 rows and 7,700 matrix nonzeros.",
+  "variables": [
+    {
+      "name": "w",
+      "indices": [
+        "i"
+      ],
+      "type": "binary",
+      "description": "Equals 1 if customer i receives a shipment and 0 otherwise."
+    },
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Fraction of customer i's demand for product j filled, bounded between 0 and 1 inclusive. The shipped quantity is D[i,j] x[i,j] product units."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "-sum_i K[i] w[i] - sum_i sum_j r[i,j] x[i,j]"
+  },
+  "constraints": [
+    {
+      "name": "inventory",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_i D[i,j] x[i,j] <= I[j]",
+      "optional": false
+    },
+    {
+      "name": "minimum",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_j D[i,j] x[i,j] >= beta (sum_j D[i,j]) w[i]",
+      "optional": false
+    },
+    {
+      "name": "activation",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_j D[i,j] x[i,j] <= (sum_j D[i,j]) w[i]",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "indexing": "N denotes num_customers and M denotes num_products. Store vectors and matrices as dense JSON lists in customer or product order. Use zero-based list positions for model names and both solution mappings.",
+    "data_fields": {
+      "num_customers": "N, the number of customers placing orders.",
+      "num_products": "M, the number of distinct products in inventory.",
+      "demand": "D[i,j], units of product j requested by customer i, stored by customer then product.",
+      "inventory": "I[j], units of product j initially available to the distributor, in product order.",
+      "fixed_reward": "K[i], reward units earned once for a qualifying shipment to customer i, in customer order.",
+      "full_demand_revenue": "r[i,j], reward units earned by filling all of customer i's demand for product j, stored by customer then product.",
+      "min_fill_fraction": "beta, the dimensionless minimum share of total requested units that each recipient must receive."
+    },
+    "solution_fields": {
+      "receives_shipment": "Binary list in customer order, equal to w[i].",
+      "shipped_quantity": "Continuous product units shipped, stored by customer then product. Decode as D[i,j] x[i,j]. Encode by dividing each supplied shipment quantity by its corresponding D[i,j] and copying the recipient indicators to w."
+    },
+    "feasibility_witness": "Flat dictionary with w_i equal to 0 for every zero-based customer position i, using its numerical index in the name. All continuous fractions have the feasible completion zero."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_products",
+      "type": "integer",
+      "default": 25,
+      "minimum": 2,
+      "maximum": 200,
+      "role": "size",
+      "description": "Number M of distinct products available for allocation."
+    },
+    {
+      "name": "additional_customers",
+      "type": "integer",
+      "default": 75,
+      "minimum": 1,
+      "maximum": 900,
+      "role": "size",
+      "description": "Number of customers beyond the product count. N = M + additional_customers preserves N > M throughout the profile range and permits all five published size pairs."
+    }
+  ],
+  "data_recipe": [
+    "1. Read M from num_products.",
+    "2. Set N = M + additional_customers. Each customer requests all M products. Choose the empty shipment plan as the feasibility witness before drawing order attributes.",
+    "3. Generate synthetic observations using continuous uniform draws over the specified intervals. Independence across draws is a sampling assumption.",
+    "4. Use the Section IV.B ranges. Draw each demand D[i,j] and each fixed reward K[i] from U[1,100], and each full-demand revenue r[i,j] from U[1,15]. Set the shared minimum fill fraction to 0.6.",
+    "5. Draw each product inventory from the Table I interval for its published size pair. Use U[1000,2500] for (100,25), U[4000,5000] for (300,75), U[7000,8500] for (500,50), U[8500,9500] for (600,50), and U[14500,15500] for (1000,100).",
+    "6. For other size pairs, use the synthetic extension based on customer count N. At a tabulated customer count, use that row's endpoints. Between tabulated counts, interpolate each endpoint linearly. Outside the table, scale each endpoint of the nearest row by N divided by its customer count. Round the endpoints to the nearest integer with halves rounded upward, then draw each inventory continuously and uniformly between those endpoints.",
+    "7. Return the sampled inputs and a flat feasibility witness fixing every w_i to zero. Setting all shipment fractions to zero completes the witness because product usage, shipped quantities and required minimum shipments are then all zero."
+  ],
+  "boundary_conditions": [
+    "There is one allocation period. Product j starts with I[j] units. Its final stock is I[j] - sum_i D[i,j] x[i,j], which must be nonnegative and may be positive.",
+    "Every unit shipped is deducted from the inventory of the same product. Customer qualification aggregates physical units across products.",
+    "When w[i] = 0, activation and nonnegativity force every shipment to customer i to zero. When w[i] = 1, minimum requires a positive qualifying shipment, and the individual fraction bounds cap every line at its demand."
+  ],
+  "assumptions": {
+    "source_supported": "Section IV specifies the fully coupled primal model, N > M, the reward calculation, the minimum shipment fraction and the test distributions. Equation (11) relaxes the shared inventory constraints for the paper's solution algorithm. Those constraints remain in the instance.",
+    "user_specified": "Use pg5_34 as the size and structure reference, generate synthetic instances, minimize negative total reward, and expose recipient decisions and shipped quantities in the specified solution fields.",
+    "synthetic_data": "Orders, customer rewards, line revenues and product inventories are fresh seeded draws. Independence is a sampling assumption. The integer interpretation is supported by the reference statistics. Inventory intervals outside Table I use the stated extension.",
+    "inferred_model": "The aggregate activation inequality is an exact integer formulation of the paper's individual gates. At w[i] = 0 its positive demand weights force every fraction to zero. At w[i] = 1 each fraction's upper bound already enforces the individual gate. This choice also yields the reference row and nonzero counts."
+  },
+  "evidence_links": [
+    "https://mohajerinesfahani.github.io/Publications/conference/2014/MED.pdf",
+    "https://miplib.zib.de/instance_details_pg5_34.html"
+  ],
+  "limitations": [
+    "The generator reproduces the published sampling rules at the five stated sizes. The specific pg5_34 order data and random seed are not recovered.",
+    "Aggregation preserves feasible shipment decisions and their objective values. Its LP relaxation can be weaker than the individual gates when a recipient indicator is fractional.",
+    "The empty shipment plan certifies feasibility at every supported size. SCIP incumbent timing at the proposed defaults has not been measured."
+  ],
+  "amendments": [
+    {
+      "attempt": 1,
+      "reason": "source_conflict",
+      "data_recipe": [
+        "1. Read M from num_products.",
+        "2. Set N = M + additional_customers. Each customer requests all M products. Choose the empty shipment plan as the feasibility witness before drawing order attributes.",
+        "3. Generate synthetic observations using continuous uniform draws over the specified intervals. Independence across draws is a sampling assumption.",
+        "4. Use the Section IV.B ranges. Draw each demand D[i,j] and each fixed reward K[i] from U[1,100], and each full-demand revenue r[i,j] from U[1,15]. Set the shared minimum fill fraction to 0.6.",
+        "5. Draw each product inventory from the Table I interval for its published size pair. Use U[1000,2500] for (100,25), U[4000,5000] for (300,75), U[7000,8500] for (500,50), U[8500,9500] for (600,50), and U[14500,15500] for (1000,100).",
+        "6. For other size pairs, use the synthetic extension based on customer count N. At a tabulated customer count, use that row's endpoints. Between tabulated counts, interpolate each endpoint linearly. Outside the table, scale each endpoint of the nearest row by N divided by its customer count. Round the endpoints to the nearest integer with halves rounded upward, then draw each inventory continuously and uniformly between those endpoints.",
+        "7. Return the sampled inputs and a flat feasibility witness fixing every w_i to zero. Setting all shipment fractions to zero completes the witness because product usage, shipped quantities and required minimum shipments are then all zero."
+      ]
+    }
+  ]
+}

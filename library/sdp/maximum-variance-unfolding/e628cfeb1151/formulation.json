@@ -1,0 +1,86 @@
+{
+  "generator_sha256": "e628cfeb1151abe8be9d940471cae782977c9954ff474645fd6770976e737fe5",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-26T19:51:04+00:00",
+  "title": "Maximum variance unfolding",
+  "summary": "The model chooses a positive semidefinite Gram matrix with entries $K_{i,j}$ for a centered embedding of a point cloud and maximizes its total squared spread $\\sum_{i \\in I} K_{i,i}$. Within each group formed by a point and its nearest neighbors, every pair $(i,j) \\in E$ must retain its original squared distance $d_{i,j}$.",
+  "formulation_summary": "The semidefinite program represents the embedded points by a symmetric positive semidefinite Gram matrix. It maximizes the trace, which equals the sum of squared distances from the embedded centroid. One equality centers the embedding, and one equality per distinct neighborhood edge fixes its squared distance. The rank of the Gram matrix determines the embedding dimension.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{i in I} K[i,i]"
+  },
+  "variables": [
+    {
+      "name": "K",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "A real symmetric positive semidefinite matrix of order N, with rows and columns indexed by I. Entry K[i,j] is the inner product of embedded points i and j in squared length units."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "center",
+      "indices": [],
+      "expression": "sum_{i in I} K[i,i] + 2 * sum_{i,j in I, i < j} K[i,j] = 0",
+      "optional": false
+    },
+    {
+      "name": "dist",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "K[i,i] + K[j,j] - 2 * K[i,j] = d[i,j] for each (i,j) in E",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. Set N = num_points, an integer from 128 to 3200 with default 400, and index the points by I = {0, ..., N-1}. N also sets the order of K. Set k = num_neighbors, an integer from 4 to 8 with default 4. Each neighborhood clique contains its center and k other points.\n2. Use the seed to draw a synthetic cloud. For each point, independently draw t uniformly on [3*pi/2, 9*pi/2] and height h uniformly on [0, 22]. Set its three spatial coordinates to (t*cos(t), h, t*sin(t)). The roll geometry follows the task description. Independent uniform sampling and the exact height span of 22 are generator choices.\n3. Append five low-variance Gaussian noise coordinates, giving input_dimension = 8. For each coordinate, draw independent u and v uniformly from the midpoints (b + 0.5)/2^32 for integers b from 0 to 2^32-1. Use 0.01 * sqrt(-2*log(u)) * cos(2*pi*v). The scale of 0.01 and the finite-precision sampling rule are synthetic choices. Subtract the mean of each of the eight columns to obtain points.\n4. For each point i, rank all other points by squared Euclidean distance across all eight centered coordinates, breaking ties by increasing point index. Select the first k, then include every unordered pair among those neighbors and i. Take the union over all centers to obtain E, storing each pair once as (i,j) with i < j.\n5. If E is disconnected, replace the spatial coordinates once using a synthetic grid. Let a = 3*pi/2, b = 9*pi/2, A(t) = (t*sqrt(1+t^2) + asinh(t))/2, and L = A(b) - A(a). Use R = round(sqrt(22*N/L)) height levels and C = ceil(N/R) spiral positions. For zero-based row r, use height 22*r/(R-1). Use angles a and b at the end columns. For each interior column c, solve A(t) = A(a) + c*L/(C-1) by 54 bisection steps on [a,b], taking the final midpoint. Assign the first N sites in row order, advancing along the spiral within each row. Keep each point's original five noise coordinates, recenter all eight columns, and rebuild E by the same neighbor rule.\n6. Store the final E in lexicographic order as edge_pairs. For each (i,j) in that order, store d[i,j] = sum_{q=0 to 7} (points[i,q] - points[j,q])^2 in edge_squared_distances. The number of distance equalities is the number of distinct pairs in E. The model recomputes the pairs and squared distances from points and num_neighbors and checks that they match the stored values.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in I} K_{i,i}",
+    "variables": {
+      "K": {
+        "symbol": "K_{i,j}",
+        "domain": "K \\succeq 0",
+        "forall": "i \\in I,\\ j \\in I"
+      }
+    },
+    "constraints": {
+      "center": {
+        "rows": [
+          "\\sum_{i \\in I} K_{i,i} + 2 \\sum_{\\substack{i,j \\in I \\\\ i < j}} K_{i,j} = 0"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "dist": {
+        "rows": [
+          "K_{i,i} + K_{j,j} - 2 K_{i,j} = d_{i,j}"
+        ],
+        "forall": "(i,j) \\in E",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Zero-based point indices",
+        "field": "num_points"
+      },
+      {
+        "symbol": "d_{i,j}",
+        "meaning": "Squared input distance between points i and j",
+        "field": "edge_squared_distances"
+      },
+      {
+        "symbol": "E",
+        "meaning": "Distinct neighborhood edges, each indexed smaller endpoint first",
+        "field": "edge_pairs"
+      }
+    ]
+  }
+}

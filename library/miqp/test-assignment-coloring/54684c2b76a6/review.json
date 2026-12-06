@@ -1,0 +1,76 @@
+{
+  "semantic_checks": [
+    "The feasible assignments correspond exactly to legal seatings. Each binary desk row selects one option, and the attendance equality makes exactly N of those selections real variants. Conversely, every legal seating satisfies both equality families.",
+    "The objective charges each nearby occupied pair once. Equal variants on adjacent desks are feasible and incur the diagonal similarity penalty. An empty endpoint contributes zero.",
+    "The generated proximity weights are positive and at most 1. The similarity matrix is symmetric, with entries from 0.33 through 1. Thus every feasible objective lies between zero and the sum of the edge weights.",
+    "L0115–L0116 and L0120–L0121 use the same desk and option indices in both directions. They preserve every binary decision in the sole solution field, desk_option."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Choose exactly one option per desk, including option 0.",
+      "executable_code": "L0098–L0102\nfor d in range(1, desks + 1):\n    row = [model.addVar(name=f'x_{d}_{v}', vtype='B', lb=0, ub=1)\n           for v in range(variants + 1)]\n    x.append(row)\n    model.addCons(quicksum(row) == 1, name=f'choice_{d}')",
+      "reason": "The loops include desks 1 through D and options 0 through k. Binary bounds and a row sum of one enforce both the lower and upper limit of one selection."
+    },
+    {
+      "requirement": "Occupy exactly N desks across both sections, including at zero and full attendance.",
+      "executable_code": "L0103\nmodel.addCons(quicksum(row[0] for row in x) == desks - data['num_students'], name='attendance')",
+      "reason": "Each desk contributes its empty indicator exactly once. At N = 0 the sum is D, forcing every empty indicator to one and every real indicator to zero by L0102. At N = D the sum is zero, forcing every desk to select a real variant. For intermediate N, exactly D − N desks are empty. This single-exam problem has no initial or terminal state."
+    },
+    {
+      "requirement": "Minimize proximity times assigned-variant similarity once per undirected occupied pair.",
+      "executable_code": "L0105–L0110\nsimilarity = data['variant_similarities']\nreal = range(1, variants + 1)\nobjective = quicksum(weight * similarity[a-1][b-1] * x[i-1][a] * x[j-1][b]\n                     for (i, j), weight in zip(data['desk_edges'], data['proximity_weights'])\n                     for a in real for b in real)\nset_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "L0073–L0079 visit only j > i and append each qualifying edge alongside its weight. For an occupied pair exactly one ordered variant product equals one. If either endpoint is empty, every product vanishes. The one-based desk IDs and real variant IDs address the correct array entries."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies binary desk-option indicators, a single attendance equality, and the desk_option solution field.",
+    "The two-section layout, row offsets, distance cutoff, interpolation knots, and shared-question scoring are documented synthetic or fitted choices. Full attendance is the specified default."
+  ],
+  "notes": "Desk coordinates and question lists enter the objective through the derived edges, proximity weights, and similarity matrix. The assignment rows permit any number of students to receive a given variant, including zero.",
+  "source_alignment": "The retrieved Duives–Lodi–Malaguti vignette describes a colored subset of cardinality N, a proximity-times-similarity penalty, and zero contribution from an uncolored desk. The implementation matches those conditions. QPLIB and MINLPLib report 316 binaries, 80 linear constraints, and 395 linear-row nonzeros for the reference instance. Its reported value of 79.93 applies to the published data.",
+  "harness_checked_notes": [
+    "At the defaults, the assignment loops imply 79 × 4 = 316 binaries, 79 + 1 = 80 equalities, and 316 + 79 = 395 linear-row nonzeros.",
+    "L0058–L0062 construct the witness by sampling N distinct desks and encoding one selected option per desk. This was a static review. No harness, QPS roundtrip, or runtime benchmark was run."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Classroom test-assignment selects exactly one option per desk, leaves exactly D − N desks empty, and minimizes the sum of proximity times variant similarity over nearby occupied desk pairs.",
+    "checks": [
+      {
+        "requirement": "Generate one position per desk and store each nearby undirected pair once.",
+        "executable_code": "L0030–L0037 and L0064–L0070 place D desks in two synthetic grid sections. L0073–L0079 examine every pair i < j and append its one-based indices exactly when its squared distance in tenths of a grid unit is at most 424. The cutoff defines nearby desks in this synthetic layout.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Give every edge a positive weight that increases as its endpoints get closer.",
+        "executable_code": "L0036 spaces desks in the same row at least 10 tenths apart. Different rows are at least 18 tenths apart, and L0068–L0069 separate the sections horizontally by at least 30 tenths. Every call at L0079 therefore has squared distance in [100, 424]. On that full interval, L0040–L0049 interpolate in distance between strictly decreasing scores from 1.0 to 0.3. L0078–L0079 append each edge and its weight together.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Provide a symmetric, strictly positive similarity for every pair of real variants, including self-pairs.",
+        "executable_code": "L0081–L0086 construct three distinct question identifiers per variant, including identifier 1 on every variant. Both matrix indices range over all generated variants. The intersection count is symmetric, so the synthetic overlap formula gives 1.00 on the diagonal and 0.33 or 0.66 for distinct variants.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Select exactly one option per desk and occupy exactly N desks.",
+        "executable_code": "L0054–L0056 compute N by rounding D times the attendance fraction, giving 0 through D over the declared range. L0098–L0102 create k + 1 binary indicators for each desk and set their sum to 1. L0103 sets the sum of the option-0 indicators to D − N. Every choice of N desks and every assignment of real variants to them satisfies these rows, and every feasible indicator array decodes to such an assignment. At the defaults this gives 316 desk-option binaries and 80 linear assignment and attendance rows.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize one proximity-weighted similarity per occupied edge, with zero cost for an edge touching an empty desk.",
+        "executable_code": "L0105–L0110 sum over every stored edge and all k² ordered choices of endpoint variants. Each direct binary product is 1 for inputs (1,1) and 0 for (1,0), (0,1), and (0,0). Thus an occupied edge contributes exactly its weight times its selected matrix entry. An empty endpoint has all real-variant indicators equal to 0, so its edge contributes 0. L0110 minimizes the resulting sum.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Retain the objective's dependence on the assignment.",
+        "executable_code": "At default sizes, full attendance makes the all-variant-1 assignment feasible. Desks 1 and 2 are adjacent by L0035–L0036 and L0073–L0079. Changing only desk 1 to variant 2 preserves attendance and changes the similarity on every edge incident to desk 1 from 1.00 to 0.33 under L0081–L0086. All those weights are positive, so the objective strictly decreases.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "semantic_checks": [
+    "All four variable groups have the specified domains and bounds. L0026–L0035 and L0151–L0152 give integer coordinates from 1 through B−h and continuous center allowances from 0 through (B−h−1)/2. L0163 makes the separation certificates binary. L0027–L0028, L0035 and L0182 bound each continuous edge allowance between 0 and B+|h_i−h_j|/2.",
+    "L0038–L0039 and L0191–L0192 minimize the sum of edge-axis allowances with weight 2(B+1) and center-axis allowances with weight 1. At the default B=42, the edge weight is 86. For every feasible placement, its actual geometric distances satisfy all allowance rows, so positive objective coefficients recover its specified cost.",
+    "L0048–L0058 encode the first satisfied separation in axis and direction order. L0064–L0066 decode exactly the required positions field. Every selected direction strictly increases the corresponding coordinate, so these certificate choices satisfy both triangle inequalities even when a pair separates on both axes.",
+    "The only spatial boundary conditions are inclusive. L0026 and L0151 enforce x≥1 and x+h≤B on both axes. L0165–L0168 allow a gap exactly equal to the clearance. The diagram is static and has no initial state, terminal state or flow balance."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "R1 prohibits both directed triangles on each axis.",
+      "executable_code": "L0171–L0176 enumerate i<j<k, both axes and both values of s, then impose `z[i, j, a, s] + z[j, k, a, s] + z[i, k, a, 1 - s] <= 2`.",
+      "reason": "The reversed index on the i,k pair closes the cycle for each orientation. Each row has three unit binary coefficients."
+    },
+    {
+      "requirement": "R2 and R3 enforce the certified directional clearance for every unordered pair and axis.",
+      "executable_code": "L0033 forms `canvas + size + gap`. L0165 uses `x[j, a] - x[i, a] - geom['big_m'][i][a] * z[i, j, a, 0] >= -canvas`. L0167 uses `x[i, a] - x[j, a] - geom['big_m'][j][a] * z[i, j, a, 1] >= -canvas`.",
+      "reason": "Setting a certificate to one requires the following symbol's coordinate to exceed the preceding coordinate by at least the preceding symbol's extent plus clearance. At zero, the coordinate bounds already imply the remaining difference is at least −B."
+    },
+    {
+      "requirement": "R4 lower-bounds each connection allowance by the absolute difference of physical center coordinates.",
+      "executable_code": "L0027–L0028 compute `(extent[i][a] - extent[j][a]) / 2` in connection order. L0179–L0185 apply `dist[e, a] - sign * (x[i, a] - x[j, a]) >= sign * geom['offset'][e][a]` for both signs.",
+      "reason": "The two rows give dist≥|x_i−x_j+(h_i−h_j)/2|. The offset and coordinate difference use the same endpoint order, including when the symbols have unequal extents."
+    },
+    {
+      "requirement": "R5 selects exactly one of the four directional certificates per pair.",
+      "executable_code": "L0158–L0164 reset `choices = []` for each i<j and append one binary per axis and direction. L0169 imposes `pyscipopt.quicksum(choices) == 1`.",
+      "reason": "A pair separated on two axes can certify either one. The equality excludes an overlapping pair because it must activate a directional clearance row."
+    },
+    {
+      "requirement": "R6 lower-bounds each center allowance by the absolute displacement from the canvas midpoint.",
+      "executable_code": "L0026 and L0031 compute the target as `(hi + 1) / 2` with hi=B−h. L0153–L0155 impose `center[i, a] - sign * x[i, a] >= -sign * geom['target'][i][a]` for both signs.",
+      "reason": "The resulting lower bound is |x+h/2−(B+1)/2|. Its maximum over the inclusive coordinate interval equals the upper bound at L0032."
+    },
+    {
+      "requirement": "R7 and R8 impose the per-axis and summed separation lower bounds on each connection.",
+      "executable_code": "L0036–L0037 compute L_a as clearance plus the mean endpoint extent. L0186–L0189 set `b = 1 - a`, impose `dist[e, a] + lengths[a] * (z[i, j, b, 0] + z[i, j, b, 1]) >= lengths[a]`, and impose `dist[e, 0] + dist[e, 1] >= min(lengths)`.",
+      "reason": "When axis a certifies separation, both opposite-axis certificates are zero and dist on a must reach L_a. Either direction on the opposite axis relaxes the row to nonnegativity. Separation on one axis guarantees the summed bound."
+    },
+    {
+      "requirement": "R9 requires total center displacement allowance of at least 3n.",
+      "executable_code": "L0149–L0152 create one center variable per symbol and axis. L0156 imposes `pyscipopt.quicksum(center.values()) >= 3 * n`.",
+      "reason": "Generated extents are at least five and clearance is one, so every symbol pair has Manhattan center distance at least six. Summing the triangle inequality through the canvas midpoint counts each symbol's displacement n−1 times and gives total displacement at least 3n."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The problem definition requires all four variable groups and all nine row groups. The specification supplies their geometric interpretation and equations.",
+    "The core/detail graph, rectangular dimensions, canvas and planted slots are synthetic. Center attachment points, Manhattan distance, directional certificates and the size-dependent objective weight are documented reconstructions."
+  ],
+  "notes": "Continuous allowances may exceed geometric distances in a feasible assignment. For each fixed placement, setting them to the actual distances respects every bound and row and attains its geometric objective. No model violation was found.",
+  "source_alignment": "The retrieved MIPLIB excerpt explicitly identifies entity placement as the modeled first phase and connector routing as the second phase. The code optimizes placement and measures distances between connected entities. The detailed equations are supported by the supplied definition and specification. The cited publication was not retrieved.",
+  "harness_checked_notes": [
+    "L0069–L0099 and L0136 construct a flat witness from planted positions, selected certificates and geometric allowances. Witness acceptance, runtime and solver behavior were not tested in this review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The graphdraw-domain placement problem positions rectangular symbols on a bounded integer grid, separates every pair on at least one axis, and minimizes weighted Manhattan distance between connected symbol centers plus total displacement from the canvas center.",
+    "checks": [
+      {
+        "requirement": "Generate symbol and connection data consistent with the specified numerical structure.",
+        "executable_code": "L0103–L0136 give each symbol two extents and generate 2n−3 distinct undirected connections. Each new symbol connects to both endpoints of an existing core edge, so every connection has a core endpoint. At the reference size n=10, the canvas coordinate B is 42 and clearance is 1. The extent ranges give coordinate upper bounds of 29–37, absolute connected-endpoint offsets of 0–2, distance upper bounds of 42–44, and separation coefficients with magnitude at most 56 (L0025–L0037). The shuffled grid positions feed the witness at L0136. L0140–L0192 build the model from the symbols, canvas, clearance, and connections.",
+        "verdict": "Pass. The synthetic data produce the specified numerical ranges over graph-drawing entities, and the witness does not fix their placement."
+      },
+      {
+        "requirement": "Build the four variable groups over their respective entities.",
+        "executable_code": "L0149–L0152 create one integer coordinate x and one continuous center allowance per symbol and axis. L0158–L0164 create four binary direction choices per unordered symbol pair. L0179–L0182 create one nonnegative continuous distance allowance per connection and axis. For n=10 these loops give 20 coordinates, 20 center allowances, 180 binaries, and 34 distance allowances.",
+        "verdict": "Pass. Each variable group has a direct counterpart in the placement model."
+      },
+      {
+        "requirement": "R2, R3, and R5 must select a valid separation direction for every symbol pair.",
+        "executable_code": "For every i<j, L0161–L0169 require exactly one of four bits to equal 1. With the forward bit set on axis a, L0033 and L0165 give x[j,a]−x[i,a] ≥ extent[i,a]+gap. With the reverse bit set, L0167 gives x[i,a]−x[j,a] ≥ extent[j,a]+gap. These cases apply on either axis. Each zero bit leaves only a coordinate difference ≥ −B, which holds throughout the generated coordinate bounds. The equality excludes both the all-zero case and every case with multiple selected bits.",
+        "verdict": "Pass. Every pair needs one valid separation certificate, and a placement separated in several directions can select any one of them."
+      },
+      {
+        "requirement": "R1 must exclude directed triangles across the complete family.",
+        "executable_code": "L0171–L0177 enumerate every i<j<k, both axes, and both orientations. For one orientation the three bits represent i before j, j before k, and k before i on the same axis. The other orientation reverses all three directions. All three true gives 3>2. Setting any one of the three false gives a sum at most 2.",
+        "verdict": "Pass. The rows cover every directed triangle and exclude only a conjunction incompatible with strict coordinate separation."
+      },
+      {
+        "requirement": "R4, R7, and R8 must bound connected-symbol distances with the specified signed and conditional rows.",
+        "executable_code": "For every connection and axis, the two signs at L0183–L0185 give dist ≥ |x[i,a]−x[j,a]+(extent[i,a]−extent[j,a])/2|, the absolute difference of physical centers. The upper bound B+|offset| at L0035 and L0182 covers this value because |x[i,a]−x[j,a]|<B. Let L[a]=gap+(extent[i,a]+extent[j,a])/2 from L0036–L0037. At L0186–L0188, other-axis bits (0,0) require dist ≥ L[a], as separation is then certified on a. Either (1,0) or (0,1) requires dist ≥ 0. The pair equality excludes (1,1). L0189 requires the two distances to sum to at least min(L[0],L[1]), which the certified axis supplies.",
+        "verdict": "Pass. The physical center distances satisfy all three row families, including each possible binary case."
+      },
+      {
+        "requirement": "R6 and R9 must represent center displacement and its aggregate lower bound.",
+        "executable_code": "Writing U=B−extent[i,a], L0031–L0032 and L0151–L0155 give center ≥ |x−(U+1)/2| and center ≤ (U−1)/2. The absolute value is the symbol center's displacement from the canvas midpoint, and its maximum on 1≤x≤U is exactly (U−1)/2. L0156 requires the sum of all center allowances to be at least 3n, giving 30 at n=10. Every pair's physical centers are at least 6 units apart in Manhattan distance because every extent is at least 5 and the gap is 1. The two symbols' displacements from the canvas center therefore sum to at least 6. Summing over all pairs and dividing by n−1 gives the required 3n.",
+        "verdict": "Pass. Every feasible placement can use its exact displacements. The explicit allowance bounds remove only excess slack that would increase the objective."
+      },
+      {
+        "requirement": "Minimize the specified nonconstant placement objective.",
+        "executable_code": "L0038–L0039 and L0191–L0192 minimize 2(B+1) times the sum of both axis distances over every connection, plus the sum of both center displacements over every symbol. At B=42 the weights are 86 and 1. Coordinates and direction bits have zero direct cost. Both sets of allowances can simultaneously attain their geometric lower bounds, so the minimum cost for a given placement is its weighted connection length plus its center displacement.",
+        "verdict": "Pass. The cost depends on the layout and the generated connections. The supplied MIPLIB evidence identifies this instance as the placement phase of graph drawing."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

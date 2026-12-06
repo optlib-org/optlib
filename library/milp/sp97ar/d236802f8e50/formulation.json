@@ -1,0 +1,148 @@
+{
+  "generator_sha256": "d236802f8e50814e4d6b0c07597039fdb6c681fea311a057fd031c8931dbd026",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T02:04:50+00:00",
+  "title": "Minimum-cost railway line planning",
+  "summary": "For each candidate route $r \\in R$, choose at most one combination of hourly departures per direction $f \\in F$ and coaches per train $c \\in C$, setting $x_{r,f,c}=1$ for the chosen option. Minimize the sum of annual operating costs $K_{r,f,c}$ for selected options. On each link $e \\in E$, hourly service in each direction must provide between $\\ell_e$ and $u_e$ departures and at least $d_e$ coaches.",
+  "formulation_summary": "Each route can use at most one combination of hourly frequency and coach count. A selected option contributes the same number of departures and coaches per hour to every link on its path. The model minimizes annual operating cost for both directions, with the whole number of trainsets required already accounted for in each option\u2019s cost. Each link has a lower and upper bound on departures and a lower bound on coaches per hour derived from seat demand.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{r in R, f in F, c in C} K[r,f,c] * x[r,f,c]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "r",
+        "f",
+        "c"
+      ],
+      "type": "binary",
+      "description": "One if route r operates f departures per direction per hour with c coaches per train, and zero otherwise. If all options for a route are zero, the route is unused."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "choice",
+      "indices": [
+        "r"
+      ],
+      "expression": "sum_{f in F, c in C} x[r,f,c] <= 1 for each r in R",
+      "optional": false
+    },
+    {
+      "name": "minimumservice",
+      "indices": [
+        "e"
+      ],
+      "expression": "sum_{r in R(e), f in F, c in C} f * x[r,f,c] >= min_link_frequency[e] for each e in E",
+      "optional": false
+    },
+    {
+      "name": "maximumservice",
+      "indices": [
+        "e"
+      ],
+      "expression": "sum_{r in R(e), f in F, c in C} f * x[r,f,c] <= max_link_frequency[e] for each e in E",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "e"
+      ],
+      "expression": "sum_{r in R(e), f in F, c in C} f * c * x[r,f,c] >= link_coach_demand[e] for each e in E",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Generate a synthetic network with p = town_pairs, an integer from 16 to 256 with default 32. Place two stations at each of p successive positions, starting at zero km. Draw each longitudinal gap uniformly from the integers 4 through 9 km. At each position, draw each station\u2019s lateral distance independently and uniformly from 2 through 4 integer km. Assign the negative bank first, so pair i has station indices 2*i and 2*i+1, starting at i = 0. Mark both stations as hubs if i is divisible by three or is the last index. Draw each station\u2019s catchment uniformly in whole residents from 15,000 through 55,000 at hubs and from 2,000 through 15,000 elsewhere. The seed controls the random draws and route samples. 2. 2. Form the set E of undirected links by joining consecutive stations on each bank and adding one crossing at each hub pair. Index links from zero in pair order, adding the negative-bank and positive-bank links from the preceding pair before the crossing, where applicable. Set link_km[e] to the ceiling of the Euclidean distance between endpoints. There are 2*p stations and 2*(p-1) + 2 + floor((p-2)/3) links, giving 64 stations and 74 links at default size. 3. 3. Build the route set R, starting with one single-link shuttle per link in link order. For each middle link, enumerate simple paths by extending both ends one link at a time without repeating a station. Pool the paths of 3, 5, 7, 9, 11 and 13 links. Represent each by the lexicographically smaller of its forward and reversed link sequences, then sort the pool. Sample route_choices distinct paths uniformly without replacement from that link\u2019s pool and append them in sampled order. The integer route_choices ranges from 2 through 5 with default 5. All routes stop at every station on their path. R has (1 + route_choices) * |E| routes, or 444 at defaults. R(e) is the set of routes containing link e. 4. 4. Set allowed_frequencies to all integers from zero through peak_frequency, an integer from 1 through 3 with default 3. F is the positive part of this interval, measured in departures per direction per hour. Set min_coaches = 1, max_coaches = 7 and C to all integers in that inclusive interval. Use a common seats_per_coach = 80. Each option supplies f*c coaches per direction per hour, equivalent to option_seat_capacity[f-1][c-min_coaches] = 80*f*c seats. At defaults there are 9,324 binary options and 666 constraint rows. 5. 5. Derive link requirements using a synthetic service policy. For link e, let P be the mean catchment of its two endpoint stations and set q = min(peak_frequency, 1 + floor(P/18000)). Set min_link_frequency[e] to 2 if P >= 35000 and q >= 2, and to 1 otherwise. Set max_link_frequency[e] to q plus one if either endpoint is a hub, and to q otherwise. Set link_seat_demand[e] = min(6*q*seats_per_coach, ceil(0.006*P)) and link_coach_demand[e] = ceil(link_seat_demand[e]/seats_per_coach). All four link quantities apply per direction per hour. 6. 6. Compute costs under the assumed symmetric operating schedule. For route r let d be the sum of its link_km values and h its number of links. Use one minute per km, one minute at each of the h-1 intermediate stops and ten minutes at each terminus. The round-trip cycle is M = 2*(d+h-1+10) minutes. Frequency f requires N = ceil(f*M/60) dedicated trainsets. With 6,000 annual service hours, the base annual cost of option (r,f,c) is B[r,f,c] = 6000*N*(90+15*c) + 600*d*f*(50+11*c). The first term charges for trainsets and coaches, and the second charges for mileage in both directions. 7. 7. Take the median of B across all route, positive-frequency and coach-count combinations, averaging the two middle values when the count is even. Set cost_scale = 18648600/median and K[r,f,c] = cost_scale * B[r,f,c]. Store K[r,f,c] as option_operating_cost[r][f-1][c-min_coaches], the annual cost coefficient in the objective.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{r \\in R} \\sum_{f \\in F} \\sum_{c \\in C} K_{r,f,c} x_{r,f,c}",
+    "variables": {
+      "x": {
+        "symbol": "x_{r,f,c}",
+        "domain": "x_{r,f,c} \\in \\{0,1\\}",
+        "forall": "r \\in R,\\ f \\in F,\\ c \\in C"
+      }
+    },
+    "constraints": {
+      "choice": {
+        "rows": [
+          "\\sum_{f \\in F} \\sum_{c \\in C} x_{r,f,c} \\le 1"
+        ],
+        "forall": "r \\in R",
+        "condition": ""
+      },
+      "minimumservice": {
+        "rows": [
+          "\\sum_{r \\in R_{e}} \\sum_{f \\in F} \\sum_{c \\in C} f x_{r,f,c} \\ge \\ell_{e}"
+        ],
+        "forall": "e \\in E",
+        "condition": ""
+      },
+      "maximumservice": {
+        "rows": [
+          "\\sum_{r \\in R_{e}} \\sum_{f \\in F} \\sum_{c \\in C} f x_{r,f,c} \\le u_{e}"
+        ],
+        "forall": "e \\in E",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "\\sum_{r \\in R_{e}} \\sum_{f \\in F} \\sum_{c \\in C} f c x_{r,f,c} \\ge d_{e}"
+        ],
+        "forall": "e \\in E",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "R",
+        "meaning": "Set of candidate routes",
+        "field": "routes"
+      },
+      {
+        "symbol": "F",
+        "meaning": "Positive allowed frequencies in departures per direction per hour",
+        "field": "allowed_frequencies"
+      },
+      {
+        "symbol": "C",
+        "meaning": "Integer coach counts per train from min_coaches through max_coaches inclusive",
+        "field": ""
+      },
+      {
+        "symbol": "K_{r,f,c}",
+        "meaning": "Annual operating cost in both directions for the route, frequency and coach count",
+        "field": "option_operating_cost"
+      },
+      {
+        "symbol": "R_{e}",
+        "meaning": "Routes whose link sequences contain link e, derived from routes",
+        "field": ""
+      },
+      {
+        "symbol": "\\ell_{e}",
+        "meaning": "Minimum departures on link e per direction per hour",
+        "field": "min_link_frequency"
+      },
+      {
+        "symbol": "E",
+        "meaning": "Set of undirected network links",
+        "field": "links"
+      },
+      {
+        "symbol": "u_{e}",
+        "meaning": "Maximum departures on link e per direction per hour",
+        "field": "max_link_frequency"
+      },
+      {
+        "symbol": "d_{e}",
+        "meaning": "Required coaches on link e per direction per hour",
+        "field": "link_coach_demand"
+      }
+    ]
+  }
+}

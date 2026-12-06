@@ -1,0 +1,106 @@
+{
+  "semantic_checks": [
+    "Window eligibility, original window indices, binary selection and continuous start times match the specification.",
+    "The model maximizes completed mission weight. Each selected mission earns its weight once and consumes its imaging duration once on its assigned resource.",
+    "Both order-bit directions enforce the required setup on a shared resource. Inactive inequalities permit the full range of start-time differences.",
+    "The model permits equality at openings, deadlines, the horizon and setup boundaries. The solution mappings preserve the selected raw windows and their start times."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use a compatible resource and fit the complete observation within one eligible raw window.",
+      "executable_code": "L0095-L0100 test imaging type, enumerate the original k, compute `lower = max(0, data['earliest_observation_times'][i], opening)` and `upper = min(horizon, data['latest_observation_times'][i], closing) - data['observation_durations'][i]`, and retain `lower <= upper`. L0193-L0197 create binary x and its two bound terms.",
+      "reason": "The duration is subtracted from the earliest applicable completion limit. A window that fits exactly admits one start time and keeps its original index."
+    },
+    {
+      "requirement": "Select at most one assignment per mission and maximize total selected weight.",
+      "executable_code": "L0198 appends `data['mission_weights'][i]*x`. L0201 collects each resource's choices into the mission list. L0203 adds `quicksum(choices) <= 1`. L0218 calls `model.setObjective(quicksum(reward), 'maximize')`.",
+      "reason": "Selection spans all resources and passes. Two observations of one mission cannot collect a second reward."
+    },
+    {
+      "requirement": "Enforce the initial and final time bounds, including starts of idle missions.",
+      "executable_code": "L0188 sets `vtype='C', lb=0, ub=horizon if any(row) else 0`. L0204-L0205 impose `start >= quicksum(openings)` and `start <= quicksum(closings)` using the terms at L0196-L0197.",
+      "reason": "With one selection, the lower row enforces the opening, release and time zero. The upper row enforces completion by the closing, deadline and horizon. With eligible windows but no selection, the upper row and lower variable bound force zero. With no eligible window, the variable bounds fix zero directly."
+    },
+    {
+      "requirement": "Limit total imaging seconds separately for each instrument or mode.",
+      "executable_code": "L0199-L0200 store `(i, quicksum(local))` once per eligible mission-resource pair. L0207-L0209 form `usage = [durations[i]*a for i, a in users]` and constrain its sum by `data['maximum_usage_times'][j]`.",
+      "reason": "A selected window charges its mission duration to resource j. Setup consumes elapsed time between observations and adds no imaging charge. An empty resource has zero usage."
+    },
+    {
+      "requirement": "Enforce setup in either chronological order for every pair assigned to the same resource.",
+      "executable_code": "L0210 computes the specified resource gap. L0211-L0215 enumerate `combinations(users, 2)`, create binary y and form each predecessor's duration plus gap. L0216 uses `forward - (horizon + forward)*(3 - ai - ah - y)`. L0217 uses `reverse - (horizon + reverse)*(2 - ai - ah + y)`.",
+      "reason": "Mission-order iteration at L0187-L0200 gives each eligible pair i<h exactly once per resource. When both assignments equal one, y=1 activates i before h and y=0 activates h before i. Every inactive multiplier is at least one, so its right side is at most −H. L0188 bounds either start difference below by −H. With a constant nonnegative gap, separation of chronological neighbors also implies separation of every later pair."
+    },
+    {
+      "requirement": "Resources start available and have no terminal pointing requirement.",
+      "executable_code": "L0211 generates setup rows only for `combinations(users, 2)`. L0216-L0217 compare the two mission starts. L0098 and L0205 impose the last selected observation's completion limit.",
+      "reason": "The first observation can start at its eligible opening. The last can finish exactly at the horizon without reserving time for a subsequent maneuver. The formulation has no terminal state variable."
+    },
+    {
+      "requirement": "Represent schedules with the two specified solution fields.",
+      "executable_code": "L0106-L0107 initialize zeros over every raw window. L0225-L0231 decode eligible selections and selected starts. L0241-L0254 encode starts, selection bits and `int(jointly_assigned and starts[str(i)] < starts[str(h)])`.",
+      "reason": "Ineligible entries stay zero. The encoder and model use the same pair indices and order-bit direction. Positive durations preclude tied starts for a feasible jointly assigned pair."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification treats the six instruments or modes as independently scheduled resources and selects the weighted objective.",
+    "Target coordinates, request mix, instrument performance, track interpolation, footprint geometry and usage fractions are documented synthetic inputs.",
+    "One order bit per eligible mission pair and resource is the specified formulation choice. The constant transition allowance uses Chen et al.'s upper bound on maneuver and stabilization time."
+  ],
+  "notes": "The 60-second knots define the synthetic ground track. L0076-L0080 compute fractional access endpoints within an arc, and L0188 permits continuous observation starts.",
+  "source_alignment": "The retrieved Chen et al. excerpts, §§3.1–3.5 and 4.1, support the point-target semantics, compatible imaging types, continuous observations, weighted objective, resource usage limits, setup bound and HJ scenario. The Wang et al. excerpt provides broader scheduling context. The MIPLIB entry supplies reference statistics and lists no bibliographic attribution connecting satellites2-40 to the HJ experiments.",
+  "harness_checked_notes": [
+    "L0171-L0175 construct the single-observation witness through the solution encoder. This static review did not execute the harness or measure default model size, incumbent time or solver roundtrip behavior."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Satellite observation scheduling maximizes the total weight of missions observed once on compatible imaging resources, with each uninterrupted observation inside its mission interval, selected visibility window and scheduling horizon, subject to setup gaps and per-resource imaging-time budgets.",
+    "checks": [
+      {
+        "requirement": "Generate point targets according to a documented target-set rule.",
+        "executable_code": "L0117–L0122 perturb seven inland regional anchors to form cluster centers, then perturb a center to obtain each target. The first two targets share the first center. L0155–L0157 retain a mission identifier, requested type and coordinates for each target.",
+        "verdict": "Pass. This implements the clustered C target set described in Chen et al., section 4.1. The anchors and perturbation widths are synthetic choices."
+      },
+      {
+        "requirement": "Generate the stated durations, weights, epoch, horizon and orbital scenario.",
+        "executable_code": "L0127–L0128 draw each duration with randint(3, 10) and each weight with randint(1, 10), both inclusive. L0114 and L0158 set a 172800-second horizon beginning at 2016-06-01 06:00:00 UTC. L0133–L0143 use altitudes of 650, 650 and 500 km, rates of 14.737, 14.737 and 15.22 revolutions per day, and a synthetic 98-degree retrograde track with an Earth-fixed node retreating one turn per solar day.",
+        "verdict": "Pass. The integer distributions, 48-hour scenario, altitudes and revolution rates match section 4.1."
+      },
+      {
+        "requirement": "Construct resource visibility intervals from the target and its host satellite.",
+        "executable_code": "L0123–L0126 associate six instruments or modes with three hosts and their imaging types. L0145–L0152 use the host altitude and resource swing angle to compute a footprint threshold, convert each target to a unit vector, and evaluate access along the host track for each compatible resource. L0047–L0060 construct great-circle arcs between successive track positions. L0063–L0085 intersect each arc with the times when the track-to-target dot product meets the threshold and merge touching intervals.",
+        "verdict": "Pass. Each returned window gives continuous visibility under the synthetic track and footprint geometry."
+      },
+      {
+        "requirement": "Allow every compatible resource-window assignment in which the full observation fits.",
+        "executable_code": "L0091–L0102 visit every mission, resource and compatible window. The lower start bound is max(0, earliest, opening). The upper start bound is min(horizon, latest, closing) minus the mission duration. The code retains the window exactly when lower <= upper, including equality. L0187–L0198 create a continuous mission start and one binary for each retained window.",
+        "verdict": "Pass. Every omitted assignment either has the wrong imaging type or has no feasible start. A window with exactly enough time remains selectable."
+      },
+      {
+        "requirement": "Select at most one window per mission and enforce the selected start bounds.",
+        "executable_code": "L0193–L0205 sum all window binaries for a mission across all resources and cap the sum at one. If one binary is one, the two weighted sums bound the start by that window's lower and upper start times. If all are zero, both sums are zero and the start is zero. For a mission with no choices, L0188 fixes the start to zero directly.",
+        "verdict": "Pass. Each selected mission occupies one uninterrupted interval of its required duration. Fixing an unselected mission's unused start preserves every schedule."
+      },
+      {
+        "requirement": "Charge each resource for the imaging duration of every mission assigned to it.",
+        "executable_code": "L0165–L0170 generate each resource budget from eligible demand, with room for its longest eligible observation. L0199–L0203 make the local window sum a binary-valued assignment indicator. L0206–L0209 sum duration times that indicator over every eligible mission on the resource and bound the result by its budget.",
+        "verdict": "Pass. A selected mission contributes its duration once to its chosen resource. An unassigned mission contributes zero, and setup time consumes no imaging budget."
+      },
+      {
+        "requirement": "Enforce the full setup disjunction for every pair that can share a resource, with valid inactive bounds.",
+        "executable_code": "L0210–L0217 visit every unordered pair of eligible missions on each resource. Let F = D_i + gap and R = D_h + gap, where gap = 2*maximum_swing_angle/swing_rate + pi/rotation_rate + stabilization_time. With both assignments active, y=1 enforces t_h - t_i >= F and relaxes the reverse row to -horizon. With both active and y=0, the reverse row enforces t_i - t_h >= R and the forward row relaxes to -horizon. For assignment cases (1,0), (0,1) and (0,0), both relaxation multipliers are at least one for either y, so both right-hand sides are at most -horizon. L0188 bounds each start in [0,horizon], making every relaxed row redundant.",
+        "verdict": "Pass. Either feasible order is available when both missions use the resource. The order bit is immaterial otherwise. The gap is positive and constant per resource, so separating consecutive observations also separates every nonconsecutive pair."
+      },
+      {
+        "requirement": "Maximize completed-mission weight with an objective that can change the optimal selection.",
+        "executable_code": "L0193–L0198 add the mission weight times each eligible window binary, and L0218 maximizes their sum. The empty schedule scores zero. The single observation at L0171–L0174 earns a positive weight. For a possible four-mission draw, all four requests can be visible, near the first center, with equal durations. At usage_fraction 0.05, L0167–L0169 allow one such observation per eligible CCD resource. At most two missions can then run, while each is individually feasible on the first CCD. Giving any one mission weight 10 and the others weight 1 forces that mission into every optimum.",
+        "verdict": "Pass. The objective counts each completed mission's weight once, and changing the generated weights can change which missions an optimum must include."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

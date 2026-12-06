@@ -1,0 +1,803 @@
+{
+  "generator_sha256": "e44c97f66dfb2f63254bc2c3506fd9af57442e7258c3a62f92c2c2fc0a9f6a5b",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T03:16:34+00:00",
+  "title": "Variable-speed pump scheduling in water distribution networks",
+  "summary": "The schedule chooses which pumps run each hour $x_{p,k}$ and their relative speeds $s_{p,k}$ to minimize electricity cost $\\tau \\sum_{k \\in K} c_{k} \\sum_{p \\in M} P_{p,k}$. It must meet junction demand $d_{j,k}$, respect piecewise-linear relationships for pipe head loss and pump head gain, and keep tank levels $t_{a,k}$ within operating bounds while satisfying end-of-horizon requirements.",
+  "formulation_summary": "This mixed integer linear model schedules individual pumps in pairs that share suction and discharge heads but can run at different speeds. Each pipe selects one interval of its signed head loss curve, and each running pump selects one triangular facet of its head gain surface. The objective prices each pump's linearized power at the hourly tariff. Junction flows balance demand, pump activation follows a priority order, and tank heads obey depth bounds and terminal conditions. The first hour has a fixed initial tank head and incurs pumping cost, while tank storage updates begin in the second hour.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "dt * sum_{k in K} tariff[k] * sum_{p in Pumps} P[p,k]"
+  },
+  "variables": [
+    {
+      "name": "on",
+      "indices": [
+        "p",
+        "k"
+      ],
+      "type": "binary",
+      "description": "One if pump p runs in hour k."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "p",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Pump speed as a fraction of nominal speed, in [0, smax[p]]."
+    },
+    {
+      "name": "q",
+      "indices": [
+        "p",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Pump discharge in L/s, in [0, Qmax[p]]."
+    },
+    {
+      "name": "P",
+      "indices": [
+        "p",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Electrical input power in kW, in [0, Pmax[p]]."
+    },
+    {
+      "name": "v",
+      "indices": [
+        "e",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Signed pipe flow in L/s between the first and last breakpoints. Positive flow follows the pipe orientation."
+    },
+    {
+      "name": "h",
+      "indices": [
+        "j",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Junction head in metres, in [Hlo[j,k], Hhi[j,k]]."
+    },
+    {
+      "name": "t",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Tank water surface head in metres, in [Z + 0.5, Z + 4.5]."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Net tank inflow in L/s, in [-Ucap[a], Ucap[a]]. Positive values fill the tank."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "e",
+        "i",
+        "k"
+      ],
+      "type": "binary",
+      "description": "One if pipe e uses flow interval i in hour k."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "e",
+        "i",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Signed pipe flow contributed by interval i, in L/s, in [min(0, L[e,i]), max(0, U[e,i])]."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "p",
+        "f",
+        "k"
+      ],
+      "type": "binary",
+      "description": "One if pump p uses head gain facet f in hour k."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "p",
+        "f",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Pump discharge contributed by facet f, in L/s, in [0, Qmax[p]]."
+    },
+    {
+      "name": "r",
+      "indices": [
+        "p",
+        "f",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Relative pump speed contributed by facet f, in [0, smax[p]]."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "demand",
+      "indices": [
+        "j",
+        "k"
+      ],
+      "expression": "I(j,k) = demand[j,k]",
+      "optional": false
+    },
+    {
+      "name": "inflow",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "expression": "u[a,k] = I(a,k)",
+      "optional": false
+    },
+    {
+      "name": "initial",
+      "indices": [
+        "a"
+      ],
+      "expression": "t[a,0] = Z + initial_depth",
+      "optional": false
+    },
+    {
+      "name": "storage",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "expression": "area * (t[a,k] - t[a,k-1]) = 3.6 * dt * u[a,k] for k = 1,...,N-1",
+      "optional": false
+    },
+    {
+      "name": "terminal",
+      "indices": [
+        "a"
+      ],
+      "expression": "t[a,N-1] - t[a,0] <= limit[a]",
+      "optional": false
+    },
+    {
+      "name": "target",
+      "indices": [
+        "a"
+      ],
+      "expression": "t[a,N-1] - t[a,0] = target[a] for each non-null target[a]. The family is empty if all targets are null. Every generated tank has a target.",
+      "optional": true
+    },
+    {
+      "name": "segment",
+      "indices": [
+        "e",
+        "k"
+      ],
+      "expression": "sum_{i in Segments} b[e,i,k] = 1",
+      "optional": false
+    },
+    {
+      "name": "interval",
+      "indices": [
+        "e",
+        "i",
+        "k",
+        "side"
+      ],
+      "expression": "w[e,i,k] >= L[e,i] * b[e,i,k] for side 0 and w[e,i,k] <= U[e,i] * b[e,i,k] for side 1",
+      "optional": false
+    },
+    {
+      "name": "pipeflow",
+      "indices": [
+        "e",
+        "k"
+      ],
+      "expression": "v[e,k] = sum_{i in Segments} w[e,i,k]",
+      "optional": false
+    },
+    {
+      "name": "loss",
+      "indices": [
+        "e",
+        "k"
+      ],
+      "expression": "H(origin[e],k) - H(destination[e],k) = sum_{i in Segments} (m[e,i] * w[e,i,k] + c[e,i] * b[e,i,k])",
+      "optional": false
+    },
+    {
+      "name": "facet",
+      "indices": [
+        "p",
+        "k"
+      ],
+      "expression": "sum_{f in Facets} y[p,f,k] = on[p,k]",
+      "optional": false
+    },
+    {
+      "name": "discharge",
+      "indices": [
+        "p",
+        "k"
+      ],
+      "expression": "q[p,k] = sum_{f in Facets} z[p,f,k]",
+      "optional": false
+    },
+    {
+      "name": "speed",
+      "indices": [
+        "p",
+        "k"
+      ],
+      "expression": "s[p,k] = sum_{f in Facets} r[p,f,k]",
+      "optional": false
+    },
+    {
+      "name": "speedrange",
+      "indices": [
+        "p",
+        "f",
+        "k",
+        "side"
+      ],
+      "expression": "r[p,f,k] >= smin[p] * y[p,f,k] for side 0 and r[p,f,k] <= smax[p] * y[p,f,k] for side 1",
+      "optional": false
+    },
+    {
+      "name": "flowrange",
+      "indices": [
+        "p",
+        "f",
+        "k"
+      ],
+      "expression": "z[p,f,k] <= Qmax[p] * y[p,f,k]",
+      "optional": false
+    },
+    {
+      "name": "triangle",
+      "indices": [
+        "p",
+        "f",
+        "k",
+        "edge"
+      ],
+      "expression": "nx[p,f,edge] * z[p,f,k] + ns[p,f,edge] * r[p,f,k] <= rhs[p,f,edge] * y[p,f,k] for edge = 0,1,2",
+      "optional": false
+    },
+    {
+      "name": "gain",
+      "indices": [
+        "p",
+        "k",
+        "side"
+      ],
+      "expression": "G[p,k] >= Dlo[p,k] * (1 - on[p,k]) for side 0 and G[p,k] <= Dhi[p,k] * (1 - on[p,k]) for side 1, where G[p,k] = H(discharge[p],k) - H(suction[p],k) - sum_{f in Facets} (A[p,f] * z[p,f,k] + B[p,f] * r[p,f,k] + C[p,f] * y[p,f,k])",
+      "optional": false
+    },
+    {
+      "name": "power",
+      "indices": [
+        "p",
+        "k"
+      ],
+      "expression": "P[p,k] = mq[p] * q[p,k] + ms[p] * s[p,k] + m0[p] * on[p,k]",
+      "optional": false
+    },
+    {
+      "name": "priority",
+      "indices": [
+        "g",
+        "i",
+        "k"
+      ],
+      "expression": "on[group[g,i],k] <= on[group[g,i+1],k] for each adjacent pair in group g. Each generated pair has i = 0.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set the number of stations S from stations, an integer from 1 to 8 with default 1. Set the horizon N from periods, an integer from 6 to 192 with default 24. The hours are K = {0,...,N-1}, starting at midnight, with dt = 1 hour. Use the seed for the uniform draws below. 2. 2. Select one of the 81 case combinations given in the task. Read scenario, an integer from 0 to 80, as four base-three digits with leading zeros. From left to right, the digits select tank elevation Z from [225, 230, 235] m, terminal change delta from [-0.5, 0, 0.5] m, mean district demand d from [34.16, 42.70, 47.00] L/s and tank diameter D from [12.75, 15.00, 17.25] m. All districts use the same combination. The default scenario of 40 selects 230 m, 0 m, 42.70 L/s and 15.00 m. 3. 3. Extend the case topology with a shared reservoir and a shared distribution header. The reservoir head is fixed at a synthetic 205 m in every hour. Each station adds three junctions (suction, discharge and customer), one tank and two identical parallel pumps from suction to discharge. Its four oriented pipes run from reservoir to suction, discharge to header, header to tank and header to customer, in that order. This gives 1 + 3S junctions indexed by j, S tanks indexed by a, 4S pipes indexed by e and 2S pumps in Pumps indexed by p. Each station g has one ordered pair group[g,0], group[g,1], with the second pump taking activation priority. 4. 4. Use the case's initial_depth of 2.50 m and cylindrical tank area = pi * D^2 / 4 in square metres. Set synthetic operating depth bounds of 0.5 and 4.5 m in every hour. Set both the signed upper limit limit[a] and the exact target target[a] on final minus initial head to delta for every tank. 5. 5. Draw one shared tank branch geometry before processing stations. Draw length uniformly from [100, 300] m and inside diameter uniformly from [0.30, 0.40] m, independently. Within each station, draw its demand phase first, then draw fresh geometries from the same distributions for its reservoir, discharge and customer pipes in that order. Every header-to-tank pipe reuses the shared geometry. The synthetic resistance is R[e] = 8 * 0.02 * length[e] * 10^-6 / (9.81 * pi^2 * diameter[e]^5), giving head loss in metres for flow in L/s. 6. 6. Draw each district's phase phi uniformly from [-1, 1] hours. For hour k let hour = k modulo 24 and wave[k] = 0.10 * cos(2*pi*(hour-13-phi)/24) + 0.10 * cos(4*pi*(hour-7-phi)/24). Set customer demand[j,k] = d * (1 + wave[k] - mean_{k in K}(wave[k])). Centering over the actual horizon gives each district mean demand d even for a partial day. Set demand to zero at the header, suction and discharge junctions. The synthetic tariff[k] is 0.24 GBP/kWh for hours of day 7 through 22 inclusive and 0.10 GBP/kWh otherwise. 7. 7. Construct reference flow series for the pipe breakpoints. Use fill[0] = 3 L/s and fill[k] = area * delta / (3.6 * dt * (N-1)) thereafter, corresponding to a linear tank depth change after the initial observation. For each station let supply[k] be its customer demand plus fill[k]. The reference series for its four pipes, in their stated order, are supply, supply, fill and customer demand. 8. 8. Set M from pipe_segments, an integer from 3 to 8 with default 3, and Segments = {0,...,M-1}. For each pipe with reference series V, set inner = abs(V[0]) and outer = max(2*d, 1.25 * max_{k in K} abs(V[k])). Divide [inner, outer] into floor((M-1)/2) equal intervals. Use every resulting endpoint and its negative as breakpoints, insert zero if M is even, and sort in increasing order. Consecutive breakpoints give L[e,i] and U[e,i]. For loss_e(x) = R[e] * abs(x) * x, use m[e,i] = (loss_e(U) - loss_e(L)) / (U - L) and c[e,i] = loss_e(L) - m[e,i] * L. 9. 9. Give every pump the same synthetic curves. Set nominal runout Q = 1.6*d, shutoff head J = 1.35*(Z + initial_depth - 205), nominal efficiency flow n = Q/2 and on-state speed limits smin[p] = 0.80 and smax[p] = 1.35. The nominal head polynomial has descending coefficients [-J/Q^2, 0, J]. At relative speed s the head law used for facet vertices is J*(s^2 - (q/Q)^2). For nominal power set scale = 0.00981*n*(0.75*J)/(0.78*1.5). The cubic F has descending coefficients [0.2*scale/Q^3, 0, 0.85*scale/Q, 1.05*scale], giving 78 percent efficiency at the nominal point. 10. 10. Build four head facets per pump, indexed by Facets = {0,1,2,3}. In cyclic order the boundary vertices (flow, speed, head gain) are (0, 0.80, J*0.80^2), (0, 1.35, J*1.35^2), (1.35*Q, 1.35, 0) and (0.80*Q, 0.80, 0). Each facet joins successive boundary vertices, wrapping around, to (n, 1, 0.75*J). Its plane A[p,f]*q + B[p,f]*s + C[p,f] interpolates the three vertex gains. For each directed triangle edge from (x1,s1) to (x2,s2), let sign be the sign of the triangle's signed area in the flow-speed plane. Set nx = sign*(s2-s1), ns = sign*(x1-x2) and rhs = nx*x1 + ns*s1. These coefficients define the three closed half-planes containing the triangle. 11. 11. Set Qmax[p] to the largest facet vertex flow, 1.35*Q. The power tangent coefficients are mq[p] = F'(n), ms[p] = 3*F(n) - n*F'(n) and m0[p] = -2*F(n). Set Pmax[p] to the maximum of zero and mq[p]*x + ms[p]*s + m0[p] over all facet vertices (x,s,head gain). 12. 12. For each hour, initialize head bounds Hlo and Hhi at the reservoir to 205 m and at each tank to Z + 0.5 and Z + 4.5 m. Starting with the reservoir followed by the tanks in station order, traverse the undirected pipe connections breadth first. On first reaching a node across pipe e, copy the predecessor's bounds and expand each side by R[e]*cap[e]^2, where cap[e] is the largest absolute endpoint breakpoint. For pump p, Dlo[p,k] is the discharge lower bound minus the suction upper bound, and Dhi[p,k] is the discharge upper bound minus the suction lower bound. Ucap[a] sums incident pipe capacities cap[e] and incident pump capacities Qmax[p] at tank a. Each generated tank has one incident pipe. 13. 13. In the rows, H(node,k) denotes junction head h, tank head t or the fixed reservoir head according to the endpoint. I(node,k) sums incoming pipe flows v and pump discharges q and subtracts outgoing ones, using the orientations in step 3.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\tau \\sum_{k \\in K} c_{k} \\sum_{p \\in M} P_{p,k}",
+    "variables": {
+      "on": {
+        "symbol": "x_{p,k}",
+        "domain": "x_{p,k} \\in \\{0,1\\}",
+        "forall": "p \\in M,\\ k \\in K"
+      },
+      "s": {
+        "symbol": "s_{p,k}",
+        "domain": "0 \\le s_{p,k} \\le \\bar{s}_{p}",
+        "forall": "p \\in M,\\ k \\in K"
+      },
+      "q": {
+        "symbol": "q_{p,k}",
+        "domain": "0 \\le q_{p,k} \\le \\bar{q}_{p}",
+        "forall": "p \\in M,\\ k \\in K"
+      },
+      "P": {
+        "symbol": "P_{p,k}",
+        "domain": "0 \\le P_{p,k} \\le \\bar{P}_{p}",
+        "forall": "p \\in M,\\ k \\in K"
+      },
+      "v": {
+        "symbol": "v_{e,k}",
+        "domain": "\\underline{v}_{e} \\le v_{e,k} \\le \\bar{v}_{e}",
+        "forall": "e \\in E,\\ k \\in K"
+      },
+      "h": {
+        "symbol": "h_{j,k}",
+        "domain": "\\underline{h}_{j,k} \\le h_{j,k} \\le \\bar{h}_{j,k}",
+        "forall": "j \\in J,\\ k \\in K"
+      },
+      "t": {
+        "symbol": "t_{a,k}",
+        "domain": "Z_{a} + \\ell^{\\mathrm{min}}_{a} \\le t_{a,k} \\le Z_{a} + \\ell^{\\mathrm{max}}_{a}",
+        "forall": "a \\in A,\\ k \\in K"
+      },
+      "u": {
+        "symbol": "u_{a,k}",
+        "domain": "-\\bar{u}_{a} \\le u_{a,k} \\le \\bar{u}_{a}",
+        "forall": "a \\in A,\\ k \\in K"
+      },
+      "b": {
+        "symbol": "b_{e,i,k}",
+        "domain": "b_{e,i,k} \\in \\{0,1\\}",
+        "forall": "e \\in E,\\ i \\in I_{e},\\ k \\in K"
+      },
+      "w": {
+        "symbol": "w_{e,i,k}",
+        "domain": "\\min\\{0,L_{e,i}\\} \\le w_{e,i,k} \\le \\max\\{0,U_{e,i}\\}",
+        "forall": "e \\in E,\\ i \\in I_{e},\\ k \\in K"
+      },
+      "y": {
+        "symbol": "y_{p,f,k}",
+        "domain": "y_{p,f,k} \\in \\{0,1\\}",
+        "forall": "p \\in M,\\ f \\in F_{p},\\ k \\in K"
+      },
+      "z": {
+        "symbol": "z_{p,f,k}",
+        "domain": "0 \\le z_{p,f,k} \\le \\bar{q}_{p}",
+        "forall": "p \\in M,\\ f \\in F_{p},\\ k \\in K"
+      },
+      "r": {
+        "symbol": "r_{p,f,k}",
+        "domain": "0 \\le r_{p,f,k} \\le \\bar{s}_{p}",
+        "forall": "p \\in M,\\ f \\in F_{p},\\ k \\in K"
+      }
+    },
+    "constraints": {
+      "demand": {
+        "rows": [
+          "\\sum_{e \\in E} \\alpha_{j,e} v_{e,k} + \\sum_{p \\in M} \\beta_{j,p} q_{p,k} = d_{j,k}"
+        ],
+        "forall": "j \\in J,\\ k \\in K",
+        "condition": ""
+      },
+      "inflow": {
+        "rows": [
+          "u_{a,k} = \\sum_{e \\in E} \\alpha_{a,e} v_{e,k} + \\sum_{p \\in M} \\beta_{a,p} q_{p,k}"
+        ],
+        "forall": "a \\in A,\\ k \\in K",
+        "condition": ""
+      },
+      "initial": {
+        "rows": [
+          "t_{a,0} = Z_{a} + \\ell^{0}_{a}"
+        ],
+        "forall": "a \\in A",
+        "condition": ""
+      },
+      "storage": {
+        "rows": [
+          "\\frac{\\pi D_{a}^{2}}{4} \\left(t_{a,k} - t_{a,k-1}\\right) = 3.6\\,\\tau u_{a,k}"
+        ],
+        "forall": "a \\in A,\\ k \\in K \\text{ with } k \\ge 1",
+        "condition": ""
+      },
+      "terminal": {
+        "rows": [
+          "t_{a,N-1} - t_{a,0} \\le \\delta^{\\mathrm{lim}}_{a}"
+        ],
+        "forall": "a \\in A",
+        "condition": ""
+      },
+      "target": {
+        "rows": [
+          "t_{a,N-1} - t_{a,0} = \\delta^{\\mathrm{tar}}_{a}"
+        ],
+        "forall": "a \\in A \\text{ with } \\delta^{\\mathrm{tar}}_{a} \\text{ specified}",
+        "condition": "When at least one tank has a non-null terminal target."
+      },
+      "segment": {
+        "rows": [
+          "\\sum_{i \\in I_{e}} b_{e,i,k} = 1"
+        ],
+        "forall": "e \\in E,\\ k \\in K",
+        "condition": ""
+      },
+      "interval": {
+        "rows": [
+          "w_{e,i,k} \\ge L_{e,i} b_{e,i,k}",
+          "w_{e,i,k} \\le U_{e,i} b_{e,i,k}"
+        ],
+        "forall": "e \\in E,\\ i \\in I_{e},\\ k \\in K",
+        "condition": ""
+      },
+      "pipeflow": {
+        "rows": [
+          "v_{e,k} = \\sum_{i \\in I_{e}} w_{e,i,k}"
+        ],
+        "forall": "e \\in E,\\ k \\in K",
+        "condition": ""
+      },
+      "loss": {
+        "rows": [
+          "H_{\\iota^{\\mathrm{pipe}}_{e},k} - H_{\\omega^{\\mathrm{pipe}}_{e},k} = \\sum_{i \\in I_{e}} \\left(\\sigma_{e,i} w_{e,i,k} + \\kappa_{e,i} b_{e,i,k}\\right)"
+        ],
+        "forall": "e \\in E,\\ k \\in K",
+        "condition": "Where the endpoint head is $H_{n,k}=h_{n,k}$ for $n\\in J$, $H_{n,k}=t_{n,k}$ for $n\\in A$, and $H_{n,k}=\\rho_{n,k}$ for $n\\in R$."
+      },
+      "facet": {
+        "rows": [
+          "\\sum_{f \\in F_{p}} y_{p,f,k} = x_{p,k}"
+        ],
+        "forall": "p \\in M,\\ k \\in K",
+        "condition": ""
+      },
+      "discharge": {
+        "rows": [
+          "q_{p,k} = \\sum_{f \\in F_{p}} z_{p,f,k}"
+        ],
+        "forall": "p \\in M,\\ k \\in K",
+        "condition": ""
+      },
+      "speed": {
+        "rows": [
+          "s_{p,k} = \\sum_{f \\in F_{p}} r_{p,f,k}"
+        ],
+        "forall": "p \\in M,\\ k \\in K",
+        "condition": ""
+      },
+      "speedrange": {
+        "rows": [
+          "r_{p,f,k} \\ge \\underline{s}_{p} y_{p,f,k}",
+          "r_{p,f,k} \\le \\bar{s}_{p} y_{p,f,k}"
+        ],
+        "forall": "p \\in M,\\ f \\in F_{p},\\ k \\in K",
+        "condition": ""
+      },
+      "flowrange": {
+        "rows": [
+          "z_{p,f,k} \\le \\bar{q}_{p} y_{p,f,k}"
+        ],
+        "forall": "p \\in M,\\ f \\in F_{p},\\ k \\in K",
+        "condition": ""
+      },
+      "triangle": {
+        "rows": [
+          "\\nu^{\\mathrm{flow}}_{p,f,l} z_{p,f,k} + \\nu^{\\mathrm{speed}}_{p,f,l} r_{p,f,k} \\le \\eta_{p,f,l} y_{p,f,k}"
+        ],
+        "forall": "p \\in M,\\ f \\in F_{p},\\ k \\in K,\\ l \\in \\{0,1,2\\}",
+        "condition": ""
+      },
+      "gain": {
+        "rows": [
+          "G_{p,k} \\ge \\underline{\\Delta}_{p,k} (1-x_{p,k})",
+          "G_{p,k} \\le \\bar{\\Delta}_{p,k} (1-x_{p,k})"
+        ],
+        "forall": "p \\in M,\\ k \\in K",
+        "condition": "Where $G_{p,k}=H_{\\omega^{\\mathrm{pump}}_{p},k}-H_{\\iota^{\\mathrm{pump}}_{p},k}-\\sum_{f \\in F_{p}}\\left(\\lambda^{\\mathrm{flow}}_{p,f}z_{p,f,k}+\\lambda^{\\mathrm{speed}}_{p,f}r_{p,f,k}+\\lambda^{0}_{p,f}y_{p,f,k}\\right)$."
+      },
+      "power": {
+        "rows": [
+          "P_{p,k} = \\mu^{\\mathrm{flow}}_{p} q_{p,k} + \\mu^{\\mathrm{speed}}_{p} s_{p,k} + \\mu^{0}_{p} x_{p,k}"
+        ],
+        "forall": "p \\in M,\\ k \\in K",
+        "condition": ""
+      },
+      "priority": {
+        "rows": [
+          "x_{m_{g,i},k} \\le x_{m_{g,i+1},k}"
+        ],
+        "forall": "g \\in C,\\ i \\in B_{g},\\ k \\in K",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "\\tau",
+        "meaning": "Time step duration in hours",
+        "field": "step_hours"
+      },
+      {
+        "symbol": "K",
+        "meaning": "Time steps indexed from zero through one less than the number of steps",
+        "field": "num_time_steps"
+      },
+      {
+        "symbol": "c_{k}",
+        "meaning": "Electricity tariff in GBP per kWh",
+        "field": "electricity_tariffs"
+      },
+      {
+        "symbol": "M",
+        "meaning": "Set of individual pumps",
+        "field": "pumps"
+      },
+      {
+        "symbol": "\\bar{s}_{p}",
+        "meaning": "Maximum relative pump speed",
+        "field": "pump_speed_bounds"
+      },
+      {
+        "symbol": "\\bar{q}_{p}",
+        "meaning": "Largest discharge among the pump facet vertices",
+        "field": ""
+      },
+      {
+        "symbol": "\\bar{P}_{p}",
+        "meaning": "Maximum of zero and the tangent power values at the pump facet vertices",
+        "field": ""
+      },
+      {
+        "symbol": "\\underline{v}_{e}",
+        "meaning": "First signed pipe flow breakpoint",
+        "field": "pipe_breakpoints"
+      },
+      {
+        "symbol": "\\bar{v}_{e}",
+        "meaning": "Last signed pipe flow breakpoint",
+        "field": "pipe_breakpoints"
+      },
+      {
+        "symbol": "E",
+        "meaning": "Set of oriented pipes",
+        "field": "pipes"
+      },
+      {
+        "symbol": "\\underline{h}_{j,k}",
+        "meaning": "Junction lower head bound propagated from reservoir and tank bounds using pipe resistances and flow breakpoints",
+        "field": ""
+      },
+      {
+        "symbol": "\\bar{h}_{j,k}",
+        "meaning": "Junction upper head bound propagated from reservoir and tank bounds using pipe resistances and flow breakpoints",
+        "field": ""
+      },
+      {
+        "symbol": "J",
+        "meaning": "Set of junctions",
+        "field": "junctions"
+      },
+      {
+        "symbol": "Z_{a}",
+        "meaning": "Tank base elevation in metres",
+        "field": "tank_elevations"
+      },
+      {
+        "symbol": "\\ell^{\\mathrm{min}}_{a}",
+        "meaning": "Minimum tank water depth in metres",
+        "field": "minimum_tank_levels"
+      },
+      {
+        "symbol": "\\ell^{\\mathrm{max}}_{a}",
+        "meaning": "Maximum tank water depth in metres",
+        "field": "maximum_tank_levels"
+      },
+      {
+        "symbol": "A",
+        "meaning": "Set of tanks",
+        "field": "tanks"
+      },
+      {
+        "symbol": "\\bar{u}_{a}",
+        "meaning": "Sum of incident pipe and pump capacities from flow breakpoints and maximum pump discharges",
+        "field": ""
+      },
+      {
+        "symbol": "I_{e}",
+        "meaning": "Flow intervals between consecutive pipe breakpoints",
+        "field": ""
+      },
+      {
+        "symbol": "L_{e,i}",
+        "meaning": "Lower flow breakpoint of the interval",
+        "field": "pipe_breakpoints"
+      },
+      {
+        "symbol": "U_{e,i}",
+        "meaning": "Upper flow breakpoint of the interval",
+        "field": "pipe_breakpoints"
+      },
+      {
+        "symbol": "F_{p}",
+        "meaning": "Set of triangular head gain facets for the pump",
+        "field": "pump_head_facets"
+      },
+      {
+        "symbol": "\\alpha_{n,e}",
+        "meaning": "Pipe incidence from its endpoints, positive one at the destination, negative one at the origin, zero elsewhere",
+        "field": ""
+      },
+      {
+        "symbol": "\\beta_{n,p}",
+        "meaning": "Pump incidence from its endpoints, positive one at discharge, negative one at suction, zero elsewhere",
+        "field": ""
+      },
+      {
+        "symbol": "d_{j,k}",
+        "meaning": "Junction demand in litres per second",
+        "field": "nodal_demands"
+      },
+      {
+        "symbol": "\\ell^{0}_{a}",
+        "meaning": "Initial tank water depth in metres",
+        "field": "initial_tank_levels"
+      },
+      {
+        "symbol": "D_{a}",
+        "meaning": "Tank diameter in metres",
+        "field": "tank_diameters"
+      },
+      {
+        "symbol": "N",
+        "meaning": "Number of time steps",
+        "field": "num_time_steps"
+      },
+      {
+        "symbol": "\\delta^{\\mathrm{lim}}_{a}",
+        "meaning": "Signed upper limit on terminal tank head change",
+        "field": "terminal_change_limits"
+      },
+      {
+        "symbol": "\\delta^{\\mathrm{tar}}_{a}",
+        "meaning": "Exact terminal tank head change when specified",
+        "field": "target_terminal_changes"
+      },
+      {
+        "symbol": "H_{n,k}",
+        "meaning": "Endpoint head given by the junction head, tank head, or fixed reservoir head according to node type",
+        "field": ""
+      },
+      {
+        "symbol": "\\iota^{\\mathrm{pipe}}_{e}",
+        "meaning": "Pipe origin node",
+        "field": "pipes"
+      },
+      {
+        "symbol": "\\omega^{\\mathrm{pipe}}_{e}",
+        "meaning": "Pipe destination node",
+        "field": "pipes"
+      },
+      {
+        "symbol": "\\sigma_{e,i}",
+        "meaning": "Secant slope of signed head loss from pipe resistance and interval breakpoints",
+        "field": ""
+      },
+      {
+        "symbol": "\\kappa_{e,i}",
+        "meaning": "Secant intercept from head loss at the lower breakpoint and the interval slope",
+        "field": ""
+      },
+      {
+        "symbol": "\\rho_{n,k}",
+        "meaning": "Fixed reservoir head in metres",
+        "field": "reservoir_heads"
+      },
+      {
+        "symbol": "R",
+        "meaning": "Set of reservoirs",
+        "field": "reservoirs"
+      },
+      {
+        "symbol": "\\underline{s}_{p}",
+        "meaning": "Minimum relative speed of a running pump",
+        "field": "pump_speed_bounds"
+      },
+      {
+        "symbol": "\\nu^{\\mathrm{flow}}_{p,f,l}",
+        "meaning": "Flow component of the outward edge normal from the ordered facet vertices",
+        "field": ""
+      },
+      {
+        "symbol": "\\nu^{\\mathrm{speed}}_{p,f,l}",
+        "meaning": "Speed component of the outward edge normal from the ordered facet vertices",
+        "field": ""
+      },
+      {
+        "symbol": "\\eta_{p,f,l}",
+        "meaning": "Edge offset from the outward normal and an endpoint of the facet edge",
+        "field": ""
+      },
+      {
+        "symbol": "G_{p,k}",
+        "meaning": "Discharge head minus suction head minus the head gain from the selected facet",
+        "field": ""
+      },
+      {
+        "symbol": "\\underline{\\Delta}_{p,k}",
+        "meaning": "Discharge lower head bound minus suction upper head bound",
+        "field": ""
+      },
+      {
+        "symbol": "\\bar{\\Delta}_{p,k}",
+        "meaning": "Discharge upper head bound minus suction lower head bound",
+        "field": ""
+      },
+      {
+        "symbol": "\\omega^{\\mathrm{pump}}_{p}",
+        "meaning": "Pump discharge node",
+        "field": "pumps"
+      },
+      {
+        "symbol": "\\iota^{\\mathrm{pump}}_{p}",
+        "meaning": "Pump suction node",
+        "field": "pumps"
+      },
+      {
+        "symbol": "\\lambda^{\\mathrm{flow}}_{p,f}",
+        "meaning": "Flow coefficient of the head gain plane through the three facet vertices",
+        "field": ""
+      },
+      {
+        "symbol": "\\lambda^{\\mathrm{speed}}_{p,f}",
+        "meaning": "Speed coefficient of the head gain plane through the three facet vertices",
+        "field": ""
+      },
+      {
+        "symbol": "\\lambda^{0}_{p,f}",
+        "meaning": "Intercept of the head gain plane through the three facet vertices",
+        "field": ""
+      },
+      {
+        "symbol": "\\mu^{\\mathrm{flow}}_{p}",
+        "meaning": "Flow coefficient of the power tangent from the nominal power curve and nominal efficiency flow",
+        "field": ""
+      },
+      {
+        "symbol": "\\mu^{\\mathrm{speed}}_{p}",
+        "meaning": "Speed coefficient of the power tangent from the nominal power curve and nominal efficiency flow",
+        "field": ""
+      },
+      {
+        "symbol": "\\mu^{0}_{p}",
+        "meaning": "On-state intercept of the power tangent from the nominal power curve and nominal efficiency flow",
+        "field": ""
+      },
+      {
+        "symbol": "m_{g,i}",
+        "meaning": "Pump at position i in the ordered group",
+        "field": "pump_groups"
+      },
+      {
+        "symbol": "C",
+        "meaning": "Set of ordered pump groups",
+        "field": "pump_groups"
+      },
+      {
+        "symbol": "B_{g}",
+        "meaning": "Positions with an immediate successor in the ordered pump group",
+        "field": ""
+      }
+    ]
+  }
+}

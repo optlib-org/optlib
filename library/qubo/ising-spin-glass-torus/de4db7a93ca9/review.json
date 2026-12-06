@@ -1,0 +1,77 @@
+{
+  "semantic_checks": [
+    "Every binary label vector represents a permitted bipartition. The all-zero and all-one vectors give the two empty-side cases, each with cut weight zero.",
+    "For endpoint labels (0,0), (0,1), (1,0), and (1,1), the multiplier in L0048 is 0, 1, 1, and 0, respectively. Maximization therefore rewards positive cut bonds and penalizes negative cut bonds by their signed weights.",
+    "Each undirected bond occurs once for every supported side length. At n ≥ 3, a forward step cannot also be its reverse, and a horizontal bond cannot coincide with a vertical bond.",
+    "The objective lies between the sum of the negative weights and the sum of the positive weights. Binary bounds suffice. The problem requires no capacities, flow conservation, linking rows, or big-M bounds.",
+    "Initial and final states are inapplicable. The row and column boundaries are spatial and both are periodic."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign exactly one binary label to every site and allow either side to be empty.",
+      "executable_code": "L0027: sites = list(range(1, n * n + 1))\nL0046: x = [model.addVar(name=f'x_{i}', vtype='B', lb=0, ub=1) for i in data['spin_sites']]",
+      "reason": "The comprehension creates one bounded binary decision per site. L0044–L0052 impose no cardinality condition or fixed label."
+    },
+    {
+      "requirement": "Include the rightward and downward bonds of every site in that order, with wraparound in both directions.",
+      "executable_code": "L0029: for i in sites:\nL0030:     row, col = divmod(i - 1, n)\nL0031:     right = sites[row * n + (col + 1) % n]\nL0032:     down = sites[((row + 1) % n) * n + col]\nL0033:     bonds.append([i, right])\nL0034:     bonds.append([i, down])",
+      "reason": "Both modulo operations preserve the other coordinate. At the bottom-right site n², the two neighbours are n²−n+1 and n, closing the last row and last column respectively."
+    },
+    {
+      "requirement": "Maximize the signed weight of the cut, counting each crossing bond once.",
+      "executable_code": "L0039: 'bond_weights': [rng.gauss(0.0, 1.0) for _ in bonds],\nL0047: objective = quicksum(\nL0048:     weight * (x[i - 1] + x[j - 1] - 2 * x[i - 1] * x[j - 1])\nL0049:     for (i, j), weight in zip(data['bonds'], data['bond_weights'])\nL0050: )\nL0051: set_nonlinear_objective(model, objective, 'maximize')",
+      "reason": "There is one weight per bond, so zip covers every bond. Subtracting one maps each endpoint identifier to its variable position. The polynomial is the cut indicator with exactly the normalization required by the problem definition."
+    },
+    {
+      "requirement": "Represent the solution as spin_labels in site order in both conversion directions.",
+      "executable_code": "L0056: return {'spin_labels': [round(values[f'x_{i}']) for i in data['spin_sites']]}\nL0060: labels = solution['spin_labels']\nL0061: return {f'x_{i}': labels[i - 1] for i in data['spin_sites']}",
+      "reason": "Site identifiers run consecutively from 1 through n². Both conversions associate site i with vector position i−1 and preserve every binary assignment."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies default side length 20, one-based row-major identifiers, rightward-before-downward bond order, and Gaussian weights with mean zero and variance one.",
+    "The synthetic generator uses one weight vector per seed. Independent draws without additional rounding or rescaling and extension to every integer side length from 3 through 160 are documented assumptions."
+  ],
+  "notes": "Complementing every label preserves every cut indicator, including on odd-sized tori. The objective represents both labelings of each cut with the same value.",
+  "source_alignment": "Rendl, Rinaldi, and Wiegele, §1, define the objective as the sum of crossing edge weights and explicitly allow an empty side. Biq Mac Table 10 lists three Gaussian-weighted tori at each published side length of 10, 15, and 20. MINLPLib identifies toroidal2g20_5555 as QPLIB_5755, and QPLIB reports a maximizing QP with 400 binary variables, 800 quadratic terms, zero square terms, and zero constraints. The default construction matches that structure. The published value 24,838,942 belongs to the archived weight vector.",
+  "harness_checked_notes": [
+    "L0040 supplies an all-zero witness using the variable names from L0046. This assignment represents an empty cut.",
+    "This was a static semantic review. Harness execution, QPS roundtrip, and default solve time were unverified."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Find an Ising ground state on a square toroidal grid by assigning every site a binary label and maximizing the signed weight of nearest-neighbour bonds whose labels differ, with either side of the cut allowed to be empty.",
+    "checks": [
+      {
+        "requirement": "Generate every site and every undirected nearest-neighbour bond once, in the specified order.",
+        "executable_code": "L0009 sets the default side length to 20 and the minimum to 3. L0027–L0034 enumerate sites 1 through n². For each site, divmod(i - 1, n) gives its row and column. The loop appends the bond to column (col + 1) modulo n first, then the bond to row (row + 1) modulo n. For n ≥ 3, neither step repeats an undirected bond in reverse. This gives exactly 2n² bonds, including both periodic boundaries, and 400 sites with 800 bonds by default.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Give each bond a signed Gaussian weight with mean zero and variance one.",
+        "executable_code": "L0026 seeds a local random generator. L0039 calls rng.gauss(0.0, 1.0) once per bond in list order, so each bond receives a synthetic draw with the requested mean and standard deviation one. Separate calls can use the three benchmark seed values at each benchmark size.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Allow every binary labeling, including both constant labelings, and preserve site order in the solution.",
+        "executable_code": "L0046 creates one binary variable with bounds 0 and 1 for each site. L0047–L0051 impose no balance condition or fixed spin. The all-zero witness in L0040 is never used to restrict a variable. L0055–L0061 read labels in site order and map label position i - 1 back to variable x_i.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize the signed weight of exactly the bonds that cross the cut.",
+        "executable_code": "L0047–L0050 pair every generated bond with its weight. L0039 guarantees equal list lengths, so zip covers all 2n² bonds. For endpoint labels (0,0), (0,1), (1,0), and (1,1), the expression x_i + x_j - 2*x_i*x_j evaluates to 0, 1, 1, and 0, respectively. Thus a crossing bond contributes its signed weight exactly once. L0051 uses the nonlinear-objective recipe to maximize the sum. Its auxiliary objective value can attain that sum for every labeling, so its defining inequality preserves every labeling and its best attainable objective value.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Let the couplings determine which labelings maximize the objective.",
+        "executable_code": "From L0048–L0049, flipping one site of the all-zero labeling changes the objective from zero to the sum of its four incident weights. L0039 draws those weights separately, so the change can have either sign. More generally, a single-site flip toggles the four incident bonds, and its gain depends on their weights and endpoint labels. The formulation imposes neither a constant cut value nor a universal maximizing labeling.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

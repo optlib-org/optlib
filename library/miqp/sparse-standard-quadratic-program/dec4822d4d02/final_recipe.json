@@ -1,0 +1,201 @@
+{
+  "problem": {
+    "title": "Cardinality-constrained (sparse) standard quadratic program",
+    "description": "Minimize x'Qx over the standard simplex with at most K nonzero entries: continuous x, binary indicators z with x_i <= z_i and sum_i z_i <= K. QPLIB_0032: n=50 continuous + 50 binaries, 52 rows (simplex row, cardinality row, 50 linking rows), dense indefinite Q. The benchmark instance QPLIB_0032 of Hans Mittelmann's Discrete Non-Convex QPLIB (non-binary) benchmark is an instance of this problem; its data: Defining source with a generator: Bomze, Peng, Qiu, Yildirim (2024), Sec. 4: build an StQP with a unique optimum x* of given support, then perturb to obtain nontrivial sparse instances (Algorithms 1 and 2; PSD, SPN and COP classes with entries/eigenvalues uniform in (0,3)); SPN and COP classes are nonconvex. The data recipe of QPLIB_0032 itself is unknown: its Q has all-positive entries with two blocks of variables and large cross-block coefficients.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. The benchmark instance QPLIB_0032 has 100 variables, 50 of them binary and 52 linear constraints. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://arxiv.org/pdf/2406.01239",
+      "https://optimization-online.org/2024/06/tighter-yet-more-tractable-relaxations-and-nontrivial-instance-generation-for-sparse-standard-quadratic-optimization/",
+      "https://qplib.zib.de/QPLIB_0032.html"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Cardinality-constrained standard quadratic programming",
+    "title": "Sparse standard quadratic program with a planted full-simplex optimum",
+    "formulation_summary": "Allocate one unit of weight among at most K of n coordinates. The direct MIQP has n continuous weights, n binary indicators and n+2 linear rows. The default has n=50, K=12 and a dense indefinite SPN objective. Solution fields are exactly x and z, both in coordinate order. The solution mappings preserve both vectors, including selected coordinates carrying zero weight.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i"
+        ],
+        "type": "continuous",
+        "description": "Dimensionless weight on coordinate i, bounded by 0 and 1 inclusive. Coordinates are numbered 0 through n−1."
+      },
+      {
+        "name": "z",
+        "indices": [
+          "i"
+        ],
+        "type": "binary",
+        "description": "Selection indicator for coordinate i. Zero forces x_i to zero. One permits any x_i in [0,1], including zero."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "xᵀQx = Σ_i q[i][i] x_i² + 2 Σ_{i<j} q[i][j] x_i x_j"
+    },
+    "constraints": [
+      {
+        "name": "simplex",
+        "indices": [],
+        "expression": "Σ_i x_i = 1",
+        "optional": false
+      },
+      {
+        "name": "cardinality",
+        "indices": [],
+        "expression": "Σ_i z_i ≤ K, where K = cardinality",
+        "optional": false
+      },
+      {
+        "name": "link",
+        "indices": [
+          "i"
+        ],
+        "expression": "x_i ≤ z_i for each coordinate i",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "n": "Integer count of coordinates in the common order used by x, z and both axes of q.",
+      "cardinality": "Integer maximum number of selected coordinates, in [1,n].",
+      "q": "q[i][j] is the real quadratic coefficient in objective units for ordered coordinate pair (i,j). Store a symmetric n-by-n list of lists.",
+      "construction": "Synthetic generation record. Store the class and sampled dimensionless simplex vector p in coordinate order. For each sampled spectral block store its eigenvalues in objective units and the corresponding dimensionless orthonormal eigenvectors as columns. For SPN also store the sampled AB and symmetric BB perturbation blocks in objective units. For COP store the sampled rectangular coupling block in objective units. Within A and B use increasing original coordinate order.",
+      "feasibility_witness": "Flat mapping from every x_i and z_i model name to its value in a feasible sparse solution, using names such as x_0 and z_0."
+    },
+    "parameter_schema": [
+      {
+        "name": "n",
+        "type": "integer",
+        "default": 50,
+        "minimum": 19,
+        "maximum": 400,
+        "role": "size",
+        "description": "Number of candidate coordinates. Even at the smallest size, every support setting leaves at least five coordinates for the COP construction."
+      },
+      {
+        "name": "support_quarters",
+        "type": "integer",
+        "default": 2,
+        "minimum": 1,
+        "maximum": 3,
+        "role": "data",
+        "description": "Size of the planted full-simplex support as a fraction of n, in quarters before rounding."
+      },
+      {
+        "name": "limit_quarters",
+        "type": "integer",
+        "default": 2,
+        "minimum": 1,
+        "maximum": 3,
+        "role": "difficulty",
+        "description": "Cardinality budget as a fraction of the planted support size, in quarters before rounding. Smaller values tighten the budget."
+      },
+      {
+        "name": "matrix_class",
+        "type": "integer",
+        "default": 2,
+        "minimum": 1,
+        "maximum": 3,
+        "role": "data",
+        "description": "Selects the experimental matrix construction. Values 1, 2 and 3 select PSD, SPN and COP, respectively."
+      }
+    ],
+    "data_recipe": [
+      "1. Create n labeled coordinates. [parameter: n]",
+      "2. Set s to the nearest integer to n·support_quarters/4 and K to the nearest integer to s·limit_quarters/4. Use ties to even, which reproduces Table 1, including (n,s,K)=(50,25,12). The declared ranges give 2 ≤ s ≤ n−5 and 1 ≤ K < s for every profile. [source: \"For each choice of n, we identified three sparsity levels for the designated optimal solution\" and \"The parameters are summarized in Table 1.\" https://arxiv.org/pdf/2406.01239]",
+      "3. Choose an s-element support A uniformly without replacement. Draw the weights on A uniformly on its simplex using a Dirichlet distribution with all concentrations one. Set p to these positive weights on A and zero on its complement B. Let e be the all-ones vector and P=I−peᵀ. [assumed: exchangeable support and weight sampling give a designated optimizer with the prescribed support size]",
+      "4. For each positive definite spectral block below, draw independent eigenvalues uniformly in the specified open interval and independently sample an orthonormal basis by Gaussian QR with a positive-diagonal convention. Form the block from its eigenvectors and eigenvalues. A block of order zero is empty. [assumed: this chooses a reproducible random orientation for the prescribed spectrum]",
+      "5. Select the branch indicated by matrix_class. [parameter: matrix_class]",
+      "6. PSD and SPN branches both use a full n-by-n positive definite R with spectrum sampled in (0,3). For PSD set Q=PᵀRP. [source: \"In Step 2 of Algorithm 1, we constructR ≻ O so that all of its eigenvalues are uniformly distributed in(0, 3). By choosingN = O and λ = 0, we ensure thatQ = (I−ex⊤)R(I−xe⊤) ⪰ O.\" https://arxiv.org/pdf/2406.01239]",
+      "7. For SPN set N_AA=0. Sample each entry of N_AB and each upper-triangular entry of N_BB independently in (0,3), uniformly. Complete N by symmetry and set Q=PᵀRP+N. [source: \"we setλ = 0 and use the same procedure to constructR. However, instead of choosing N = O as in PSD instances, each entry ofNAB ∈ R|A|×|B| and NBB ∈ S|B| is uniformly generated in(0, 3).\" https://arxiv.org/pdf/2406.01239]",
+      "8. For COP set R_AB=0 and R_BA=0. In B order construct R_BB with leading positive definite block D of order |B|−5, trailing Horn block H of order five and connecting blocks C and Cᵀ. H is −1 on the edges of an undirected five-cycle and +1 elsewhere, including its diagonal. Draw the spectrum of D in (0,3) and independent entries of C uniformly in (0,1). [source: \"RBB is constructed as in (43), where B ≻ O is generated with eigenvalues uniformly distributed in(0, 3), and each entry ofC ≥ O is uniformly distributed in(0, 1).\" https://arxiv.org/pdf/2406.01239]",
+      "9. For COP embed F in the trailing five coordinates of an otherwise zero separator T on B. In F the diagonal entries are 7/78.2, the five-cycle entries in both directions are 4.32/78.2, and all others are zero. Set ε=−⟨R_BB,T⟩/(e_BᵀTe_B)=8.2/78.2. Draw the positive definite R_AA spectrum in (0,0.99ε), assemble R in original coordinate order and set Q=PᵀRP. [source: \"The separating matrix T is constructed as in (44), whereF is given by (46), which yieldsϵ ≈ 0.1049. Finally, RAA ≻ O is constructed with eigenvalues uniformly distributed in(0, 0.99ϵ), ensuring that∥RAA∥ < ϵ. We then chooseλ = 0 and setQ = (I − ex⊤)R(I − xe⊤).\" https://arxiv.org/pdf/2406.01239]",
+      "10. Store Q symmetrically, averaging transposed entries to remove floating-point asymmetry. For the feasibility witness assign the unit weight and sole selection to the first coordinate of A. Its weight sum and indicator sum are both one, and every linking row holds since x_i=z_i. [assumed: a deterministic simplex vertex certifies sparse feasibility for every generated K]"
+    ],
+    "boundary_conditions": "The simplex equality conserves exactly one unit of weight. There are no time periods or initial or terminal states. The planted p is the unique optimizer on the full simplex and has s>K positive coordinates, so it is infeasible for the sparse problem.",
+    "assumptions": {
+      "source_supported": "Sections 4.2–5.1 specify the two generation algorithms, three matrix classes, zero shift and experimental sparsity levels. QPLIB reports 50 binary variables among 100 variables, 52 linear rows and 1,274 quadratic terms for QPLIB_0032. Its objective matrix has 25 positive and 25 negative eigenvalues.",
+      "user_specified": "Use the at-most-K indicator row. The paper's direct P1 model uses equality. Both admit the same weights because unused indicators can be set to one to reach K. The requested inequality also preserves solutions with fewer than K selected indicators.",
+      "synthetic_data": "The generated matrices follow the paper's experimental classes. The default SPN construction gives an indefinite Q: pᵀQp=0 while Qp=Np is nonzero on B, ruling out positive semidefiniteness. Positive curvature exists on nonzero directions supported on A whose entries sum to zero.",
+      "inferred_model": "The decision model is fully specified. Generator choices include the support and weight distributions, independent draws, eigenvector orientation, and extension of the experimental size grid to 19–400 coordinates."
+    },
+    "evidence_links": [
+      "https://arxiv.org/pdf/2406.01239",
+      "https://qplib.zib.de/QPLIB_0032.html"
+    ],
+    "limitations": [
+      "The original QPLIB_0032 coefficient recipe is unknown. Its user-described positive coefficients and large cross-block values are properties of that reference instance. The synthetic default reproduces its dimensions and indefinite objective, without imposing its coefficient pattern or inertia.",
+      "The default uses a published experimental size and sparsity setting. Solver runtime for the proposed generator remains unmeasured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "limit_quarters",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Cardinality budget as a fraction of the planted support size, in quarters before rounding. Smaller values tighten the budget.",
+      "default": 2,
+      "minimum": 1,
+      "maximum": 3,
+      "adjustable": true
+    },
+    {
+      "name": "matrix_class",
+      "type": "integer",
+      "role": "data",
+      "description": "Selects the experimental matrix construction. Values 1, 2 and 3 select PSD, SPN and COP, respectively.",
+      "default": 2,
+      "minimum": 1,
+      "maximum": 3,
+      "adjustable": true
+    },
+    {
+      "name": "n",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of candidate coordinates. Even at the smallest size, every support setting leaves at least five coordinates for the COP construction.",
+      "default": 50,
+      "minimum": 19,
+      "maximum": 400,
+      "adjustable": true
+    },
+    {
+      "name": "support_quarters",
+      "type": "integer",
+      "role": "data",
+      "description": "Size of the planted full-simplex support as a fraction of n, in quarters before rounding.",
+      "default": 2,
+      "minimum": 1,
+      "maximum": 3,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "dec4822d4d02f0ca07615204d74fc0d0c36463b0dfc3836b82ec7284fd814bec",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/miqp/sparse-standard-quadratic-program/dec4822d4d02/config.json --generator library/miqp/sparse-standard-quadratic-program/dec4822d4d02/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

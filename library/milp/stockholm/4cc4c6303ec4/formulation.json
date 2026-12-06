@@ -1,0 +1,170 @@
+{
+  "generator_sha256": "4cc4c6303ec4d601102418856cd6a7a1289912aa7afb5a45dd3eccee393b814b",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T04:30:58+00:00",
+  "title": "Toll booth placement",
+  "summary": "Choose which directed roads to toll, minimizing $\\sum_{a\\in A} y_a$, to support a fixed traffic assignment that minimizes total travel time. Each toll $0\\le t_a\\le M y_a$ applies to all origin\u2013destination pairs $k\\in K$. The potential drop $p_{k,i}-p_{k,j}$ on road $a=(i,j)$ cannot exceed its cost $\\ell_a+t_a$ and must be within $\\epsilon_{k,a}$ of that cost when the fixed flow satisfies $f_{k,a}>\\theta$.",
+  "formulation_summary": "The generator fixes traffic flows and the resulting road delays before building the mixed-integer model. For each origin\u2013destination pair, the potential drop along any directed road can be at most its delay plus its toll. On a road carrying more than the flow threshold for that pair, the drop must also be within the specified allowance of that cost. The objective counts selected roads, and only selected roads can carry a positive toll.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{a in A} y[a]"
+  },
+  "variables": [
+    {
+      "name": "y",
+      "indices": [
+        "a"
+      ],
+      "type": "binary",
+      "description": "One if directed road a is selected for tolling and zero otherwise. A selected road counts in the objective even if its charge is zero."
+    },
+    {
+      "name": "t",
+      "indices": [
+        "a"
+      ],
+      "type": "continuous",
+      "description": "Toll on directed road a in equivalent travel minutes, shared by all origin\u2013destination pairs. Its bounds are zero and max_toll."
+    },
+    {
+      "name": "p",
+      "indices": [
+        "k",
+        "v"
+      ],
+      "type": "continuous",
+      "description": "Potential in minutes at junction v for origin\u2013destination pair k. It is fixed to zero at the destination and lies between -B and B elsewhere, where B = (N - 1) * (max_{a in A} arc_delays[a] + max_toll)."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "equilibrium",
+      "indices": [
+        "k",
+        "a"
+      ],
+      "expression": "p[k,i] - p[k,j] <= arc_delays[a] + t[a] for every k in K and a = (i,j) in A.",
+      "optional": false
+    },
+    {
+      "name": "usage",
+      "indices": [
+        "k",
+        "a"
+      ],
+      "expression": "p[k,i] - p[k,j] >= arc_delays[a] + t[a] - epsilon[k,a] for every k in K and a = (i,j) in A with system_optimal_flows[k,a] > min_flow. The family is empty if no pair and arc meet this strict threshold.",
+      "optional": true
+    },
+    {
+      "name": "link",
+      "indices": [
+        "a"
+      ],
+      "expression": "t[a] <= max_toll * y[a] for every a in A.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the seed for all random draws. Set N = junctions, an integer from 16 through 1024 with default 128. The synthetic grid has width W = floor(sqrt(N)) and height H = ceil(N / W). Number the junctions V from 0 through N - 1, starting in the southwest corner and proceeding west to east within each row, then north to the next row. The last row can be partial. 2. 2. Draw a nominal traversal time independently for each of the W - 1 column gaps and H - 1 row gaps. Assign times 3.71, 5.43, 2.86, 1.06, 1.19 and 0.58 minutes respective probability masses of 1454, 827, 540, 516, 470 and 458 divided by 56384. For the remaining probability, draw uniformly on the unit interval and linearly interpolate between the probability\u2013minute points (0, 0.01316), (0.05, 0.36), (0.25, 1.08), (0.5, 2.4), (0.75, 4.98), (0.95, 18.18) and (1, 95.07). Round to the nearest 0.00001 minute. Accumulate gaps on each axis from zero and multiply cumulative minutes by 0.5 to obtain coordinates in kilometers, corresponding to 30 kilometers per hour. 3. 3. Form the directed road set A by joining existing horizontal and vertical neighbors in both directions. Between zero-based columns floor(W / 2) - 1 and floor(W / 2), retain horizontal crossings only on rows divisible by three, including row zero. Each arc a = (i,j) has nominal time m[a] equal to its axis gap in minutes. The number of arcs is twice the number of retained neighbor pairs. Set lanes[a] to one on 0 to 1 and 1 to W + 1, and to three on 0 to W and W to W + 1. Draw the lane count independently and uniformly from the integers 1 through 3 on every other directed arc, including the reverse directions of those four arcs. 4. 4. Form the market index set K with ceil(2.2 * sqrt(N)) distinct ordered origin\u2013destination pairs. Include the trip from 0 to W + 1 first. Draw the rest without replacement from pairs with different endpoints, with probability proportional to the product of an origin weight and a destination weight. The origin weight is four in column 0 or W - 1 and one elsewhere. The destination weight is four when its zero-based column c satisfies 1/3 <= (c + 0.5) / W <= 2/3 and one elsewhere. Draw demand[k] independently and uniformly from the integers 100 through 900 vehicles per hour. At the default size there are 128 junctions, 450 directed roads and 25 markets. 5. 5. For each market k, compute shortest distances to its destination using nominal arc times in integer ticks of 0.00001 minute. Place its demand at its origin and process junctions in decreasing distance to the destination. At each junction other than the destination, split arriving traffic among outgoing arcs that attain the shortest distance, in proportion to their directional lane counts. This gives system_optimal_flows[k,a] in vehicles per hour, with missing entries equal to zero. Sum over markets to obtain the load F[a] on each arc. 6. 6. Use a synthetic affine delay function with intercept free_time[a] and coefficient slope[a]. If F[a] > 0, set g = 0.36 / lanes[a], free_time[a] = m[a] * (1 - 2 * g) and slope[a] = g * m[a] / F[a]. If F[a] = 0, set free_time[a] = m[a] and slope[a] = m[a] / 900. Set arc_delays[a] = free_time[a] + F[a] * slope[a] in minutes, with no further rounding. This calibration makes marginal total travel time equal to m[a] at the assigned load, so the shortest-path assignment minimizes total travel time under the generated delay functions. 7. 7. Set min_flow = 0.001 vehicles per hour and max_toll = 1000 equivalent travel minutes. For each market and arc with system_optimal_flows[k,a] > min_flow, set epsilon[k,a] = relative_tolerance * arc_delays[a]. Missing allowances are zero. The parameter relative_tolerance ranges from 0 through 0.001 with default 0.0001 and enters only the lower bound on the potential drop for above-threshold flows.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{a \\in A} y_{a}",
+    "variables": {
+      "y": {
+        "symbol": "y_{a}",
+        "domain": "y_{a} \\in \\{0,1\\}",
+        "forall": "a \\in A"
+      },
+      "t": {
+        "symbol": "t_{a}",
+        "domain": "0 \\le t_{a} \\le M",
+        "forall": "a \\in A"
+      },
+      "p": {
+        "symbol": "p_{k,v}",
+        "domain": "p_{k,v} \\in \\begin{cases} \\{0\\} & v = d_{k} \\\\ [-B,B] & v \\ne d_{k} \\end{cases}, \\qquad B = (N - 1)\\left(\\max_{a \\in A} \\ell_{a} + M\\right)",
+        "forall": "k \\in K,\\ v \\in V"
+      }
+    },
+    "constraints": {
+      "equilibrium": {
+        "rows": [
+          "p_{k,i} - p_{k,j} \\le \\ell_{a} + t_{a}"
+        ],
+        "forall": "k \\in K,\\ a = (i,j) \\in A",
+        "condition": ""
+      },
+      "usage": {
+        "rows": [
+          "p_{k,i} - p_{k,j} \\ge \\ell_{a} + t_{a} - \\epsilon_{k,a}"
+        ],
+        "forall": "k \\in K,\\ a = (i,j) \\in A \\text{ with } f_{k,a} > \\theta",
+        "condition": ""
+      },
+      "link": {
+        "rows": [
+          "t_{a} \\le M y_{a}"
+        ],
+        "forall": "a \\in A",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "A",
+        "meaning": "Set of directed roads",
+        "field": "arcs"
+      },
+      {
+        "symbol": "M",
+        "meaning": "Maximum toll in equivalent travel minutes",
+        "field": "max_toll"
+      },
+      {
+        "symbol": "d_{k}",
+        "meaning": "Destination junction of origin\u2013destination pair k",
+        "field": "od_pairs"
+      },
+      {
+        "symbol": "B",
+        "meaning": "Potential bound in minutes, computed from the junction count, largest road delay and maximum toll",
+        "field": ""
+      },
+      {
+        "symbol": "N",
+        "meaning": "Number of junctions",
+        "field": "num_nodes"
+      },
+      {
+        "symbol": "\\ell_{a}",
+        "meaning": "Fixed delay on road a in minutes",
+        "field": "arc_delays"
+      },
+      {
+        "symbol": "K",
+        "meaning": "Index set of origin\u2013destination pairs",
+        "field": "od_pairs"
+      },
+      {
+        "symbol": "V",
+        "meaning": "Set of junctions",
+        "field": "nodes"
+      },
+      {
+        "symbol": "\\epsilon_{k,a}",
+        "meaning": "Potential-drop allowance for pair k on road a in minutes",
+        "field": "epsilon"
+      },
+      {
+        "symbol": "f_{k,a}",
+        "meaning": "Fixed flow for pair k on road a in vehicles per hour",
+        "field": "system_optimal_flows"
+      },
+      {
+        "symbol": "\\theta",
+        "meaning": "Flow threshold in vehicles per hour",
+        "field": "min_flow"
+      }
+    ]
+  }
+}

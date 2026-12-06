@@ -1,0 +1,80 @@
+{
+  "semantic_checks": [
+    "The binary placements are in one-to-one correspondence with legal tilings after the boundary equations fix every protruding placement to zero. Every feasible tiling therefore has the same tile count in the model and in the problem.",
+    "Each cell equation enforces both full coverage and nonoverlap. Summing the equations counts each selected side-h tile exactly h² times, so the selected area equals n².",
+    "The model is static and has no initial or terminal states. Its only variables are bounded binary indicators, and all constraints and the objective are linear."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Allow every integer side from 1 through n − 1, including repeated sizes.",
+      "executable_code": "L0051: sides = range(1, n)\nL0053: for i, j in data['grid_cells']:\nL0054:     for h in sides:\nL0055:         tile = model.addVar(name=_name(i, j, h), vtype='B', lb=0, ub=1)",
+      "reason": "Every corner has a separate binary choice for each permitted side. Disjoint placements of the same size can be selected together. The outer square itself has no indicator."
+    },
+    {
+      "requirement": "Keep every tile within the board and allow a tile to end exactly on any edge.",
+      "executable_code": "L0035: cells = [[i, j] for i in range(1, n + 1) for j in range(1, n + 1)]\nL0057: if i + h - 1 > n or j + h - 1 > n:\nL0058:     model.addCons(tile == 0, name=f'boundary_{i}_{j}_{h}')",
+      "reason": "The corner coordinates enforce the top and left limits. The strict comparisons fix the indicator to zero if the last occupied row or column exceeds n. Equality at either edge is legal."
+    },
+    {
+      "requirement": "Cover every unit cell with exactly one selected square.",
+      "executable_code": "L0060: for r, c in data['grid_cells']:\nL0061:     terms = [x[i, j, h] for h in sides\nL0062:              for i in range(max(1, r - h + 1), r + 1)\nL0063:              for j in range(max(1, c - h + 1), c + 1)]\nL0064:     model.addCons(pyscipopt.quicksum(terms) == 1, name=f'cover_{r}_{c}')",
+      "reason": "For each h, the row range enumerates exactly the corners satisfying i ≤ r ≤ i+h−1, and the column range does the same for c. Each covering indicator occurs once. Every row contains its own unit tile, including the row for cell (n,n)."
+    },
+    {
+      "requirement": "Minimize the number of selected tiles with unit weight per placement.",
+      "executable_code": "L0056: x[i, j, h] = tile\nL0065: model.setObjective(pyscipopt.quicksum(x.values()), 'minimize')",
+      "reason": "Each indicator occurs once with coefficient one. All out-of-bounds indicators contribute zero by L0057–L0058."
+    },
+    {
+      "requirement": "Represent the tiling by one use_square entry per legal placement in the declared order.",
+      "executable_code": "L0070: return {'use_square': [int(values[_name(i, j, h)] > 0.5)\nL0071:                        for i, j, h in data['candidate_placements']]}\nL0075: values = {_name(i, j, h): 0 for i, j in data['grid_cells']\nL0076:           for h in range(1, data['n'])}\nL0077: for k, (i, j, h) in enumerate(data['candidate_placements']):\nL0078:     values[_name(i, j, h)] = solution['use_square'][k]",
+      "reason": "L0035–L0042 enumerate every legal triple once in row, column, side order. Both conversions use that list. Reconstruction gives every additional boundary indicator its required zero."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification introduces placement_budget as a sizing convention. L0021–L0033 select the largest supported board satisfying the budget using the exact legal-placement count.",
+    "The task requires deterministic geometry. Once n is fixed, the generator derives every cell and placement from n and uses no sampled data."
+  ],
+  "notes": "At n = 2, every indicator represents a legal unit tile. The boundary family is empty, and the four cover equations force all four tiles to be selected, giving the required objective of four.",
+  "source_alignment": "Kurz, Section 3, defines the minimum-count benchmark. Section 5 gives the binary corner-and-side decisions, cell equalities and boundary equations implemented here. Section 5.1 treats prescribed sizes and greatest-common-divisor restrictions as separate variants. Table 1 and the retrieved MIPLIB entry both report s(41) = 15.",
+  "harness_checked_notes": [
+    "L0038–L0043 assign every model indicator a witness value. Exactly the unit tiles are selected, covering each cell once with objective n².",
+    "This review inspected the supplied code. SCIP runtime, time to the first incumbent and MPS roundtrip behavior were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Given an integer n, minimize the number of in-bounds squares with integer side lengths from 1 through n − 1 that cover every cell of an n × n grid exactly once, allowing repeated side lengths.",
+    "checks": [
+      {
+        "requirement": "Generate the complete square grid and all legal placements deterministically from the board size.",
+        "executable_code": "L0021–L0022 compute the number of legal placements as the sum of k² for k from 2 through n. L0030–L0033 use this count to choose n, giving n = 26 at the default budget of 6200. L0035 enumerates every pair of coordinates from 1 through n. For each pair (i, j), L0038–L0042 append each triple (i, j, h) with 1 ≤ h ≤ min(n − 1, n − i + 1, n − j + 1) exactly once. The budget chooses the board size before enumeration, and the seed plays no role.",
+        "verdict": "Pass. Every generated board contains all n² cells and all legal placements."
+      },
+      {
+        "requirement": "Allow each legal placement to be selected independently, including multiple placements of the same side length, and exclude squares extending beyond the board.",
+        "executable_code": "L0051–L0058 create one binary per cell (i, j) and side h from 1 through n − 1. The last occupied row and column are i + h − 1 and j + h − 1. If either exceeds n, the equality fixes the binary to zero. If both are at most n, the boundary test adds no row. Placements with equal h have separate binaries.",
+        "verdict": "Pass. The binaries eligible for selection correspond exactly to the generated candidate triples."
+      },
+      {
+        "requirement": "Cover every unit cell exactly once.",
+        "executable_code": "L0060–L0064 add one equality for every generated cell (r, c). For each h, the row sums binaries whose starts satisfy max(1, r − h + 1) ≤ i ≤ r and max(1, c − h + 1) ≤ j ≤ c. These are exactly the starts for which the square contains (r, c). Out-of-bounds squares contribute zero by L0057–L0058. A coverage count of zero or at least two violates the equality, and a count of one satisfies it.",
+        "verdict": "Pass. Every feasible selection tiles the board, and every legal tiling satisfies all rows. The formulation uses direct binary sums with no auxiliary logical terms or linearized products."
+      },
+      {
+        "requirement": "Minimize the number of selected squares, counting each placement once regardless of area.",
+        "executable_code": "L0065 minimize the sum of all placement binaries with coefficient one. Each selected square contributes one and every fixed-zero variable contributes zero. For example, budget 13 generates n = 3, where nine unit squares cost 9 and one 2 × 2 square plus five unit squares costs 6.",
+        "verdict": "Pass. The objective equals the tile count and distinguishes feasible tilings with different counts."
+      },
+      {
+        "requirement": "Represent a solution by one binary entry per candidate placement.",
+        "executable_code": "L0069–L0071 read the legal placement binaries in candidate order. L0074–L0079 initialize every model variable to zero and restore each candidate's entry to its corresponding binary.",
+        "verdict": "Pass. A feasible tiling round-trips exactly, including the required zero values for out-of-bounds placements."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "semantic_checks": [
+    "The feasible region is exactly the Cartesian product of the two specified polytopes. Each capacity row uses coordinates from one block, and every explicit coordinate bound follows from that block’s rows.",
+    "Both blocks contain continuous, nonnegative variables. The origin satisfies every row because every generated right-hand side is at least 12.",
+    "The objective minimizes cᵀx + xᵀCy + dᵀy. Every C[i,j] multiplies its corresponding x and y coordinates exactly once, including when the block sizes differ.",
+    "The quadratic objective is indefinite for every generated instance. Each C[i,j] has an odd numerator at L0045 and is nonzero. The Hessian restricted to coordinates x[i] and y[j] therefore has eigenvalues +|C[i,j]| and −|C[i,j]|.",
+    "The decisions are static. The definition specifies no initial condition, terminal condition, flow balance, indicator, or big-M constraint."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Enforce every x capacity row and every y capacity row separately.",
+      "executable_code": "L0079 `x = _add_block(model, _names('x', data['n_x']), data['x_rows'], 'first_capacity')`\nL0080 `y = _add_block(model, _names('y', data['n_y']), data['y_rows'], 'second_capacity')`\nL0070–L0073 `for r, row in enumerate(rows, start=1):\n        terms = [a * v for a, v in zip(row['coefficients'], variables)]\n        if terms:\n            model.addCons(quicksum(terms) <= row['rhs'], name=f'{family}_{r}')`",
+      "reason": "L0037–L0040 and L0052–L0057 generate precisely the requested number of rows, with one coefficient per coordinate of the corresponding block. Both coordinate counts are positive, so the guard admits every row, including the last."
+    },
+    {
+      "requirement": "Give each coordinate a nonnegative continuous domain and a finite upper bound implied by the rows.",
+      "executable_code": "L0068 `upper = min(row['rhs'] / row['coefficients'][i] for row in rows)`\nL0069 `variables.append(model.addVar(name=name, vtype='C', lb=0, ub=upper))`",
+      "reason": "Every generated row coefficient is positive. In a feasible row, the contribution of coordinate i alone is at most the full row sum, which is at most the right-hand side. Taking the smallest row ratio preserves every feasible point. The bound is attained by setting that coordinate to the ratio minimum and the others in its block to zero."
+    },
+    {
+      "requirement": "Minimize both linear terms and the complete cross-block bilinear term.",
+      "executable_code": "L0081–L0086 `linear_x = quicksum(c * xi for c, xi in zip(data['x_linear_costs'], x))\n    linear_y = quicksum(d * yj for d, yj in zip(data['y_linear_costs'], y))\n    bilinear = quicksum(cost * xi * yj\n                        for xi, row in zip(x, data['bilinear_costs'])\n                        for cost, yj in zip(row, y))\n    set_nonlinear_objective(model, linear_x + bilinear + linear_y, 'minimize')`",
+      "reason": "L0058–L0060 generate linear vectors of lengths n_x and n_y and a matrix of n_x rows of length n_y. The outer objective loop selects an x coordinate and its matrix row. The inner loop pairs each entry with its y coordinate. The single objective call preserves the stored coefficients and the requested minimization direction."
+    },
+    {
+      "requirement": "Represent a solution by the two ordered coordinate vectors x and y.",
+      "executable_code": "L0032 `return [f'{block}_{i}' for i in range(1, count + 1)]`\nL0091–L0092 `return {block: [float(values[name]) for name in _names(block, data['n_' + block])]\n            for block in ('x', 'y')}`\nL0096–L0098 `return {name: float(solution[block][i])\n            for block in ('x', 'y')\n            for i, name in enumerate(_names(block, data['n_' + block]))}`",
+      "reason": "Both mappings use the same name sequence as model construction. JSON position zero corresponds to coordinate 1, and the final position corresponds to the full count of that block."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user requires minimization and permits synthetic data. The stored objective coefficients already use the minimization convention.",
+    "Positive integer row coefficients from 1 through 16, right-hand sides from 12 through 20, and the signed midpoint grid for objective coefficients are documented synthetic choices."
+  ],
+  "notes": "Konno’s vertex-pair result concerns attainment of an optimum. Keeping all feasible continuous points in the model satisfies the definition and preserves that result.",
+  "source_alignment": "Konno’s retrieved RM-75-061, PDF page 4, gives the two-block bilinear maximization objective and the vertex-pair theorem. Negating the coefficients converts that convention to the requested minimization. WP-74-075, equation (3.2), gives separate canonical inequality systems. RM-75-061, PDF page 23, identifies problem 14 as random. The supplied excerpts establish no particular sampling grid for it and include no Sherali–Alameddine computational excerpt.",
+  "harness_checked_notes": [
+    "The zero witness uses the coordinate names created by the model. Its row loads are zero and its row slacks are between 12 and 20.",
+    "This review inspected the supplied code. Default solve time, solver execution, and QPS round-trip results were unmeasured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Konno’s disjoint bilinear program minimizes cᵀx + xᵀCy + dᵀy over nonnegative continuous vectors satisfying A₁x ≤ b₁ and A₂y ≤ b₂, with each polytope nonempty and bounded and the two blocks coupled only through xᵀCy.",
+    "checks": [
+      {
+        "requirement": "Generate both full constraint matrices and all three cost arrays with the specified dimensions and coefficient properties.",
+        "executable_code": "L0035–L0041 and L0048–L0061 generate m_x rows of length n_x and m_y rows of length n_y. Each matrix entry is drawn uniformly from the integers 1 through 16. The zero witness makes load zero, so each right-hand side is drawn uniformly from the integers 12 through 20. L0044–L0045 draw costs uniformly from the 65,536 odd multiples of 1/65536 between −65535/65536 and 65535/65536. L0058–L0060 use that draw for n_x entries of c, n_y entries of d, and n_x rows of n_y entries of C. The numerical ranges and discrete grid are synthetic choices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use nonnegative continuous coordinates and preserve every point of both bounded, nonempty polytopes.",
+        "executable_code": "L0067–L0069 create each coordinate z_i as continuous with lower bound zero and upper bound min_r(b_r/A_ri) over its own block. All generated coefficients are positive, so every feasible point satisfies A_ri z_i ≤ Σ_k A_rk z_k ≤ b_r in every row. The upper bound is therefore implied. Each block has at least one row under L0009–L0010, making every bound finite. The origin satisfies every row because each right-hand side is positive.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce every inequality in each block using only that block’s coordinates.",
+        "executable_code": "L0079–L0080 pass the entire x row list with the x variables and the entire y row list with the y variables. L0070–L0073 visit each supplied row, multiply each coefficient by its corresponding variable, and constrain the sum to be at most that row’s right-hand side. Generated row lengths match their block dimensions, which are at least one, so zip covers every coordinate and the terms guard skips no row. The resulting feasible pairs form exactly the Cartesian product of the two polytopes.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize both linear terms and every continuous cross-product with its specified coefficient.",
+        "executable_code": "L0081–L0082 sum c_i x_i over every x coordinate and d_j y_j over every y coordinate. L0083–L0085 pair x_i with row i of C and traverse every y_j in that row, adding C_ij x_i y_j once for each of the n_x n_y pairs. L0086 passes the sum of all three expressions to set_nonlinear_objective with sense 'minimize'. The products use the continuous coordinates directly. There are no binary inputs or logical links requiring a case check.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Retain an indefinite, nonconstant objective whose minimizer can depend on the data.",
+        "executable_code": "L0045 makes every C_ij nonzero. In the coordinate plane for x_i and y_j, the Hessian of the expression in L0081–L0086 has eigenvalues +|C_ij| and −|C_ij|. With y = 0, varying x_i alone over its positive-length feasible interval changes the objective by c_i x_i, where c_i is also nonzero. The origin is uniquely optimal when all costs are positive. When c_i is negative, a feasible positive step along x_i with y = 0 strictly improves on the origin. Both sign patterns are supported by the cost generator.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent the solution as the two coordinate vectors in their original order.",
+        "executable_code": "L0031–L0032 generate coordinate names in increasing index order. L0090–L0092 read the values in that order into x and y, and L0095–L0098 map each list position back to the corresponding model variable.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

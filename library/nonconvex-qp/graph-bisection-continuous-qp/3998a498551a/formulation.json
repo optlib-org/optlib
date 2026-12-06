@@ -1,0 +1,113 @@
+{
+  "generator_sha256": "3998a498551abf22b5ff4c5d4b038cd01989e37c4c269b14b1aec215e16124e8",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-26T22:46:17+00:00",
+  "title": "Minimum-weight graph cut with a prescribed part size",
+  "summary": "The model chooses vertex memberships $0 \\le x_{i} \\le 1$ subject to $\\sum_{i \\in V} x_{i} = m$. Its quadratic objective minimizes weighted squared differences across edges plus a penalty for fractional memberships. A binary optimum always exists and selects exactly $m$ vertices while minimizing the total weight of edges joining them to the remaining vertices.",
+  "formulation_summary": "One continuous membership per vertex determines its share in the first part, and the memberships must sum to the prescribed part size. Each edge has a continuous variable equal to the difference between its endpoint memberships. The objective adds the weighted squares of these differences to a quadratic penalty for fractional memberships. The generated diagonal weights guarantee a binary global minimizer, at which the objective counts each crossing edge exactly once.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{(i,j) in E} a_ij * delta_ij^2 + sum_{i in V} b_i * x_i * (1 - x_i)"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Membership of vertex i in V in the first part, from 0 to 1 inclusive. At a binary solution, 1 places the vertex in the first part and 0 places it in the second."
+    },
+    {
+      "name": "delta",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Signed membership difference for edge (i,j) in E, from -1 to 1 inclusive, with the smaller vertex label first."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [],
+      "expression": "sum_{i in V} x_i = m",
+      "optional": false
+    },
+    {
+      "name": "difference",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "delta_ij = x_i - x_j for each (i,j) in E. This family is empty when the graph has no edges.",
+      "optional": true
+    }
+  ],
+  "data_recipe": "1. 1. Use the supplied seed for all random draws. Set h = 4 and k = vertex_blocks, an integer from 3 through 80 with default 10. Set n = h*k, V = {1,...,n}, and the balance target m = n/2. The reference grid has h rows and k columns. Its vertex in zero-based row r and column c has label 1 + r*k + c. 2. 2. Select the synthetic graph construction with graph_family, whose default is fixed_density. Let N = n*(n-1)/2 be the number of unordered vertex pairs. The parameter density ranges from 0.1 to 1.0 with default 0.7 and applies to fixed_density and independent. The parameter radius ranges from 0.05 to 1.0 with default 0.25 and applies to fixed_density and geometric. 3. 3. For fixed_density, place the reference grid points at (c/(k-1), r/(h-1)). List pairs within Euclidean distance radius first, followed by all other pairs, keeping increasing label-pair order within each group. Sample floor(density*N + 0.5) pairs uniformly without replacement from the whole list. The ordering can change which edges a given seed selects while preserving the uniform sampling law. For independent, include each pair independently with probability density. In both families, after selecting the edges, draw each edge weight independently and uniformly from the integers 1 through 10. The default gives 40 vertices and 546 edges. 4. 4. For geometric, draw two independent uniform coordinates on [0,1) for each vertex, independently across vertices. Give a pair weight 1 exactly when its ordinary Euclidean distance in the square is at most radius. 5. 5. For planar, join horizontal and vertical neighbors within the grid, giving 2*h*k - h - k edges. For toroidal, also wrap the last column to the first and the last row to the first, giving 2*h*k edges. In either family, draw each edge weight independently and uniformly from the integers 1 through 10. 6. 6. For mixed, use every unordered pair. Draw each planar grid edge weight uniformly from the integers 1 through 100 and each remaining pair's weight uniformly from the integers 1 through 10, independently across edges. 7. 7. For both mesh_symmetric and mesh_incidence, take all planar grid edges and add one diagonal to each of the (h-1)*(k-1) rectangular cells. Choose independently between the two diagonals with equal probability in each cell. Give every resulting edge weight 1. 8. 8. Set a_ij = a_ji to the selected weight for each edge. Set absent-pair weights and all a_ii to zero. Define E = {(i,j) : i,j in V, i < j, a_ij > 0}. Each pair in E supplies one squared-difference objective term and one difference row. 9. 9. Set d_i = max_{j in V} a_ij for each vertex, using d_i = 1 for every vertex if E is empty. This gives d_i + d_j >= 2*a_ij for every distinct pair. Set b_i = d_i + sum_{j in V} a_ij, the coefficient of the fractional-membership term at vertex i.",
+  "changes": [
+    "The implementation rewrites the quadratic objective using one signed difference variable and one linking equality per positive-weight edge. Adding the incident edge weights to each vertex coefficient preserves the specified objective on feasible points.",
+    "The fixed_density construction also uses radius to order candidate pairs before sampling. This affects reproducibility by seed while preserving the specified edge count and distribution.",
+    "Both mesh families construct the unit-weight triangulated graph directly, yielding the specified edge pattern without forming adjacency or incidence matrix products."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{(i,j) \\in E} a_{i,j}\\delta_{i,j}^{2} + \\sum_{i \\in V} b_{i}x_{i}(1-x_{i})",
+    "variables": {
+      "x": {
+        "symbol": "x_{i}",
+        "domain": "0 \\le x_{i} \\le 1",
+        "forall": "i \\in V"
+      },
+      "delta": {
+        "symbol": "\\delta_{i,j}",
+        "domain": "-1 \\le \\delta_{i,j} \\le 1",
+        "forall": "(i,j) \\in E"
+      }
+    },
+    "constraints": {
+      "balance": {
+        "rows": [
+          "\\sum_{i \\in V} x_{i} = m"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "difference": {
+        "rows": [
+          "\\delta_{i,j} = x_{i} - x_{j}"
+        ],
+        "forall": "(i,j) \\in E",
+        "condition": "When the graph has at least one edge."
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "E",
+        "meaning": "Edge set derived from positive edge weights, with the smaller vertex label first",
+        "field": "edge_weights"
+      },
+      {
+        "symbol": "a_{i,j}",
+        "meaning": "Weight of the edge joining vertices i and j",
+        "field": "edge_weights"
+      },
+      {
+        "symbol": "V",
+        "meaning": "Vertex labels from one through the vertex count",
+        "field": "num_vertices"
+      },
+      {
+        "symbol": "b_{i}",
+        "meaning": "Fractional membership penalty derived by adding the vertex\u2019s diagonal weight to the sum of its incident edge weights",
+        "field": ""
+      },
+      {
+        "symbol": "m",
+        "meaning": "Prescribed size of the first part",
+        "field": "part_size"
+      }
+    ]
+  }
+}

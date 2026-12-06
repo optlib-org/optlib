@@ -1,0 +1,84 @@
+{
+  "ready": true,
+  "family": "Separable convex quadratic minimum-cost network flow",
+  "title": "Toint–Tuyttens GRIDNETA square-grid flow",
+  "formulation_summary": "Send 10 units from southwest to northeast. Store every SIF arc in the data and substitute zero for each flow whose final bounds are [0,0]. At the benchmark size L=50, the grid has 20,604 arcs. Exactly 6,734 remain fixed after all bound overrides, leaving 13,870 continuous variables and 10,404 node equations. Each variable appears in two equations with opposite signs, giving 27,740 incidence nonzeros. These dimensions match QPLIB_8616.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "a"
+      ],
+      "type": "continuous",
+      "description": "Signed flow in flow units on each arc a with final bounds other than [0,0]. Use its original one-based SIF index in x_a. Positive flow follows the stored orientation. Apply both final arc bounds, including an absent lower bound where specified."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "Σ_a quadratic_costs[a] x[a]² over retained arcs. The linear term and constant are zero. The Hessian is diagonal with strictly positive entries 2 quadratic_costs[a], so the objective is bounded below and its sublevel sets are bounded."
+  },
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "For every node v=(i,j), Σ_{a with tail v} x[a] − Σ_{a with head v} x[a] = node_balances[v], summing over retained arcs. Include the equation at every node, including the sink.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "cycle_count": "Dimensionless integer L, the number of horizontal cycles and also the number of vertical cycles.",
+    "log_condition": "Dimensionless scalar C controlling the cycle cost progression.",
+    "bound_parameter": "Scalar R in flow units, the perimeter lower bound before corner overrides.",
+    "nodes": "List of one-based [row,column] pairs in bottom-to-top row order and left-to-right column order.",
+    "arcs": "List of [tail,head] pairs of grid nodes in SIF order. Arc a occupies list position a−1.",
+    "node_balances": "Net outflow required at each node, in flow units and in nodes order.",
+    "arc_lower_bounds": "Final lower flow limits in arcs order, in flow units. JSON null denotes negative infinity.",
+    "arc_upper_bounds": "Final upper flow limits in arcs order, in flow units. JSON null denotes positive infinity.",
+    "quadratic_costs": "Direct squared-flow coefficients in arcs order, in cost units per squared flow unit.",
+    "feasibility_witness": "Flat map from each retained x_a name to its feasible signed flow in flow units.",
+    "solution_fields": {
+      "arc_flows": "The sole solution field. List of signed flows on all arcs in SIF order. Decoding inserts zero for eliminated arcs. Encoding takes each retained x_a from position a−1."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "cycle_pairs",
+      "type": "integer",
+      "default": 25,
+      "minimum": 1,
+      "maximum": 200,
+      "role": "size",
+      "description": "Pairs of cycles per orientation, giving L=2 cycle_pairs. The minimum gives a 6×6 grid, the default gives the benchmark 102×102 grid, and the maximum gives an 802×802 grid."
+    }
+  ],
+  "data_recipe": [
+    "1. Set cycle_count L to twice cycle_pairs. Use the same data for every seed. [parameter: cycle_pairs]",
+    "2. Set C=2.0 and R=0.1. [source: \"RE C                   2.0            $-PARAMETER log of condition number\" and \"RE R                   0.1            $-PARAMETER bound parameter\" https://bitbucket.org/optrove/sif/raw/master/GRIDNETA.SIF]",
+    "3. Set S=2L+2. Enumerate nodes (i,j) with row i increasing from 1 to S and, within each row, column j increasing from 1 to S. At each node append its rightward arc if j<S, then its upward arc if i<S. Number the resulting N=2S(S−1) arcs from 1. [source: \"The number of variables is N = 2*NS*(NS-1), where NS = 2*L+2.\" and \"The first corresponds to flow from the current node to the node on the right; the second corresponds to that to the node above.\" https://bitbucket.org/optrove/sif/raw/master/GRIDNETA.SIF]",
+    "4. Assign balances +10 at (1,1), −10 at (S,S), and zero elsewhere. [source: \"X  GRIDNETA  C(1,1)    10.0\" and \"X  GRIDNETA  C(NS,NS)  -10.0\" https://bitbucket.org/optrove/sif/raw/master/GRIDNETA.SIF]",
+    "5. Start every arc free. Fix each arc whose one-based index is divisible by three to [0,0]. Overwrite both bounds on every edge along the outer perimeter with [R,+∞]. Finally overwrite both bounds at N−3L−8, N−L−3, N−1 and N with [4,5]. Identify perimeter edges by both endpoints lying on the same outer side. [source: \"FR GRIDNETA  'DEFAULT'\", \"Fix the MOD3 arcs\", \"Boundary arcs\" and \"NE corner arcs\" https://bitbucket.org/optrove/sif/raw/master/GRIDNETA.SIF]",
+    "6. Give perimeter arcs outside the cycles coefficient 0.01. For k=1,…,L set q_k=0.01 exp((k−1) C × 2.302585093/(L−1)). Assign q_k to every edge of the rectangle spanning columns 2k and 2k+1 from bottom to top, and every edge of the rectangle spanning rows 2k and 2k+1 from left to right. Include both one-edge ends of each rectangle. Assign each edge its coefficient once. [source: \"Bottom row outside the cycles\", \"RE LN10                2.302585093\", \"RM AS        AK        0.01\", \"Loop on the long sides of both cycles\", \"Bottom side of the JKth vertical cycle\", \"Top side of the JKth vertical cycle\", \"West side of the JKth horizontal cycle\" and \"East side of the JKth horizontal cycle\" https://bitbucket.org/optrove/sif/raw/master/GRIDNETA.SIF]",
+    "7. Construct the witness with 5 units along each of the two southwest-to-northeast perimeter paths and zero elsewhere. For L=2 this satisfies all four corner bounds. For even L≥4, arc h=N−3L−8 points upward into the top row at column (3L−4)/2. Add a circulation of 4 around the unit square immediately west of h if L is not divisible by three, or immediately east if L is divisible by three. Traverse h upward and sign the other three changes by traversal direction. Store the resulting flow for every retained variable. [assumed: this certificate preserves every node balance by construction. The two other interior edges have indices h−2 and h−3 on the west face, or h+2 and h−1 on the east face. The selected pair avoids fixed indices. The affected top edge is outside the special indices and carries 1 or 9 units, both above R.]"
+  ],
+  "boundary_conditions": [
+    "The southwest corner supplies 10 units, the northeast corner absorbs 10, and all other nodes conserve flow. The balances sum to zero.",
+    "The model is static. It has no initial state, final-period state or indicator variables. The SIF zero start point is a solver starting value."
+  ],
+  "assumptions": {
+    "source_supported": "GRIDNETA specifies the grid, arc order, balances, bound assignments and squared-flow costs. The CUTEst summary lists GRIDNETA_20604_10404. QPLIB_8616 reports 13,870 positive objective eigenvalues and a solution-point objective of 245.06859780.",
+    "user_specified": "Use the 102×102 benchmark as the default and expose a size parameter. Solutions report one signed flow for every original grid arc.",
+    "synthetic_data": "None. Each supported size determines every datum.",
+    "inferred_model": "The generator uses even L to preserve feasibility throughout its size range. An unrestricted integer range would include infeasible sizes. For example, at L=3 the special arc 95 must carry at least 4, while the other three arcs incident to its tail have indices 81, 93 and 96 and are fixed at zero. Eliminating final fixed-zero flows is an exact substitution that recovers the reported benchmark dimensions."
+  },
+  "evidence_links": [
+    "https://bitbucket.org/optrove/sif/raw/master/GRIDNETA.SIF",
+    "https://raw.githubusercontent.com/ralna/QPLIB/master/CUTEst/QPLIB_summary",
+    "https://qplib.zib.de/QPLIB_8616.html"
+  ],
+  "limitations": [
+    "The default reproduces the requested benchmark dimensions. Solver runtime and the published solution-point objective have not been independently measured for this specification."
+  ]
+}

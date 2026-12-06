@@ -1,0 +1,111 @@
+{
+  "ready": true,
+  "family": "Directed splittable multicommodity multifacility network design",
+  "title": "Capacity installation and traffic routing for a video conferencing network",
+  "formulation_summary": "Choose integer numbers of bandwidth facilities on each directed arc and route every origin–destination demand simultaneously. Commodities share the installed capacity of an arc. The two directions of a physical link have independent installations. Let i index nodes, a directed arcs, k commodities and t facility types. At the default size, 16 nodes, 40 arcs and 38 commodities give 1,640 variables and 648 constraints.",
+  "variables": [
+    {
+      "name": "y",
+      "indices": [
+        "a",
+        "t"
+      ],
+      "type": "integer",
+      "description": "Number of type t facilities installed on directed arc a, from 0 to 1000 inclusive. Multiple types may coexist on an arc."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Amount of commodity k routed on directed arc a, in flow units. Lower bound 0. A redundant finite upper bound is 1000 times the sum of the facility capacities, the maximum capacity installable on one arc."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{a,t} installation_costs[a][t] * y[a,t] + sum_{a,k} routing_costs[a][k] * f[a,k]"
+  },
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "i",
+        "k"
+      ],
+      "expression": "sum_{a: tail(a)=i} f[a,k] - sum_{a: head(a)=i} f[a,k] = commodity_demands[k] * (1{i=origin(k)} - 1{i=destination(k)}).",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "a"
+      ],
+      "expression": "sum_k f[a,k] <= sum_t facility_capacities[t] * y[a,t].",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_nodes": "Number of network sites, in nodes.",
+    "num_arcs": "Number of directed transmission arcs, in arcs.",
+    "num_commodities": "Number of distinct ordered origin–destination demands, in commodities.",
+    "num_facility_types": "Number of available bandwidth facility types, in types.",
+    "network": "Object with nodes, the list of integer site IDs in node-index order, and arcs, the list of [tail, head] node IDs in arc-index order. All indices start at zero.",
+    "sites": "sites[i] holds the region index, hub node ID and planar coordinates x and y in synthetic distance units for node i. A site is a hub exactly when its ID equals its hub ID.",
+    "commodities": "commodities[k] is [origin, destination] in node IDs for commodity k.",
+    "commodity_demands": "commodity_demands[k] is the simultaneous bandwidth requirement of commodity k, in flow units.",
+    "facility_capacities": "facility_capacities[t] is the bandwidth of one type t facility, in flow units per facility.",
+    "installation_costs": "installation_costs[a][t] is the installation price in cost units per type t facility on directed arc a.",
+    "routing_costs": "routing_costs[a][k] is the transmission charge in cost units per flow unit of commodity k on arc a.",
+    "feasibility_witness": "Flat mapping from exact model variable names to feasible numeric values. Include every y_a_t. The simple-path flows used to construct the witness may also be included as f_a_k.",
+    "solution_fields": {
+      "installed_facilities": "Integer counts indexed by directed arc and then facility type. Entry [a][t] maps directly to y_a_t.",
+      "commodity_flows": "Continuous flow units indexed by directed arc and then commodity. Entry [a][k] maps directly to f_a_k. Both solution conversions preserve the arc order and the full flow amounts."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "regions",
+      "type": "integer",
+      "default": 4,
+      "minimum": 2,
+      "maximum": 32,
+      "role": "size",
+      "description": "Number of service regions, each with one switching hub and three customer sites. This scales the network, candidate installations and number of simultaneous demands. Five regions give 20 nodes, 50 directed arcs and 47 demands."
+    }
+  ],
+  "data_recipe": [
+    "1. Use the Parker and Ryan video conferencing networks as the application reference. The retrieved material identifies the dataset but does not supply its site and link records. Generate a synthetic network using steps 2–4. [source: \"For the experiments we used the data set of Parker and Ryan [17], generated in conjunction with US West to test bandwidth packing algorithms for video conferencing networks\" https://atamturk.ieor.berkeley.edu/pubs/_published/mathprog92-3-2002.pdf]",
+    "2. Set R to the number of service regions. [parameter: regions]",
+    "3. Give region r hub ID 4r and customer IDs 4r+1 through 4r+3. Place hubs on a rectangular grid with ceil(sqrt(R)) columns and spacing 10. Place each customer relative to its hub using independent uniform offsets in [-3,3] on each axis. Store the resulting site records. [assumed: regional switches serve clusters of nearby conferencing customers]",
+    "4. Connect each customer to its hub. Connect the hubs by a Euclidean minimum spanning tree. Add the shortest unused interregional site pairs until there are 5R distinct physical links, breaking distance ties by endpoint IDs. Emit both orientations of every link in lexicographic arc order. Even at R=2 there are enough interregional pairs. [fitted: three installations per directed arc and 150 reference integer variables imply 50 directed arcs, reproduced at five regions]",
+    "5. Choose floor((47R+2)/5) distinct ordered pairs of different sites. Sample sequentially without replacement, with pair weight equal to the product of endpoint weights times 2 for an interregional call or 1 for a local call. Give hubs endpoint weight 2 and customer sites weight 1. Record selected pairs in draw order. [fitted: 2350 unit routing coefficients across 50 reference arcs suggest 47 charged commodity entries per arc, with regional call preferences assumed]",
+    "6. Restrict each positive demand to the published interval of 5 through 60 flow units. [source: \"Demand for commodities range between 5 and 60.\" https://atamturk.ieor.berkeley.edu/pubs/_published/mathprog92-3-2002.pdf]",
+    "7. Model a call's bandwidth as five units per simultaneous session. Independently draw session counts 1 through 12 with respective integer weights 41, 40, 14, 4, 3, 2, 2, 1, 1, 1, 1, 1. Store five times the count as the demand. [fitted: absolute nonzero reference balances include 41 occurrences of 5, 40 of 10 and 14 of 15. The assumed taper retains a sparse upper tail within the published range]",
+    "8. Offer the same three bandwidth facilities on every directed arc, in increasing capacity order, with capacities 2^4−1 = 15, 2^6−1 = 63 and 2^8−1 = 255. [source: \"for each arc we introduced three capacity variables with capacities equal to 24 −1, 26 −1, and 28 −1, so that capacities do not satisfy the divisibility property.\" https://atamturk.ieor.berkeley.edu/pubs/_published/mathprog92-3-2002.pdf]",
+    "9. Assign installation tariffs of 100, 200 and 300 cost units per facility in increasing capacity order. Charge one cost unit per flow unit per directed hop for every call. [fitted: the reference objective has 50 entries each of 100, 200 and 300, and 2350 entries of 1]",
+    "10. Construct a witness by routing each demand on the unique path through the customer spokes and hub tree from step 4. For directed arc load L install ceil(L/255) large facilities and zero of the other types. Each path contributes exactly its demand at its origin and withdraws it at its destination. At the maximum size there are 301 demands, so L <= 301 * 60 and at most 71 large facilities suffice on any arc. [assumed: the connected access tree gives a reproducible feasible design while the additional links remain available to the optimizer]"
+  ],
+  "boundary_conditions": [
+    "The design serves one simultaneous traffic snapshot. Existing capacity is zero on every arc. There is no time index or initial or terminal inventory.",
+    "For each commodity, the origin supplies its full demand, the destination withdraws the same amount and every intermediate node has zero net supply. The indicators in balance are known endpoint tests.",
+    "A zero installation count for every type on an arc forces every commodity flow on that arc to zero. Installed bandwidth can be idle. Opposing traffic uses the capacity of its own directed arc."
+  ],
+  "assumptions": {
+    "source_supported": "The 2002 computational study uses Parker–Ryan video conferencing networks, demands of 5–60 and three nondivisible facility capacities. Section 5 applies cut-set inequalities during branch-and-cut. The underlying design decisions are integer installations and continuous commodity flows.",
+    "user_specified": "Use one commodity per positive ordered origin–destination demand, allow split routing, enforce balance at every node and count only installed capacity. Synthetic inputs are permitted. The solution consists exactly of installed_facilities and commodity_flows.",
+    "synthetic_data": "The regional layout, local access links, backbone connections, call-pair preferences, session-count distribution and uniform hop tariff define the generated scenarios. The published network records were unavailable in the retrieved evidence.",
+    "inferred_model": "Use the reference upper bound of 1000 per arc and facility type to bound idle installations. This preserves an optimum over the parameter range. Positive routing tariffs allow cycles to be removed. An arc then carries at most total demand, and an optimal design cannot use 17 small or 5 medium facilities on an arc, since one or two large facilities respectively cover their capacity more cheaply. At most 71 large facilities alone cover the maximum possible load."
+  },
+  "evidence_links": [
+    "https://atamturk.ieor.berkeley.edu/pubs/_published/mathprog92-3-2002.pdf",
+    "https://atamturk.ieor.berkeley.edu/pubs/mcmfnd.pdf",
+    "https://miplib.zib.de/instance_details_n5-3.html"
+  ],
+  "limitations": [
+    "The reference matrix contains capacity-sized coefficients of magnitudes 7, 31 and 255. The synthetic instances use the publication's 15, 63 and 255 as the problem definition requires.",
+    "The reference counts leave 50 continuous variables without a unit objective coefficient after accounting for 2350 charged entries. Their application meaning is unresolved. The specification models the stated commodity flows directly.",
+    "The default provides a constructive feasible incumbent. SCIP's time to discover an incumbent independently has not been measured."
+  ]
+}

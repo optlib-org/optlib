@@ -1,0 +1,79 @@
+{
+  "ready": true,
+  "family": "Multiple-load free material optimization by finite-element dual SDP",
+  "title": "Stiffest planar material distribution under two independent midpoint loads",
+  "formulation_summary": "Choose one planar material distribution for the worse of two separate static load cases. The underlying design has one elasticity matrix E_e ≽ 0 per element and a shared budget Σ_e ω_e tr(E_e) ≤ α. The requested minimization form of (3.4) represents the design through load-weighted displacements, two load weights and one budget multiplier. Each element couples both load cases in a single PSD block. If Y_e is the PSD dual multiplier of that block, the recovered material tensor is its leading 3×3 principal block divided by ω_e.",
+  "variables": {
+    "scaled_displacements": "v[l][d], two rows of D unrestricted real scalars named v_l_d using zero-based indices. For positive load weight, v_l = λ_l u_l, where u_l is the physical displacement. Expand each row to the mesh by inserting zeros at supported coordinates.",
+    "nu": "Shared real scalar nu, the multiplier of the total material budget. Its nonnegativity is imposed by an order-1 PSD block.",
+    "load_weights": "Two dimensionless real scalars lambda_0 and lambda_1. Their nonnegativity follows from the element principal blocks.",
+    "encoding": "Use one symmetric PSD variable S_e of order 11 per element and two order-1 PSD variables U and T. Give the scalar variables no explicit bounds. The three physical solution fields are scaled_displacements, nu and load_weights."
+  },
+  "objective": {
+    "sense": "minimize",
+    "constant": 0.0,
+    "expression": "α nu − 2 Σ_l f_lᵀ v_l. With the specified forces, the displacement terms are +2 times the bottom vertical coordinate in case 0 and −2 times the top vertical coordinate in case 1. The minimum is the negative of the optimal worst-case compliance in (3.3)."
+  },
+  "constraints": [
+    "Gather the eight local displacement components of element e into w_el in counterclockwise node order, x then y. Define the 3×4 matrix Z_el by Z_el[:,g] = √(q_eg/ω_e) B_eg w_el, where B_eg is the stored unscaled Mandel strain operator.",
+    "For every e, set S_e equal to the symmetric block matrix [[nu I₃, Z_e0, Z_e1], [Z_e0ᵀ, lambda_0 I₄, 0], [Z_e1ᵀ, 0, lambda_1 I₄]]. Emit all 66 upper-triangular entry equalities, including prescribed zeros, named elem_e_i_j. Each row equates individual entries, so each off-diagonal coefficient appears once with its actual value.",
+    "Impose U[0,0] − nu = 0 and T[0,0] + lambda_0 + lambda_1 = 1, named budget_dual and weight_slack. The latter permits unused weight. Adding that slack to either load weight preserves feasibility and the objective, giving the same optimum as the paper's unit simplex."
+  ],
+  "data_schema": {
+    "num_nodes": "N, number of distinct mesh nodes, including supported and loaded nodes.",
+    "num_elements": "M, number of conforming four-node quadrilateral elements.",
+    "num_free_dofs": "D = 2(N − 4), free scalar displacement coordinates per load case.",
+    "node_coordinates": "Physical coordinates in length units, indexed by [node, axis] with axes x, y.",
+    "element_nodes": "Zero-based node indices, indexed by [element, local_corner] in counterclockwise boundary order.",
+    "fixed_nodes": "Four corner node indices, counterclockwise from the bottom left. Both translations are fixed.",
+    "load_vectors": "Nodal forces in force units, indexed by [load_case, free_dof]. Free coordinates follow ascending node index, x then y, skipping fixed nodes.",
+    "alpha": "Positive total trace budget in elasticity-modulus times area units.",
+    "element_areas": "Physical areas ω_e in squared length units, indexed by element.",
+    "quadrature_points": "Physical Gauss-point coordinates in length units, indexed by [element, gauss_point, axis].",
+    "quadrature_weights": "Positive physical integration weights q_eg in area units, indexed by [element, gauss_point] in point order.",
+    "strain_operators": "Unscaled shape-function strain coefficients in inverse length units, indexed by [element, gauss_point, Mandel_component, local_dof]. Local DOFs alternate x and y at each corner."
+  },
+  "parameter_schema": [
+    {
+      "name": "target_elements",
+      "type": "integer",
+      "default": 624,
+      "minimum": 6,
+      "maximum": 5000,
+      "role": "size",
+      "description": "Target number of physical quadrilaterals. The construction gives M between target_elements − 3 and target_elements inclusive. It realizes 6, 624 and 4966 exactly at those settings."
+    }
+  ],
+  "data_recipe": [
+    "1. Read the integer target t for the mesh. [parameter: target_elements]",
+    "2. Preserve the same 10×5 rectangle, four corner supports and two separate unit midpoint loads at every size and seed. Vary only the discretization when constructing element_nodes and locating the forces in load_vectors. [source: \"All six examples solve the same problem (geometry, loads, boundary conditions) and differ only in the finite element discretization.\" https://web.mat.bham.ac.uk/kocvara/pennon/problems.html]",
+    "3. Construct a base mesh of 2k columns and k rows, k = floor(√(5t/12)), with square spacing h = 5/k. Retain all boundary coordinates. Independently perturb each interior coordinate uniformly within ±0.10h of its grid value using the harness seed. This bound keeps the base quadrilaterals strictly convex. [assumed: bounded coordinate variation gives irregular physical cells while preserving the rectangle, the loaded nodes and positive Jacobians]",
+    "4. Select floor((t − 2k²)/4) distinct base cells uniformly without replacement. In each selected cell, contract its four corners by a factor of one half toward their vertex average. Keep the inner quad and join corresponding corners to form four surrounding quads. Preserve the original outer edges. Use row-major base node and cell order, append inner nodes in selected-cell index order, and orient every quad counterclockwise. Record final coordinates, connectivity and counts. [assumed: this conforming refinement changes vertex connectivity, creates convex elements and reaches benchmark-scale counts without a mesh search]",
+    "5. Remove both coordinates of the four corners from the free-coordinate numbering. Assemble case 0 with vertical force −1 at (5,0) and case 1 with vertical force +1 at (5,5). Set all other applied components to zero. [assumed: implement the task-specified point forces by direct nodal loading because both midpoints are mesh vertices at every size]",
+    "6. On each quad use Q1 shape functions N_a = (1+s_a ξ)(1+t_a η)/4, with reference signs (s_a,t_a) in counterclockwise order from (−1,−1). Map the four sign pairs divided by √3 to physical Gauss points using x = Σ_a N_a x_a. With J = ∂x/∂(ξ,η), set q_eg = det J and compute ω_e from the polygon area. The weights sum to ω_e and all areas sum to 50. [assumed: standard isoparametric 2×2 Gauss integration implements the required four-point discretization on nonrectangular quads]",
+    "7. Compute (a,b) = J⁻ᵀ ∇ref N at each Gauss point for each corner. Its two columns in B_eg are (a,0,b/√2)ᵀ and (0,b,a/√2)ᵀ. Store the unscaled operators. Apply √(q_eg/ω_e) exactly once during model assembly. [source: \"The value of the approximate strain tensor e on element Ωm is then\" https://www2.isye.gatech.edu/~nemirovs/SIOPT_FMO_1999.pdf]",
+    "8. Use α = 1 at every size and seed. Every generated mesh admits strictly feasible blocks by taking zero displacements, positive nu and positive load weights with sum below one. [assumed: a common positive budget fixes material units, and strict feasibility follows independently of the sampled geometry]"
+  ],
+  "boundary_conditions": {
+    "supports": "Both translations vanish at (0,0), (10,0), (10,5) and (0,5) in each case. All other nodal translations are free. The connected, fully integrated Q1 mesh has only rigid motions at zero strain before support conditions. The corner supports eliminate those motions.",
+    "equilibrium_and_resource": "In each physical load case the corner reactions balance the applied force and moment. The two forces act in separate equilibrium problems. Shared nodal displacements enforce continuity across elements. The material resource is the single area-weighted trace budget.",
+    "initial_and_final_states": "Static problem with no time index or initial or terminal state.",
+    "indicators": "There are no indicator variables. The λ values are continuous worst-case load weights."
+  },
+  "assumptions": {
+    "source_supported": "Equations (3.2)–(3.4) supply the material budget, area-normalized strain map, coupled load blocks and simplex weights. Theorem 3.2 gives the area scaling for material recovery. The PENNON collection identifies discretization as the variation across the six mater instances.",
+    "user_specified": "Use the full rectangle, corner supports, separate midpoint loads, four Mandel-strain columns per case, a global trace budget without elementwise bounds, no contact constraints, the minimization sign and two singleton blocks. The task gives level counts 20, 92, 326, 1136, 2438 and 4966.",
+    "synthetic_data": "Node coordinates and quadrilateral connectivity are synthetic. Areas, physical quadrature, strain operators and force indices are derived from those nodes and elements.",
+    "inferred_model": "Use bilinear isoparametric interpolation, tensor-product Gauss quadrature and a normalized unit budget. The paper's Section 5 includes other geometries and contact examples. The named benchmark uses the specialization given in the task."
+  },
+  "evidence_links": [
+    "https://www2.isye.gatech.edu/~nemirovs/SIOPT_FMO_1999.pdf",
+    "https://web.mat.bham.ac.uk/kocvara/pennon/problems.html"
+  ],
+  "limitations": [
+    "The retrieved evidence does not establish the original mater-6 node coordinates, connectivity or numerical budget. The published objective −133.5387 is a reference for the archived instance. Synthetic meshes have their own optima.",
+    "The PENNON page lists mater-6 matrix order 56311. The task's header interpretation gives 11×4966 + 2 = 54628. This specification follows the explicit block counts. The discrepancy is unresolved.",
+    "Four-point Gauss integration defines the discrete energy. On a general bilinearly mapped quadrilateral it need not integrate the continuum strain energy exactly.",
+    "The proposed default gives 624 element blocks and 41186 entry equalities including the two singleton links. Its COPT runtime has not been measured."
+  ]
+}

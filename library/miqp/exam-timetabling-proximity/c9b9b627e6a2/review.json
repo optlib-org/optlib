@@ -1,0 +1,79 @@
+{
+  "semantic_checks": [
+    "Every feasible model assignment gives each exam exactly one slot and places each student's exams in distinct slots. Conversely, every timetable satisfying those two rules gives a feasible binary assignment, including timetables that use slots left empty by the planted witness.",
+    "For two exams sharing n students, exactly one quadratic product is active when their assigned slots differ by 1 through 5. Their contribution is respectively 16n/S, 8n/S, 4n/S, 2n/S, or n/S. A separation of 6 or more contributes zero.",
+    "The sole solution field is exam_timeslot_assignment. L0170–L0180 read and write the same x_{e}_{t} entry for every exam and slot, preserving both indices."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Give every exam exactly one of the T slots, with binary decisions bounded by 0 and 1.",
+      "executable_code": "L0153–L0156: x = [[model.addVar(name=f'x_{e}_{t}', vtype='B', lb=0, ub=1)\n          for t in range(slots)] for e in range(exams)]\n    for e, row in enumerate(x):\n        model.addCons(quicksum(row) == 1, name=f'assignment_{e}')",
+      "reason": "Each row contains all T choices for one exam. The equality excludes both an unscheduled exam and an exam scheduled twice."
+    },
+    {
+      "requirement": "Forbid simultaneous exams whenever at least one student takes both. Allow unrestricted room capacity.",
+      "executable_code": "L0029: return combinations(sorted(set(plan)), 2)\nL0034–L0037: for plan in records:\n        for i, j in _pairs(plan):\n            key = str(j)\n            counts[i][key] = counts[i].get(key, 0) + 1\nL0150–L0152: counts = _pair_counts(data['student_exams'], exams)\n    conflicts = [(i, int(j), shared) for i, row in enumerate(counts)\n                 for j, shared in row.items()]\nL0157–L0159: for i, j, _ in conflicts:\n        for t in range(slots):\n            model.addCons(x[i][t] + x[j][t] <= 1, name=f'conflict_{i}_{j}_{t}')",
+      "reason": "Each student's record increments each distinct unordered pair once. One positive count creates an exclusion in every slot. The assignment and conflict rows permit any number of pairwise compatible exams to share a slot."
+    },
+    {
+      "requirement": "Minimize mean proximity points over all students, counting either chronological order once.",
+      "executable_code": "L0136: 'num_students': len(students),\nL0138: 'proximity_weights': [16, 8, 4, 2, 1],\nL0149: students = data['num_students']\nL0160–L0166: cost = quicksum(\n        (shared * weight / students) * (x[i][t] * x[j][t + d] + x[j][t] * x[i][t + d])\n        for i, j, shared in conflicts\n        for d, weight in enumerate(data['proximity_weights'], 1)\n        for t in range(slots - d)\n    )\n    set_nonlinear_objective(model, cost, 'minimize')",
+      "reason": "Enumeration starts at distance 1, so adjacency receives weight 16. Each pair has one stored orientation and two possible chronological orders. The denominator includes single-exam students."
+    },
+    {
+      "requirement": "Treat slot 0 and slot T−1 as ordinary endpoints of a finite chronological horizon.",
+      "executable_code": "L0154: for t in range(slots)] for e in range(exams)]\nL0158: for t in range(slots):\nL0164: for t in range(slots - d)",
+      "reason": "The first and last slots both have assignment variables and conflict rows. For each charged distance d, the earliest pair is (0,d) and the latest is (T−1−d,T−1). There is no wraparound. The problem has no initial or terminal state to fix."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user selects the fixed-horizon Toronto objective and defines distance by intervening slots. Programs, enrollment plans, witness bands, and two spare slots are documented synthetic choices. The build function derives scheduling restrictions from actual enrollments."
+  ],
+  "notes": "L0139 computes the specified conflict density as twice the number of distinct unordered conflicting pairs divided by E². The amended generator includes density targets above the user's 0.30 synthetic target range, as the specification documents. This concerns instance generation.",
+  "source_alignment": "Qu's retrieved benchmark excerpt specifies shared-student conflicts, the five proximity weights, evaluation per student, and unrestricted room capacity for Toronto. The retrieved survey states the simultaneous-exam prohibition for positive co-enrollment. L0153–L0166 implement these requirements using the distance convention in the problem definition.",
+  "harness_checked_notes": [
+    "The specification understates the default model size. With three programs, L0066–L0069 give 70 exams and 10 slots. At 392 conflicting pairs, L0153–L0159 therefore create 700 assignment binaries and 3,920 conflict rows. The executable horizon agrees with the specified formula T = floor(sqrt(E)) + 2.",
+    "This was a static semantic review. No solver run, witness validation, QPS roundtrip, or timing measurement was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Toronto uncapacitated examination timetabling problem assigns every exam to exactly one of a fixed set of ordered timeslots, separates every pair of exams with a common student, and minimizes mean proximity cost per student.",
+    "checks": [
+      {
+        "requirement": "Assign every exam to exactly one available timeslot, with unrestricted room capacity.",
+        "executable_code": "L0147–L0148 and L0153–L0156 create one binary x[e,t] for every exam and slot and set each exam's row sum to 1. The only rows coupling different exams are the conflict rows at L0157–L0159. Any number of mutually nonconflicting exams can share a slot. L0170–L0180 preserve the full exam-by-slot assignment in both conversion directions.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Separate every pair of distinct exams taken by at least one common student.",
+        "executable_code": "L0028–L0038 enumerate every unordered pair of distinct exam IDs in each student's list and increment its count once for that student. L0150–L0152 retain every positive count. For each such pair and every t from 0 through T−1, L0157–L0159 exclude (1,1) and allow (1,0), (0,1), and (0,0). Thus a clash is forbidden in every slot, including for pairs introduced during the final enrollment pass.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Minimize the specified proximity points per student, counting each unordered exam pair once per common student.",
+        "executable_code": "L0136–L0138 supply S as the length of the entire student list and weights [16,8,4,2,1]. L0160–L0166 minimize a sum over positive-count pairs, distances d=1 through 5, and earlier slots t=0 through T−d−1. The two products cover the two possible chronological orders. Each is a direct binary product with values 1, 0, 0, and 0 for inputs (1,1), (1,0), (0,1), and (0,0), respectively. For a scheduled pair at distance d from 1 through 5, exactly one product contributes n_ij times the corresponding weight divided by S. At distance 6 or greater, all products for that pair are zero. Single-exam students count in S.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Generate the specified conflict densities and compute the statistic from the final enrollments.",
+        "executable_code": "L0065–L0067 convert the percentage levels 6, 11, 16, 21, 26, 31, 36, 41, 46, and the stated endpoint 47 into the nearest integer number of unordered pairs, using E² as the matrix denominator. L0094–L0109 count only newly introduced pairs against that target. L0112–L0124 can fill the balance one pair at a time across all exam IDs. The balanced partition at L0087–L0089 has at least seven bands over the supported sizes, leaving more cross-band pairs than the largest target requires. L0126–L0131 add singletons or copies of existing lists, which introduce no new pairs. L0132–L0139 recompute the reported density as twice the final number of distinct pairs divided by E².",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Vary student counts and enrollments with problem size and conflict density.",
+        "executable_code": "L0063–L0067 make the pair target depend on size and density. L0094–L0127 build student records to reach that target, and L0129–L0136 apply a synthetic size-dependent student-count floor. The floor can give several levels the same count. Density still affects both fields: with one program and 50 exams, the 41% and 47% targets are 513 and 588 pairs. The 30-exam catalog contains at most 435 pairs, so both levels keep all 1,000 regular plans and exceed the floor of 835 students. At the same seed, the higher target then takes 75 additional two-exam records in the all-exam pass. Even allowing for all 50 possible singleton records, the final student counts differ.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Use the generated timeslots as the scheduling horizon and preserve the choice among timetables with different costs.",
+        "executable_code": "L0068–L0069 set T=k+2. L0083–L0089 place one core exam in each of k bands, and L0094–L0095 make every two core exams conflict. All generated conflicts cross bands, so the coloring bound k is attained. L0147–L0159 let every exam use all k+2 slots independently of its witness band. For a concrete cost comparison, place band b in slot b, then shift every band after the first one slot later. Both timetables are feasible. The first two core exams move from distance 1 to 2, lowering their penalty from 16 to 8 per common student, and no other pair moves closer.",
+        "verdict": "Pass."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

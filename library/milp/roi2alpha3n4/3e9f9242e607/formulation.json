@@ -1,0 +1,308 @@
+{
+  "generator_sha256": "3e9f9242e607c5fa4bf9dc3c743fa6d690b825bce54589da158dca413ed679c0",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T19:06:31+00:00",
+  "title": "Scalp light source and detector placement for cortical coverage",
+  "summary": "Place $m$ light sources ($x_{p}$) and $d$ detectors ($y_{p}$) at distinct scalp sites in $P$, respecting minimum spacing between devices of the same type and the permitted distance range for every source\u2013detector pair. Maximize total sensitivity $\\sum_{v \\in R} s_{v}$ in cortical region $R$, normalized by its attainable maximum $b$, plus $w$ times the fraction $\\sum_{v \\in R} c_{v}/n$ of nodes reaching sensitivity threshold $\\tau$.",
+  "formulation_summary": "Binary placement decisions select the sources and detectors. Two sets of degree equalities activate all sixteen ordered pairs between selected sources and detectors, and each pair contributes its distance-weighted sensitivity to each cortical node in the region. The objective divides total sensitivity by its best attainable value and adds three times the fraction of nodes credited for coverage. Each node can earn credit once upon reaching the threshold, while signal above the threshold continues to count toward total sensitivity.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "(sum_{v in R} s[v]) / sensitivity_normalizer + coverage_weight * (sum_{v in R} c[v]) / roi_node_count"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "p"
+      ],
+      "type": "binary",
+      "description": "One if scalp site p in P holds a light source."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "p"
+      ],
+      "type": "binary",
+      "description": "One if scalp site p in P holds a detector."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "p",
+        "q"
+      ],
+      "type": "binary",
+      "description": "One if p holds a source and q holds a detector. A variable exists for every distinct ordered pair in P, including incompatible pairs and pairs with zero sensitivity."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "v"
+      ],
+      "type": "continuous",
+      "description": "Total sensitivity in mm at node v in R. Its lower bound is zero. Its upper bound is the sum of the largest source_count * detector_count stored coefficients at v, taking all coefficients if fewer exist and zero if there are none."
+    },
+    {
+      "name": "c",
+      "indices": [
+        "v"
+      ],
+      "type": "binary",
+      "description": "One if node v in R receives coverage credit. Reaching the threshold permits credit, and the positive objective weight rewards taking it."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "sources",
+      "indices": [],
+      "expression": "sum_{p in P} x[p] = source_count",
+      "optional": false
+    },
+    {
+      "name": "detectors",
+      "indices": [],
+      "expression": "sum_{p in P} y[p] = detector_count",
+      "optional": false
+    },
+    {
+      "name": "occupancy",
+      "indices": [
+        "p"
+      ],
+      "expression": "x[p] + y[p] <= 1 for p in P",
+      "optional": false
+    },
+    {
+      "name": "sourcepartners",
+      "indices": [
+        "p"
+      ],
+      "expression": "sum_{q in P, q != p} z[p,q] = detector_count * x[p] for p in P",
+      "optional": false
+    },
+    {
+      "name": "detectorpartners",
+      "indices": [
+        "q"
+      ],
+      "expression": "sum_{p in P, p != q} z[p,q] = source_count * y[q] for q in P",
+      "optional": false
+    },
+    {
+      "name": "sourcespacing",
+      "indices": [
+        "p",
+        "q"
+      ],
+      "expression": "x[p] + x[q] <= 1 for (p,q) in same_type_conflicts. Empty when no two distinct sites are closer than min_optode_distance.",
+      "optional": true
+    },
+    {
+      "name": "detectorspacing",
+      "indices": [
+        "p",
+        "q"
+      ],
+      "expression": "y[p] + y[q] <= 1 for (p,q) in same_type_conflicts. Empty when no two distinct sites are closer than min_optode_distance.",
+      "optional": true
+    },
+    {
+      "name": "crossspacing",
+      "indices": [
+        "p",
+        "q"
+      ],
+      "expression": "x[p] + y[q] <= 1 for (p,q) in source_detector_conflicts. Empty when every distinct pair has separation in [min_channel_distance, max_channel_distance].",
+      "optional": true
+    },
+    {
+      "name": "signal",
+      "indices": [
+        "v"
+      ],
+      "expression": "s[v] = sum_{(p,q) in channels} a[p,q,v] * z[p,q] for v in R. An empty sum is zero.",
+      "optional": false
+    },
+    {
+      "name": "coverage",
+      "indices": [
+        "v"
+      ],
+      "expression": "s[v] >= coverage_threshold * c[v] for v in R",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set position_count = 12 + additional_positions and number the candidate sites P from zero to position_count minus one. The integer size parameter additional_positions ranges from 0 to 128 and defaults to 16, giving 12 to 140 sites and 28 by default. The inferred case settings are source_count = 4, detector_count = 4 and coverage_weight = 3. The counts enter the placement totals, partner equalities, signal bounds and sensitivity normalization. The weight multiplies the covered fraction. Set coverage_threshold = 0.1528 mm for node credit. 2. 2. Use two seeded uniform draws for the synthetic head geometry, first the scalp radius H from 94 to 97 mm, then the fold phase from 0 to 2*pi radians. Construct scalp_positions on a sphere of radius H in right, anterior and superior coordinates. Panel k has latitude 18 degrees and azimuth 135 + 90*k degrees, starting with the left-frontal panel at k = 0. At each panel center, add east offsets of -25.5, -8.5, 8.5 and 25.5 mm within each successive north offset of -17, 0 and 17 mm. Project each point radially onto the sphere. 3. 3. After the 12 coarse sites in a panel, visit them in row order. At each site append the surface midpoint toward its right neighbor, its neighbor in the next row, and its diagonally right neighbor in the next row, in that order whenever the neighbor exists. Each midpoint is the sum of its endpoint vectors rescaled to radius H. A full panel has 35 sites. Fill successive panels until P is complete, retaining the first position_count sites. 4. 4. Generate N = 12,038 cortical directions on a golden-angle spiral in the frontal panel's local frame. For index i from 0 to N minus one, the component along the panel normal is h = 1 - 2*i/(N-1). The east and north components have joint radius sqrt(1-h^2) and angle pi*(3-sqrt(5))*i. At global longitude u and latitude t, use cortical radius r = H - 15 - 4*sin(18*u + phase)*cos(12*t) mm. Multiply each direction by r to obtain cortical_nodes. With r_u and r_t the longitude and latitude derivatives of r, the synthetic nodal volume is 2.5*(4*pi/N)*r^2*sqrt(1 + (r_u/(r*cos(t)))^2 + (r_t/r)^2) cubic mm. This accounts for local surface area and a cortical thickness of 2.5 mm. 5. 5. Center a sphere of radius 20 mm at cortical node zero. Set roi_mask to one at each cortical node within or on that sphere and zero elsewhere. Number the selected nodes consecutively from zero in cortical-node order to form R. Its size, roi_node_count, is the denominator of the coverage fraction. It depends on the generated geometry and is 194 in the displayed instance. 6. 6. Compute Euclidean scalp-site separations in mm. Use min_optode_distance = 10 to form same_type_conflicts from pairs p < q closer than 10 mm. Use min_channel_distance = 15 and max_channel_distance = 60 to form channels from distinct ordered pairs with separation in the closed interval [15,60], in lexicographic order. All remaining distinct ordered pairs form source_detector_conflicts. Thus both orientations of every viable channel are present. 7. 7. Use synthetic tissue optics at 800 nm. The fixed pairs of absorption and reduced scattering coefficients, both in inverse mm, are (0.010, 0.95) for scalp, (0.014, 0.90) for skull, (0.004, 0.15) for cerebrospinal fluid, (0.018, 0.85) for gray matter and (0.015, 1.30) for white matter. The radial layers are 3 mm of scalp, 5 mm of skull, fluid down to the folded cortical surface, 2.5 mm of gray matter and white matter beneath it. For each tissue compute diffusion D = 1/(3*(absorption + reduced scattering)) and attenuation m = sqrt(absorption/D). 8. 8. Compute fluence from each scalp site to each cortical node and between the endpoints of each viable ordered channel. On each straight chord of length d, identify the tissue at the midpoint of each of 32 equal segments. Average D and m separately over these samples and use F = exp(-d*mean(m))/(4*pi*d*mean(D)). For channel (p,q), let B[p,q] be the larger of the two endpoint fluences computed along the forward and reverse chords. 9. 9. At every cortical node, compute the unweighted channel sensitivity as the product of the fluences from p and q to that node, multiplied by its nodal volume and divided by B[p,q]. For each channel, retain only nodes in R whose value is at least one millionth of that channel's peak over all 12,038 cortical nodes. Set good_channel_distance = 30 mm. Across ordered channels longer than this distance, fit the least-squares slope b of log(B[p,q]) against separation d, with an intercept. Multiply each retained value by exp(b*max(0,d-good_channel_distance)). The weight is one through 30 mm and decreases beyond it. Store the results in mm as sparse channel_sensitivity coefficients a[p,q,v], with omitted entries equal to zero. 10. 10. Compute sensitivity_normalizer as the greatest attainable sum of the stored sensitivities over R under the device counts and spacing rules. Inter-panel distances exceed 60 mm, so search one panel at a time. Scale the stored coefficients to integers using their largest binary denominator and sum them by channel. Enumerate compatible source quartets. For each quartet, score each detector site compatible with all four sources by summing its four channel totals. Search for the highest-scoring mutually compatible detector quartet, pruning when the largest remaining scores cannot improve the best total. Divide the best total across panels by the scale to obtain the objective's sensitivity denominator.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\frac{\\sum_{v \\in R} s_{v}}{b} + w\\frac{\\sum_{v \\in R} c_{v}}{n}",
+    "variables": {
+      "x": {
+        "symbol": "x_{p}",
+        "domain": "x_{p} \\in \\{0,1\\}",
+        "forall": "p \\in P"
+      },
+      "y": {
+        "symbol": "y_{p}",
+        "domain": "y_{p} \\in \\{0,1\\}",
+        "forall": "p \\in P"
+      },
+      "z": {
+        "symbol": "z_{p,q}",
+        "domain": "z_{p,q} \\in \\{0,1\\}",
+        "forall": "p \\in P,\\ q \\in P,\\ q \\ne p"
+      },
+      "s": {
+        "symbol": "s_{v}",
+        "domain": "0 \\le s_{v} \\le \\bar{s}_{v}",
+        "forall": "v \\in R"
+      },
+      "c": {
+        "symbol": "c_{v}",
+        "domain": "c_{v} \\in \\{0,1\\}",
+        "forall": "v \\in R"
+      }
+    },
+    "constraints": {
+      "sources": {
+        "rows": [
+          "\\sum_{p \\in P} x_{p} = m"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "detectors": {
+        "rows": [
+          "\\sum_{p \\in P} y_{p} = d"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "occupancy": {
+        "rows": [
+          "x_{p} + y_{p} \\le 1"
+        ],
+        "forall": "p \\in P",
+        "condition": ""
+      },
+      "sourcepartners": {
+        "rows": [
+          "\\sum_{q \\in P,\\ q \\ne p} z_{p,q} = d x_{p}"
+        ],
+        "forall": "p \\in P",
+        "condition": ""
+      },
+      "detectorpartners": {
+        "rows": [
+          "\\sum_{p \\in P,\\ p \\ne q} z_{p,q} = m y_{q}"
+        ],
+        "forall": "q \\in P",
+        "condition": ""
+      },
+      "sourcespacing": {
+        "rows": [
+          "x_{p} + x_{q} \\le 1"
+        ],
+        "forall": "(p,q) \\in F",
+        "condition": "When $F \\ne \\varnothing$."
+      },
+      "detectorspacing": {
+        "rows": [
+          "y_{p} + y_{q} \\le 1"
+        ],
+        "forall": "(p,q) \\in F",
+        "condition": "When $F \\ne \\varnothing$."
+      },
+      "crossspacing": {
+        "rows": [
+          "x_{p} + y_{q} \\le 1"
+        ],
+        "forall": "(p,q) \\in G",
+        "condition": "When $G \\ne \\varnothing$."
+      },
+      "signal": {
+        "rows": [
+          "s_{v} = \\sum_{(p,q) \\in A} a_{p,q,v} z_{p,q}"
+        ],
+        "forall": "v \\in R",
+        "condition": ""
+      },
+      "coverage": {
+        "rows": [
+          "s_{v} \\ge \\tau c_{v}"
+        ],
+        "forall": "v \\in R",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "R",
+        "meaning": "Cortical nodes selected by the region mask, indexed consecutively in cortical-node order",
+        "field": "roi_mask"
+      },
+      {
+        "symbol": "b",
+        "meaning": "Maximum attainable total sensitivity over the region",
+        "field": "sensitivity_normalizer"
+      },
+      {
+        "symbol": "w",
+        "meaning": "Objective weight on the covered fraction",
+        "field": "coverage_weight"
+      },
+      {
+        "symbol": "n",
+        "meaning": "Number of nodes in the region",
+        "field": "roi_node_count"
+      },
+      {
+        "symbol": "P",
+        "meaning": "Candidate scalp-site indices from zero through the position count minus one",
+        "field": "position_count"
+      },
+      {
+        "symbol": "\\bar{s}_{v}",
+        "meaning": "Sum of the largest stored channel sensitivities at the node, taking as many as the source count times the detector count, all if fewer exist, and zero if none exist",
+        "field": ""
+      },
+      {
+        "symbol": "m",
+        "meaning": "Required number of sources",
+        "field": "source_count"
+      },
+      {
+        "symbol": "d",
+        "meaning": "Required number of detectors",
+        "field": "detector_count"
+      },
+      {
+        "symbol": "F",
+        "meaning": "Site pairs closer than the minimum same-type spacing, listed with the smaller index first",
+        "field": "same_type_conflicts"
+      },
+      {
+        "symbol": "G",
+        "meaning": "Ordered pairs of distinct sites outside the permitted source\u2013detector distance range",
+        "field": "source_detector_conflicts"
+      },
+      {
+        "symbol": "A",
+        "meaning": "Ordered pairs of distinct sites within the permitted source\u2013detector distance range",
+        "field": "channels"
+      },
+      {
+        "symbol": "a_{p,q,v}",
+        "meaning": "Distance-weighted sensitivity of the ordered channel at the node in millimeters, with omitted entries equal to zero",
+        "field": "channel_sensitivity"
+      },
+      {
+        "symbol": "\\tau",
+        "meaning": "Minimum node sensitivity for coverage credit in millimeters",
+        "field": "coverage_threshold"
+      }
+    ]
+  }
+}

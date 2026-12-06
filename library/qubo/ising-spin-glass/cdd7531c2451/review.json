@@ -1,0 +1,77 @@
+{
+  "semantic_checks": [
+    "The feasible spin assignments are exactly the binary vectors of length num_sites. Both uniform assignments are feasible and have cut weight zero. Magnetization and cut-side sizes are unrestricted.",
+    "For each stored weight w, the objective contributions for endpoint values (0,0), (0,1), (1,0), and (1,1) are respectively 0, w, w, and 0. This preserves the sign of every coupling and gives E = sum(w) − 2C, so maximizing C minimizes the specified energy.",
+    "Every spin has finite bounds. Any nonzero coupling gives a two-site principal Hessian block with zero diagonal and off-diagonal entries −2w. Its eigenvalues are ±2|w|, establishing indefiniteness whenever an interaction survives.",
+    "The solution contains exactly x. Both conversions preserve the correspondence between site i and vector position i−1, including the first and last sites."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign every site to exactly one cut side and allow either side to be empty.",
+      "executable_code": "L0059: sites = list(range(1, n + 1))\nL0081: x = {i: model.addVar(name=f'x_{i}', vtype='B', lb=0, ub=1) for i in data['sites']}",
+      "reason": "The site range includes 1 through n. Each site receives one binary decision, including sites with no incident coupling. L0082–L0091 construct only the objective and impose no side-size, capacity, or linking restriction."
+    },
+    {
+      "requirement": "Preserve periodic geometry and keep sites 1 and n distinct. The static problem has neither an initial spin condition nor a terminal spin condition.",
+      "executable_code": "L0067: row = [rng.gauss(0.0, 1.0) for _ in range(n - i)]\nL0069: for j, amplitude in enumerate(row, start=i + 1):\nL0070: gap = j - i\nL0071: distance_power = powers[min(gap, n - gap)]",
+      "reason": "For each i, j runs from i+1 through n. The pair (1,n) has wrapped separation one. L0081 gives both endpoint spins their own binary bounds, so either can take either value independently."
+    },
+    {
+      "requirement": "Maximize the signed sum of weights crossing the cut, counting each coupled unordered pair once.",
+      "executable_code": "L0084: for i, j, w in data['couplings']:\nL0085:     linear_coefficients[i - 1] += w\nL0086:     linear_coefficients[j - 1] += w\nL0087:     products.append((-2 * w) * x[i] * x[j])\nL0088: linear = quicksum(linear_coefficients[i - 1] * x[i] for i in data['sites'])\nL0089: cut = linear + quicksum(products)\nL0090: set_nonlinear_objective(model, cut, 'maximize')",
+      "reason": "Each record supplies w to each endpoint's linear coefficient and −2w to their product. L0066–L0074 emit each nonzero pair once with i < j. Omitted pairs contribute zero."
+    },
+    {
+      "requirement": "Represent the decisions as a binary vector in cyclic site order.",
+      "executable_code": "L0095: return {'x': [int(round(values[f'x_{i}'])) for i in data['sites']]}\nL0099: return {f'x_{i}': solution['x'][i - 1] for i in data['sites']}",
+      "reason": "Because L0059 creates consecutive identifiers in ascending order, these maps are inverses on binary assignments."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task specifies evenly spaced ring sites, Euclidean distances, Gaussian amplitudes, power-law decay, and signed integer couplings.",
+    "The specification documents independent pair draws, a nearest-neighbor chord of unit length, a common scale fitted at 300 sites and exponent 2.5, and rounding exact halves away from zero.",
+    "Each seed produces a synthetic disorder realization. The fitted target of 34,576 surviving pairs is an expectation at the reference profile."
+  ],
+  "notes": "The stored couplings contain all coefficients needed by the optimization. The exponent, scale, and disorder explain how those coefficients were obtained. Applying the power law again in build_model would change the objective.",
+  "source_alignment": "Rendl, Rinaldi, and Wiegele, section 1, define cut weight as the sum of crossing edge weights and permit empty sides. The Biq Mac library excerpt supports one-based endpoint records. Its Table 9 identifies the one-dimensional chain benchmark and reports the archived cut value of 8,579,363. The QPLIB_5721 excerpt reports 300 binary variables, 34,576 off-diagonal quadratic terms, zero constraints, and indefinite maximization. The synthetic instance follows that formulation without requiring the archived optimum for a new disorder realization.",
+  "harness_checked_notes": [
+    "L0060 assigns zero to every spin using the variable names created at L0081. This witness represents the uniform spin −1 assignment and has objective zero.",
+    "This review inspected the supplied code. No solver run, QPS roundtrip, or default solve-time measurement was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The one-dimensional Ising spin-glass ground-state problem assigns one binary spin to each site of a ring, allows either cut side to be empty, and maximizes the signed power-law coupling weight across the cut.",
+    "checks": [
+      {
+        "requirement": "Generate evenly spaced ring sites and consider every unordered pair.",
+        "executable_code": "L0057–L0059 generate sites 1 through n. For each i, L0066–L0071 enumerate j from i+1 through n exactly once. With d = min(j-i, n-(j-i)), L0026–L0028 compute [sin(πd/n)/sin(π/n)]^sigma. This is the Euclidean chord length raised to sigma in units where adjacent sites are one unit apart, including sites 1 and n.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Generate signed integer couplings from standard Gaussian amplitudes with power-law decay.",
+        "executable_code": "L0058 selects sigma = 2.5 or 3.0. L0061–L0076 draw one seeded standard Gaussian amplitude per unordered pair, retain each amplitude, and store [i,j,w] exactly when the scaled amplitude divided by the chord power rounds to a nonzero integer. L0049–L0053 round to nearest with ties away from zero. The common scale is a synthetic assumption: L0031–L0046 calibrate the expected nonzero count to 34,576 at n = 300 and sigma = 2.5. Each realized count follows from the draws.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Allow every binary spin assignment, including both empty-side cuts.",
+        "executable_code": "L0081 creates one binary variable with bounds [0,1] for each generated site. L0082–L0091 construct only the objective and impose no restriction on which spins can be chosen together. The projected feasible set is all 2^n binary vectors. L0094–L0099 map site i to vector entry i-1 in both directions.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Count each signed coupling exactly once when its endpoints have opposite spins.",
+        "executable_code": "For every stored [i,j,w], L0084–L0089 add w to each endpoint's linear coefficient and add the direct product -2w x_i x_j. For endpoint values (0,0), (0,1), (1,0), and (1,1), the product x_i x_j equals 0, 0, 0, and 1, and the complete pair contribution equals 0, w, w, and 0, respectively. This holds for either sign of w. L0090 maximizes the sum. With s_i = 2x_i-1, the resulting energy is exactly sum(w) minus twice that sum of cut contributions.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Preserve the dependence of the objective and its maximizers on the coupling data.",
+        "executable_code": "L0067–L0074 allow both signs for every pair, and L0084–L0090 retain those signs. For any nonzero interaction (i,j), the cut values satisfy C({i}) + C({j}) - C({i,j}) = 2w_ij, while C(empty) = 0, so the objective varies across assignments. A positive coupling favors opposite spins and a negative coupling favors equal spins. The all-zero witness at L0060 is returned as data and never fixes a spin in build_model.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

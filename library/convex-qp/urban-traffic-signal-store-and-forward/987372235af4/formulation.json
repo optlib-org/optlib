@@ -1,0 +1,223 @@
+{
+  "generator_sha256": "987372235af450581718ec3b1e43a654f218272ef99bd2bdd4fb5cb37f0c5ef9",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T10:10:44+00:00",
+  "title": "Network-wide traffic signal timing with a store-and-forward model",
+  "summary": "Over $K$ cycles, choose stage green times $g_{k,j,i}$ and effective link green times $G_{k,z}$ to minimize the sum of squared queues $x_{h,z}^{2}$ weighted by inverse storage capacity $1/H_{z}$. Stage times must meet minimums $m_{j,i}$ and fit within each junction\u2019s green budget $C-L_{j}$. Each link can use only green from stages that serve it, and queues must satisfy traffic flow balances and storage bounds $0\\le x_{h,z}\\le H_{z}$.",
+  "formulation_summary": "Each instance is a continuous convex quadratic program for one signal update on a synthetic urban grid. Stage greens allocate junction time, and effective link greens determine how many vehicles each approach discharges. Starting from given queues, cycle-by-cycle balances add forecast demand and retained upstream turns, subtract discharge and keep each queue within storage. The objective penalizes queues at every state time, including the terminal state.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "(1/2) * sum_{h=0,...,K} sum_{z in Z} x[h,z]^2 / H[z]"
+  },
+  "variables": [
+    {
+      "name": "g",
+      "indices": [
+        "k",
+        "j",
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Seconds of green assigned to stage i at junction j in control cycle k, from m[j,i] through B[j]."
+    },
+    {
+      "name": "G",
+      "indices": [
+        "k",
+        "z"
+      ],
+      "type": "continuous",
+      "description": "Seconds of effective green used by link z in cycle k, from zero through B[n(z)]. Each approach can use a fraction of the green its stage offers."
+    },
+    {
+      "name": "x",
+      "indices": [
+        "h",
+        "z"
+      ],
+      "type": "continuous",
+      "description": "Vehicle count on link z at state time h, from zero through H[z], including at the initial and terminal times."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "initial",
+      "indices": [
+        "z"
+      ],
+      "expression": "x[0,z] = q0[z]",
+      "optional": false
+    },
+    {
+      "name": "budget",
+      "indices": [
+        "k",
+        "j"
+      ],
+      "expression": "sum_{i in I[j]} g[k,j,i] = B[j] when allow_all_red_slack is false, or sum_{i in I[j]} g[k,j,i] <= B[j] when it is true",
+      "optional": false
+    },
+    {
+      "name": "availability",
+      "indices": [
+        "k",
+        "z"
+      ],
+      "expression": "G[k,z] <= sum_{i in R[z]} g[k,n(z),i]",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "k",
+        "z"
+      ],
+      "expression": "x[k+1,z] = x[k,z] + C * d[k,z] + (1 - e[z]) * sum_{w in P[z]} t[k,w,z] * S[k,w] * G[k,w] - S[k,z] * G[k,z]",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the seed for all random draws. Set N = junctions, an integer from 4 to 144 with default 16, and K = 10 + additional_cycles, where additional_cycles ranges from 0 to 30 with default 3. Control cycles k run from 0 through K\u22121 and state times h from 0 through K. Fill N junctions j row by row from the southwest, with width ceil(sqrt(N)) and height ceil(N / width). Each junction has four incoming links in eastbound, westbound, northbound and southbound order. Their set Z has 4N links. A missing upstream neighbor gives an external feeder. Write n(z) for the downstream junction of z and P[z] for the links ending at its upstream node. P[z] is empty for feeders. 2. 2. Draw one independent integer spacing uniformly from 100 through 210 metres for each of the width + 1 horizontal travel intervals and height + 1 vertical travel intervals, including boundary intervals. All links crossing the same interval in the same coordinate direction share its length, in either travel direction. Horizontal links on zero-based row floor(height / 2) have two lanes. The westbound feeder f at the southeast corner also has two lanes. All other links have one. Let r be the westbound link immediately downstream of f. Set storage H[z] = floor(length[z] * lanes[z] / 7) vehicles and saturation S[k,z] = 0.5 * lanes[z] vehicles per second of effective green in every cycle. 3. 3. Set the common cycle and control interval C to 90 seconds. Each junction has stages I[j] = {0,1}. The serving set R[z] contains only stage 0 for horizontal approaches and only stage 1 for vertical approaches. Independently draw lost time L[j] uniformly from the integers 6 through 10 seconds and each stage minimum m[j,i] uniformly from the integers 5 through 9 seconds. The green budget is B[j] = C \u2212 L[j]. The parameter allow_all_red_slack defaults to false and determines whether the plan must spend the full budget. 4. 4. Give each link a straight movement and one turn. Eastbound links turn north, northbound links turn east, westbound links turn south and southbound links turn west. Independently draw the true straight share p uniformly from 0.45 to 0.60, except on f, where it is uniform from 0.72 to 0.78. The turn gets 1 \u2212 p. A movement with no downstream link leaves the grid. Independently draw the within-link exit fraction e[z] uniformly from 0.03 to 0.12. It applies to traffic routed into z before local demand is added. 5. 5. Construct a second turning table using an independent, equally likely sign of \u22121 or +1 for each link. If exactly one movement stays in the grid, let b be its true share. Its new share is b * (1 + 0.40 * sign) when 1.40 * b < 1. Otherwise its new share is 0.61 * b for the negative sign and 0.59 * b for the positive sign. Give the other movement the complement. If both movements stay or both leave, set the new straight share to p + sign * 0.8 * p * (1 \u2212 p) and the turn to its complement. Omit outward movements from both routing tables. The parameter sensitivity selects the second table when true and the true table by default. Repeat the selected fractions t[k,w,z] in every cycle, with zero for omitted movements. 6. 6. Build two components of peak demand. At each external feeder, draw a background intensity uniformly from 0.7 to 1.3 times its lane count, doubling it for horizontal feeders on the middle row. At each internal approach ending on the middle row, draw uniformly from 0.1 to 0.2 times its lane count and use half that intensity as background demand. All other internal background rates are zero. Set the background component b[f] to zero. The reserved component a is zero except at f. Set a[f] = 1.20 * S[0,r] * B[n(r)] / (2 * C * p_f * (1 \u2212 e[r])), where p_f is the true straight share on f. At this rate, retained traffic from f supplies 120 percent of the receiver\u2019s equal-split service. 7. 7. Compute a common background multiplier using both turning tables. For each table, propagate a and b separately in upstream-to-downstream order. For an input v, its throughflow F[v,z] is v[z] plus the sum of upstream throughflows multiplied by their turn fractions into z and by 1 \u2212 e[z]. Choose the largest multiplier A for which every junction under both tables can serve F[a,z] + A * F[b,z]. Specifically, each stage requires the maximum of its minimum green and C * (F[a,z] + A * F[b,z]) / S[0,z] over its two approaches. The two stage requirements must sum to at most B[j]. 8. 8. The integer parameter scenario ranges from 1 to 5 and defaults to 4. Form peak rates from a[z] + A * b[z], multiplying external feeder rates by 0.30, 0.375, 0.5625, 1 or 1 for scenarios 1 through 5 respectively. Internal rates keep their full value. Actual demand on every link equals its peak rate times a common cycle multiplier. The first three multipliers are 0.25, 0.50 and 0.75. The next twenty are 1 in scenarios 1 through 4. In scenario 5 they form ten two-cycle bands, with one independent uniform draw per band, alternating between 0.85 to 1.00 and 0.30 to 0.50, starting high. The last three active multipliers are 0.75, 0.50 and 0.25. 9. 9. Draw the zero-based update cycle uniformly from the integers 2 through 12. Under true peak throughflow, find the busiest internal link. Trace its feeding corridor back to an external feeder, each time choosing the upstream link with the largest throughflow times turn fraction into the current link. Include f and r in the corridor. Sample each link\u2019s count independently as H[z] times a uniform occupancy fraction. Use 0.05 to 0.20 everywhere in scenarios 1 and 2 and 0.20 to 0.45 everywhere in scenario 3. In scenarios 4 and 5 use 0.75 to 0.90 on the corridor and 0.20 to 0.45 elsewhere, with 0.87 to 0.90 on r in scenario 4. These counts give q0[z] directly in scenarios 1, 2, 3 and 5, and give the cycle-zero starting counts in scenario 4. 10. 10. Append at least 14 zero-demand cycles to the 26 active cycles. To calculate the tail, let D[z] be peak rate times C times the sum of the active multipliers. Under true turns, propagate D plus the sampled starting counts in scenario 4, or D plus full storage in the other scenarios, to obtain total link visits V[z]. Let s[z] = 5 * S[0,z] * m[n(z),i] / C for the stage i serving z. Sum V[z] / s[z] + D[z] / (H[z] \u2212 max_w s[w]) separately over the eastbound and northbound stream and the westbound and southbound stream. Round the larger stream total up, add the longest true route length in links and add two. Divide this number of five-second steps by 18, round up to whole cycles and use the larger of that result and 14. 11. 11. In scenario 4, derive q0[z] by replaying actual demand from cycle zero to the beginning of the update, with true turns, equal stage splits and zero initial waiting arrivals. In each five-second step, a link can send the smaller of its count and 5 * S[0,z] * B[n(z)] / (2 * C). It sends zero if any modeled successor is at least 85 percent full. Sum the offered retained inflow at each receiver and calculate the fraction that fits its free space at the start of the step, capped at one. Scale each sender\u2019s discharge by the smallest such fraction among its successors, using one if it has none. Update routed counts, then admit waiting and newly arrived demand up to the remaining storage, carrying excess forward. The counts immediately before the update\u2019s first step become the optimization\u2019s initial queues. 12. 12. The parameter perfect_forecast defaults to true. When true, d[k,z] is actual demand in vehicles per second at update cycle + k, continued by zero beyond the generated trajectory. When false, d[k,z] is zero on every link throughout the horizon.",
+  "changes": [
+    "The first amendment specified a fixed fourteen-cycle tail. The generator follows the later amendment and computes a tail of at least fourteen cycles.",
+    "The first amendment perturbed straight shares by a fixed fraction of the smaller movement share. The generator follows the later movement-dependent rule and also applies the two-share formula when both movements leave the grid."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\frac{1}{2}\\sum_{h \\in \\{0,\\ldots,K\\}}\\sum_{z \\in Z}\\frac{x_{h,z}^{2}}{H_{z}}",
+    "variables": {
+      "g": {
+        "symbol": "g_{k,j,i}",
+        "domain": "m_{j,i} \\le g_{k,j,i} \\le C - L_{j}",
+        "forall": "k \\in \\{0,\\ldots,K-1\\},\\ j \\in J,\\ i \\in I_{j}"
+      },
+      "G": {
+        "symbol": "G_{k,z}",
+        "domain": "0 \\le G_{k,z} \\le C - L_{n_{z}}",
+        "forall": "k \\in \\{0,\\ldots,K-1\\},\\ z \\in Z"
+      },
+      "x": {
+        "symbol": "x_{h,z}",
+        "domain": "0 \\le x_{h,z} \\le H_{z}",
+        "forall": "h \\in \\{0,\\ldots,K\\},\\ z \\in Z"
+      }
+    },
+    "constraints": {
+      "initial": {
+        "rows": [
+          "x_{0,z} = q_{z}"
+        ],
+        "forall": "z \\in Z",
+        "condition": ""
+      },
+      "budget": {
+        "rows": [
+          "\\sum_{i \\in I_{j}} g_{k,j,i} = C - L_{j} \\quad \\text{if } a = 0",
+          "\\sum_{i \\in I_{j}} g_{k,j,i} \\le C - L_{j} \\quad \\text{if } a = 1"
+        ],
+        "forall": "k \\in \\{0,\\ldots,K-1\\},\\ j \\in J",
+        "condition": ""
+      },
+      "availability": {
+        "rows": [
+          "G_{k,z} \\le \\sum_{i \\in R_{z}} g_{k,n_{z},i}"
+        ],
+        "forall": "k \\in \\{0,\\ldots,K-1\\},\\ z \\in Z",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "x_{k+1,z} = x_{k,z} + C d_{k,z} + (1 - e_{z})\\sum_{w \\in P_{z}} t_{k,w,z} S_{k,w} G_{k,w} - S_{k,z} G_{k,z}"
+        ],
+        "forall": "k \\in \\{0,\\ldots,K-1\\},\\ z \\in Z",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "K",
+        "meaning": "Number of control cycles in the horizon",
+        "field": "horizon_cycles"
+      },
+      {
+        "symbol": "Z",
+        "meaning": "Set of links",
+        "field": "links"
+      },
+      {
+        "symbol": "H_{z}",
+        "meaning": "Link storage capacity in vehicles",
+        "field": "storage_capacities"
+      },
+      {
+        "symbol": "m_{j,i}",
+        "meaning": "Minimum green time for the stage in seconds",
+        "field": "minimum_green_seconds"
+      },
+      {
+        "symbol": "C",
+        "meaning": "Cycle duration in seconds",
+        "field": "cycle_seconds"
+      },
+      {
+        "symbol": "L_{j}",
+        "meaning": "Lost time per cycle at the junction in seconds",
+        "field": "lost_seconds"
+      },
+      {
+        "symbol": "J",
+        "meaning": "Set of junctions indexed by the junction count",
+        "field": "num_junctions"
+      },
+      {
+        "symbol": "I_{j}",
+        "meaning": "Set of stages at the junction",
+        "field": "stages_by_junction"
+      },
+      {
+        "symbol": "n_{z}",
+        "meaning": "Downstream junction of the link",
+        "field": "links"
+      },
+      {
+        "symbol": "q_{z}",
+        "meaning": "Initial queue on the link in vehicles",
+        "field": "initial_queues"
+      },
+      {
+        "symbol": "a",
+        "meaning": "One if all-red slack is allowed and zero otherwise",
+        "field": "allow_all_red_slack"
+      },
+      {
+        "symbol": "R_{z}",
+        "meaning": "Set of stages serving the link",
+        "field": "right_of_way_stages"
+      },
+      {
+        "symbol": "d_{k,z}",
+        "meaning": "Forecast link demand in vehicles per second",
+        "field": "demand_flows"
+      },
+      {
+        "symbol": "e_{z}",
+        "meaning": "Exit fraction of traffic routed into the link",
+        "field": "exit_rates"
+      },
+      {
+        "symbol": "P_{z}",
+        "meaning": "Set of links ending at the upstream node, derived from link endpoints",
+        "field": ""
+      },
+      {
+        "symbol": "t_{k,w,z}",
+        "meaning": "Fraction of upstream discharge routed to the receiving link in the cycle",
+        "field": "turning_rates"
+      },
+      {
+        "symbol": "S_{k,z}",
+        "meaning": "Link saturation flow in vehicles per second of effective green",
+        "field": "saturation_flows"
+      }
+    ]
+  }
+}

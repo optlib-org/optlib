@@ -1,0 +1,242 @@
+{
+  "problem": {
+    "title": "Scheduling university lectures to minimize overlaps",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance lectsched-5-obj (Scheduling university lectures to minimize overlaps). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://ir.cwi.nl/pub/4935/4935D.pdf",
+      "https://web.archive.org/web/20260220183440/https://www.eeecs.qub.ac.uk/itc2007/curriculmcourse/report/curriculumtechreport.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "lectsched-5-obj"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Enrollment-based university course timetabling",
+    "title": "Scheduling university lectures to minimize overlaps",
+    "formulation_summary": "Let L_c be the lectures of course c, T the weekly periods, and R the rooms. Derive E from student_courses by taking the union of all unordered pairs of distinct courses in each student's enrollment, stored with c<d. Model each lecture's period and each active course's room separately. These decisions identify a unique room for every lecture because a course holds at most one lecture per period. An exact binary indicator counts each simultaneous pair in E once per period.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "l",
+          "t"
+        ],
+        "type": "binary",
+        "description": "One exactly when lecture l takes place in period t."
+      },
+      {
+        "name": "a",
+        "indices": [
+          "c",
+          "t"
+        ],
+        "type": "binary",
+        "description": "One exactly when course c holds a lecture in period t."
+      },
+      {
+        "name": "y",
+        "indices": [
+          "c",
+          "t",
+          "r"
+        ],
+        "type": "binary",
+        "description": "One exactly when course c uses room r in period t."
+      },
+      {
+        "name": "z",
+        "indices": [
+          "c",
+          "d",
+          "t"
+        ],
+        "type": "binary",
+        "description": "For (c,d) in E, one exactly when both courses hold a lecture in period t."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_{(c,d) in E, t in T} z[c,d,t]"
+    },
+    "constraints": [
+      {
+        "name": "assign",
+        "indices": [
+          "l"
+        ],
+        "expression": "sum_{t in T} x[l,t] = 1",
+        "optional": false
+      },
+      {
+        "name": "meeting",
+        "indices": [
+          "c",
+          "t"
+        ],
+        "expression": "sum_{l in L_c} x[l,t] = a[c,t]",
+        "optional": false
+      },
+      {
+        "name": "placement",
+        "indices": [
+          "c",
+          "t"
+        ],
+        "expression": "sum_{r in R} y[c,t,r] = a[c,t]",
+        "optional": false
+      },
+      {
+        "name": "occupancy",
+        "indices": [
+          "t",
+          "r"
+        ],
+        "expression": "sum_c y[c,t,r] <= 1",
+        "optional": false
+      },
+      {
+        "name": "overlap",
+        "indices": [
+          "c",
+          "d",
+          "t"
+        ],
+        "expression": "z[c,d,t] >= a[c,t] + a[d,t] - 1 for (c,d) in E",
+        "optional": false
+      },
+      {
+        "name": "first",
+        "indices": [
+          "c",
+          "d",
+          "t"
+        ],
+        "expression": "z[c,d,t] <= a[c,t] for (c,d) in E",
+        "optional": false
+      },
+      {
+        "name": "second",
+        "indices": [
+          "c",
+          "d",
+          "t"
+        ],
+        "expression": "z[c,d,t] <= a[d,t] for (c,d) in E",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "DATA_FIELDS": {
+        "lectures": "List of weekly lecture identifiers in solution index order, numbered consecutively from zero.",
+        "course_lectures": "List indexed by zero-based course identifier, containing that course's required weekly lecture identifiers. These lists partition lectures.",
+        "period_count": "Number of periods in the teaching week. Period identifiers run from zero through period_count minus one in day-major order.",
+        "room_count": "Number of teaching rooms. Room identifiers run from zero through room_count minus one.",
+        "student_courses": "List indexed by student. Each entry contains the distinct zero-based identifiers of the courses that student takes."
+      },
+      "SOLUTION_FIELDS": {
+        "lecture_period": "Integer period identifier of each lecture, in lectures order.",
+        "lecture_room": "Integer room identifier of each lecture, in lectures order."
+      },
+      "mapping": "Decode lecture l by reading its unique selected period t in x and its course's unique selected room in y at t. Encode any feasible solution by setting x from lecture_period, y from the corresponding labeled rooms, a from course attendance by period, and z from simultaneous attendance of the two courses. Set all other entries to zero. This preserves individual lecture and room identifiers in both directions.",
+      "feasibility_witness": "Flat dictionary of all binary variable names and their values for the constructed timetable. Use each declared family name followed by its integer indices separated by underscores."
+    },
+    "parameter_schema": [
+      {
+        "name": "program_count",
+        "type": "integer",
+        "default": 4,
+        "minimum": 1,
+        "maximum": 32,
+        "role": "size",
+        "description": "Number of degree programs sharing the campus. Each adds seven courses, 22 weekly lectures and 42 students. Room supply scales with the lecture load."
+      },
+      {
+        "name": "visiting_students",
+        "type": "integer",
+        "default": 3,
+        "minimum": 1,
+        "maximum": 5,
+        "role": "difficulty",
+        "description": "Students per six-person advising group taking their elective in the neighboring program when available. Increasing this count exposes more cross-program course pairs to overlap penalties."
+      }
+    ],
+    "data_recipe": [
+      "1. Create program_count degree programs on one campus, with consecutive program identifiers. [parameter: program_count]",
+      "2. Use five teaching days with four equal scheduling slots each, as in the report's toy instance. Set period_count to 20 and identify period t by day floor(t/4) and slot t modulo 4. [source: \"The total number of scheduling periods is the product of the days times the day timeslots.\" https://web.archive.org/web/20260220183440/https://www.eeecs.qub.ac.uk/itc2007/curriculmcourse/report/curriculumtechreport.pdf]",
+      "3. Give each program seven courses in catalog order. Independently shuffle weekly loads of two meetings for one course, three for four courses and four for two courses. This gives 22 weekly lectures per program. [assumed: a mix of seminars, standard courses and intensive courses gives heterogeneous teaching loads]",
+      "4. Create the specified number of distinct lecture identifiers for each course, appending them to lectures and course_lectures before scheduling. [source: \"Each course consists of a fixed number of lectures to be scheduled in distinct periods\" https://web.archive.org/web/20260220183440/https://www.eeecs.qub.ac.uk/itc2007/curriculmcourse/report/curriculumtechreport.pdf]",
+      "5. Construct a feasible timetable before generating enrollments. Concatenate lectures in course order. Assign position k, starting at zero, to period k modulo 20 and room floor(k/20). Set room_count to the number of rooms used. Each room-period occurs at most once, and each course occupies at most four consecutive positions, hence distinct periods even across a wrap. [assumed: supply enough shared rooms for the weekly load and construct the witness independently of student conflicts]",
+      "6. Give each program seven advising groups of six students. Group g takes the four home courses starting at local catalog position g, wrapping modulo seven. Every home course pair therefore has a common student, since any two positions on a seven-position cycle occur in some four-position window. [assumed: overlapping core requirements represent closely related study plans and create scheduling pressure within programs]",
+      "7. Designate the first visiting_students members of each group for visiting electives when another program exists. [parameter: visiting_students]",
+      "8. Give each designated visitor one uniformly chosen elective from the first two catalog courses of the next program, wrapping program order. Give all other students, including everyone on a single-program campus, one uniformly chosen home elective outside their four core courses. Store each student's five courses in student_courses. [assumed: programs offer introductory electives to neighboring programs while home students choose among remaining courses]",
+      "9. Derive E anew from the enrollment lists for model construction. To produce the witness, encode the timetable from step 5 using the final enrollments and the solution mapping. Each pair receives unit penalty in every period where both courses meet. [fitted: all 2,679 nonzero reference objective coefficients are +1, consistent with the user-specified unit overlap count]"
+    ],
+    "boundary_conditions": [
+      "The timetable covers one complete teaching week. The first and last periods are available on equal terms. There is no initial state, terminal state or interweek carryover.",
+      "Each lecture consumes exactly one room-period. Summing the meeting and placement equations gives exactly |L_c| occupied room-periods per course. Rooms may stand empty.",
+      "Shared enrollment creates a soft conflict. Several students sharing the same pair still produce one penalty per simultaneous period. Three simultaneous courses with all three pairs in E incur three penalties."
+    ],
+    "assumptions": {
+      "source_supported": "Schaerf identifies overlap minimization for courses with common students. ITC-2007 specifies the weekly calendar, distinct periods within each course, room-period assignment and room exclusivity. MIPLIB describes lectsched-5-obj as a smaller university scheduling instance minimizing certain overlaps.",
+      "user_specified": "Use individual enrollments to identify pairs and count one overlap per unordered pair per period. Apply the three stated hard scheduling requirements and return both labeled decisions for every lecture.",
+      "synthetic_data": "Program structure, course loads, advising groups, elective choices and room supply follow the recipe. At defaults the campus has 28 courses, 88 lectures, 168 students and five rooms.",
+      "inferred_model": "All listed rooms and periods are available to every lecture. The separate lecture-period and course-room decisions exploit the one-meeting-per-course rule. The overlap inequalities fix the exact objective for every feasible timetable, including nonoptimal ones."
+    },
+    "evidence_links": [
+      "https://ir.cwi.nl/pub/4935/4935D.pdf",
+      "https://web.archive.org/web/20260220183440/https://www.eeecs.qub.ac.uk/itc2007/curriculmcourse/report/curriculumtechreport.pdf",
+      "https://miplib.zib.de/instance_details_lectsched-5-obj.html"
+    ],
+    "limitations": [
+      "The retrieved evidence does not identify the original enrollment roster, campus dimensions or exact MIP encoding. The ITC report describes a separate curriculum-based benchmark. Its later discussion of additional Udine rules supplies no evidence that lectsched-5-obj used those rules.",
+      "Default size follows analytically from the recipe. With m distinct enrolled course pairs, the default model has 5,120 + 20m binaries and 1,308 + 60m rows, with 112 <= m <= 140. A feasible incumbent is available by construction. SCIP's unaided time to first incumbent has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "program_count",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of degree programs sharing the campus. Each adds seven courses, 22 weekly lectures and 42 students. Room supply scales with the lecture load.",
+      "default": 4,
+      "minimum": 1,
+      "maximum": 32,
+      "adjustable": true
+    },
+    {
+      "name": "visiting_students",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Students per six-person advising group taking their elective in the neighboring program when available. Increasing this count exposes more cross-program course pairs to overlap penalties.",
+      "default": 3,
+      "minimum": 1,
+      "maximum": 5,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "c04795669354b926943636460815d859a8bade1749e2b814e8cbbc30e7c0241c",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "inconclusive",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/lectsched-5-obj/c04795669354/config.json --generator library/milp/lectsched-5-obj/c04795669354/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

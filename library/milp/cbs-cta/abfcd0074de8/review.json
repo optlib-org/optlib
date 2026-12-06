@@ -1,0 +1,85 @@
+{
+  "semantic_checks": [
+    "Every feasible model assignment decodes to a release satisfying the table equations, cell bounds and selected protection directions. Every feasible release can be encoded using the positive and negative parts of its change.",
+    "The model minimizes weighted absolute change over all cells, including marginals. It uses two bounded continuous deviations per cell and one binary direction per sensitive cell.",
+    "The original table satisfies its equations and bounds by construction. This is a single publication with no initial or terminal time state. Root and leaf marginals are covered by the same release bounds and balance equations as other cells."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "The original values must satisfy the input equations and cell bounds.",
+      "executable_code": "L0097 processes geographies in reverse order. L0103–L0104 assign `original[base + c] = sum(original[i] for i in contributors)` and record the corresponding signed row. L0106–L0107 assign `original[total] = sum(original[base:total])` and record the industry sum. L0119–L0121 set zero right-hand sides, zero lower bounds and upper bounds `max(161040, r)`, with `r` defined by L0113.",
+      "reason": "Children have larger indices than their parent, so their values are available when summed. The sum of child totals equals the sum of the parent's industry values. Each original magnitude is positive, and its upper bound is at least 1.25 times that magnitude."
+    },
+    {
+      "requirement": "Every released table equation must hold at its supplied right-hand side.",
+      "executable_code": "L0147–L0151 iterate over `enumerate(data['relations'])`, form `terms = [coef * (p[i] - q[i]) for i, coef in row]`, and impose `pyscipopt.quicksum(terms) == rhs` with `rhs = data['relation_rhs'][j] - sum(coef * a[i] for i, coef in row)`.",
+      "reason": "For the release r = a + p − q decoded at L0167, each row states exactly Ar = b. Every generated row contains contributors and a marginal, so every row passes `if terms`. L0101–L0104 include the TOTAL column in the parent-child equations."
+    },
+    {
+      "requirement": "Every release must lie within its cell-specific lower and upper bounds.",
+      "executable_code": "L0143–L0144 compute `up = [u - v for u, v in zip(data['upper_bounds'], a)]` and `down = [v - lower for v, lower in zip(a, data['lower_bounds'])]`. L0145–L0146 create continuous p and q with `lb=0, ub=cap` using their respective capacities.",
+      "reason": "Since p ≤ U − a and q ≤ a − L, the decoded value lies between L and U. Conversely, any value in that interval has a split within both capacities."
+    },
+    {
+      "requirement": "Each sensitive cell must meet the protection level selected by its own binary direction.",
+      "executable_code": "L0152–L0155 resolve `i = positions[str(cell)]` for each sensitive position k and create `y` with `vtype='B', lb=0, ub=1`. L0156–L0159 impose `p[i] >= data['upper_protection_levels'][k] * y`, `p[i] <= up[i] * y`, `q[i] >= data['lower_protection_levels'][k] * (1 - y)` and `q[i] <= down[i] * (1 - y)`.",
+      "reason": "At y = 0, p is zero and q reaches the required decrease. At y = 1, q is zero and p reaches the required increase. Protection levels use sensitive position k, while capacities and deviations use the resolved table position i."
+    },
+    {
+      "requirement": "Minimize the weighted absolute change of the published table.",
+      "executable_code": "L0160–L0161 compute `pyscipopt.quicksum(w * (p[i] + q[i]) for i, w in enumerate(data['cell_weights']))` and call `model.setObjective(cost, 'minimize')`. L0175–L0177 encode each change with `max(change, 0)` and `max(-change, 0)`.",
+      "reason": "The encoded cost equals the required cost for every feasible release. At a nonsensitive cell with both deviations positive, subtracting their minimum from both preserves the release and all balances while strictly reducing cost because L0125 assigns positive reciprocal weights. Thus every optimum realizes the absolute-change cost."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic data and uses cbs-cta as a size and structure reference.",
+    "The specification supplies the synthetic turnover distribution, branching draws, symmetric capped protection levels, enlarged upper bounds and planted release. These choices are documented instance assumptions."
+  ],
+  "notes": "L0167–L0168 return exactly the two requested decisions in cell order and sensitive-cell order. L0174–L0179 encode both decisions back into model values. The all-upward direction vector at L0134–L0136 belongs to the feasibility witness. L0155 leaves every model direction free to take either binary value.",
+  "source_alignment": "The balance equations and shared marginals follow the supplied González–Castro DR 2010-06 and Castro DR 2011-03 excerpts. The continuous deviations, binary directions, four linking inequalities and minimization objective match Baena–Castro DR 2013-02, equation (3). Castro DR 2003-14 supports the reciprocal weights. Its fixed-upward experimental setting does not impose a direction on this task.",
+  "harness_checked_notes": [
+    "The planted release scales each homogeneous equation by 1.25, lies within the generated bounds and supplies an increase of a/4 at each sensitive cell, exceeding 0.16104 times min(a, 213).",
+    "This was a static semantic review. Solver timing, instance size and executable harness results were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Controlled tabular adjustment chooses real released cell values and a binary protection direction for each sensitive cell to minimize weighted absolute changes while preserving every table equation, respecting cell bounds, and meeting each selected protection level.",
+    "checks": [
+      {
+        "requirement": "Generate a row hierarchy with configurable mean row count, depth, and expansion counts, and preserve the parent's categorical columns in every child.",
+        "executable_code": "L0045–L0067 draw each subtable's row count uniformly from mean_rows − 1 through mean_rows + 1. Below the depth limit, the code draws the expansion count between the configured minimum and maximum and selects that many distinct rows from a shuffled list. Even at the parameter extremes, there are at least three rows and at most three expansions. At the depth limit the expansion count is zero. L0079–L0083 use one ordered industry list for all paths, and L0126–L0128 return a copy for every subtable alongside its row and expansion counts.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Construct an original table satisfying every additivity equation and cell bound.",
+        "executable_code": "L0085–L0094 assign positive synthetic magnitudes to leaf-industry cells. L0097–L0107 process children before parents. For each parent and every column, including TOTAL, they sum all immediate children. For every geography they also sum all industries into TOTAL. The two computations of a parent TOTAL agree because both sum the same underlying detail cells. Each stored row gives every contributor coefficient +1 and the marginal coefficient −1. L0113 and L0119–L0121 give every row a zero right-hand side and every original value a bounds interval from zero to at least 1.25 times that value.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Give each cell the configured probability of being marked sensitive and weight each positive original value by its reciprocal.",
+        "executable_code": "L0109–L0112 randomly round n times the probability to a count K with expectation n times the probability, then sample K distinct positions uniformly from all n cells. Each cell's inclusion probability is E[K]/n, exactly the configured probability. L0122 preserves the selected order, and L0125 assigns 1/a to every cell, including marginals.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Allow exactly the bounded real releases that satisfy every input table equation, subject to sensitive-cell protection.",
+        "executable_code": "L0142–L0146 create continuous deviations with 0 ≤ p ≤ upper − a and 0 ≤ q ≤ a − lower. L0167 decodes the release as x = a + p − q, so it lies within the cell bounds. Conversely, L0174–L0177 represent every bounded release by the positive and negative parts of x − a. For every generated relation, L0147–L0151 impose A_row(p − q) = rhs − A_row(a), exactly A_row(x) = rhs. Every generated row has contributors and a marginal, so the nonempty-terms guard skips none.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the chosen protection threshold for every sensitive cell without narrowing either permitted interval.",
+        "executable_code": "L0152–L0159 apply four inequalities to each sensitive cell. With y = 0, they force p = 0 and lower_protection ≤ q ≤ a − lower, giving lower ≤ x ≤ a − lower_protection. With y = 1, they force q = 0 and upper_protection ≤ p ≤ upper − a, giving a + upper_protection ≤ x ≤ upper. On the generated data, L0113–L0124 set both levels to 0.16104 times min(a, 213). This fits both capacities because downward capacity is a and upward capacity is at least 0.25a.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the weighted absolute change over all cells and retain a nonconstant objective on feasible releases.",
+        "executable_code": "L0160–L0161 minimize the sum of w(p + q) over every generated weight. At a sensitive cell one deviation is forced to zero. At any other cell, subtracting min(p, q) from both deviations preserves its release, bounds, and balance equations. Since L0125 makes every weight positive, the minimum cost representing any release is exactly the sum of w|x − a|. For a concrete check, the releases 1.20a and 1.25a with all directions upward both satisfy the homogeneous equations, bounds, and protection levels. Their costs are respectively 0.20n and 0.25n. The stored witness at L0134–L0136 fixes no decision in build_model.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "semantic_checks": [
+    "Every physical link selects exactly one legal configuration and copy count. The same selection supplies both directional capacities and incurs one joint installation charge.",
+    "Every unordered demand pair uses one simple path on the full generated network. Repeated records share the path, and reverse records traverse it in reverse with their own traffic quantities.",
+    "Equipment and route variables are binary. Continuous order labels have finite bounds, and every valid simple path admits labels within those bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Apply nomult, including the exception for mandatory equipment.",
+      "executable_code": "L0066: choices = [0] + data['choices_of_capacities'][e]\nL0070: if lower[k] > 0:\nL0071: return [[k, lower[k]]]\nL0072: return [[k, r] for k in choices for r in range(lower[k], min(1, upper[k]) + 1)]\nL0196: z = [model.addVar(name=_zname(e, k, r), vtype='B', lb=0, ub=1) for k, r in states]\nL0197: model.addCons(total(z) == 1, name=f'choose_{e}')",
+      "reason": "The designated link has a single admissible state with two copies. Elsewhere the enumeration retains legal zero-copy states and caps the copy count at one, including for the tier whose input maximum is three."
+    },
+    {
+      "requirement": "Supply one routing unit at the canonical origin, absorb it at the destination, and conserve it at every intermediate site.",
+      "executable_code": "L0205: outgoing[i].append(a)\nL0206: incoming[j].append(a)\nL0209: x = [model.addVar(name=_xname(g, a), vtype='B', lb=0, ub=1) for a in range(len(arcs))]\nL0213: terms = [x[a] for a in outgoing[v]] + [-x[a] for a in incoming[v]]\nL0214: if terms:\nL0215: model.addCons(total(terms) == int(v == s) - int(v == t), name=f'balance_{g}_{v}')",
+      "reason": "Outgoing minus incoming equals +1 at s, −1 at t, and zero elsewhere. The ring at L0106–L0109 gives every generated site incident arcs, so the guard retains every balance row."
+    },
+    {
+      "requirement": "Anchor the origin label and exclude cycles while permitting every simple path.",
+      "executable_code": "L0211: u = [model.addVar(name=f'u_{g}_{v}', vtype='C', lb=0, ub=0 if v == s else n - 1) for v in data['nodes']]\nL0217: model.addCons(u[j] - u[i] >= 1 - n * (1 - x[a]), name=f'order_{g}_{a // 2}_{a % 2}')",
+      "reason": "The origin label is zero. The destination and intermediate labels lie in [0,n−1]. Each used arc increases the label by at least one. An unused arc requires a difference of at least 1−n, already implied by the bounds. Removing one source-to-destination path from an integral unit flow leaves a circulation. Any nonempty residual circulation would contain a directed cycle, which the label increases forbid. Conversely, path positions give feasible labels even for a path of n−1 arcs."
+    },
+    {
+      "requirement": "Enforce simultaneous loads separately in both directions using shared equipment.",
+      "executable_code": "L0084: return [arc for i, j in links for arc in ([i, j], [j, i])]\nL0190: traffic[g][int(p > q)] += amount\nL0199: for d in range(2):\nL0200: installed.append(total(data['arc_capacities'][e][k][d] * r * var for (k, r), var in zip(states, z)))\nL0219: terms = [forward * routes[g][a] + reverse * routes[g][a ^ 1] for g, (forward, reverse) in enumerate(traffic)]\nL0221: model.addCons(total(terms) <= installed[a], name=f'capacity_{a // 2}_{a % 2}')",
+      "reason": "Arc indices 2e and 2e+1 match the installation expressions in direction order. Flipping the low bit selects the opposite arc of the same link. A canonical traversal on arc a therefore charges forward traffic to a and reverse traffic to its opposite, including when the directional totals differ."
+    },
+    {
+      "requirement": "Minimize the joint tariff per installed copy.",
+      "executable_code": "L0198: tariff.extend(data['link_costs'][e][k] * r * var for (k, r), var in zip(states, z))\nL0222: model.setObjective(total(tariff), 'minimize')",
+      "reason": "The tariff is accumulated once per physical link outside the direction loop. A zero-copy state costs zero, and the mandatory two-copy state costs twice its tariff."
+    },
+    {
+      "requirement": "Preserve configuration, multiplier, and ordered path for each demand record.",
+      "executable_code": "L0047: return [[j, i] for i, j in reversed(path)]\nL0054: records.append([arc[:] for arc in path] if p < q else _reverse(path))\nL0268: canonical = path if p < q else _reverse(path)\nL0269: if paths[g] is not None and paths[g] != canonical:\nL0270: raise ValueError('Demand records disagree on their shared path.')",
+      "reason": "L0229–L0251 recover the selected equipment state and follow each canonical route from origin to destination. L0256–L0285 encode the reported state, check record agreement, continuity, simplicity and destination, and assign every route binary."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic B10-style inputs. Geography, traffic quantities, equipment ratings, tariffs and the designated existing installation follow documented synthetic choices.",
+    "Enumerating configuration and copy-count pairs linearizes installation cost and capacity exactly. Aggregating by unordered endpoints implements the active symmetry rule while preserving each record for decoding."
+  ],
+  "notes": "The destination needs no prescribed order label. Its balance enforces delivery, and its label may equal the path length. The planted ring paths appear in data generation only. L0184–L0186 and L0209 make both directions of every generated link available for optimization.",
+  "source_alignment": "The retrieved ROCOCO description explicitly identifies nomult and symdem as the active options for 011000 and specifies the positive-minimum exception and repeated-demand rule. Perron's page 2 supports mono-routing, discrete capacity and joint installation cost. The MIPLIB entry provides the requested structural reference. The original B10 traffic and equipment records are unavailable in the supplied excerpts.",
+  "harness_checked_notes": [
+    "L0175–L0176 construct the witness through the solution encoder. This review examined the executable expressions without running the harness or measuring time to a SCIP incumbent."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "ROCOCO variant 011000 minimizes joint installation cost over bidirectional links by choosing one configuration and a permitted copy count per link and routing each demand on one path within directional capacities, with identical paths for repeated demands and reversed paths for opposite demands.",
+    "checks": [
+      {
+        "requirement": "Generate physical links with ordered endpoints and a link count between n−1 and n(n−1)/2.",
+        "executable_code": "L0089–L0091 creates node identifiers 0 through n−1. L0105–L0110 forms all pairs i<j, takes the n distinct ring links, and adds up to eight distinct non-ring pairs. For every supported n≥4, the count is n + min(8, n(n−1)/2 − n), within the required bounds. L0083–L0084 expands each physical link into its two consecutive opposite arcs.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate link equipment records and demand records in the specified form.",
+        "executable_code": "L0148–L0169 gives each link eight positive configuration indices, two integer capacities per index, one joint cost, multiplier bounds and a risk indicator. Index zero has zero capacity in both directions, zero cost and zero allowed copies. Eight is a synthetic Series B catalog size, consistent with the source's relative ordering and its three-choice A04 example. L0112–L0123 and L0127–L0139 generate distinct endpoint pairs and positive integer quantities in both directions. When a quantity is split, the two records retain their endpoints and sum to the original quantity. L0170–L0174 counts the resulting records individually.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Choose exactly one configuration and copy count per physical link under the no-capacity-multiplier rule.",
+        "executable_code": "L0165–L0169 gives exactly one link a positive minimum, with minimum and maximum both two for its top configuration. L0065–L0072 therefore returns only that configuration with two copies on that link. For every other link, it returns the null state with zero copies and every positive configuration with either zero or one copy, including the configuration whose unmodified maximum is three. L0194–L0197 creates a binary for every returned state and requires their sum to equal one.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply the same selected configuration and multiplier in both directions, using each direction's capacity.",
+        "executable_code": "L0198–L0200 uses fixed state values k and r. When the state binary is one, it contributes r times the joint cost and r times capacity[e][k][d] to each direction d. When it is zero, all three contributions vanish. A selected zero-copy state also contributes zero throughout. The same one-hot state vector supplies both directional capacities, so the two directions cannot select different equipment.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Allow every simple endpoint path and enforce one unsplit path for each routed endpoint pair.",
+        "executable_code": "L0202–L0217 creates binary arc decisions for every unordered demand pair on every directed link. At every node, selected outgoing arcs minus selected incoming arcs equals +1 at the smaller endpoint, −1 at the larger endpoint and zero elsewhere. If an arc binary is one, its head's order must exceed its tail's by at least one, excluding directed cycles. If it is zero, the lower bound is 1−n, already satisfied by every pair of orders in [0,n−1]. The resulting integral unit flow is one path: removing an endpoint path leaves a balanced acyclic flow, which must be empty. Conversely, any simple path fits by assigning its nodes orders 0 through its length and unused nodes zero. The generated ring paths do not restrict these arc decisions.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Route all repeated demands identically and all opposite demands on reversed paths.",
+        "executable_code": "L0037–L0043 groups records by their sorted endpoint pair. L0186–L0190 sums every record's quantity into the corresponding orientation, and L0208–L0210 creates one route vector per group. L0233–L0251 follows that vector from the smaller endpoint to the larger. L0046–L0055 copies the resulting path for every forward record and reverses both arc order and arc endpoints for every backward record. Any routing satisfying the two sharing rules has this representation.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Compare the full traffic load with installed capacity separately on every directed arc.",
+        "executable_code": "L0218–L0221 sums F·x[a] + R·x[a ^ 1] over every endpoint group for every directed arc a, where F and R are the two quantity totals from L0187–L0190. Consecutive opposite arcs at L0083–L0084 make a ^ 1 the reverse of a. For binary values (0,0), (1,0) and (0,1), the group's load on a is respectively zero, F and R. The expression would give F+R for (1,1), but the two active order inequalities would require each endpoint's order to exceed the other's. Each row uses the matching directional capacity from L0199–L0200.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize installation cost once per physical link, with a nonconstant objective and no universally optimal fixed solution.",
+        "executable_code": "L0194–L0198 adds cost[e][k]·r for the selected state once per physical link, outside the direction loop. L0222 minimizes the sum. A concrete cost comparison uses the ring routing from L0123 and L0141–L0146, which fits the top capacities by L0160–L0162. Every supported size has at least two chords, and at most one is forced. On a free chord, changing one top copy to the null state preserves all routes and strictly lowers cost. Across instances, L0124 and L0168–L0169 can force different links to use two copies, while every other link permits at most one under L0072. Thus a single fixed installation cannot even be feasible for all generated instances.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

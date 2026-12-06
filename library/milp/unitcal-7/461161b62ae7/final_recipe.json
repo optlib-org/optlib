@@ -1,0 +1,348 @@
+{
+  "problem": {
+    "title": "California seven-day unit commitment",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance unitcal_7 (California seven-day unit commitment). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://www.cmu.edu/ceic/people/rsioshan/docs/mip_lr.pdf",
+      "https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "unitcal_7"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Thermal unit commitment with fixed-price purchases and spinning reserve",
+    "title": "California seven-day unit commitment",
+    "formulation_summary": "Schedule the four CALECO gas-steam resources, aggregate combustion turbine and two purchase offers against hourly load remaining after prescheduled supply. Larger instances divide the steam stations into independently committable machines. Hours t=0,...,167 are consecutive. Indices i, j and k denote generators, purchases and cost segments respectively. At the published fleet size the formulation has 6,216 variables, including 2,520 binaries.",
+    "variables": [
+      {
+        "name": "u",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "type": "binary",
+        "description": "One when the generator is online."
+      },
+      {
+        "name": "s",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "type": "binary",
+        "description": "One on an offline-to-online transition."
+      },
+      {
+        "name": "h",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "type": "binary",
+        "description": "One on an online-to-offline transition."
+      },
+      {
+        "name": "p",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "type": "continuous",
+        "description": "Generation in MW, between zero and maximum output M_i."
+      },
+      {
+        "name": "r",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "type": "continuous",
+        "description": "Spinning reserve in MW, between zero and spinning capacity S_i."
+      },
+      {
+        "name": "b",
+        "indices": [
+          "j",
+          "t"
+        ],
+        "type": "continuous",
+        "description": "Purchased MW, between zero and transaction capacity B_j."
+      },
+      {
+        "name": "c",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "type": "continuous",
+        "description": "Operating-cost epigraph in dollars, bounded by zero and the online cost at M_i."
+      },
+      {
+        "name": "a",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "type": "continuous",
+        "description": "Ramp-cost epigraph in dollars, between zero and max(Kup_i RU_i,Kdown_i RD_i)."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_it(c_it + a_it + startup_cost_i s_it + shutdown_cost_i h_it) + sum_jt(transaction_price_per_mwh_j b_jt)"
+    },
+    "constraints": [
+      {
+        "name": "balance",
+        "indices": [
+          "t"
+        ],
+        "expression": "sum_i p_it + sum_j b_jt = net_load_mw[t]",
+        "optional": false
+      },
+      {
+        "name": "reserve",
+        "indices": [
+          "t"
+        ],
+        "expression": "sum_i r_it >= spinning_reserve_requirement_mw[t]",
+        "optional": false
+      },
+      {
+        "name": "minimum",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "expression": "p_it >= m_i u_it",
+        "optional": false
+      },
+      {
+        "name": "headroom",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "expression": "p_it + r_it <= M_i u_it",
+        "optional": false
+      },
+      {
+        "name": "spinning",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "expression": "r_it <= S_i u_it",
+        "optional": false
+      },
+      {
+        "name": "transition",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "expression": "u_it - u_prev = s_it - h_it",
+        "optional": false
+      },
+      {
+        "name": "uptime",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "expression": "sum_{v=max(0,t-U_i+1)}^t s_iv <= u_it",
+        "optional": false
+      },
+      {
+        "name": "downtime",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "expression": "sum_{v=max(0,t-D_i+1)}^t h_iv <= 1-u_it",
+        "optional": false
+      },
+      {
+        "name": "carry",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "expression": "u_it = u_initial for t < max(0,(U_i if initially online else D_i)-abs(initial_hours_in_state[i])). Empty when all inherited obligations have expired.",
+        "optional": true
+      },
+      {
+        "name": "rise",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "expression": "p_it - p_prev <= RU_i",
+        "optional": false
+      },
+      {
+        "name": "fall",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "expression": "p_prev - p_it <= RD_i",
+        "optional": false
+      },
+      {
+        "name": "operating",
+        "indices": [
+          "i",
+          "t",
+          "k"
+        ],
+        "expression": "c_it >= v_ik p_it + (C_ik - v_ik L_ik) u_it. L_ik and C_ik are the left endpoint and accumulated online cost there. Start at (m_i,F_i) and integrate the three successive slopes v_ik.",
+        "optional": false
+      },
+      {
+        "name": "upcost",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "expression": "a_it >= Kup_i (p_it-p_prev)",
+        "optional": false
+      },
+      {
+        "name": "downcost",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "expression": "a_it >= Kdown_i (p_prev-p_it)",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "dimensions": "num_hours=168, num_generators counts independently committable machines, num_transactions=2. resources is an ordered list of records with identifier, type, parent station, capacity MW and within-type array index. Prescheduled records identify their hourly field.",
+      "hourly": "gross_load_mw is system demand. pond_hydro, qf, nuclear_plants, run_of_river_hydro and coal_steam_mw are prescheduled outputs. net_load_mw is residual demand. spinning_reserve_requirement_mw is the residual reserve obligation. Each is an ordered list of 168 MW values.",
+      "generator": "minimum_output_mw and maximum_output_mw give m,M. spinning_capacity_mw gives S. minimum_up_hours and minimum_down_hours give U,D. ramp_up_mw_per_hour and ramp_down_mw_per_hour give RU,RD. initial_hours_in_state is signed elapsed time and initial_output_mw is preceding output. Each list follows generator order.",
+      "cost": "operating_cost_curve[i] contains fixed_initial_cost in dollars per online hour at minimum dispatch, four increasing breakpoints_mw from m to M, and three successive slopes_per_mwh. startup_cost and shutdown_cost are dollars per transition. ramp_up_cost and ramp_down_cost give Kup,Kdown in dollars per MW changed, all in generator order.",
+      "transactions": "transaction_capacity_mw and transaction_price_per_mwh give B and fixed dollars per MWh in offer order.",
+      "generation_inputs": "daily_load_factors and peak_hours retain the seven sampled daily amplitudes and peak hours. feasibility_witness maps every u_i_t, s_i_t and h_i_t to its planted value.",
+      "solution": "Exactly online[i][t], generation_mw[i][t], purchases_mw[j][t] and spinning_reserve_mw[i][t], corresponding to u,p,b,r. Recover s,h from consecutive statuses including prehistory. The minimum epigraph values for any supplied schedule give its exact cost."
+    },
+    "parameter_schema": [
+      {
+        "name": "steam_units",
+        "type": "integer",
+        "default": 4,
+        "minimum": 4,
+        "maximum": 32,
+        "role": "size",
+        "description": "Total independently committable steam machines across the four retained gas-steam stations."
+      },
+      {
+        "name": "reserve_fraction",
+        "type": "number",
+        "default": 0.03,
+        "minimum": 0.01,
+        "maximum": 0.04,
+        "role": "difficulty",
+        "description": "Residual spinning obligation as a fraction of hourly net load. Larger values require more online headroom."
+      }
+    ],
+    "data_recipe": [
+      "1. Retain Stm1, Stm5, Stm6, Stm7, aggregate CTs, Econ01, Econ02 and the five prescheduled supply classes. Use 168 consecutive one-hour periods. [source: California case roster and seven-day horizon in the supplied problem definition, https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf]",
+      "2. Use parent (maximum MW, minimum MW, startup dollars, minimum up hours, minimum down hours) of (750,50,15000,24,48), (330,50,15000,6,3), (330,50,15000,6,3), (340,85,15000,6,3) and (1000,0,0,1,1), respectively. Allocate steam_units round-robin among the four steam stations. Within each station normalize weights 1+0.02l for local machine indices l starting at zero. Scale MW ratings and event costs by these shares and retain the parent durations. [source: Figure 1 parent data in the supplied specification, https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf; parameter: steam_units; assumed: machine subdivision]",
+      "3. Keep the two hourly purchase offers at 0–500 MW each, for 17.5 and 30 dollars per MWh, respectively. [source: Figure 1 in the supplied specification, https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf]",
+      "4. Draw daily amplitudes uniformly from [0.72,1] on weekdays and [0.48,0.70] on weekends. Draw the evening peak hour H uniformly from integers 16–19. Set the daily peak to 4990+4759 times the ratio of the day's amplitude to the week's largest amplitude. Set the daily trough to 4990 plus a rounded 0–300 MW increment proportional to the day's position between the smallest and largest amplitudes. [synthetic: weekly demand and weather variation]",
+      "5. Interpolate a daily profile through hour/value pairs (0,0.14), (3,0), (6,0.12), (8,0.72 on weekdays or 0.48 on weekends), (11,0.47), (13,0.33), (H−2,0.76), (H,1), (H+2,0.72), (23,0.20). Raise that profile to a common positive power before mapping it between each day's trough and peak. Determine the power with 48 bisection steps on [1/32,32] to match weekly energy. Floor hourly MW and distribute the remaining MWh by descending fractional remainder, breaking ties by hour. This retains a weekly minimum of 4,990 MW, maximum of 9,749 MW and total of 1,178,861 MWh. [source: weekly load statistics in the supplied California case, https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf; synthetic: hourly chronology and energy calibration]",
+      "6. Preschedule QF, nuclear and coal at 1000, 2000 and 1000 MW throughout the week. Draw constant run-of-river output uniformly in whole MW from 650 to 735, within its 900 MW rating. [source: base loading and the coal treatment for the net-load illustration, https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf; assumed: output levels and weekly river availability]",
+      "7. For each day set the gross-load shaving threshold to its trough plus a fraction of its peak-to-trough range. Use fraction 0.65−0.10(river MW−650)/85, so a wetter week supplies more pond energy as well as more river energy. Preschedule pond output as the amount above the threshold, bounded between 0 and 1500 MW. The implied daily water allocation is the sum of that day's releases in MWh. Deduct all five prescheduled supplies hour by hour. Set residual spinning reserve to reserve_fraction times net demand. [source: hydro peak shaving and net-load accounting in the supplied case, https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf; synthetic: daily water allocations; parameter: reserve_fraction]",
+      "8. Use a fixed online cost at minimum dispatch and three successive convex linear segments. In parent roster order draw first slopes uniformly from [10,14], [11,16], [14,19], [16,22] and [25,31] dollars per MWh. Add independent uniform increments of 2.5–6.5 and 4.5–10 dollars per MWh for the second and third slopes. Locate the two interior breakpoints uniformly within 23–43% and 60–79% of the range above minimum MW. Sample each machine separately. [source: three segments and an initial cost in the supplied problem definition, https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf; synthetic: numerical heat-rate curves]",
+      "9. Let z be the position of the sampled first slope within its parent interval, from zero to one. Interpolate online overhead per MW of rated capacity from 5 to 3, 10 to 7, 8 to 4.4, 7.5 to 3.5 and 3.7 to 1.5 dollars per online hour, respectively, as z increases. Add this overhead times maximum MW to first slope times minimum MW to obtain cost at minimum dispatch. Charge one tenth of startup cost at shutdown. [assumed: efficient machines have higher standing costs, and online overhead and switching costs scale with machine size]",
+      "10. Interpolate nominal parent ramp capability using the same z over 140–230, 65–100, 75–125, 90–145 and 650–1000 MW/h, respectively, and scale by machine share. Use that capability in both directions before the witness adjustment. Give steam spinning capacity of (0.08+0.10z) times its dispatch range and CTs (0.18+0.12z) times its range. Draw upward and downward movement costs independently in dollars per MW, from [4,11] and [2,8] for steam and [0.5,4] and [0.25,2] for CTs. [synthetic: machine flexibility, spinning response and movement costs]",
+      "11. Plant Stm1 machines and CTs online. Give each other steam machine one candidate overnight outage per day, starting at hour (station−1+local+day) modulo 3 and lasting 4+(station+local+day) modulo 3 hours, with the modulo applied to the parenthesized sum before adding 4. Station numbers are 0–3 in roster order. Take the entire outage when net demand stays at or below 1800 MW throughout it. Otherwise keep the machine online. The outages exceed the three-hour minimum down time, and the intervening online spells exceed six hours. Initially online witness machines have already met their minimum up time. Initially offline machines have been offline for one hour and complete their carried obligation during the first outage. [assumed: conservative overnight operating policy for feasibility]",
+      "12. At each hour purchase as much as possible, up to 1000 MW, after leaving room for the online fleet's minimum output. Fill Econ01 first. Divide remaining generation above minimum and the reserve requirement in proportion to each online machine's dispatch range. Set pre-horizon output to first-hour dispatch and raise a directional ramp rating only where the witness uses a larger one-hour change. Record all model variable values through the solution mapping, including startups and shutdowns. [assumed: constructive dispatch independent of the sampled economics]",
+      "13. The weekly gross-load and shaving bounds give net demand between 255 and 3599 MW. With all machines online, minimum generation is 235 MW, dispatch range is 2515 MW, and purchase capacity is 1000 MW. At the highest load at least 151 MW of headroom remains against at most 143.96 MW of required reserve. During a planted outage, Stm1 and CTs alone retain 1750 MW of capacity and 1700 MW of dispatch range against at most 1800 MW of load and 72 MW of reserve. Every online machine can spin at least 8% of its dispatch range. Proportional allocation therefore respects individual spinning and headroom limits in both cases. [derived: witness feasibility for all declared profiles]"
+    ],
+    "boundary_conditions": "At t=0, u_prev is one exactly when initial_hours_in_state is positive, and p_prev is initial_output_mw. Subsequently both refer to the preceding hour. Enforce inherited minimum times from hour zero. Late transitions bind through hour 167 and their remaining obligations carry forward. Final status and output are free within operating limits. Energy balances exactly each hour. Reserve occupies unused online capacity and contributes no energy to that balance.",
+    "assumptions": {
+      "source_supported": "The California case uses a 168-hour CALECO schedule, prescheduled hydro and base load, three-segment operating costs and fixed-price purchases. The supplementary appendix supplies explicit spinning-capacity, ramp and minimum-time equations.",
+      "user_specified": "Use the five-component net-load definition, directional ramping costs, exact hourly energy balance and four specified solution fields. Synthetic instances are permitted.",
+      "synthetic_data": "Hourly chronology, river availability, shaving threshold, initial state, expanded machine sizes, reserve fraction and unpublished numerical cost and ramp assignments follow the recipe.",
+      "inferred_model": "Nondecreasing marginal slopes make the maximum of the three supporting lines the exact online cost. Positive objective weights make both epigraphs tight at minimum cost for each schedule. Fixed prescheduled costs are an additive constant."
+    },
+    "evidence_links": [
+      "https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf",
+      "https://www.cmu.edu/ceic/people/rsioshan/docs/mip_lr.pdf",
+      "https://miplib.zib.de/instance_details_unitcal_7.html"
+    ],
+    "limitations": "The retrieved California excerpts identify Table A but do not expose its individual curve parameters or the 168 hourly observations. MIPLIB supplies the reference dimensions. The supplementary paper's 24-hour ISONE experiment is a separate case. The default witness is justified algebraically; SCIP incumbent timing has not been measured.",
+    "amendments": [
+      {
+        "attempt": 1,
+        "reason": "trivial",
+        "data_recipe": [
+          "1. Retain Stm1, Stm5, Stm6, Stm7, aggregate CTs, Econ01, Econ02 and the five prescheduled supply classes. Use 168 consecutive one-hour periods. [source: California case roster and seven-day horizon in the supplied problem definition, https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf]",
+          "2. Use parent (maximum MW, minimum MW, startup dollars, minimum up hours, minimum down hours) of (750,50,15000,24,48), (330,50,15000,6,3), (330,50,15000,6,3), (340,85,15000,6,3) and (1000,0,0,1,1), respectively. Allocate steam_units round-robin among the four steam stations. Within each station normalize weights 1+0.02l for local machine indices l starting at zero. Scale MW ratings and event costs by these shares and retain the parent durations. [source: Figure 1 parent data in the supplied specification, https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf; parameter: steam_units; assumed: machine subdivision]",
+          "3. Keep the two hourly purchase offers at 0–500 MW each, for 17.5 and 30 dollars per MWh, respectively. [source: Figure 1 in the supplied specification, https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf]",
+          "4. Draw daily amplitudes uniformly from [0.72,1] on weekdays and [0.48,0.70] on weekends. Draw the evening peak hour H uniformly from integers 16–19. Set the daily peak to 4990+4759 times the ratio of the day's amplitude to the week's largest amplitude. Set the daily trough to 4990 plus a rounded 0–300 MW increment proportional to the day's position between the smallest and largest amplitudes. [synthetic: weekly demand and weather variation]",
+          "5. Interpolate a daily profile through hour/value pairs (0,0.14), (3,0), (6,0.12), (8,0.72 on weekdays or 0.48 on weekends), (11,0.47), (13,0.33), (H−2,0.76), (H,1), (H+2,0.72), (23,0.20). Raise that profile to a common positive power before mapping it between each day's trough and peak. Determine the power with 48 bisection steps on [1/32,32] to match weekly energy. Floor hourly MW and distribute the remaining MWh by descending fractional remainder, breaking ties by hour. This retains a weekly minimum of 4,990 MW, maximum of 9,749 MW and total of 1,178,861 MWh. [source: weekly load statistics in the supplied California case, https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf; synthetic: hourly chronology and energy calibration]",
+          "6. Preschedule QF, nuclear and coal at 1000, 2000 and 1000 MW throughout the week. Draw constant run-of-river output uniformly in whole MW from 650 to 735, within its 900 MW rating. [source: base loading and the coal treatment for the net-load illustration, https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf; assumed: output levels and weekly river availability]",
+          "7. For each day set the gross-load shaving threshold to its trough plus a fraction of its peak-to-trough range. Use fraction 0.65−0.10(river MW−650)/85, so a wetter week supplies more pond energy as well as more river energy. Preschedule pond output as the amount above the threshold, bounded between 0 and 1500 MW. The implied daily water allocation is the sum of that day's releases in MWh. Deduct all five prescheduled supplies hour by hour. Set residual spinning reserve to reserve_fraction times net demand. [source: hydro peak shaving and net-load accounting in the supplied case, https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf; synthetic: daily water allocations; parameter: reserve_fraction]",
+          "8. Use a fixed online cost at minimum dispatch and three successive convex linear segments. In parent roster order draw first slopes uniformly from [10,14], [11,16], [14,19], [16,22] and [25,31] dollars per MWh. Add independent uniform increments of 2.5–6.5 and 4.5–10 dollars per MWh for the second and third slopes. Locate the two interior breakpoints uniformly within 23–43% and 60–79% of the range above minimum MW. Sample each machine separately. [source: three segments and an initial cost in the supplied problem definition, https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf; synthetic: numerical heat-rate curves]",
+          "9. Let z be the position of the sampled first slope within its parent interval, from zero to one. Interpolate online overhead per MW of rated capacity from 5 to 3, 10 to 7, 8 to 4.4, 7.5 to 3.5 and 3.7 to 1.5 dollars per online hour, respectively, as z increases. Add this overhead times maximum MW to first slope times minimum MW to obtain cost at minimum dispatch. Charge one tenth of startup cost at shutdown. [assumed: efficient machines have higher standing costs, and online overhead and switching costs scale with machine size]",
+          "10. Interpolate nominal parent ramp capability using the same z over 140–230, 65–100, 75–125, 90–145 and 650–1000 MW/h, respectively, and scale by machine share. Use that capability in both directions before the witness adjustment. Give steam spinning capacity of (0.08+0.10z) times its dispatch range and CTs (0.18+0.12z) times its range. Draw upward and downward movement costs independently in dollars per MW, from [4,11] and [2,8] for steam and [0.5,4] and [0.25,2] for CTs. [synthetic: machine flexibility, spinning response and movement costs]",
+          "11. Plant Stm1 machines and CTs online. Give each other steam machine one candidate overnight outage per day, starting at hour (station−1+local+day) modulo 3 and lasting 4+(station+local+day) modulo 3 hours, with the modulo applied to the parenthesized sum before adding 4. Station numbers are 0–3 in roster order. Take the entire outage when net demand stays at or below 1800 MW throughout it. Otherwise keep the machine online. The outages exceed the three-hour minimum down time, and the intervening online spells exceed six hours. Initially online witness machines have already met their minimum up time. Initially offline machines have been offline for one hour and complete their carried obligation during the first outage. [assumed: conservative overnight operating policy for feasibility]",
+          "12. At each hour purchase as much as possible, up to 1000 MW, after leaving room for the online fleet's minimum output. Fill Econ01 first. Divide remaining generation above minimum and the reserve requirement in proportion to each online machine's dispatch range. Set pre-horizon output to first-hour dispatch and raise a directional ramp rating only where the witness uses a larger one-hour change. Record all model variable values through the solution mapping, including startups and shutdowns. [assumed: constructive dispatch independent of the sampled economics]",
+          "13. The weekly gross-load and shaving bounds give net demand between 255 and 3599 MW. With all machines online, minimum generation is 235 MW, dispatch range is 2515 MW, and purchase capacity is 1000 MW. At the highest load at least 151 MW of headroom remains against at most 143.96 MW of required reserve. During a planted outage, Stm1 and CTs alone retain 1750 MW of capacity and 1700 MW of dispatch range against at most 1800 MW of load and 72 MW of reserve. Every online machine can spin at least 8% of its dispatch range. Proportional allocation therefore respects individual spinning and headroom limits in both cases. [derived: witness feasibility for all declared profiles]"
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "reserve_fraction",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Residual spinning obligation as a fraction of hourly net load. Larger values require more online headroom.",
+      "default": 0.03,
+      "minimum": 0.01,
+      "maximum": 0.04,
+      "adjustable": true
+    },
+    {
+      "name": "steam_units",
+      "type": "integer",
+      "role": "size",
+      "description": "Total independently committable steam machines across the four retained gas-steam stations.",
+      "default": 4,
+      "minimum": 4,
+      "maximum": 32,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "461161b62ae703d3c308cf6acfb687e06eda91fe6f7fad879a50836e9ab9c8d1",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/unitcal-7/461161b62ae7/config.json --generator library/milp/unitcal-7/461161b62ae7/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

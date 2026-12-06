@@ -1,0 +1,101 @@
+{
+  "semantic_checks": [
+    "For each demand, the model selects exactly one simple working path and one simple backup path. Both are fixed across all failure scenarios.",
+    "Installation, module count and failure are indexed by physical link. Routing and capacity checks distinguish the two directions of each link.",
+    "Each directional capacity row includes the full nominal working load and the backup load activated by one common failure. Enforcing every such row gives the required maximum simultaneous backup load.",
+    "All variables have finite bounds. Installation and route indicators are binary, module counts are nonnegative integers, and both auxiliary variable families are continuous.",
+    "L0174–L0192 map the four required solution fields in both directions, preserving link, demand, arc and route-role indices."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each route starts at the demand origin, ends at its destination and conserves flow elsewhere.",
+      "executable_code": "L0131–L0135 register each arc at its tail and head. L0148: terms = [route[a] for a in outgoing[v]] + [-route[a] for a in incoming[v]]. L0150: model.addCons(quicksum(terms) == int(v == s) - int(v == t), name=f'balance_{r}_{q}_{v}')",
+      "reason": "For each role, net outflow is +1 at the origin, −1 at the destination and zero at every intermediate node. The generated perimeter gives every node incident arcs, so L0149 emits every balance row."
+    },
+    {
+      "requirement": "Each selected route is a single unsplit path, and every simple path can be represented.",
+      "executable_code": "L0144 creates binary route indicators. L0146 bounds each potential by lb=0, ub=n - 1. L0152: model.addCons(u[j] - u[i] >= 1 - n * (1 - route[a]), name=f'order_{r}_{q}_{a}')",
+      "reason": "Potential strictly increases along selected arcs, excluding cycles. An acyclic integral flow with one unit of supply and demand consists of one path, so it has no extra branch, incoming arc at the origin or outgoing arc at the destination. Conversely, node positions along any simple path fit in [0,n−1]. On an unused arc the row permits a difference as low as 1−n, the minimum allowed by those bounds."
+    },
+    {
+      "requirement": "Working and backup paths must use installed links and must be physically link-disjoint.",
+      "executable_code": "L0154: traversals = quicksum(p[r][q][a] for r in range(2) for a in [2 * e, 2 * e + 1])\nL0155: model.addCons(traversals <= x[e], name=f'disjoint_{q}_{e}')",
+      "reason": "The four indicators cover both roles and both orientations. Their sum is zero on a closed link and at most one on an installed link for this demand. Other demands may share the link."
+    },
+    {
+      "requirement": "An uninstalled link has zero modules. An installed link permits up to the specified endpoint-dependent bound.",
+      "executable_code": "L0126–L0128 sum total volume and volume ending at each node. L0136: limit = total - min(ending[i], ending[j]). L0137–L0138 declare binary x and integer y with lb=0, ub=limit for y. L0139: model.addCons(y[e] <= limit * x[e], name=f'install_{e}')",
+      "reason": "Subtracting the smaller destination total gives the larger of the two volumes ending away from the respective endpoints, exactly M_e. Setting x[e] to zero forces y[e] to zero."
+    },
+    {
+      "requirement": "Backup traffic is inactive nominally. Failure of either orientation of a working link activates the full demand on its fixed backup path.",
+      "executable_code": "L0142–L0145 create routes indexed only by role, demand and arc. L0164 bounds z in [0,volume]. L0165: failed = p[0][q][2 * f] + p[0][q][2 * f + 1]\nL0166: model.addCons(z >= volume * (p[1][q][a] + failed - 1), name=f'activation_{q}_{a}_{f}')",
+      "reason": "Disjointness makes failed a zero-or-one indicator. When both indicators are one, the lower and upper bounds force z to the full volume. Otherwise zero is feasible. Any excess allowance can be reduced to zero without changing a solution field or its cost."
+    },
+    {
+      "requirement": "One module count must cover the nominal load plus peak simultaneous backup load independently in each direction.",
+      "executable_code": "L0157–L0161 visit every arc a and every failure f except f == a // 2. L0167: loads.append(volume * p[0][q][a] + z)\nL0169: model.addCons(quicksum(loads) <= data['traffic_per_capacity_unit'] * y[e], name=f'capacity_{a}_{f}')",
+      "reason": "Each row sums all demands under the same failure. Both directions use the same y[e] in separate rows. Every generated link has another link that can fail, so these rows also bound nominal working traffic. Disjointness prevents an activated backup from traversing its failed link."
+    },
+    {
+      "requirement": "Minimize fixed deployment cost plus installed module cost.",
+      "executable_code": "L0170: model.setObjective(quicksum(data['deployment_costs'][e] * x[e] + data['capacity_costs'][e] * y[e] for e in range(m)), 'minimize')",
+      "reason": "Each physical link incurs its deployment price once if installed and its module price once per installed module."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic instances. The perimeter, chord switches, demand sampling, price assignment and planted routes are documented synthetic choices. The thesis excerpt reports biconnected test networks of average degree four and a test value of eight traffic units per module.",
+    "The specification introduces node-order potentials to enforce simple paths and expresses the paper's backup allowance in traffic units. Both choices preserve the required physical decisions and objective."
+  ],
+  "notes": "This is a static design. Its endpoint conditions are the origin and destination balances for both routes. There is no time-indexed terminal state. Auxiliary potentials may shift within their bounds without changing a route.",
+  "source_alignment": "The implementation matches the supplied Belotti–Malucelli excerpts on pages 4–6, including equations (3)–(9) and the statement that routes are fixed across failures. The MIPLIB excerpt identifies net12 as a network design benchmark. It does not establish the original traffic matrix or the fitted coefficient frequencies described in the specification.",
+  "harness_checked_notes": [
+    "L0067–L0080 construct the witness from the two perimeter routes, accumulating nominal traffic by arc and backup traffic by arc and failed physical link. This review inspected the expressions. No solver run, witness validation or incumbent timing was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Shared protection network design minimizes link deployment and capacity costs by choosing installed links, integer bidirectional capacity modules, and two fixed, link-disjoint paths per demand, with enough capacity in each direction for nominal working traffic plus the largest backup load caused by any single other link failure.",
+    "checks": [
+      {
+        "requirement": "Generate undirected candidate links, directed demand triples, link costs, and a module size.",
+        "executable_code": "L0028–L0041 retain a cycle through all nodes and add chords. A chord swap requires four distinct endpoints and excludes existing links. L0084–L0114 sample distinct ordered pairs of different nodes, append volumes of 1, 2, or 3, and return the actual node, link, and demand counts. Deployment costs are 10 or 20, module costs are 1, and each module supplies 8 traffic units per direction. L0130–L0135 create both oriented arcs consecutively for every physical link.",
+        "verdict": "Pass. The topology, sampling weights, volumes, and costs are synthetic choices. The supplied definition specifies the input objects and their meanings without prescribing those distributions."
+      },
+      {
+        "requirement": "Choose exactly one fixed, unsplit origin-to-destination path for each demand in each routing role.",
+        "executable_code": "L0141–L0152 create one binary vector over all arcs for each demand and each of two roles. At every node, outgoing minus incoming selections equal +1 at the origin, −1 at the destination, and 0 elsewhere. Selecting an arc forces its head's order to exceed its tail's by at least 1, excluding every directed cycle. An unselected arc requires a difference of at least 1−n, already guaranteed by the order bounds [0,n−1].",
+        "verdict": "Pass. An acyclic integral unit flow consists of one path. Every simple path admits orders given by its hop positions, including a path with n−1 hops. The same two path vectors serve every failure scenario."
+      },
+      {
+        "requirement": "Enforce disjointness and deployment on every physical link for each demand.",
+        "executable_code": "L0153–L0155 sum the four binary selections for both roles and both orientations of each link. When x[e] is 0, all four must be 0. When x[e] is 1, at most one can be 1.",
+        "verdict": "Pass. The rows cover every demand and physical link, including the case where the two paths would traverse a link in opposite directions."
+      },
+      {
+        "requirement": "Allow zero modules on an uninstalled link and up to the specified endpoint-dependent bound on an installed link.",
+        "executable_code": "L0125–L0128 accumulate total demand volume T and volume D[v] ending at each node. L0136–L0139 compute T−min(D[i],D[j]), which equals max(T−D[i],T−D[j]). The nonnegative integer y[e] is bounded by this quantity times binary x[e].",
+        "verdict": "Pass. Closing a link forces y[e] to zero. Opening it permits every integer from zero through the stated bound, subject to the load requirements."
+      },
+      {
+        "requirement": "Count a demand's backup volume on an arc exactly when its working path uses the failed physical link and its backup path uses the arc.",
+        "executable_code": "At L0163–L0167, let B be backup membership on arc a and F the sum of the two working memberships on failed link f. L0153–L0155 ensure F is binary. For volume d, the rows give 0≤z≤d and z≥d(B+F−1). For (B,F)=(1,1), they force z=d. For (1,0) and (0,1), the lower bound is 0. For (0,0), the activation row gives −d and the variable bound gives 0. In all three false cases, zero is feasible and positive slack is possible if capacity permits.",
+        "verdict": "Pass for the named solution fields. The rows force the exact minimum contribution in every case, although they do not force the auxiliary z itself to zero in the false cases. Each z enters one capacity upper-bound row with coefficient +1 and has no objective coefficient. Reducing it to d·B·F preserves feasibility, cost, and every solution field returned at L0174–L0180. Thus the one-sided formulation admits exactly the required designs and paths."
+      },
+      {
+        "requirement": "Provide nominal capacity plus the largest simultaneous backup load over all single failures, independently in each direction.",
+        "executable_code": "L0157–L0169 iterate over all 2m oriented arcs and every physical failure f other than the arc's own link. Each row sums d times working membership on that arc plus z over all demands, and bounds the sum by 8y[e]. Taking each z at its minimum gives the full nominal load plus the combined backup volume activated by that particular failure. Both orientations use the same y[e] in separate rows.",
+        "verdict": "Pass. Enforcing every failure row takes the maximum across failures after summing demands affected by the same failure. Nominal load alone is covered because all backup contributions are nonnegative and every generated link has other links in the failure loop. Disjointness ensures an activated backup avoids the failed link."
+      },
+      {
+        "requirement": "Minimize deployment cost once per installed physical link plus cost per installed module, with a nonconstant objective.",
+        "executable_code": "L0170 minimizes the sum over physical links of deployment_costs[e]·x[e] + capacity_costs[e]·y[e]. For a generated one-demand instance, L0029–L0041 and L0087 give the complete five-node graph. A direct working path and a two-edge backup need only three installed links, each with one module. Installing one additional unused link with zero modules satisfies the same rows and increases the objective by its positive deployment cost.",
+        "verdict": "Pass. The two feasible designs have different costs. Changing the generated demand endpoints also changes the required path balances, excluding a universally fixed routing solution."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

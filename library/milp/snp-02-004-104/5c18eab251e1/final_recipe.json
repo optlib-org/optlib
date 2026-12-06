@@ -1,0 +1,328 @@
+{
+  "problem": {
+    "title": "Supply network planning",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance snp-02-004-104 (Supply network planning). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://optimization-online.org/wp-content/uploads/2016/11/5741.pdf",
+      "https://opus4.kobv.de/opus4-zib/frontdoor/deliver/index/docId/6110/file/ZR-16-45-rev1.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "snp-02-004-104"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Multi-period capacitated supply network planning with activity-specific lot sizes",
+    "title": "Supply network planning",
+    "formulation_summary": "Plan purchases, recipe starts, lane dispatches, inventory and customer deliveries jointly. A single activity quantity determines its material withdrawals, later receipts and capacity consumption. Products compete for shared plant, receiving and dispatch capacity. Indices l,p,t,a,o,d,r denote location, product, bucket, lane, recipe, demand and resource. All sums use eligible records only.",
+    "variables": [
+      {
+        "name": "buy",
+        "indices": [
+          "l",
+          "p",
+          "t"
+        ],
+        "type": "continuous",
+        "description": "Nonnegative product units purchased on an available receipt option."
+      },
+      {
+        "name": "make",
+        "indices": [
+          "o",
+          "t"
+        ],
+        "type": "continuous",
+        "description": "Nonnegative recipe applications started in an available bucket."
+      },
+      {
+        "name": "ship",
+        "indices": [
+          "a",
+          "p",
+          "t"
+        ],
+        "type": "continuous",
+        "description": "Nonnegative product units dispatched on an available lane departure."
+      },
+      {
+        "name": "stock",
+        "indices": [
+          "l",
+          "p",
+          "t"
+        ],
+        "type": "continuous",
+        "description": "Nonnegative ending inventory in product units. A valid upper bound is initial stock plus all possible positive receipts at this pair through t, evaluated at activity upper bounds."
+      },
+      {
+        "name": "deliver",
+        "indices": [
+          "d",
+          "p",
+          "t"
+        ],
+        "type": "continuous",
+        "description": "Units delivered against this request line, bounded between zero and its requested quantity Q."
+      },
+      {
+        "name": "miss",
+        "indices": [
+          "d",
+          "p",
+          "t"
+        ],
+        "type": "continuous",
+        "description": "Undelivered units on this request line, bounded between zero and Q."
+      },
+      {
+        "name": "active",
+        "indices": [
+          "o",
+          "t"
+        ],
+        "type": "binary",
+        "description": "One exactly when a minimum-lot recipe start has positive activity. Created only for designated starts."
+      },
+      {
+        "name": "batches",
+        "indices": [
+          "o",
+          "t"
+        ],
+        "type": "integer",
+        "description": "Nonnegative count on fixed-lot recipe starts, bounded by the activity upper bound divided by lot size, rounded down."
+      },
+      {
+        "name": "loads",
+        "indices": [
+          "a",
+          "p",
+          "t"
+        ],
+        "type": "integer",
+        "description": "Nonnegative count on fixed-lot departures, bounded by the shipment upper bound divided by lot size, rounded down."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "Σ procurement_costs·buy + Σ production_costs·make + Σ transport_costs·ship + Σ holding_costs·stock + Σ non_delivery_penalties·miss, pairing each coefficient with the decision at the same key."
+    },
+    "constraints": [
+      {
+        "name": "balance",
+        "indices": [
+          "l",
+          "p",
+          "t"
+        ],
+        "expression": "stock[l,p,t] = opening[l,p,t] + buy[l,p,t] + Σ inbound ship arriving at (l,p,t) + Σ recipe_outputs[o,p]·make[o,s] at l arriving in t − Σ outbound ship departing (l,p,t) − Σ recipe_inputs[o,p]·make[o,t] at l − Σ deliver[d,p,t] for customers at l. Missing terms contribute zero.",
+        "optional": false
+      },
+      {
+        "name": "fulfillment",
+        "indices": [
+          "d",
+          "p",
+          "t"
+        ],
+        "expression": "deliver[d,p,t] + miss[d,p,t] = Q[d,p,t].",
+        "optional": false
+      },
+      {
+        "name": "capacity",
+        "indices": [
+          "r",
+          "t"
+        ],
+        "expression": "Σ_k resource_use[r,t,k]·activity[k] ≤ resource_capacities[r,t], over activities consuming this pool in t. Omit empty sums.",
+        "optional": false
+      },
+      {
+        "name": "activation",
+        "indices": [
+          "o",
+          "t"
+        ],
+        "expression": "make[o,t] ≤ U[o,t]·active[o,t] on minimum-lot starts.",
+        "optional": false
+      },
+      {
+        "name": "minimum",
+        "indices": [
+          "o",
+          "t"
+        ],
+        "expression": "make[o,t] ≥ minimum_production_lots[o,t]·active[o,t] on minimum-lot starts.",
+        "optional": false
+      },
+      {
+        "name": "batching",
+        "indices": [
+          "o",
+          "t"
+        ],
+        "expression": "make[o,t] = fixed_production_lots[o,t]·batches[o,t] on fixed-lot starts.",
+        "optional": false
+      },
+      {
+        "name": "loading",
+        "indices": [
+          "a",
+          "p",
+          "t"
+        ],
+        "expression": "ship[a,p,t] = fixed_transport_lots[a,p,t]·loads[a,p,t] on fixed-lot departures.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "encoding": "Use ordered entity lists with zero-based IDs and sparse lists of keyed records with unique keys. Retain sampled business attributes on their entities. num_time_buckets, num_locations, num_products, num_arcs, num_production_models, num_demands and num_resources are the corresponding list lengths.",
+      "time_buckets": "[t] gives start and exclusive end in days.",
+      "locations": "[l] gives district, site role and coordinates in km.",
+      "products": "[p] gives stage, line, quantity unit and applicable material, packaging and carrying-cost attributes.",
+      "handled_products": "Eligible (l,p) pairs.",
+      "arcs": "[a] gives directed origin and destination location IDs, distance and freight service attributes.",
+      "arc_products": "Eligible (a,p) pairs.",
+      "production_models": "[o] gives plant, process, product line, duration and equipment attributes.",
+      "recipe_inputs": "(o,p) gives consumed product units per application.",
+      "recipe_outputs": "(o,p) gives produced product units per application.",
+      "procurement_options": "Available (l,p,t) purchase receipts.",
+      "production_receipt_buckets": "(o,t) gives the output receipt bucket for an available start.",
+      "transport_receipt_buckets": "(a,p,t) gives the destination receipt bucket for an available departure.",
+      "demands": "[d] gives customer location, assortment, ordering calendar, volume and contract class.",
+      "requested_quantities": "(d,p,t) gives Q in product units due.",
+      "initial_stock": "(l,p) gives opening product units before bucket zero.",
+      "resources": "[r] identifies site, pool function and capacity unit.",
+      "resource_capacities": "(r,t) gives available pool units.",
+      "resource_use": "(r,t,activity_type,activity_key) gives pool units per activity unit. Keys use buy, make or ship indices, including the activity bucket.",
+      "minimum_production_lots": "(o,t) gives minimum positive recipe applications.",
+      "fixed_production_lots": "(o,t) gives applications per indivisible batch.",
+      "fixed_transport_lots": "(a,p,t) gives product units per indivisible load.",
+      "procurement_costs": "(l,p,t) gives currency per purchased unit.",
+      "production_costs": "(o,t) gives currency per recipe application.",
+      "transport_costs": "(a,p,t) gives currency per dispatched product unit.",
+      "holding_costs": "(l,p,t) gives currency per ending product unit for the entire bucket.",
+      "non_delivery_penalties": "(d,p,t) gives currency per missing unit.",
+      "feasibility_witness": "Flat mapping from every active, batches and loads variable's exact indexed name to zero.",
+      "solution_fields": "procured_quantity, production_activity, shipped_quantity, ending_stock, delivered_quantity, undelivered_quantity, production_active, production_lot_count, transport_lot_count correspond respectively to the nine variable families in declaration order, with identical keys and units. Both mappings preserve quantities and discrete decisions."
+    },
+    "parameter_schema": [
+      {
+        "name": "product_lines",
+        "type": "integer",
+        "default": 12,
+        "minimum": 1,
+        "maximum": 96,
+        "role": "size",
+        "description": "Number of manufactured product lines, each adding an intermediate, two finished products, plant recipes and customer assortment entries."
+      },
+      {
+        "name": "alternative_sources",
+        "type": "integer",
+        "default": 1,
+        "minimum": 0,
+        "maximum": 2,
+        "role": "difficulty",
+        "description": "Additional upstream districts contracted per receiving site. More contracts expand sourcing choices."
+      },
+      {
+        "name": "capacity_factor",
+        "type": "number",
+        "default": 0.95,
+        "minimum": 0.65,
+        "maximum": 1.4,
+        "role": "difficulty",
+        "description": "Available operating capacity relative to average local workload. Smaller values tighten shared pools."
+      }
+    ],
+    "data_recipe": [
+      "1. Reserve the idle operating plan as the feasibility witness. Use 104 consecutive seven-day buckets. [assumed: a two-year weekly planning calendar represents medium-term replenishment]",
+      "2. Place four district centers on a 200 km square. Around each center place one supplier, one plant, one depot and two customer towns with independent coordinate offsets uniform on [−20,20] km. [assumed: regional clustering gives meaningful local and interdistrict freight distances]",
+      "3. Create two common raw grades and the specified product lines. Each plant converts one raw grade into each line's intermediate and finishes that intermediate into either of its two saleable products. Suppliers handle raw grades, plants handle all stages, and depots and towns handle finished goods. [assumed: shared raw materials and alternative plants couple the product lines]",
+      "4. For each plant, depot and town, contract its district's upstream site and sample alternative_sources distinct other districts without replacement, weighted by inverse distance. Form supplier-to-plant, plant-to-depot and depot-to-town lanes accordingly. Lane assortments are the products supplied upstream and handled downstream. [assumed: contracts favor nearby sources while preserving alternative suppliers]",
+      "5. Define local recipes, purchasing at supplier sites each week, and departures for contracted assortments. Start and dispatch at bucket opening. Processing lasts seven days. Freight takes seven days locally and fourteen across districts. Map completion to its containing bucket. [assumed: weekly release and receipt calendars]",
+      "6. Give each recipe one output unit. Finishing consumes one intermediate. Assign each intermediate a raw grade and yield class, with raw requirements 1, 1.072, 1.608 or 2.01 units, favoring 1. At each plant designate the first line's intermediate kettle for minimum runs of 2 and its first finished product's packer for batches of 12. Ship that finished product from each depot to its first local town in cases of 12. Apply equipment and case rules to every available corresponding activity. [fitted: unit coefficients dominate, 1.072, 1.608, 2.01 and 12 recur, and 2 is frequent in variable-bound rows]",
+      "7. Give each town two standing customer requests, one for each finish across all lines. Assign each request an alternating-week phase, annual peak week and baseline per SKU drawn log-uniformly from 8 to 260 units. On scheduled weeks multiply baseline by 1 + 0.3 cos(2π(t−peak)/52), retaining two decimals. [fitted: positive RHS quantities are frequently fractional, with quartiles near 37, 73 and 208; customer calendars and seasonal amplitudes are assumed]",
+      "8. Create supplier receiving, plant processing and site dispatch pools wherever those functions operate. Charge one handling unit per purchased or dispatched unit and one machine-hour per recipe application. Compute average weekly workload by tracing local customer volumes backward through home lanes and bills of material. Set weekly capacity to capacity_factor times that workload, rounded upward to the next whole capacity unit. [assumed: sites staff for average local business and share shifts across products]",
+      "9. Set opening stock to zero. Assign raw grades purchase prices of 1 and 1.1, processing tariffs of 1 or 1.1 by process stage, weekly carrying charges of 0.1 per unit, and freight of 1 locally or 1.1 across districts. Assign each customer a standard, preferred or critical contract with probabilities 0.45, 0.35 and 0.20 and shortage charges of 100, 200 and 10000 respectively. [fitted: recurring objective magnitudes are 0.1, 1, 1.1, 100, 200 and 10000; assignment to business tariffs is inferred]",
+      "10. Emit every discrete witness value. Zero operations and deliveries give zero inventory and resource consumption; setting miss equal to Q completes every request equality. [assumed: the idle plan provides a feasible, penalized incumbent for every calendar and capacity realization]"
+    ],
+    "boundary_conditions": [
+      "Opening inventory equals initial_stock at t=0 and preceding ending_stock thereafter. There is no incoming pre-horizon work or freight. Exclude starts and departures whose receipt is outside the horizon.",
+      "Final inventory is nonnegative and incurs its final holding charge. It has no prescribed target. Shortage is recorded once at the due bucket, with no backlog carryover.",
+      "For each purchase, start and departure, U is the minimum capacity/use ratio across its positive resource-use records. Every generated activity has such a record. These implied upper bounds preserve feasible decisions."
+    ],
+    "assumptions": {
+      "source_supported": "The reports document bucketed material planning, stock conservation, shared capacities, discrete lots and operating plus non-delivery costs. Product decomposition can share factory capacity across lines.",
+      "user_specified": "Use the stated demand accounting, both production lot rules, fixed shipping lots, named data and solution fields, and the MIPLIB instance as a scale reference.",
+      "synthetic_data": "Geography, contracts, assortments, bills of material, calendars, staffing, opening stocks and tariffs follow the recipe. Aggregate MPS statistics anchor magnitudes without identifying their business meanings.",
+      "inferred_model": "Use deterministic receipt times, inputs at start, resource occupancy in the activity bucket and deliveries only when due. Solve the coupled network in one MILP."
+    },
+    "evidence_links": [
+      "https://optimization-online.org/wp-content/uploads/2016/11/5741.pdf",
+      "https://opus4.kobv.de/opus4-zib/frontdoor/deliver/index/docId/6110/file/ZR-16-45-rev1.pdf",
+      "https://miplib.zib.de/instance_details_snp-02-004-104.html"
+    ],
+    "limitations": [
+      "The retrieved material does not identify the named instance's customer network, original entity counts, tariff mapping or exact feature configuration. The computational excerpts describe solver methods without establishing additional instance-specific coupling.",
+      "At defaults, 440 handled location-product pairs alone give 45,760 weekly balances. Incumbent feasibility follows from the witness. SCIP time to find an incumbent independently has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "alternative_sources",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Additional upstream districts contracted per receiving site. More contracts expand sourcing choices.",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 2,
+      "adjustable": true
+    },
+    {
+      "name": "capacity_factor",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Available operating capacity relative to average local workload. Smaller values tighten shared pools.",
+      "default": 0.95,
+      "minimum": 0.65,
+      "maximum": 1.4,
+      "adjustable": true
+    },
+    {
+      "name": "product_lines",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of manufactured product lines, each adding an intermediate, two finished products, plant recipes and customer assortment entries.",
+      "default": 12,
+      "minimum": 1,
+      "maximum": 96,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "5c18eab251e133fd9fc29acd342fdbbb5185cda961dd6ff566d1ec9a3b3bbbeb",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "witness_only_for_some",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "inconclusive",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/snp-02-004-104/5c18eab251e1/config.json --generator library/milp/snp-02-004-104/5c18eab251e1/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

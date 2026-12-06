@@ -1,0 +1,87 @@
+{
+  "semantic_checks": [
+    "Each load case has D = 2(N − 4) continuous displacement coordinates. Shared node indices enforce continuity between adjacent elements. Both translations at each corner are eliminated in both cases.",
+    "The objective minimizes α ν − 2(f₀ᵀv₀ + f₁ᵀv₁). Its two displacement coefficients are +2 at the bottom midpoint in case 0 and −2 at the top midpoint in case 1.",
+    "Each element has one order-11 PSD block coupling both load cases. All 66 independent entries are fixed by equalities, including the cross-case zeros and the final diagonal entry S_e[10,10] = lambda_1.",
+    "At the boundary value lambda_1 = 0, PSD forces columns 7 through 10 of every element block to vanish. Case 1 then has zero strain at all four Gauss points of every element. The conforming Q1 mesh and corner supports eliminate the remaining rigid motions, so the loaded displacement cannot vary freely.",
+    "The two singleton PSD blocks impose ν ≥ 0 and λ₀ + λ₁ ≤ 1. Each load weight is nonnegative through its element diagonal entries, so each is also at most one.",
+    "Initial conditions: none. Final conditions: none. The model is static. Its indices identify elements, load cases, Gauss points and displacement coordinates. It has no flow, indicator, integer or big-M variables."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Fix both translations at the four corners and apply the two unit vertical forces in separate cases.",
+      "executable_code": "L0077: return points, cells, [0, columns, top + columns, top], [k, top + k]. L0081–L0086 initialize starts to −1 and assign consecutive coordinate pairs only under `if node not in fixed:`. L0145: `forces[0][starts[loaded[0]] + 1] = -1.0`. L0146: `forces[1][starts[loaded[1]] + 1] = 1.0`. L0182: `if starts[n] >= 0 for axis in range(2)]`.",
+      "reason": "L0041–L0052 place column k at x = 5 on both unperturbed horizontal boundaries. The +1 selects the vertical coordinate. The assembly filter omits each supported node before either axis is gathered."
+    },
+    {
+      "requirement": "Use the physical Mandel strain of the element's own nodes, scaled once by √(q/ω) at each Gauss point.",
+      "executable_code": "L0093 computes the signed quadrilateral area. L0098–L0109 evaluate Q1 shapes and append `det` as the integration weight. L0112–L0117 apply the inverse-transpose Jacobian and set `strain[2][2 * a] = shear * gy` and `strain[2][2 * a + 1] = shear * gx`, with `shear = 1.0 / math.sqrt(2.0)` at L0096. L0183: `scale = [math.sqrt(q / data['element_areas'][e]) for q in data['quadrature_weights'][e]]`. L0191–L0193 use `-scale[g] * strain[a]`.",
+      "reason": "The shear row gives (∂uₓ/∂y + ∂uᵧ/∂x)/√2. L0149 derives each operator from the cell's ordered vertices. L0181–L0182 gather the same local coordinates into the global displacement field. The convex counterclockwise cells give positive areas and quadrature weights."
+    },
+    {
+      "requirement": "Link every independent entry of the shared element PSD block, with the prescribed diagonal, strain columns and zeros.",
+      "executable_code": "L0177: `diagonal = ['nu'] * 3 + ['lambda_0'] * 4 + ['lambda_1'] * 4`. L0178–L0180 declare one matrix of size 11 per cell. L0184–L0186 visit `for i in range(11):` and `for j in range(i, 11):`, starting with `terms = [[[name, i, j], 1.0]]`. L0187–L0194 subtract the diagonal scalar or strain terms and append `_equality(f'elem_{e}_{i}_{j}', terms, 0.0)` on every iteration.",
+      "reason": "At L0190, `divmod(j - 3, 4)` maps columns 3–6 to case 0 and 7–10 to case 1. Every other off-diagonal row contains only the matrix entry, forcing it to zero. Each row equates a single entry, so its coefficient is one."
+    },
+    {
+      "requirement": "Impose the two scalar inequalities through order-1 PSD blocks.",
+      "executable_code": "L0195 declares U and T with size 1. L0196: `rows.append(_equality('budget_dual', [[['U', 0, 0], 1.0], ['nu', -1.0]], 0.0))`. L0197: `rows.append(_equality('weight_slack', [[['T', 0, 0], 1.0], ['lambda_0', 1.0], ['lambda_1', 1.0]], 1.0))`.",
+      "reason": "L0164 sets both equality bounds to the supplied value. Thus U equals ν and T equals the unused weight. Adding T to either load weight and resetting T to zero adds a PSD diagonal contribution to every element block and preserves the objective, establishing equivalence in optimal value to the paper's simplex."
+    },
+    {
+      "requirement": "Minimize the negative of the specialized maximand in equation (3.4) with one global budget multiplier.",
+      "executable_code": "L0172: `objective = [['nu', float(data['alpha'])]]`. L0174: `objective.extend([v[case][d], -2.0 * f] for d, f in enumerate(force) if f != 0.0)`. L0198–L0199 return `'sense': 'minimize'` and `'constant': 0.0`.",
+      "reason": "The shared multiplier is charged once. Each force multiplies the displacement from its own load case with the required sign and factor."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task specifies the 10 by 5 rectangle, four corner supports, two independent midpoint loads, minimization convention and two singleton blocks.",
+    "The node coordinates and connectivity are synthetic. The specification adopts bilinear isoparametric quadrilaterals, four-point Gauss quadrature and α = 1. These choices do not establish the archived mater-6 numerical instance."
+  ],
+  "notes": "The physical quadrature coordinates enter through the geometry calculation that produces the weights and strain operators. Model assembly can use those stored coefficients directly. Material recovery uses the leading 3 by 3 principal block of the element's dual multiplier divided by its area.",
+  "source_alignment": "The supplied Ben-Tal et al. excerpts support the Mandel representation, area-normalized strain map, coupled element blocks and global trace budget in equations (3.2)–(3.4). The implementation follows the problem definition's specialization without contact or elementwise trace bounds. The retrieved PENNON description confirms that discretization varies across the six examples while geometry, loads and boundary conditions stay fixed. Its reported mater-6 matrix order of 56,311 differs from the task's explicit block count, which gives 54,628. The implementation follows the explicit count.",
+  "harness_checked_notes": [
+    "This was a static semantic review. No SDPA roundtrip, COPT solve or runtime measurement was performed. At the default, the loop limits imply 624 element blocks and 41,186 equality rows."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The two-load free material optimization dual SDP minimizes α ν − 2(f₁ᵀv₁ + f₂ᵀv₂) over corner-supported displacement fields and shared scalars, with one coupled 11×11 positive semidefinite block per quadrilateral, ν ≥ 0, and λ₁ + λ₂ ≤ 1.",
+    "checks": [
+      {
+        "requirement": "Vary the discretization while preserving the 10×5 rectangle, four corner supports, and two independent midpoint loads.",
+        "executable_code": "L0040–L0052 generate a grid with 2k columns and k rows and perturb only interior nodes. L0054–L0077 replace selected cells with five quadrilaterals that retain the original outer edges. The returned support indices are the four corners, and the returned load indices have coordinates (5,0) and (5,5). L0080–L0087 and L0141–L0146 allocate x and y coordinates to each unsupported node in node order and set exactly one force entry per case, respectively −1 and +1 in the vertical coordinate. L0155–L0158 return the realized mesh counts and the synthetic positive budget α = 1.",
+        "verdict": "Pass. The synthetic discretization preserves the geometry, supports, and loads required by the task."
+      },
+      {
+        "requirement": "Compute physical areas, four positive quadrature weights, and the local Mandel strain operators from each element's own nodes.",
+        "executable_code": "L0148–L0153 pass each cell's four vertices in connectivity order to L0090–L0119. L0093 computes half the cross product of the diagonals, giving the quadrilateral area. L0094–L0109 map all four reference points (±1/√3, ±1/√3) to physical coordinates and use the Jacobian determinant as each weight. The coordinate perturbation is bounded by one tenth of a grid spacing per axis, preserving convex counterclockwise base cells. The inner quadrilateral and its four surrounding cells preserve that orientation, so the weights and areas are positive. L0112–L0117 transform shape derivatives to physical gradients and form the three components ∂ₓuₓ, ∂ᵧuᵧ, and (∂ᵧuₓ + ∂ₓuᵧ)/√2.",
+        "verdict": "Pass. The stored operators give the unscaled Mandel strains at the four stored physical points."
+      },
+      {
+        "requirement": "The assembled strain map must have trivial kernel on the free displacement coordinates.",
+        "executable_code": "For the bilinear maps in L0100–L0117, multiplying each physical strain component by the Jacobian determinant gives an affine function of the reference coordinates. Vanishing at all four Gauss points therefore forces zero strain throughout the element, leaving only a planar rigid motion. L0059–L0074 give neighboring cells two shared edge endpoints, so their rigid motions agree. L0076–L0087 and L0181–L0182 fix both translations at the corners, eliminating the common rigid motion.",
+        "verdict": "Pass. Only the zero free displacement field has zero strain on every element."
+      },
+      {
+        "requirement": "Impose one full 11×11 positive semidefinite block per element, coupling both cases through normalized strain columns.",
+        "executable_code": "L0177–L0194 iterate over every generated cell and every upper-triangular entry of its order-11 block. The diagonal equalities put ν in positions 0–2, λ₁ in 3–6, and λ₂ in 7–10. For rows 0–2 and columns 3–10, divmod(j − 3, 4) selects the load case and Gauss point. The equality sets that entry to the corresponding local strain applied to the cell's free displacements, multiplied by √(q_eg/ω_e). Every other off-diagonal upper entry is set to zero. Symmetry supplies the transposed entries.",
+        "verdict": "Pass. Each element receives the required coupled cone constraint. Its entry equalities uniquely determine the auxiliary matrix."
+      },
+      {
+        "requirement": "Represent ν ≥ 0 and λ₁ + λ₂ ≤ 1 by scalar PSD blocks and preserve the allowed boundary cases.",
+        "executable_code": "L0195–L0197 impose U₀₀ = ν and T₀₀ = 1 − λ₁ − λ₂ on order-1 PSD blocks. The element diagonals at L0177–L0188 also imply each λ is nonnegative. When either λ is zero, PSD forces that case's strain columns to vanish. When both are zero, both sets vanish. L0168–L0171 give the displacement and scalar variables no additional bounds. All strain coefficients and normalization factors are data, so the formulation contains no decision-variable products or binary logical terms.",
+        "verdict": "Pass. The scalar blocks implement the task's weight inequality and permit its endpoints."
+      },
+      {
+        "requirement": "Minimize the specified material-budget term minus twice the work of both loads, with a nonconstant objective.",
+        "executable_code": "L0172–L0174 and L0198–L0199 minimize α ν plus −2 times each nonzero force coefficient times its matching displacement. On the generated loads this is ν + 2v₁,y(bottom midpoint) − 2v₂,y(top midpoint). To check that zero is not always optimal, take λ₁ = 1, λ₂ = 0, v₁ = t f₁, and v₂ = 0. With C = max_e ‖Z_e(f₁)‖₂², choosing ν = Ct² satisfies every element block by the Schur complement. The objective is Ct² − 2t, which is negative for sufficiently small positive t.",
+        "verdict": "Pass. The signs, coefficients, and minimization sense match the task, and the generated loads admit a strict improvement over zero."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

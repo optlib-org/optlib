@@ -1,0 +1,87 @@
+{
+  "semantic_checks": [
+    "The model minimizes the leader cost plus the follower duality gap. Its only quadratic term is −μuᵀA₂x. Every generated A₂ entry is +1 or −1, so the Hessian has eigenvalues of both signs.",
+    "All x, y and u coordinates are continuous, nonnegative and finitely bounded. L0034–L0042 map the three solution vectors in both directions using the same one-based suffixes as the variable declarations.",
+    "The penalty is exact on the generated instances. Each follower activity occupies a contiguous interval, so the follower matrix is totally unimodular. A primitive follower edge direction e has entries in {−1,0,1}. If the edge improves the integer follower cost, then d₂ᵀe ≤ −1. With μ = 1 + Σ|d₁[k]|, it also strictly improves the penalized objective at fixed x and u.",
+    "Consequently every minimizing response is follower-optimal. For fixed x, strong duality supplies a feasible multiplier attaining zero gap, and the multiplier bounds preserve it. Among zero-gap responses the objective selects the least leader cost, as required by the optimistic convention.",
+    "The problem is static. It specifies zero initial conditions and zero terminal conditions. Its indices identify decisions, activities and resources. There are no time transitions, flow balances or indicators to enforce."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Enforce every leader inequality, including the shared budget.",
+      "executable_code": "L0054 `a1 = unit_rows + [shared_row]`. L0085 `'a_1': a1, 'b_1': [1] * nx + [budget], 'a_2': a2,`. L0113–L0114 `for i, row in enumerate(data['a_1']):` and `model.addCons(quicksum(a * x[j - 1] for j, a in row) <= data['b_1'][i],`.",
+      "reason": "Enumeration includes the final shared row. Each one-based column j selects x[j−1], and each right-hand side uses the same row position i. L0049–L0050 give the shared limit n_x/2."
+    },
+    {
+      "requirement": "Enforce A₂x + B₂y ≤ b₂ for every resource.",
+      "executable_code": "L0116 `shifts = [quicksum(a * var for a, var in zip(row, x)) for row in a2]`. L0117–L0118 `for r, row in enumerate(rows):` and `model.addCons(shifts[r] + quicksum(y[k - 1] for k in row) <= b2[r],`.",
+      "reason": "Each resource row includes its signed leader shift and one unit of consumption per listed activity. L0076–L0078 store each activity's one-based index on every resource in its span, including the last resource of each full-range activity."
+    },
+    {
+      "requirement": "Enforce d₂ + B₂ᵀu ≥ 0 for every follower activity.",
+      "executable_code": "L0103 `activity_rows[k - 1].append(r)`. L0120–L0121 `for k, used in enumerate(activity_rows):` and `model.addCons(quicksum(u[r] for r in used) >= -d2[k], name=f'dual_{k + 1}')`.",
+      "reason": "Transposing the capacity incidence lists gives each activity precisely its resource multipliers. Their sum must cover that activity's reward."
+    },
+    {
+      "requirement": "Use finite bounds that preserve the required optima.",
+      "executable_code": "L0104 `capacity_ub = [limit + sum(max(0, -a) for a in row) for limit, row in zip(b2, a2)]`. L0106 `x = [model.addVar(name=f'x_{j}', vtype='C', lb=0, ub=1)`. L0108 `y = [model.addVar(name=f'y_{k}', vtype='C', lb=0, ub=min(capacity_ub[r] for r in used))`. L0110 `u = [model.addVar(name=f'u_{r}', vtype='C', lb=0, ub=max(-d2[k - 1] for k in row))`.",
+      "reason": "A leader unit row implies each x cap. Every resource used by k independently bounds y[k] because the other activities have nonnegative consumption. For a multiplier above its cap, lowering it to the cap still covers every affected reward. This strictly decreases the objective because L0049–L0051 and L0057–L0059 give residual capacity b₂[r] − A₂[r]x ≥ 1 throughout the leader box."
+    },
+    {
+      "requirement": "Minimize leader cost plus μ times the primal cost minus the dual value.",
+      "executable_code": "L0123–L0127 `leader_cost = (quicksum(c * var for c, var in zip(data['c_1'], x))\n                   + quicksum(d * var for d, var in zip(data['d_1'], y)))\n    gap = (quicksum(d * var for d, var in zip(d2, y))\n           + quicksum(u[r] * (b2[r] - shifts[r]) for r in range(data['m_2'])))\n    set_nonlinear_objective(model, leader_cost + data['mu'] * gap, 'minimize')`.",
+      "reason": "The dual value is −uᵀ(b₂−A₂x), so the code adds uᵀ(b₂−A₂x) to the primal cost. It uses the same signed shifts as the capacity rows and includes every multiplier."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The problem definition supplies the optimistic convention, leader-only row split, dual sign and three solution fields.",
+    "The cyclic capacity shifts, interval activities, prices and costs are documented synthetic benchmark choices. The consecutive-ones structure justifies the instance-specific penalty weight."
+  ],
+  "notes": "At the planted x and u, setting y to zero gives a feasible QP point with positive gap. Increasing the last full-range activity to the planted height closes the gap and strictly lowers the objective. This illustrates why the penalty formulation can admit follower-suboptimal feasible points while enforcing follower optimality at every global minimum.",
+  "source_alignment": "The UFRJ excerpt concerns bilinear penalization of follower complementarity and global equivalence for a sufficiently large penalty. Its equation text is garbled, so the detailed signs, indices and objective were checked against the supplied problem definition. The retrieved arXiv excerpt studies a lower-level gradient penalty. The supplied excerpts do not establish historical benchmark coefficients or solution counts.",
+  "harness_checked_notes": [
+    "L0067–L0079 and L0089–L0090 give a planted zero-gap witness. Its active full-range column uses the entire residual capacity on every row and earns the sum of all planted resource prices.",
+    "This was a static semantic review. Solver runtime, QPS roundtrip and numerical harness results were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The White–Anandalingam exact duality-gap penalty QP minimizes the leader cost over feasible leader decisions and follower-optimal responses by penalizing the follower’s primal–dual gap.",
+    "checks": [
+      {
+        "requirement": "Generate the coefficient matrices, right-hand sides, costs and penalty weight of a linear bilevel instance.",
+        "executable_code": "L0047–L0068 and L0074–L0088 produce n_x + 1 leader rows, m_2 follower rows and 2m_2 + 2 follower activities. Each A2 column contains a cyclic block of +1 entries and −1 elsewhere. Each B2 column has ones on a nonempty interval of resource rows. L0076–L0079 compute each follower cost as an integer discount minus the sum of the generated prices on that interval. These are synthetic coefficient choices permitted by the task.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce every leader and follower primal inequality over nonnegative continuous decisions.",
+        "executable_code": "L0052–L0054, L0085 and L0113–L0115 impose x_j ≤ 1 for every j and Σ_j x_j ≤ n_x/2. L0116–L0119 compute Σ_j A2[r,j]x_j for every row r, add y_k once for every activity whose interval contains r, and bound the result by b2[r]. L0106–L0109 make all x and y continuous and nonnegative.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce one dual inequality per follower variable and preserve the optimum under any derived variable bounds.",
+        "executable_code": "L0100–L0103 and L0120–L0121 impose Σ_{r in interval k} u_r ≥ −d2[k] for every k. The x upper bound repeats a leader row. At L0104–L0109, capacity_ub[r] bounds b2[r] − A2[r,:]x because 0 ≤ x_j ≤ 1. Every activity consumes one unit in each row of its interval, so the smallest of those bounds is valid for y_k. L0110–L0111 cap u_r at the largest reward −d2[k] among activities using r. Clipping an oversized u_r to this cap preserves every dual inequality containing it, since that coordinate alone then covers each corresponding reward. By L0049–L0059, the residual capacity is 1 + Σ_{j:A2[r,j]=1}(1−x_j) + Σ_{j:A2[r,j]=−1}x_j ≥ 1. Clipping therefore strictly improves the penalty objective whenever the cap binds an otherwise larger multiplier.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the specified leader cost plus the full duality gap with the correct bilinear sign.",
+        "executable_code": "L0123–L0127 minimize c1ᵀx + d1ᵀy + μ[d2ᵀy + Σ_r u_r(b2[r] − Σ_j A2[r,j]x_j)]. The only quadratic term is −μuᵀA2x. Its Hessian has eigenvalues of both signs because μ is positive and A2 has a nonzero entry. The code multiplies the continuous expressions directly, so there are no binary logical cases or product linearizations.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Choose a penalty weight that makes every global minimizer follower-optimal and preserves the leader’s choice among tied follower responses.",
+        "executable_code": "L0062–L0079 give B2 consecutive ones in every column and integral d2. For fixed feasible x, adding slack columns gives the totally unimodular matrix [B2 I]. Every primitive edge direction of the resulting follower polytope therefore has entries in {−1,0,1}. Along an edge that decreases d2ᵀy, the decrease per primitive direction is at least 1, while the opposing change in d1ᵀy is at most Σ_k |d1[k]|. L0087 sets μ exactly one above that bound. Thus every follower-suboptimal vertex has an edge that improves the penalized primal cost. The follower polytope is bounded, so the entire minimizing face consists of follower optima. Strong duality supplies a zero-gap multiplier for each such response, and the cap preserves dual optima. At zero gap L0123–L0127 minimize exactly the leader cost, including across tied responses.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Retain a nonconstant objective and a data-dependent optimization decision.",
+        "executable_code": "L0067–L0079 give the last two activities identical columns and follower costs. At the generated witness, moving the positive quantity height from the penultimate activity to the last preserves feasibility and the gap, while L0082 reduces leader cost by height. The leader decision can also depend on the generated costs. For n_x = 1 and m_2 = 2, the allowed draws include zero singleton discounts, zero singleton leader costs and positive leader costs for all longer activities. Filling each residual capacity with its singleton is then follower-optimal and minimizes the leader’s activity cost at zero for every feasible x. The remaining objective is c1[0]x, so opposite signs allowed by L0081 select x = 0 and x = 1/2 respectively.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

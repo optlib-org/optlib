@@ -1,0 +1,738 @@
+{
+  "generator_sha256": "747c4a4ab494c7af70a2c432ca3ca46cda22f69a3387df1839adb409db7eb929",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T08:02:01+00:00",
+  "title": "Academic course timetabling with student subgroup enrollment",
+  "summary": "Meeting assignments $x_{s,d,t,r}$ place sections in eligible rooms $E_s$, and enrollments $e_{g,s}$ assign each subgroup to one section per required course in $C_g$. The timetable minimizes weighted penalties for undesirable teaching times, teaching-day patterns and clustered non-lab meetings $q_{s,d}$. It must honor weekly periods $h_s$, fixed meetings $F_s$, section capacities $k_s$ and lecture\u2013lab links, keep labs in uninterrupted blocks, and prevent room, main instructor and subgroup conflicts.",
+  "formulation_summary": "The model schedules each section for its required weekly hours in eligible rooms, honors fixed meetings and places each lab in one uninterrupted block in a single room. It assigns indivisible subgroups to sections subject to capacity and attendance conflicts, and links each lab enrollment to its matching lecture. The objective charges a professor once per requested slot used by any main or alternate assignment, while teaching-day preferences depend only on main assignments. A separate penalty applies to each complete two- or three-day window that contains all meetings of a non-lab section of the corresponding duration.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{(p,d,t) in A} availability_base_weight * 10^(-L[p,d,t]) * a[p,d,t] + first_last_weight * sum_{p in P,d in D} f[p,d] + tuesday_weight * sum_{p in H} v[p] + sum_{(s,d) in Q} w[h[s]] * q[s,d] + day_off_weight * sum_{p in P} o[p]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "s",
+        "d",
+        "t",
+        "r"
+      ],
+      "type": "binary",
+      "description": "Equals one if section s meets on day d in period t in room r. Created only for r in E[s]."
+    },
+    {
+      "name": "e",
+      "indices": [
+        "g",
+        "s"
+      ],
+      "type": "binary",
+      "description": "Equals one if subgroup g enrolls in section s. Created only for (g,s) in W."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "g",
+        "s",
+        "d",
+        "t"
+      ],
+      "type": "binary",
+      "description": "Equals one if subgroup g is enrolled in section s and the section meets in slot (d,t). Created for (g,s) in W and every slot."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "s",
+        "d",
+        "j",
+        "r"
+      ],
+      "type": "binary",
+      "description": "Equals one if lab s starts its block on day d in period j in room r. Created for j in J[s] and r in E[s]."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "p",
+        "d"
+      ],
+      "type": "binary",
+      "description": "Equals one if professor p teaches at least one period as a main instructor on day d."
+    },
+    {
+      "name": "a",
+      "indices": [
+        "p",
+        "d",
+        "t"
+      ],
+      "type": "binary",
+      "description": "Equals one if any section involving professor p meets in requested slot (d,t). Created only for (p,d,t) in A."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "p",
+        "d"
+      ],
+      "type": "binary",
+      "description": "Equals one if professor p teaches as a main instructor in both the first and last periods of day d."
+    },
+    {
+      "name": "v",
+      "indices": [
+        "p"
+      ],
+      "type": "binary",
+      "description": "Equals one if professor p has no main teaching assignment on Tuesday. Created only for p in H."
+    },
+    {
+      "name": "q",
+      "indices": [
+        "s",
+        "d"
+      ],
+      "type": "binary",
+      "description": "Equals one if all weekly meetings of section s fall in the window starting on day d. Created only for (s,d) in Q."
+    },
+    {
+      "name": "o",
+      "indices": [
+        "p"
+      ],
+      "type": "binary",
+      "description": "Equals one if professor p teaches as a main instructor on all five days."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "weekly",
+      "indices": [
+        "s"
+      ],
+      "expression": "sum_{d in D,t in T} M[s,d,t] = h[s] for s in S",
+      "optional": false
+    },
+    {
+      "name": "room",
+      "indices": [
+        "r",
+        "d",
+        "t"
+      ],
+      "expression": "sum_{s in S with r in E[s]} x[s,d,t,r] <= 1 for each room eligible for at least one section and each slot",
+      "optional": false
+    },
+    {
+      "name": "instructor",
+      "indices": [
+        "p",
+        "d",
+        "t"
+      ],
+      "expression": "K[p,d,t] <= 1 for each p with nonempty Main[p] and each slot",
+      "optional": false
+    },
+    {
+      "name": "register",
+      "indices": [
+        "g",
+        "c"
+      ],
+      "expression": "sum_{s in S with c[s] = c} e[g,s] = 1 for g in G and c in C[g]",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "s"
+      ],
+      "expression": "sum_{g with (g,s) in W} N[g] * e[g,s] <= cap[s] for each section with at least one eligible subgroup",
+      "optional": false
+    },
+    {
+      "name": "attendance_e",
+      "indices": [
+        "g",
+        "s",
+        "d",
+        "t"
+      ],
+      "expression": "u[g,s,d,t] <= e[g,s] for (g,s) in W and each slot",
+      "optional": false
+    },
+    {
+      "name": "attendance_m",
+      "indices": [
+        "g",
+        "s",
+        "d",
+        "t"
+      ],
+      "expression": "u[g,s,d,t] <= M[s,d,t] for (g,s) in W and each slot",
+      "optional": false
+    },
+    {
+      "name": "attendance_lo",
+      "indices": [
+        "g",
+        "s",
+        "d",
+        "t"
+      ],
+      "expression": "u[g,s,d,t] >= e[g,s] + M[s,d,t] - 1 for (g,s) in W and each slot",
+      "optional": false
+    },
+    {
+      "name": "conflict",
+      "indices": [
+        "g",
+        "d",
+        "t"
+      ],
+      "expression": "sum_{s with (g,s) in W} u[g,s,d,t] <= 1 for each subgroup with section options and each slot",
+      "optional": false
+    },
+    {
+      "name": "mandate",
+      "indices": [
+        "s",
+        "d",
+        "t"
+      ],
+      "expression": "M[s,d,t] = 1 for (d,t) in F[s]",
+      "optional": false
+    },
+    {
+      "name": "block",
+      "indices": [
+        "s",
+        "d",
+        "t",
+        "r"
+      ],
+      "expression": "x[s,d,t,r] = sum_{j in J[s] with j <= t < j+h[s]} b[s,d,j,r] for each lab s, r in E[s] and each slot",
+      "optional": false
+    },
+    {
+      "name": "tie",
+      "indices": [
+        "g",
+        "l",
+        "s"
+      ],
+      "expression": "e[g,l] <= e[g,s] for each (g,l) in W with lab l and each lecture s sharing its nonempty tie, taking the right side as zero if (g,s) is outside W",
+      "optional": false
+    },
+    {
+      "name": "combined",
+      "indices": [
+        "g",
+        "i",
+        "j",
+        "d"
+      ],
+      "expression": "sum_{t in T} (u[g,i,d,t] + u[g,j,d,t]) <= 4 + 7 * (2 - e[g,i] - e[g,j]) for (i,j) in B[g] and d in D",
+      "optional": false
+    },
+    {
+      "name": "break",
+      "indices": [
+        "g",
+        "i",
+        "j",
+        "d",
+        "t"
+      ],
+      "expression": "u[g,i,d,t] + u[g,j,d,t+1] <= 1 for both orders (i,j) of each pair in B[g], d in D and t in {0,1,2,4,5}",
+      "optional": false
+    },
+    {
+      "name": "workday_lo",
+      "indices": [
+        "p",
+        "d"
+      ],
+      "expression": "y[p,d] <= sum_{t in T} K[p,d,t] for p in P and d in D",
+      "optional": false
+    },
+    {
+      "name": "workday_hi",
+      "indices": [
+        "p",
+        "d"
+      ],
+      "expression": "sum_{t in T} K[p,d,t] <= 7 * y[p,d] for p in P and d in D",
+      "optional": false
+    },
+    {
+      "name": "request_lo",
+      "indices": [
+        "p",
+        "d",
+        "t",
+        "s"
+      ],
+      "expression": "a[p,d,t] >= M[s,d,t] for (p,d,t) in A and s in Involved[p]",
+      "optional": false
+    },
+    {
+      "name": "request_hi",
+      "indices": [
+        "p",
+        "d",
+        "t"
+      ],
+      "expression": "a[p,d,t] <= sum_{s in Involved[p]} M[s,d,t] for (p,d,t) in A",
+      "optional": false
+    },
+    {
+      "name": "endpoints_lo",
+      "indices": [
+        "p",
+        "d"
+      ],
+      "expression": "2 * f[p,d] <= K[p,d,0] + K[p,d,6] for p in P and d in D",
+      "optional": false
+    },
+    {
+      "name": "endpoints_hi",
+      "indices": [
+        "p",
+        "d"
+      ],
+      "expression": "K[p,d,0] + K[p,d,6] <= 1 + f[p,d] for p in P and d in D",
+      "optional": false
+    },
+    {
+      "name": "tuesday",
+      "indices": [
+        "p"
+      ],
+      "expression": "v[p] + y[p,1] = 1 for p in H",
+      "optional": false
+    },
+    {
+      "name": "spacing_lo",
+      "indices": [
+        "s",
+        "d"
+      ],
+      "expression": "h[s] * q[s,d] <= Z[s,d] for (s,d) in Q",
+      "optional": false
+    },
+    {
+      "name": "spacing_hi",
+      "indices": [
+        "s",
+        "d"
+      ],
+      "expression": "Z[s,d] <= h[s] - 1 + q[s,d] for (s,d) in Q",
+      "optional": false
+    },
+    {
+      "name": "rest_lo",
+      "indices": [
+        "p"
+      ],
+      "expression": "5 * o[p] <= sum_{d in D} y[p,d] for p in P",
+      "optional": false
+    },
+    {
+      "name": "rest_hi",
+      "indices": [
+        "p"
+      ],
+      "expression": "sum_{d in D} y[p,d] <= 4 + o[p] for p in P",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set n = tracks, an integer from 1 to 48 with default 6. Use ordered tracks k = 0 through n-1. The calendar has five weekdays from Monday through Friday and seven 55-minute periods labeled 1 through 7, with lunch after period 4. The formulas use the model's zero-based positions D = {0,1,2,3,4} and T = {0,1,2,3,4,5,6}. All random choices below use the supplied seed. 2. 2. Independently draw an integer m[k] uniformly from 2 through 7 for each synthetic track. Give the track 15 + m[k] students with identical course requests and consecutive student identifiers. To form subgroups, repeatedly select the track whose first group exceeds 15 by the most, breaking ties by lowest track index. Keep its first 15 students together and put the remaining m[k] in a second group. After n splits, G contains 2n indivisible subgroups in track and membership order. N[g] is the subgroup size used in section capacity rows. 3. 3. Give each track private Navigation, Simulator, Operations and Nautical Science courses requiring 3, 2, 2 and 4 weekly periods. Consecutive track pairs share a three-period Mathematics course, with a singleton for the final odd track. Add one private one-period Reservation course per track. There are 5n + ceil(n/2) distinct courses. Both subgroups request the four private instructional courses and their track's Mathematics course. These five requests form C[g]. 4. 4. Create two sections of each private instructional course per track, in streams 0 and 1, with capacities 15 and m[k] respectively. Each track also contributes one 30-seat Mathematics section to its shared course and one zero-capacity Reservation section. S contains 10n sections in track, course and stream order. Write c[s], h[s] and cap[s] for the course, its weekly period count and the section capacity. W contains every (g,s) with c[s] in C[g], including both Mathematics sections when two tracks share the course. Reservations have no enrollment options. 5. 5. Create 4n rooms, ordered within each track as two 30-seat classrooms and two 15-seat simulators. Only Simulator sections are labs and require simulators. All other sections require classrooms. Each section requests both local rooms of its type. When n exceeds one, it also requests the same-stream room of that type on the next track, using the previous track for the last track and stream 0 for Mathematics and Reservation. E[s] retains requested rooms of matching type with at least cap[s] seats. Every section therefore has two eligible rooms when n = 1 and three otherwise. M[s,d,t] abbreviates sum_{r in E[s]} x[s,d,t,r]. 6. 6. Within each track and stream, give Navigation and Simulator the same unique tie identifier. All other sections have an empty tie. B[g] contains the pairs i < j available to g that share a nonempty tie. For each lab, J[s] contains starts whose h[s] consecutive periods fit within one morning or afternoon. The generated two-period labs have J[s] = {0,1,2,4,5}. For non-labs with h[s] in {2,3}, Q contains (s,d) for d = 0 through 5-h[s]. Z[s,d] abbreviates sum_{k=d through d+h[s]-1,t in T} M[s,k,t]. Each complete window is counted separately. 7. 7. To draw mandated slots F[s], uniformly permute the weekdays for each track. Set aside labeled periods 2 and 3 on the first permuted day for the labs and labeled period 2 on each of the next three days for Navigation. Draw 10 distinct slots in random order from the other 30 slots without replacement. The first two correspond to Operations, the next four to Nautical Science, the next three to Mathematics and the last to Reservation. Mandate that last slot for Reservation. Choose one of the two lab streams uniformly and mandate one of its two set-aside periods uniformly. All other F[s] are empty. 8. 8. Create the professor set P with 3n members. Each track's first two professors are main instructors for their respective streams across the four private instructional courses. The first also teaches Reservation and the third teaches Mathematics. Independently for each section, assign no alternate with probability one half, otherwise select one uniformly from the other 3n-1 professors. Main[p] contains sections led by p and Involved[p] contains distinct sections listing p as main or alternate. K[p,d,t] abbreviates sum_{s in Main[p]} M[s,d,t]. H contains professors whose main sections total at least nine weekly periods. The three main loads per track are 12, 11 and 3, so H has 2n members. 9. 9. Uniformly designate one of each track's two stream professors as adjunct. For each professor, sample requested_days distinct weekdays uniformly without replacement, where requested_days is an integer from 1 to 3 with default 1. On each sampled day choose the four-period morning or three-period afternoon with equal probability. Set the availability code L[p,d,t] throughout that block to -2 for an adjunct, or to one equally likely draw from {0,-1} for any other professor. Set all other slots to 1. A contains precisely the triples with L[p,d,t] <= 0. 10. 10. Set availability_base_weight = 5, first_last_weight = 1, tuesday_weight = 1, two_period_spacing_weight = 1, three_period_spacing_weight = 1 and day_off_weight = 5. The availability coefficient is therefore 5, 50 or 500 at levels 0, -1 or -2. Use w[2] = two_period_spacing_weight and w[3] = three_period_spacing_weight. The supplied specification attributes the calendar, joint scheduling and enrollment, lab rules and preference categories to the source. The track data and random draws are synthetic, and the numerical allocation of preference weights is inferred.",
+  "changes": [
+    "The generator splits cohorts directly using the excess above 15 and stable track order. It does not solve or rerun an overflow assignment model.",
+    "The specification allows some row families to be empty. Every supported parameter setting generates mandates, tied pairs, requested slots, qualifying Tuesday professors and spacing windows, so every listed family occurs."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{(p,d,t)\\in A} \\alpha 10^{-\\lambda_{p,d,t}} a_{p,d,t} + \\beta \\sum_{p\\in P}\\sum_{d\\in D} f_{p,d} + \\gamma \\sum_{p\\in H} v_{p} + \\omega_{2} \\sum_{(s,d)\\in Q\\text{ with }h_{s}=2} q_{s,d} + \\omega_{3} \\sum_{(s,d)\\in Q\\text{ with }h_{s}=3} q_{s,d} + \\delta \\sum_{p\\in P} o_{p}",
+    "variables": {
+      "x": {
+        "symbol": "x_{s,d,t,r}",
+        "domain": "x_{s,d,t,r}\\in\\{0,1\\}",
+        "forall": "s\\in S,\\ d\\in D,\\ t\\in T,\\ r\\in E_{s}"
+      },
+      "e": {
+        "symbol": "e_{g,s}",
+        "domain": "e_{g,s}\\in\\{0,1\\}",
+        "forall": "(g,s)\\in W"
+      },
+      "u": {
+        "symbol": "u_{g,s,d,t}",
+        "domain": "u_{g,s,d,t}\\in\\{0,1\\}",
+        "forall": "(g,s)\\in W,\\ d\\in D,\\ t\\in T"
+      },
+      "b": {
+        "symbol": "b_{s,d,j,r}",
+        "domain": "b_{s,d,j,r}\\in\\{0,1\\}",
+        "forall": "s\\in\\mathcal{L},\\ d\\in D,\\ j\\in J_{s},\\ r\\in E_{s}"
+      },
+      "y": {
+        "symbol": "y_{p,d}",
+        "domain": "y_{p,d}\\in\\{0,1\\}",
+        "forall": "p\\in P,\\ d\\in D"
+      },
+      "a": {
+        "symbol": "a_{p,d,t}",
+        "domain": "a_{p,d,t}\\in\\{0,1\\}",
+        "forall": "(p,d,t)\\in A"
+      },
+      "f": {
+        "symbol": "f_{p,d}",
+        "domain": "f_{p,d}\\in\\{0,1\\}",
+        "forall": "p\\in P,\\ d\\in D"
+      },
+      "v": {
+        "symbol": "v_{p}",
+        "domain": "v_{p}\\in\\{0,1\\}",
+        "forall": "p\\in H"
+      },
+      "q": {
+        "symbol": "q_{s,d}",
+        "domain": "q_{s,d}\\in\\{0,1\\}",
+        "forall": "(s,d)\\in Q"
+      },
+      "o": {
+        "symbol": "o_{p}",
+        "domain": "o_{p}\\in\\{0,1\\}",
+        "forall": "p\\in P"
+      }
+    },
+    "constraints": {
+      "weekly": {
+        "rows": [
+          "\\sum_{d\\in D}\\sum_{t\\in T}\\sum_{r\\in E_{s}} x_{s,d,t,r} = h_{s}"
+        ],
+        "forall": "s\\in S",
+        "condition": ""
+      },
+      "room": {
+        "rows": [
+          "\\sum_{s\\in S\\text{ with }r\\in E_{s}} x_{s,d,t,r} \\le 1"
+        ],
+        "forall": "r\\in\\bigcup_{s\\in S} E_{s},\\ d\\in D,\\ t\\in T",
+        "condition": ""
+      },
+      "instructor": {
+        "rows": [
+          "\\sum_{s\\in M_{p}}\\sum_{r\\in E_{s}} x_{s,d,t,r} \\le 1"
+        ],
+        "forall": "p\\in P\\text{ with }M_{p}\\ne\\varnothing,\\ d\\in D,\\ t\\in T",
+        "condition": ""
+      },
+      "register": {
+        "rows": [
+          "\\sum_{s\\in S\\text{ with }c_{s}=c} e_{g,s} = 1"
+        ],
+        "forall": "g\\in G,\\ c\\in C_{g}",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "\\sum_{g\\in G\\text{ with }(g,s)\\in W} n_{g} e_{g,s} \\le k_{s}"
+        ],
+        "forall": "s\\in S\\text{ with }\\{g\\in G\\mid(g,s)\\in W\\}\\ne\\varnothing",
+        "condition": ""
+      },
+      "attendance_e": {
+        "rows": [
+          "u_{g,s,d,t} \\le e_{g,s}"
+        ],
+        "forall": "(g,s)\\in W,\\ d\\in D,\\ t\\in T",
+        "condition": ""
+      },
+      "attendance_m": {
+        "rows": [
+          "u_{g,s,d,t} \\le \\sum_{r\\in E_{s}} x_{s,d,t,r}"
+        ],
+        "forall": "(g,s)\\in W,\\ d\\in D,\\ t\\in T",
+        "condition": ""
+      },
+      "attendance_lo": {
+        "rows": [
+          "u_{g,s,d,t} \\ge e_{g,s} + \\sum_{r\\in E_{s}} x_{s,d,t,r} - 1"
+        ],
+        "forall": "(g,s)\\in W,\\ d\\in D,\\ t\\in T",
+        "condition": ""
+      },
+      "conflict": {
+        "rows": [
+          "\\sum_{s\\in S\\text{ with }(g,s)\\in W} u_{g,s,d,t} \\le 1"
+        ],
+        "forall": "g\\in G\\text{ with }\\{s\\in S\\mid(g,s)\\in W\\}\\ne\\varnothing,\\ d\\in D,\\ t\\in T",
+        "condition": ""
+      },
+      "mandate": {
+        "rows": [
+          "\\sum_{r\\in E_{s}} x_{s,d,t,r} = 1"
+        ],
+        "forall": "s\\in S,\\ (d,t)\\in F_{s}",
+        "condition": ""
+      },
+      "block": {
+        "rows": [
+          "x_{s,d,t,r} = \\sum_{j\\in J_{s}\\text{ with }j\\le t<j+h_{s}} b_{s,d,j,r}"
+        ],
+        "forall": "s\\in\\mathcal{L},\\ d\\in D,\\ t\\in T,\\ r\\in E_{s}",
+        "condition": ""
+      },
+      "tie": {
+        "rows": [
+          "e_{g,\\ell} \\le \\begin{cases} e_{g,s} & (g,s)\\in W \\\\ 0 & (g,s)\\notin W \\end{cases}"
+        ],
+        "forall": "(g,\\ell)\\in W\\text{ with }\\ell\\in\\mathcal{L},\\ s\\in U_{\\ell}",
+        "condition": ""
+      },
+      "combined": {
+        "rows": [
+          "\\sum_{t\\in T}\\left(u_{g,i,d,t}+u_{g,j,d,t}\\right) \\le 4 + 7\\left(2-e_{g,i}-e_{g,j}\\right)"
+        ],
+        "forall": "g\\in G,\\ (i,j)\\in B_{g},\\ d\\in D",
+        "condition": ""
+      },
+      "break": {
+        "rows": [
+          "u_{g,i,d,t}+u_{g,j,d,t+1} \\le 1",
+          "u_{g,j,d,t}+u_{g,i,d,t+1} \\le 1"
+        ],
+        "forall": "g\\in G,\\ (i,j)\\in B_{g},\\ d\\in D,\\ t\\in\\{0,1,2,4,5\\}",
+        "condition": ""
+      },
+      "workday_lo": {
+        "rows": [
+          "y_{p,d} \\le \\sum_{t\\in T}\\sum_{s\\in M_{p}}\\sum_{r\\in E_{s}} x_{s,d,t,r}"
+        ],
+        "forall": "p\\in P,\\ d\\in D",
+        "condition": ""
+      },
+      "workday_hi": {
+        "rows": [
+          "\\sum_{t\\in T}\\sum_{s\\in M_{p}}\\sum_{r\\in E_{s}} x_{s,d,t,r} \\le 7 y_{p,d}"
+        ],
+        "forall": "p\\in P,\\ d\\in D",
+        "condition": ""
+      },
+      "request_lo": {
+        "rows": [
+          "a_{p,d,t} \\ge \\sum_{r\\in E_{s}} x_{s,d,t,r}"
+        ],
+        "forall": "(p,d,t)\\in A,\\ s\\in I_{p}",
+        "condition": ""
+      },
+      "request_hi": {
+        "rows": [
+          "a_{p,d,t} \\le \\sum_{s\\in I_{p}}\\sum_{r\\in E_{s}} x_{s,d,t,r}"
+        ],
+        "forall": "(p,d,t)\\in A",
+        "condition": ""
+      },
+      "endpoints_lo": {
+        "rows": [
+          "2 f_{p,d} \\le \\sum_{s\\in M_{p}}\\sum_{r\\in E_{s}} \\left(x_{s,d,0,r}+x_{s,d,6,r}\\right)"
+        ],
+        "forall": "p\\in P,\\ d\\in D",
+        "condition": ""
+      },
+      "endpoints_hi": {
+        "rows": [
+          "\\sum_{s\\in M_{p}}\\sum_{r\\in E_{s}} \\left(x_{s,d,0,r}+x_{s,d,6,r}\\right) \\le 1 + f_{p,d}"
+        ],
+        "forall": "p\\in P,\\ d\\in D",
+        "condition": ""
+      },
+      "tuesday": {
+        "rows": [
+          "v_{p} + y_{p,1} = 1"
+        ],
+        "forall": "p\\in H",
+        "condition": ""
+      },
+      "spacing_lo": {
+        "rows": [
+          "h_{s} q_{s,d} \\le \\sum_{k\\in D\\text{ with }d\\le k<d+h_{s}}\\sum_{t\\in T}\\sum_{r\\in E_{s}} x_{s,k,t,r}"
+        ],
+        "forall": "(s,d)\\in Q",
+        "condition": ""
+      },
+      "spacing_hi": {
+        "rows": [
+          "\\sum_{k\\in D\\text{ with }d\\le k<d+h_{s}}\\sum_{t\\in T}\\sum_{r\\in E_{s}} x_{s,k,t,r} \\le h_{s} - 1 + q_{s,d}"
+        ],
+        "forall": "(s,d)\\in Q",
+        "condition": ""
+      },
+      "rest_lo": {
+        "rows": [
+          "5 o_{p} \\le \\sum_{d\\in D} y_{p,d}"
+        ],
+        "forall": "p\\in P",
+        "condition": ""
+      },
+      "rest_hi": {
+        "rows": [
+          "\\sum_{d\\in D} y_{p,d} \\le 4 + o_{p}"
+        ],
+        "forall": "p\\in P",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "A",
+        "meaning": "Professor, day and period triples with nonpositive availability codes",
+        "field": ""
+      },
+      {
+        "symbol": "\\alpha",
+        "meaning": "Base penalty for using a requested slot",
+        "field": "availability_base_weight"
+      },
+      {
+        "symbol": "\\lambda_{p,d,t}",
+        "meaning": "Professor availability code for the slot",
+        "field": "professor_availability"
+      },
+      {
+        "symbol": "\\beta",
+        "meaning": "Penalty for teaching both endpoint periods",
+        "field": "first_last_weight"
+      },
+      {
+        "symbol": "P",
+        "meaning": "Professors",
+        "field": "professors"
+      },
+      {
+        "symbol": "D",
+        "meaning": "Weekday positions from zero through four, starting on Monday",
+        "field": "days"
+      },
+      {
+        "symbol": "\\gamma",
+        "meaning": "Penalty for having no main assignment on Tuesday",
+        "field": "tuesday_weight"
+      },
+      {
+        "symbol": "H",
+        "meaning": "Professors whose main sections total at least nine weekly periods",
+        "field": ""
+      },
+      {
+        "symbol": "\\omega_{2}",
+        "meaning": "Penalty per two-day window containing all section meetings",
+        "field": "two_period_spacing_weight"
+      },
+      {
+        "symbol": "Q",
+        "meaning": "Section and start-day pairs for non-labs requiring two or three weekly periods whose window of that many days fits within the week",
+        "field": ""
+      },
+      {
+        "symbol": "h_{s}",
+        "meaning": "Weekly periods required by the course of section s",
+        "field": "course_periods"
+      },
+      {
+        "symbol": "\\omega_{3}",
+        "meaning": "Penalty per three-day window containing all section meetings",
+        "field": "three_period_spacing_weight"
+      },
+      {
+        "symbol": "\\delta",
+        "meaning": "Penalty for teaching as main instructor on all five days",
+        "field": "day_off_weight"
+      },
+      {
+        "symbol": "S",
+        "meaning": "Sections",
+        "field": "sections"
+      },
+      {
+        "symbol": "T",
+        "meaning": "Daily period positions from zero through six",
+        "field": "periods"
+      },
+      {
+        "symbol": "E_{s}",
+        "meaning": "Rooms eligible for section s",
+        "field": "eligible_rooms"
+      },
+      {
+        "symbol": "W",
+        "meaning": "Subgroup and section pairs whose section course is required by the subgroup",
+        "field": ""
+      },
+      {
+        "symbol": "\\mathcal{L}",
+        "meaning": "Sections designated as labs",
+        "field": "section_is_lab"
+      },
+      {
+        "symbol": "J_{s}",
+        "meaning": "Start periods at which the full weekly lab duration fits within one morning or afternoon",
+        "field": ""
+      },
+      {
+        "symbol": "M_{p}",
+        "meaning": "Sections listing professor p as main instructor",
+        "field": "section_professor"
+      },
+      {
+        "symbol": "c_{s}",
+        "meaning": "Course offered by section s",
+        "field": "section_course"
+      },
+      {
+        "symbol": "G",
+        "meaning": "Indivisible student subgroups",
+        "field": "subgroups"
+      },
+      {
+        "symbol": "C_{g}",
+        "meaning": "Courses required by subgroup g",
+        "field": "subgroup_required_courses"
+      },
+      {
+        "symbol": "n_{g}",
+        "meaning": "Number of students in subgroup g",
+        "field": "subgroup_size"
+      },
+      {
+        "symbol": "k_{s}",
+        "meaning": "Enrollment capacity of section s",
+        "field": "section_capacity"
+      },
+      {
+        "symbol": "F_{s}",
+        "meaning": "Mandated day and period pairs for section s",
+        "field": "section_mandated_slots"
+      },
+      {
+        "symbol": "U_{\\ell}",
+        "meaning": "Lecture sections sharing a nonempty tie identifier with the lab, derived from lab flags and section ties",
+        "field": ""
+      },
+      {
+        "symbol": "B_{g}",
+        "meaning": "Pairs of sections available to subgroup g that share a nonempty tie, ordered by increasing section index",
+        "field": ""
+      },
+      {
+        "symbol": "I_{p}",
+        "meaning": "Distinct sections listing professor p in the main or alternate instructor assignments",
+        "field": ""
+      }
+    ]
+  }
+}

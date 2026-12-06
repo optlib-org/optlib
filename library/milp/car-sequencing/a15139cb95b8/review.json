@@ -1,0 +1,83 @@
+{
+  "semantic_checks": [
+    "The model and the problem admit exactly the same class assignments. Each binary column selects one class, each row has the prescribed class total, and each station row counts the selected cars requiring that option in one full window.",
+    "Every feasible assignment has objective zero. All variables have explicit binary bounds. The formulation uses no auxiliary state, indicator constraints, or big-M bounds.",
+    "Both solution conversions preserve the class-first, position-second index order and use the same variable names as the model."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Exactly one car occupies each position, including the first and last.",
+      "executable_code": "L0083 `positions = range(n)`; L0084 `x = [[model.addVar(name=_x(c, t), vtype='B', lb=0, ub=1) for t in positions] for c in classes]`; L0085–L0086 `for t in positions:` followed by `model.addCons(pyscipopt.quicksum(x[c][t] for c in classes) == 1, name=f'occupancy_{t}')`.",
+      "reason": "The binary entries in every column sum to one. The loop includes positions 0 and n-1."
+    },
+    {
+      "requirement": "Produce exactly the prescribed number of cars of each class.",
+      "executable_code": "L0082 `classes = range(data['num_classes'])`; L0087–L0088 `for c in classes:` followed by `model.addCons(pyscipopt.quicksum(x[c]) == data['class_demands'][c], name=f'demand_{c}')`.",
+      "reason": "Each class row spans all n positions. Equality enforces both the lower and upper demand limits."
+    },
+    {
+      "requirement": "Apply each option's capacity to every full consecutive window on the finite line.",
+      "executable_code": "L0089–L0095 `for o in range(data['num_options']):`, `required = [c for c in classes if data['class_option_requirements'][c][o]]`, `q = data['option_window_sizes'][o]`, `for s in range(n - q + 1):`, `terms = [x[c][t] for c in required for t in range(s, s + q)]`, `if terms:`, `model.addCons(pyscipopt.quicksum(terms) <= data['option_capacities'][o], name=f'capacity_{o}_{s}')`.",
+      "reason": "The first window covers positions 0 through q-1 and the last covers n-q through n-1. All intervening starts are included. Only classes requiring option o contribute. An empty term list has load zero and satisfies the generated nonnegative capacity. The definition prescribes no carry-in or terminal station state."
+    },
+    {
+      "requirement": "Accept every feasible sequence with a constant zero objective.",
+      "executable_code": "L0096 `model.setObjective(0, sense='minimize')`.",
+      "reason": "Every feasible sequence attains zero, independently of its class order."
+    }
+  ],
+  "counterexamples": [
+    "The published 10-car sequence starts with class 0 and ends with class 5. Both require the 1/2 option. A wraparound row would wrongly reject this sequence. L0092–L0093 keeps those endpoints in separate windows.",
+    "In that sequence, swapping positions 7 and 8 (zero-based) preserves occupancy and class demands but places classes 4 and 5 in positions 8 and 9. Both require option 0. The row with o=0 and s=8 counts two cars against capacity one, confirming that the final pair is checked."
+  ],
+  "assumptions": [
+    "The user specifies the binary assignment representation and the constant objective.",
+    "For synthetic orders, station calendars, pauses, and class consolidation are documented data-generation assumptions. The MILP reads the resulting demands and option requirements and allows any sequence satisfying them."
+  ],
+  "notes": "L0101 decodes each binary value at its original class and position. L0105–L0106 maps every entry back to the corresponding variable, so both conversions preserve every binary assignment.",
+  "source_alignment": "The retrieved CSPLib problem excerpt supports the block capacities, block lengths, class counts, and binary option requirements. L0059–L0063 reproduces its five ratios, six class option vectors, and displayed sequence. Counting that sequence at L0071 yields the published demands [1, 1, 2, 2, 2, 2]. The retrieved data index identifies additional benchmark collections. The specification designates orders of other sizes as synthetic.",
+  "harness_checked_notes": [
+    "L0075 constructs a witness entry for every class and position using the same naming function as L0084. This review inspected the supplied code. Harness execution and default solve timing were not independently verified."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "CSPLib 001 car sequencing asks for one car per position, exactly the prescribed number of cars of each class, and at most the permitted number of cars requiring each option in every consecutive block of that option’s specified length.",
+    "checks": [
+      {
+        "requirement": "Generate class demands and binary option requirements with consistent dimensions and option order.",
+        "executable_code": "L0059–L0063 pair capacities [1, 2, 1, 2, 1] with window lengths [2, 3, 3, 5, 5]. For 10 cars, the six requirement rows match the supplied example, and counting the sequence gives demands [1, 1, 2, 2, 2, 2]. For synthetic data, L0026–L0043 form one five-bit row per position using sampled residues and pauses. L0045–L0053 may replace a row with an existing subset and then map every position to its final class index. L0066–L0075 count those indices, so demands sum to num_cars and each class has one shared binary requirement per option.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Assign exactly one class to every position.",
+        "executable_code": "L0081–L0086 create a binary x[c][t] for every class and position. For each t from 0 through n−1, the sum over all classes equals 1, forcing exactly one entry in that position to be 1.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Produce exactly the prescribed demand for each class.",
+        "executable_code": "L0084 and L0087–L0088 sum the full row of n binary position assignments for each class c and equate it to class_demands[c].",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce each option’s capacity in every full consecutive window.",
+        "executable_code": "L0089–L0095 visit every option and every start s from 0 through n−q inclusive. Each sum covers positions s through s+q−1. A class with requirement bit 0 contributes zero whether assigned or unassigned. A class with bit 1 contributes zero when unassigned and one when assigned. With exactly one car per position, the sum counts precisely the cars requiring the option and is bounded by its capacity. If no class requires the option, the omitted row has left side zero and is satisfied by every generated capacity. The requirement bits are fixed data, so no product linearization is needed.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Accept every feasible sequence with the same objective value.",
+        "executable_code": "L0079–L0097 impose only the binary domains, occupancy equalities, demand equalities, and window limits. The builder never reads the generated witness at L0075. L0096 minimizes the literal constant 0, giving every feasible sequence value zero.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Represent solutions as a binary array indexed by class and then position.",
+        "executable_code": "L0100–L0106 read and write the variable for each (c, t) using the same name function as L0084. For binary feasible values, the extraction threshold returns the assigned bit, and the inverse mapping restores it to the same class and position.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 1
+}

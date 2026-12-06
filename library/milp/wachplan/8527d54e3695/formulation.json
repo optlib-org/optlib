@@ -1,0 +1,307 @@
+{
+  "generator_sha256": "8527d54e36956113187e987cf75183d62ba4aa1a77edc24c6e4e68cf9ae808e7",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T18:39:46+00:00",
+  "title": "Cyclic watch scheduling for a sail training crew",
+  "summary": "Choose crew assignments $x_{i,t}$ to maximize the common number of watches $k$ per member. Each watch requires two or three members, every pair $(i,j)\\in P$ must serve together at least once, and five members have prescribed slots $s_{i}$. Across the repeating cycle, no member may serve consecutive watches or more than twice in any six consecutive watches.",
+  "formulation_summary": "Selecting a pair or triple assigns all its members to the watch. Membership equations and staffing bounds together select exactly one crew per slot. The model maximizes the common workload while enforcing five fixed assignments, prohibiting consecutive duties and allowing each member at most two duties in any six consecutive slots of the cycle. For each pair, continuous subtotals count shared watches in seven-slot blocks, and a final certificate requires contact by the last slot.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "k"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "binary",
+      "description": "For i in C and t in T, equals one exactly when member i serves in slot t."
+    },
+    {
+      "name": "ytwo",
+      "indices": [
+        "i",
+        "j",
+        "t"
+      ],
+      "type": "binary",
+      "description": "For (i,j) in W2 and t in T, equals one exactly when that pair is the entire crew in slot t."
+    },
+    {
+      "name": "ythree",
+      "indices": [
+        "i",
+        "j",
+        "l",
+        "t"
+      ],
+      "type": "binary",
+      "description": "For (i,j,l) in W3 and t in T, equals one exactly when that triple is the entire crew in slot t."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "i",
+        "j",
+        "t"
+      ],
+      "type": "binary",
+      "description": "For (i,j) in W2 and t in T, a value of one certifies that the pair has served together by slot t inclusive. After contact, intermediate certificates may independently be zero or one. The final certificate must be one."
+    },
+    {
+      "name": "k",
+      "indices": [],
+      "type": "integer",
+      "description": "Common number of watches per member, from zero through floor(H/3) inclusive."
+    },
+    {
+      "name": "h",
+      "indices": [
+        "i",
+        "j",
+        "b"
+      ],
+      "type": "continuous",
+      "description": "For (i,j) in W2 and b in B, counts watches shared by the pair strictly before slot 7*b. Its bounds are zero and 7*b."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "minimumstaff",
+      "indices": [
+        "t"
+      ],
+      "expression": "sum_{i in C} x[i,t] >= 2 for t in T",
+      "optional": false
+    },
+    {
+      "name": "maximumstaff",
+      "indices": [
+        "t"
+      ],
+      "expression": "sum_{i in C} x[i,t] <= 3 for t in T",
+      "optional": false
+    },
+    {
+      "name": "membership",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "x[i,t] = sum_{(a,b) in W2 with i in {a,b}} ytwo[a,b,t] + sum_{(a,b,c) in W3 with i in {a,b,c}} ythree[a,b,c,t] for i in C and t in T",
+      "optional": false
+    },
+    {
+      "name": "rest",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "sum_{d=0}^5 x[i,(t+d) mod H] <= 2 for i in C and t in T",
+      "optional": false
+    },
+    {
+      "name": "adjacency",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "x[i,t] + x[i,(t+1) mod H] <= 1 for i in C and t in T",
+      "optional": false
+    },
+    {
+      "name": "workload",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{t in T} x[i,t] = k for i in C",
+      "optional": false
+    },
+    {
+      "name": "start",
+      "indices": [
+        "i"
+      ],
+      "expression": "x[i,s(i)] = 1 for i in {1,2,3,4,5}, where s(1) = s(2) = s(3) = 1 and s(4) = s(5) = 2",
+      "optional": false
+    },
+    {
+      "name": "subtotal",
+      "indices": [
+        "i",
+        "j",
+        "b"
+      ],
+      "expression": "h[i,j,b] = h[i,j,b-1] + sum_{u=7*(b-1)}^{7*b-1} A[i,j,u] for (i,j) in W2 and b in B. Here h[i,j,0] denotes the constant zero, and A[i,j,u] abbreviates ytwo[i,j,u] + sum_{(a,b,c) in W3 with {i,j} contained in {a,b,c}} ythree[a,b,c,u].",
+      "optional": false
+    },
+    {
+      "name": "certificate",
+      "indices": [
+        "i",
+        "j",
+        "t"
+      ],
+      "expression": "z[i,j,t] <= h[i,j,b] + sum_{u=7*b}^t A[i,j,u] for (i,j) in W2 and t in T, with b = floor(t/7) and the same zero constant and shared-watch expression as in subtotal",
+      "optional": false
+    },
+    {
+      "name": "contact",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "z[i,j,H-1] >= 1 for (i,j) in W2",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set n to the integer size parameter crew_count, which ranges from 7 to 15 and defaults to 8. The crew set C, stored as c, contains the consecutive member identifiers 1 through n. 2. 2. Initialize the pseudorandom generator with seed and draw one uniform 32-bit word. Let L be zero if the number of one bits is even and one if it is odd. This selects the shorter or longer synthetic trip duration with equal probability. 3. 3. Set H, stored as shift_count, to the length of the generated roster. For n = 7, H = 20 + 3*L. For n = 8, H = 28 + 4*L. For n from 9 through 15, set m = floor((n-1)/2) and v = 2*m + 1. Each round has m slots, and the longer trip repeats the final round once, giving H = m*(v+L). 4. 4. The slot set T, stored as t, contains the H integers from 0 through H-1. Rest windows use indices modulo H. The subtotal indices are B = {1,...,floor((H-1)/7)}, one for each positive multiple of seven strictly below H. 5. 5. Enumerate all increasing pairs from C in lexicographic order to form W2, stored as w2, and all increasing triples in the same order to form W3, stored as w3. Their sizes are n*(n-1)/2 and n*(n-1)*(n-2)/6. Every candidate is available in every slot. Once n and H are set, all model coefficients and bounds are deterministic.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "k",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,t}",
+        "domain": "x_{i,t} \\in \\{0,1\\}",
+        "forall": "i \\in C,\\ t \\in T"
+      },
+      "ytwo": {
+        "symbol": "y_{i,j,t}",
+        "domain": "y_{i,j,t} \\in \\{0,1\\}",
+        "forall": "(i,j) \\in P,\\ t \\in T"
+      },
+      "ythree": {
+        "symbol": "v_{i,j,\\ell,t}",
+        "domain": "v_{i,j,\\ell,t} \\in \\{0,1\\}",
+        "forall": "(i,j,\\ell) \\in Q,\\ t \\in T"
+      },
+      "z": {
+        "symbol": "z_{i,j,t}",
+        "domain": "z_{i,j,t} \\in \\{0,1\\}",
+        "forall": "(i,j) \\in P,\\ t \\in T"
+      },
+      "k": {
+        "symbol": "k",
+        "domain": "k \\in \\mathbb{Z},\\quad 0 \\le k \\le \\left\\lfloor \\frac{H}{3} \\right\\rfloor",
+        "forall": ""
+      },
+      "h": {
+        "symbol": "h_{i,j,b}",
+        "domain": "h_{i,j,b} \\in \\mathbb{R},\\quad 0 \\le h_{i,j,b} \\le 7b",
+        "forall": "(i,j) \\in P,\\ b \\in B"
+      }
+    },
+    "constraints": {
+      "minimumstaff": {
+        "rows": [
+          "\\sum_{i \\in C} x_{i,t} \\ge 2"
+        ],
+        "forall": "t \\in T",
+        "condition": ""
+      },
+      "maximumstaff": {
+        "rows": [
+          "\\sum_{i \\in C} x_{i,t} \\le 3"
+        ],
+        "forall": "t \\in T",
+        "condition": ""
+      },
+      "membership": {
+        "rows": [
+          "x_{i,t} = \\sum_{\\substack{(a,b) \\in P \\\\ i \\in \\{a,b\\}}} y_{a,b,t} + \\sum_{\\substack{(a,b,c) \\in Q \\\\ i \\in \\{a,b,c\\}}} v_{a,b,c,t}"
+        ],
+        "forall": "i \\in C,\\ t \\in T",
+        "condition": ""
+      },
+      "rest": {
+        "rows": [
+          "\\sum_{d=0}^{5} x_{i,(t+d)\\bmod H} \\le 2"
+        ],
+        "forall": "i \\in C,\\ t \\in T",
+        "condition": ""
+      },
+      "adjacency": {
+        "rows": [
+          "x_{i,t} + x_{i,(t+1)\\bmod H} \\le 1"
+        ],
+        "forall": "i \\in C,\\ t \\in T",
+        "condition": ""
+      },
+      "workload": {
+        "rows": [
+          "\\sum_{t \\in T} x_{i,t} = k"
+        ],
+        "forall": "i \\in C",
+        "condition": ""
+      },
+      "start": {
+        "rows": [
+          "x_{i,s_{i}} = 1"
+        ],
+        "forall": "i \\in \\{1,2,3,4,5\\}",
+        "condition": "where $s_{1}=s_{2}=s_{3}=1$ and $s_{4}=s_{5}=2$"
+      },
+      "subtotal": {
+        "rows": [
+          "h_{i,j,b} = \\sum_{\\substack{r \\in B \\\\ r=b-1}} h_{i,j,r} + \\sum_{u=7(b-1)}^{7b-1} \\left(y_{i,j,u} + \\sum_{\\substack{(a,c,d) \\in Q \\\\ \\{i,j\\} \\subseteq \\{a,c,d\\}}} v_{a,c,d,u}\\right)"
+        ],
+        "forall": "(i,j) \\in P,\\ b \\in B",
+        "condition": ""
+      },
+      "certificate": {
+        "rows": [
+          "z_{i,j,t} \\le \\sum_{\\substack{b \\in B \\\\ b=\\lfloor t/7 \\rfloor}} h_{i,j,b} + \\sum_{u=7\\lfloor t/7 \\rfloor}^{t} \\left(y_{i,j,u} + \\sum_{\\substack{(a,c,d) \\in Q \\\\ \\{i,j\\} \\subseteq \\{a,c,d\\}}} v_{a,c,d,u}\\right)"
+        ],
+        "forall": "(i,j) \\in P,\\ t \\in T",
+        "condition": ""
+      },
+      "contact": {
+        "rows": [
+          "z_{i,j,H-1} \\ge 1"
+        ],
+        "forall": "(i,j) \\in P",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "C",
+        "meaning": "Set of crew members",
+        "field": "c"
+      },
+      {
+        "symbol": "T",
+        "meaning": "Set of watch slots, numbered from zero",
+        "field": "t"
+      },
+      {
+        "symbol": "P",
+        "meaning": "Set of increasing crew-member pairs",
+        "field": "w2"
+      },
+      {
+        "symbol": "Q",
+        "meaning": "Set of increasing crew-member triples",
+        "field": "w3"
+      },
+      {
+        "symbol": "H",
+        "meaning": "Number of watch slots",
+        "field": "shift_count"
+      },
+      {
+        "symbol": "B",
+        "meaning": "Positive block indices from one through the floor of (shift_count minus one) divided by seven",
+        "field": ""
+      },
+      {
+        "symbol": "s_{i}",
+        "meaning": "Slot prescribed for member i by the five fixed assignments",
+        "field": ""
+      }
+    ]
+  }
+}

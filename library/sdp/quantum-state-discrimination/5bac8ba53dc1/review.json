@@ -1,0 +1,81 @@
+{
+  "semantic_checks": [
+    "The feasible matrices correspond exactly to ordered m-outcome measurements on the full complex space of dimension n. Each outcome may have a zero operator, and its rank is unrestricted.",
+    "The objective maximizes the probability of correct detection. Each prior, density operator, and measurement block uses the same state index i.",
+    "Positive semidefiniteness and completeness imply 0 ≤ Π_i ≤ I_n for every outcome. Consequently every conditional outcome probability and the objective lie in [0,1].",
+    "Preparation and declaration are the initial and final events of a single measurement. The model has no time index, terminal state, flow, binary indicator, or big-M bound."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Initially, one state is drawn from a positive prior distribution and has a Hermitian PSD density operator of trace one.",
+      "executable_code": "L0028–L0036 compute the squared row norms, their sum, and `entry = sum(x * y.conjugate() for x, y in zip(rows[a], rows[b])) / trace`, then write the conjugate entry. L0045–L0047 and L0054–L0060 supply nonzero factors and positive weights. L0063 returns `'prior_probabilities': [w / total for w in weights],` using `total = math.fsum(weights)` at L0061.",
+      "reason": "Each density is GGᴴ divided by its trace. A nonzero one-column factor yields a rank-one projector. Normalizing the positive weights gives total preparation probability one."
+    },
+    {
+      "requirement": "Each declared state has one Hermitian PSD measurement operator.",
+      "executable_code": "L0077 creates `blocks = [f'P_{i}' for i in range(data['m'])]`. L0106 declares `{'name': block, 'size': 2*n} for block in blocks`. L0083–L0087 impose the zero cross-block diagonal and matching real blocks. L0093–L0095 impose `_term(block, a, n+b), _term(block, b, n+a)` in a zero equality for every a<b. L0071–L0072 set both equality bounds to the same right-hand side.",
+      "reason": "The SDP format makes each block symmetric PSD. The equalities give it the form [[A,−B],[B,A]] with A symmetric and B skew-symmetric, exactly the real embedding of a Hermitian PSD operator A+iB. Symmetry gives P_i[b,n+a]=P_i[n+a,b], as required for decoding."
+    },
+    {
+      "requirement": "At declaration, the outcomes resolve the identity on all n coordinates.",
+      "executable_code": "L0099–L0102 iterate `for a in range(n):` and `for b in range(a, n):` and impose `[_term(block, a, b) for block in blocks], float(a == b)`. L0103–L0105 impose `[_term(block, a, n+b) for block in blocks]` with default right-hand side zero whenever a<b.",
+      "reason": "These rows fix the sum of the real parts to I_n and every independent imaginary entry of the sum to zero. They include coordinate n−1 even when the preparations span a proper subspace. Thus for every prepared state j the conditional outcome probabilities sum to Tr(ρ_j)=1."
+    },
+    {
+      "requirement": "Maximize Σ_i p_i Tr(ρ_i Π_i) with zero constant.",
+      "executable_code": "L0080–L0082 select `rho = data['density_operators'][i]` and `prior = data['prior_probabilities'][i]` for the current block. L0089 uses `real_coef = prior * re * (0.5 if a == b else 1.0)` in both real blocks at L0090–L0092. L0097–L0098 use `_term(block, a, n+b, -prior * im)` and `_term(block, b, n+a, prior * im)`. L0106–L0107 return `'sense': 'maximize'` and `'constant': 0.0`.",
+      "reason": "The two half-weight diagonal terms give one complex diagonal contribution. For a<b, the real and imaginary terms together give 2p_i Re(conj(ρ_i[a,b])Π_i[a,b]). This accounts for both entries of each Hermitian pair with the correct sign."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies the real embedding and permits synthetic mixed and pure ensembles. The specification selects square Gaussian factors for mixed states, one-column factors for pure states, and positive uniform weights on [1,6] for synthetic priors.",
+    "The specification retains the declared Hilbert-space dimension for rank-deficient ensembles and permits smaller profiles for the published example and validation."
+  ],
+  "notes": "An outcome that never declares its label is feasible. Assigning I_n to any one outcome and zero to all others satisfies every row and gives exactly that label’s prior as the objective. Completeness also fixes the measurement sum on directions where every prepared state has zero support.",
+  "source_alignment": "The implementation matches the primal in the supplied excerpts, equations (2)–(5). Equations (15)–(18) establish the equal-valued dual. The fixed pure branch at L0044–L0047 reproduces the ordered vectors and priors in Section 5.1, equations (34)–(35).",
+  "harness_checked_notes": [
+    "This was a static semantic review. Solver runtime, SDPA roundtrip, and numerical solutions were not measured.",
+    "L0062–L0064 return no feasibility_witness field. The measurement Π_i=I_n/m is strictly feasible for every generated ensemble."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Minimum-error quantum state discrimination chooses one Hermitian positive semidefinite measurement operator per state, with the operators summing to the identity, to maximize the prior-weighted probability of correct detection.",
+    "checks": [
+      {
+        "requirement": "Generate trace-one density operators, with rank-one projectors for pure states, and strictly positive priors summing to one.",
+        "executable_code": "L0041–L0043 determine n, m, and the ensemble type. L0050–L0059 generate m complex Gaussian factors with n rows and either one column or n columns, using a nonzero fallback for an all-zero draw. L0025–L0037 compute each entry of GGᴴ/Tr(GGᴴ) from row inner products. This gives a Hermitian positive semidefinite matrix of trace one. For one column g, it is the projector onto g/‖g‖. L0060–L0064 normalize m positive weights in state order. Square mixed-state factors and uniform weights on [1,6] are synthetic generation choices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Reproduce the three-state example from Section 5.1.",
+        "executable_code": "For pure states with n=2 and m=3, L0044–L0047 use (1,0), (1,1)/√2, and (0,1) as the three factor columns and assign weights 0.1, 0.6, and 0.3 in that order. L0061–L0064 return their projectors and normalized priors, matching equations (34)–(35).",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent every complex Hermitian positive semidefinite measurement operator, including zero, for every outcome.",
+        "executable_code": "L0077 and L0106 create one real semidefinite block of size 2n for each of the m outcomes. Write its upper-left block as R and its lower-left block as S. For each outcome, L0083–L0087 equate the two diagonal blocks on every upper-triangular entry, which makes both equal to R by symmetry. L0084 and L0093–L0095 force S to have zero diagonal and opposite entries across its diagonal. The full block is therefore [[R,−S],[S,R]]. Its quadratic form at (x,y) equals the quadratic form of R+iS at x+iy, so block positivity is exactly positivity of the decoded Hermitian operator. Zero satisfies all these per-outcome conditions.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the full resolution of the identity in equation (5).",
+        "executable_code": "L0071–L0072 give each equality identical lower and upper bounds. For every a≤b, L0099–L0102 sum R_i[a,b] over all outcomes and set it to 1 if a=b and 0 otherwise. For every a<b, L0103–L0105 sum −S_i[a,b] over all outcomes and set it to zero. Symmetry of R_i and skew-symmetry of S_i determine the remaining entries. Together the rows impose exactly Σ_i Π_i=I_n.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize the correct-detection probability in equation (3), including the imaginary contribution for complex states.",
+        "executable_code": "For ρ_i[a,b]=u+iv and Π_i[a,b]=r+is, L0088–L0092 give the two real diagonal blocks coefficient p_i u/2 each when a=b and p_i u each when a<b. Their combined contribution is p_i ur on the diagonal and 2p_i ur per off-diagonal pair. For a<b, L0096–L0098 add (−p_i v)(−s)+(p_i v)s=2p_i vs. Thus each pair contributes 2p_i Re(ρ_i[a,b] conjugate(Π_i[a,b])). L0080 and L0106–L0108 sum these terms over all outcomes and maximize exactly Σ_i p_i Tr(ρ_iΠ_i). In the generated Section 5.1 example, assigning I to outcome 1 or outcome 2 gives distinct feasible scores of 0.1 and 0.6.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Check variable products, logical conditions, and derived bounds for restrictions on the measurement.",
+        "executable_code": "L0085–L0098 branch only on indices or input coefficients. Every objective term multiplies a measurement entry by a data constant. L0106–L0108 return the matrix blocks, an empty scalar list, and the equalities checked above. There are no binary decisions, linearized products, big-M bounds, or measurement-rank restrictions.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

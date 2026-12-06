@@ -1,0 +1,86 @@
+{
+  "semantic_checks": [
+    "The feasible selections are exactly the predecessor-closed sets of whole blocks whose workloads fit all eight budgets. For any such set, assigning 1 to its members and 0 elsewhere satisfies every model row. Conversely, each selected dependent forces every immediate predecessor to 1, and repeating that implication gives closure through all higher benches.",
+    "A shared predecessor is charged once. Multiple dependents can force the same binary to 1, but its value appears once in the objective and its workload appears once in each applicable budget.",
+    "The model is a bounded linear maximization. Every decision is binary with explicit bounds [0, 1]. Generated workload coefficients are integers from 0 to 4094, and every resource row contains a coefficient of 4094 at rank n−1. The nonempty-row guard therefore retains all eight budgets."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Initially every block is in place. Each block may be extracted whole at most once, and an unselected block remains in place at period end.",
+      "executable_code": "L0125: blocks = range(data['num_blocks'])\nL0126: x = [model.addVar(name=f'x_{b}', vtype='B', lb=0, ub=1) for b in blocks]",
+      "reason": "With initial cumulative extraction fixed at zero, period extraction and final cumulative extraction are the same binary. L0131 and L0134 use that binary directly as the increment. Final extraction is free subject to precedence and capacity, and the final amount in place is 1 − x[b]."
+    },
+    {
+      "requirement": "Surface blocks have no overlying predecessors. Each supplied [p, b] requires p whenever b is extracted.",
+      "executable_code": "L0096: coordinates = [[cell % width, cell // width, z] for z in range(10) for cell in range(columns)]\nL0099: for b in range(columns, n):\nL0104: if cell < columns:\nL0105: arcs.append([(z - 1) * columns + cell, b])\nL0127: for p, b in data['precedence_arcs']:\nL0128: model.addCons(x[b] <= x[p], name=f'precedence_{p}_{b}')",
+      "reason": "The first bench occupies IDs 0 through columns−1, below the dependent loop's starting index. L0101–L0104 restrict the centered window to existing cells. Every arc goes from one bench above to its dependent, so extracting selected blocks in increasing depth gives a valid within-period order."
+    },
+    {
+      "requirement": "Enforce every resource's upper bound on the same extraction decisions.",
+      "executable_code": "L0129: for r in range(data['num_resources']):\nL0130: row = data['resource_use'][r]\nL0131: terms = [row[b] * x[b] for b in blocks if row[b]]\nL0132: if terms:\nL0133: model.addCons(pyscipopt.quicksum(terms) <= data['resource_capacities'][r], name=f'capacity_{r}')",
+      "reason": "Each resource r uses its own workload coefficients and matching capacity. Exactly zero coefficients are omitted. L0109–L0119 generate eight rows and eight capacity entries."
+    },
+    {
+      "requirement": "Account for the whole block at its predetermined destination and maximize signed net extraction value.",
+      "executable_code": "L0082: sales = 9 * record[2]\nL0083: plant = sales > 25\nL0084: record.append('plant' if plant else 'dump')\nL0085: net = (sales - 25 if plant else 0) - record[3]\nL0086: values.append(round(net))\nL0134: model.setObjective(pyscipopt.quicksum(data['block_values'][b] * x[b] for b in blocks), 'maximize')",
+      "reason": "L0074–L0079 assign ore and waste quantities totaling 100 tonnes per block. The factor 9 combines the specified sale price and recovery. Plant-bound blocks earn recovered sales less processing and extraction costs. Dump-bound blocks incur extraction cost. Selecting a block contributes its signed net value exactly once."
+    },
+    {
+      "requirement": "Expose exactly one solution field, extract_block, in block ID order.",
+      "executable_code": "L0139: return {'extract_block': [round(values[f'x_{b}']) for b in range(data['num_blocks'])]}\nL0143: return {f'x_{b}': int(solution['extract_block'][b]) for b in range(data['num_blocks'])}",
+      "reason": "Both conversions use the full block range and the variable names created at L0126. For binary decisions they are inverses."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task specifies one period, simultaneous upper bounds for all eight resources, and maximization of the supplied signed block values.",
+    "The footprint, survey, 100-tonne blocks, economic coefficients and resource workloads are synthetic. The nine-block access rule is a published example chosen for this generator.",
+    "Interpreting the eight knapsacks as separately budgeted operational workloads and reversing the reference objective sign for economic calibration are documented inferences."
+  ],
+  "notes": "The synthetic slope geometry gives 47,961 immediate precedence rows at the default footprint. MIPLIB reports 160,625 for the reference instance. The task uses that instance as a structural reference and explicitly specifies the generator's own stencil. The supplied MIPLIB excerpt establishes the row counts but does not independently establish the coefficient quantiles or common capacity used for calibration.",
+  "source_alignment": "Chicoisne et al., equations (3a)–(3f), support fixed destinations, binary cumulative extraction, zero initial extraction, precedence and a budget for each resource. Section 4.2 explicitly retains both budgets in its two-resource experiments. Espinoza et al. (2015), Section 1, give the binary maximum-value precedence-knapsack formulation. MineLib, Section 1.1 and Figure 2, support enforcing immediate precedences and illustrate the nine-block rule. The MIPLIB excerpt identifies a one-period integer-data instance with 6,250 binaries and eight knapsack rows.",
+  "harness_checked_notes": [
+    "L0097 supplies zero for every binary named at L0126. This assignment gives zero workload in every budget, satisfies every precedence and has objective zero.",
+    "This was a static semantic review. No harness run, solver timing or MPS roundtrip was measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The one-period open-pit precedence-constrained knapsack selects whole blocks to maximize total net extraction value while including every required predecessor and staying within every resource capacity.",
+    "checks": [
+      {
+        "requirement": "Lay out equal-sized blocks in a three-dimensional array and generate precedences from overlying blocks.",
+        "executable_code": "L0093–L0096 place one block at each occupied footprint cell at each integer depth from 0 through 9. L0099–L0105 visit every block below the surface and append every occupied cell in the 3-by-3 neighborhood one level above it. The coordinate bounds and cell < columns test exclude positions outside the footprint, including unused positions in a partial final row.",
+        "verdict": "Pass. This implements the nine-block sequencing rule illustrated in MineLib, Figure 2, wherever all nine overlying blocks exist."
+      },
+      {
+        "requirement": "Generate signed integer block values that include the economics of a predetermined destination.",
+        "executable_code": "L0067–L0079 assign each block 100 tonnes of ore or waste, a contained mineral quantity and an extraction cost. L0081–L0086 compute sales as 9 times contained mineral. When sales exceed 25, the recorded destination is the plant and value is rounded sales less processing cost 25 and extraction cost. Otherwise the destination is the dump and value is the negative extraction cost. Marginal ore earns 57 in sales and incurs 25 plus 32 in costs, giving zero.",
+        "verdict": "Pass. Price, quantities and costs are synthetic. The calculation implements the economic valuation in the problem definition and fixes the destination before optimization."
+      },
+      {
+        "requirement": "Use one binary extraction decision per block and enforce every supplied precedence.",
+        "executable_code": "L0125–L0128 create one binary x[b] for every block and impose x[b] <= x[p] for every generated pair [p, b]. In (predecessor, dependent) order, (0,0), (1,0) and (1,1) satisfy the inequality. Only (0,1) violates it. Along a chain, the inequalities therefore require every ancestor of a selected block. L0138–L0143 map the same block indices to and from extract_block.",
+        "verdict": "Pass. The binary assignments are exactly the predecessor-closed selections before capacity limits are applied, as required by one-period C-PIT equations (3c) and (3e)."
+      },
+      {
+        "requirement": "Limit the total consumption of selected blocks separately for every resource.",
+        "executable_code": "L0108–L0119 generate eight resource rows. Whole-block tonnage is 100, so each row contains integer workloads from 0 to 4094 and attains 4094 at its highest rank. L0129–L0133 consequently add a constraint for every row. Its left side sums row[b] * x[b] over all nonzero coefficients, and its right side is that resource's generated capacity. A selected block contributes its full workload and an unselected block contributes zero.",
+        "verdict": "Pass. Omitting zero coefficients preserves the exact sum in one-period C-PIT equation (3b). Equal numerical capacities still give eight separate limits."
+      },
+      {
+        "requirement": "Maximize the net value of all extracted blocks, including required predecessors, without additional restrictions or objective terms.",
+        "executable_code": "L0134 maximizes the sum of block_values[b] * x[b] over the entire block range. Each selected block contributes its signed value exactly once, including a predecessor shared by several selected blocks. L0123–L0135 introduce only the block binaries, precedence inequalities and resource limits. The generated witness never fixes a decision.",
+        "verdict": "Pass. The feasible set and objective match the one-period specialization of Chicoisne et al., equations (3a)–(3f). All products have a data coefficient and a single decision variable, so no product linearization or big-M bound is involved."
+      },
+      {
+        "requirement": "The objective must distinguish feasible selections and the generator must not force a universal optimal plan.",
+        "executable_code": "At the smallest allowed size and capacity scale, L0091–L0093 and L0116 give capacity 10806, above the maximum single-block workload of 4094. Every surface singleton is therefore feasible. L0068–L0086 generate fewer zero-valued blocks in the entire mine than there are surface cells, so at least one surface singleton has a different value from the empty selection. The seeded survey and rankings in L0035–L0051, L0067–L0079 and L0106–L0107 allow a surface block to be profitable, or a deepest selected block of a fixed nonempty plan to be barren. In the latter case, dropping that block preserves feasibility and improves value.",
+        "verdict": "Pass. The objective varies over feasible selections, and which blocks are profitable depends on the generated instance."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

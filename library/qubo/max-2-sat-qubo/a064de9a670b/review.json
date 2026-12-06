@@ -1,0 +1,76 @@
+{
+  "semantic_checks": [
+    "Every binary vector of length n is feasible. Each variable identifier has one shared truth value, including identifiers absent from all clauses.",
+    "For sign patterns (++), (+−), (−+), and (−−), the clause penalty is 1 exactly at assignments (0,0), (0,1), (1,0), and (1,1), respectively. It is 0 at the other three assignments.",
+    "The objective counts every unsatisfied occurrence, including repetitions, and retains the constant contributed by each positive-positive clause. Its value lies in [0,m], and m minus its minimum is the maximum number of satisfied occurrences.",
+    "The solution mappings preserve all n truth values in identifier order in both directions."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Initially all truth values are free binary decisions. The static QUBO has no capacity, linking, or transition constraints.",
+      "executable_code": "L0043–L0045: n = data['num_variables']; x = [model.addVar(name=f'x_{i}', vtype='B', lb=0, ub=1) for i in range(1, n + 1)]",
+      "reason": "The loop includes identifiers 1 and n and creates a bounded binary variable for each. L0046–L0069 construct only the objective. The witness imposes no variable fixings."
+    },
+    {
+      "requirement": "One complete assignment evaluates all m occurrences, including the last row. Clause order imposes no final-state restriction.",
+      "executable_code": "L0049–L0051: for clause in data['clauses']:\n    a, b = sorted(clause, key=abs)\n    i, j = abs(a) - 1, abs(b) - 1",
+      "reason": "The loop visits every stored row. Sorting carries each sign with its identifier, and subtracting one maps every occurrence of identifier k to the same position k−1. There is no time-indexed state."
+    },
+    {
+      "requirement": "Minimize the sum of the products of the two false-literal indicators with unit weight per occurrence.",
+      "executable_code": "L0053–L0058: offset_a, offset_b = int(a > 0), int(b > 0)\nslope_a, slope_b = 1 - 2 * offset_a, 1 - 2 * offset_b\nconstant += offset_a * offset_b\ndiagonal[i] += slope_a * offset_b\ndiagonal[j] += offset_a * slope_b\npairs[i][j] = pairs[i].get(j, 0) + slope_a * slope_b\nL0069: set_nonlinear_objective(model, constant + quicksum(terms), 'minimize')",
+      "reason": "Offset plus slope times x equals 1−x for a positive literal and x for a negative literal. The four coefficient updates expand their product exactly. L0061–L0063 use x²=x on binary values and include each aggregated cross coefficient once. Thus every occurrence contributes exactly one to either the satisfied count or the unsatisfied count."
+    },
+    {
+      "requirement": "Return and accept a complete truth assignment, including variables with zero occurrences.",
+      "executable_code": "L0074–L0076: assignment = [int(round(values[f'x_{i}'])) for i in range(1, data['num_variables'] + 1)]; return {'truth_assignment': assignment}\nL0080–L0081: return {f'x_{i}': solution['truth_assignment'][i - 1] for i in range(1, data['num_variables'] + 1)}",
+      "reason": "Both mappings range over the declared identifiers. Position i−1 corresponds to x_i in each direction."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The clause list is synthetic. L0024–L0032 compute floor(cn), draw each distinct-variable pair afresh, and draw a separate sign bit for each identifier. Repeated clauses remain separate occurrences.",
+    "Increasing absolute identifier order within a clause and zero-based list positions are documented representation choices. The profile defaults and ranges are benchmark choices."
+  ],
+  "notes": "A cancellation case exercises L0064–L0068. With one occurrence of each of the four sign patterns on the same pair, every assignment leaves exactly one occurrence unsatisfied. The accumulated constant is 1, and the fallback term v(1−v) is zero at both allowed values of v. The reported cost remains exactly 1.",
+  "source_alignment": "The retrieved Glover–Kochenberger–Du excerpt establishes the unconstrained binary quadratic form and the identity x²=x on binary variables (pp. 4–6). The retrieved Coppersmith et al. abstract states the single-assignment objective and the floor(cn) clause count (p. 1). The supplied problem definition specifies the exact signed-literal penalty and quotes the with-replacement sampling rule.",
+  "harness_checked_notes": [
+    "L0027–L0028 construct the all-false witness for every declared identifier. Its objective is the number of positive-positive rows.",
+    "This was a static semantic review. No harness run, QPS roundtrip, or default solve time was measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Maximum 2-satisfiability as a QUBO uses one Boolean value per variable across the entire formula and minimizes the number of clause occurrences whose two signed literals are both false.",
+    "checks": [
+      {
+        "requirement": "Generate floor(c n) independent clause occurrences with replacement, each containing two uniformly chosen distinct variables with independent fair signs.",
+        "executable_code": "L0024–L0036 compute m = floor(n * clause_density) and append one row on each of m iterations. Sampling two identifiers from range(1, n + 1) gives distinct identifiers, and sorting maps two equally likely orders to each unordered pair. L0032 draws a separate bit for each sign. Every iteration samples from the full range, so repetitions are retained and each signed clause has probability 1 / (4 * binom(n, 2)).",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Allow every truth assignment and use the same value for every occurrence of a variable, including its negated occurrences.",
+        "executable_code": "L0043–L0045 create one binary variable for every identifier from 1 through n, including absent identifiers. L0049–L0054 map each signed occurrence back to index abs(literal) - 1. No clause imposes a feasibility constraint on x. The all-zero witness at L0028 and L0037 does not fix any model variable. L0073–L0081 preserve identifier order in both solution conversions.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Charge exactly one for a false clause and zero for a satisfied clause.",
+        "executable_code": "At L0053–L0058, offset + slope*x equals 1-x for a positive literal and x for a negative literal. The four coefficient updates expand the product of these two false indicators. For signs (++), (+-), (-+), and (--), the product is one only at (x_i,x_j) = (0,0), (0,1), (1,0), and (1,1), respectively. In each sign case the other three assignments give zero. L0061–L0063 use direct binary products, with x_i squared equal to x_i at both binary values.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the exact count over all clause occurrences, retaining the constant and the multiplicity of repeated rows.",
+        "executable_code": "L0046–L0058 start all coefficients at zero and accumulate contributions from every row in data['clauses']. A repeated row adds its coefficients again. L0061–L0063 emit each nonzero accumulated coefficient once, and L0069 passes the constant plus their sum to the minimization recipe. For any fixed assignment, the minimized objective is therefore its unsatisfied occurrence count, and m minus the optimum is the maximum number satisfied.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Preserve a genuinely constant clause count when coefficients cancel, without imposing a fixed optimum on other formulas.",
+        "executable_code": "L0064–L0068 add v*(1-v) only when all variable coefficients vanish. This term is zero at v=0 and v=1. The indexed clause exists because L0008–L0009 and L0025 give m >= 1. For example, one occurrence of each of the four sign patterns on the same pair leaves cost 1 at every assignment, as exactly one occurrence is always false. For a single sampled clause, the model instead gives cost 1 at its falsifying assignment and 0 at the other three pair assignments. Every sign pattern can be sampled, so no fixed assignment is always optimal.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

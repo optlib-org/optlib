@@ -1,0 +1,78 @@
+{
+  "semantic_checks": [
+    "L0029–L0037 and L0043–L0047 enumerate every node with i varying fastest. The strides 1, nx and nx·ny in L0045 give the correct adjacent row on each axis, including for unequal grid dimensions.",
+    "L0053–L0067 generate all three two-node directions at starts below all maxima. On each high face they generate exactly the two tangential directions, with both tangential start indices below their maxima. Each column has +1 at its start and −1 at its neighbor.",
+    "L0073–L0088 generate both tangential one-node columns on each of the six faces. Each has a single +1 at the face node and the correct exterior coordinate in its label. Edges and corners retain the columns from every incident face.",
+    "Summing the balance equations cancels every two-node value and leaves the sum of all one-node values equal to nx·ny·nz. The local equations also hold individually at faces, edges and corners.",
+    "L0112 and L0116 map the sole solution field x and the model variables x_c in both directions using the same column position. The grid is spatial and has no initial state, terminal state, capacity decision or indicator."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Enforce a signed balance of exactly 1 at every node.",
+      "executable_code": "L0048: constants = [1] * len(nodes)\nL0101–L0104: for r, row in enumerate(data['a']):\n        terms = [sign * x[c] for c, sign in row]\n        if terms:\n            model.addCons(quicksum(terms) == data['constants'][r], name=f'balance_{r}')",
+      "reason": "Every strictly interior node starts a two-node column at L0064. Every boundary node receives a one-node entry at L0086. Thus every generated row passes the guard, including the row at (nx,ny,nz)."
+    },
+    {
+      "requirement": "Use continuous variables, with lower bound 1 on high-face two-node columns, 0 on the other two-node columns and a free lower side on one-node columns. All upper sides are unrestricted.",
+      "executable_code": "L0055: bound = int(normal is not None)\nL0067: lower_bounds.append(bound)\nL0088: lower_bounds.append(None)\nL0099–L0100: x = [model.addVar(name=f'x_{c}', vtype='C', lb=bound, ub=None)\n         for c, bound in enumerate(data['lower_bounds'])]",
+      "reason": "The first two-node block uses normal=None. The next three blocks fix the high coordinate and exclude its normal direction at L0057–L0058. The separate one-node loop supplies None. Each resulting bound applies directly to its column."
+    },
+    {
+      "requirement": "Minimize one half of the sum of squares of the two-node values.",
+      "executable_code": "L0066: d.append(1)\nL0087: d.append(0)\nL0105–L0107: objective = quicksum(0.5 * weight * x[c] * x[c]\n                         for c, weight in enumerate(data['d']) if weight)\n    set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "Every two-node value contributes its square exactly once with coefficient 0.5. Every one-node value has zero weight. The resulting diagonal Hessian is positive semidefinite."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The SIF explicitly gives the unit lower bounds. The specification infers the other lower bounds from the task’s identification of the objective variables as bounded and QPLIB’s aggregate statistics. Those statistics alone do not identify individual columns.",
+    "The user requires deterministic data for fixed dimensions. L0041–L0094 use the profile dimensions without sampling. Resized grids use the same construction and introduce no synthetic coefficients."
+  ],
+  "notes": "The high corner (nx,ny,nz) checks both indexing and conservation. No two-node column reaches it because such a column would need two high tangential coordinates at its start. Its three incident faces supply six one-node values, and L0104 forces their sum to 1. Opposite changes to two of these values preserve feasibility and cost, as the specified free boundary variables permit.",
+  "source_alignment": "The column signs, face loops, unit right-hand sides, explicit unit bounds and half-square objective agree with the supplied AUG3DQP.SIF excerpt. At 20 nodes per axis, the loops give 3·19³ = 20,577 two-node columns with lower bound 0, 6·19² = 2,166 with lower bound 1, and 12·20² = 4,800 free one-node columns. This gives the CUTEst dimensions of 27,543 variables and 8,000 equations, and the QPLIB counts of 22,743 squares and 2·22,743 + 4,800 = 50,286 Jacobian entries.",
+  "harness_checked_notes": [
+    "By inspection, the witness gives each strictly interior row the balance i − (i−1) = 1. L0071–L0072 compute each boundary residual from the signed two-node entries. L0089–L0090 assign it once to a free column in that row.",
+    "This was a static semantic review. Solver runtime, witness completion and the QPS round trip were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "AUG3DQP minimizes half the sum of squared two-node column values on a three-dimensional rectangular grid, subject to a signed balance of one at every node and the specified column lower bounds.",
+    "checks": [
+      {
+        "requirement": "Generate every grid node in x-fastest order and set its right-hand side to one, deterministically from the three sizes.",
+        "executable_code": "L0028–L0037 and L0041–L0048 enumerate k, then j, then i over their full one-based ranges. The row index is (i−1) + nx·((j−1) + ny·(k−1)), and constants contains one for every row. L0040–L0094 never use seed. L0005–L0009 declare all three size parameters with default 20, giving 8,000 nodes.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate the SIF two-node columns with the prescribed endpoints, signs, diagonal entries and lower bounds.",
+        "executable_code": "L0043–L0045 and L0053–L0067 generate three outgoing columns at every start strictly below all three maxima. For each high face, the code fixes the normal coordinate at its maximum, keeps both tangential coordinates below their maxima, and generates the two tangential directions. Each column contributes +1 at its start and −1 one stride higher along its axis. Every such column has diagonal entry one. At size 20, the first block gives 3·19³ = 20,577 columns with lower bound zero, and the face blocks give 6·19² = 2,166 with the explicitly prescribed lower bound one.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate the one-node boundary columns on all six faces and preserve the benchmark bound interpretation.",
+        "executable_code": "L0073–L0088 visit every pair of tangential coordinates for each face normal and each side. At each face node, the code creates one column for each of the two tangential axes, labels its normal coordinate 0 or size+1, and appends a single +1 at that node. Each receives diagonal zero and lower bound None. L0099–L0100 pass these bounds to continuous variables with unrestricted upper sides. At size 20 this gives 4,800 free boundary columns and 22,743 singly bounded two-node columns. The bound assignment outside the explicit unit-bound rows follows the benchmark interpretation inferred from the task description and QPLIB counts.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the signed balance at every node, including edges and corners.",
+        "executable_code": "L0101–L0104 sum sign·x[c] over every stored entry of each row and impose equality to constants[r], which is one. The nonempty-row guard skips no generated node. A node below all maxima has outgoing two-node columns, and a node at any maximum has one-node face columns. At size 20 the model therefore has all 8,000 balances, with 2·22,743 + 4,800 = 50,286 signed entries. The witness assignments in L0068–L0090 impose no constraints.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize exactly 0.5 xᵀDx over the continuous column values.",
+        "executable_code": "L0105–L0107 sum 0.5·x[c]² once for every unit diagonal entry, skip every zero entry, and minimize the result through the nonlinear-objective recipe. For each feasible x, the minimizing epigraph value equals that sum. The square is a direct continuous product with no binary cases or derived bounds. The objective can vary on the feasible set: increasing X(1,1,1) by one, decreasing the free boundary column X(1,0,1) by one, and increasing X(2,0,1) by one preserves both affected balances and strictly increases the squared term because X(1,1,1) is nonnegative.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Return one continuous solution value per SIF column, in column order.",
+        "executable_code": "L0062–L0067 and L0084–L0088 append each column and its bound at the same index. L0099–L0100 create x_c in that order, and L0111–L0116 map between solver names and solution positions using the same index over all columns. The default instance has 22,743 + 4,800 = 27,543 solution values.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

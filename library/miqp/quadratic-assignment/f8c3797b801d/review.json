@@ -1,0 +1,78 @@
+{
+  "semantic_checks": [
+    "The feasible assignment matrices are exactly the permutations. The binary domain and facility equalities select one location per facility. The location equalities prevent collisions. Conversely, every permutation satisfies every assignment row.",
+    "For a permutation p and a tree edge i < j, exactly one location pair survives in the objective: (p(i), p(j)). Its coefficient is twice the edge flow times the assigned distance, which equals the sum of the two directed traffic costs. This holds for every permutation, including those with p(i) > p(j).",
+    "Every assignment variable has finite bounds [0, 1]. A positive tree edge and a positive distance give two variables whose Hessian principal submatrix has zero diagonal and positive off-diagonal entries. Its eigenvalues have opposite signs, establishing indefiniteness.",
+    "The assignment is static. There are no initial or terminal state conditions. Location capacity is exactly one, and flow is fixed input traffic, so the problem requires no flow-balance, indicator, or big-M constraints.",
+    "Both solution mappings preserve facility and location order. Zero-based matrix positions correspond to one-based variable labels, and decoding recovers every binary assignment entry."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Create a bounded binary decision for every facility-location pair.",
+      "executable_code": "L0065:     x = [[model.addVar(name=_x_name(i, k), vtype='B', lb=0, ub=1)\nL0066:           for k in range(n)] for i in range(n)]",
+      "reason": "Both indices cover all n positions, giving n² binary decisions."
+    },
+    {
+      "requirement": "Assign each facility to exactly one location.",
+      "executable_code": "L0068:     for i in range(n):\nL0069:         model.addCons(quicksum(x[i]) == 1, name=f'placement_{i + 1}')",
+      "reason": "The equality sums the complete location row for each facility, including the last facility."
+    },
+    {
+      "requirement": "Assign exactly one facility to each location.",
+      "executable_code": "L0070:     for k in range(n):\nL0071:         model.addCons(quicksum(x[i][k] for i in range(n)) == 1, name=f'occupancy_{k + 1}')",
+      "reason": "The equality sums every facility at each fixed location, including the last location."
+    },
+    {
+      "requirement": "Minimize the flow-distance cost over all ordered facility pairs.",
+      "executable_code": "L0047:         flow[i][parent - 1] = flow[parent - 1][i] = batches\nL0054:             distance[k][l] = distance[l][k] = abs(xk - xl) + abs(yk - yl)\nL0074:     objective = quicksum(\nL0075:         2 * flow[i][j] * distance[k][l] * x[i][k] * x[j][l]\nL0076:         for i in range(n) for j in range(i + 1, n) if flow[i][j]\nL0077:         for k in range(n) for l in range(n) if k != l\nL0078:     )\nL0079:     set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "The symmetric matrix writes justify combining the two facility directions. The location loops retain both orders. The zero-initialized diagonals at L0044 and L0049 stay zero, so the omitted diagonal terms contribute nothing."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies the Christofides-Benavent weighted-tree and complete-graph structure and permits synthetic instances.",
+    "The specification assigns the tree to facility traffic and the complete graph to location distances. The parent choices, batch counts, offset grid coordinates, and rectilinear distances are documented synthetic choices."
+  ],
+  "notes": "The parent and coordinate records determine the two cost matrices at L0044–L0054. Reading those matrices in build_model preserves all cost information from the records.",
+  "source_alignment": "The retrieved QAPLIB excerpt gives the permutation objective and symmetry convention. Section 4.3.3 of Burer and Vandenbussche gives the four-index objective, binary domain, and both assignment equalities. The QPLIB_3413 excerpt reports a feasible solution value of 2192, and the task identifies it as the original chr20a optimum. Synthetic instances have their own objective values.",
+  "harness_checked_notes": [
+    "At n = 20, the loop counts give 400 assignment binaries, 40 assignment equalities, and 19 × 20 × 19 = 7,220 distinct quadratic products, with zero square terms.",
+    "L0032 assigns every binary variable its identity-permutation value using the same naming function as L0065. Each row and column therefore contains exactly one selected entry.",
+    "This was a static semantic review. Solver runtime and QPS roundtrip were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Koopmans–Beckmann quadratic assignment problem assigns each facility to exactly one location and each location to exactly one facility, minimizing the sum over ordered facility pairs of flow times distance between their assigned locations.",
+    "checks": [
+      {
+        "requirement": "Generate symmetric flow and distance matrices with the weighted-tree and complete-graph structure described in the task.",
+        "executable_code": "L0034–L0036 give each facility after the first one parent with a smaller label and an integer weight from 1 through 12. Every parent chain reaches facility 1, so the n−1 edges form a tree. L0044–L0047 write each weight in both directions and leave other entries zero. L0038–L0042 place locations in distinct grid cells, with spacing 4 and coordinate offsets from 0 through 2. L0049–L0054 write the Manhattan distance in both directions for every distinct pair, giving positive off-diagonal entries and a zero diagonal. The weights and coordinates are synthetic.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Represent every one-to-one assignment using binary decisions and both complete families of assignment rows.",
+        "executable_code": "L0065–L0066 create one binary for every facility-location pair. L0068–L0069 sum all n entries of each facility row and require one. L0070–L0071 sum all n entries of each location column and require one. Together these equalities admit exactly the permutation matrices. At the default n=20 in L0008, this gives 400 assignment binaries and 40 assignment equalities. The identity witness in L0032 is returned as data and imposes no restriction in build_model.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Evaluate each interaction only when both corresponding placements are selected.",
+        "executable_code": "L0075 multiplies x[i][k] and x[j][l] directly. For binary inputs (1,1) the product is 1. For (1,0), (0,1), and (0,0) it is 0. There is no per-product auxiliary variable or big-M bound.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the full ordered-pair flow-distance sum, counting both orientations.",
+        "executable_code": "L0074–L0079 minimize twice the sum over i<j with nonzero flow and all ordered k,l with k!=l. For a permutation p, exactly the term k=p(i), l=p(j) survives for each retained facility pair. The omitted reverse term has the same value because both matrices are symmetric. Facility diagonals, location diagonals, and skipped zero-flow entries all have zero coefficients. Thus the expression equals the specified objective for every feasible assignment. The minimization recipe in L0079 gives that same minimum cost for each fixed assignment.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Allow the generated data to determine which assignment minimizes cost.",
+        "executable_code": "L0035–L0054 vary the tree weights and pairwise distances independently of the assignment. For example, the n=3 recipe permits two unit-weight edges from facility 1 and zero coordinate offsets, giving locations (0,0), (4,0), and (0,4). L0075–L0077 then give the identity assignment cost 2(4+4)=16 and the assignment swapping facilities 1 and 2 cost 2(4+8)=24. Changing the tree center to facility 2 reverses those costs.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

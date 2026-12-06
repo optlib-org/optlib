@@ -1,0 +1,250 @@
+{
+  "generator_sha256": "55724f431a9abe40c77e4ac784eff9f55f9e1f9ba5d6d7621b06122884f96593",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T08:49:30+00:00",
+  "title": "Optimal transmission switching under direct current power flow",
+  "summary": "Choose which lines in $S$ to energize ($x_{e}$) and how much power to generate ($\\underline{p}_{n} \\le p_{n} \\le \\bar{p}_{n}$) to meet demand $d_{n}$ at each bus while minimizing $\\sum_{n \\in N} c_{n} p_{n}$. The fixed spanning tree $T$ keeps the network connected. On energized lines, flow $f_{e}$ obeys the direct current power flow equation and directional limits $-u^{-}_{e} \\le f_{e} \\le u^{+}_{e}$, while open lines carry zero flow.",
+  "formulation_summary": "The mixed-integer linear model chooses the status of each switchable line and the generation, voltage angles and signed line flows that minimize hourly generation cost. At each bus, generation plus net incoming flow must equal demand. Fixed lines obey the direct current flow equation, while switchable lines obey it when energized and carry zero flow when open. Directional limits along the fixed tree determine the angle bounds relative to bus 1 and the big-M coefficients for open lines.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{n in N} marginal_cost[n] * p[n]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "e"
+      ],
+      "type": "binary",
+      "description": "Status of switchable line e in S. A value of 1 means the line is energized and 0 means it is open."
+    },
+    {
+      "name": "p",
+      "indices": [
+        "n"
+      ],
+      "type": "continuous",
+      "description": "Generator output in MW at bus n in N, with min_generation[n] <= p[n] <= max_generation[n]."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "e"
+      ],
+      "type": "continuous",
+      "description": "Signed flow in MW on line e in E, positive from its first endpoint to its second, with -reverse_limit[e] <= f[e] <= forward_limit[e]."
+    },
+    {
+      "name": "theta",
+      "indices": [
+        "n"
+      ],
+      "type": "continuous",
+      "description": "Voltage phase angle in radians at bus n in N, with -D(1,n) <= theta[n] <= D(n,1). Both bounds are zero at the reference bus, bus 1."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "n"
+      ],
+      "expression": "p[n] + sum_{e in E with head[e] = n} f[e] - sum_{e in E with tail[e] = n} f[e] = demand[n], for n in N",
+      "optional": false
+    },
+    {
+      "name": "fixedflow",
+      "indices": [
+        "e"
+      ],
+      "expression": "f[e] = susceptance[e] * (theta[tail[e]] - theta[head[e]]), for e in T",
+      "optional": false
+    },
+    {
+      "name": "dclower",
+      "indices": [
+        "e"
+      ],
+      "expression": "f[e] >= susceptance[e] * (theta[tail[e]] - theta[head[e]]) - M_forward[e] * (1 - x[e]), for e in S",
+      "optional": false
+    },
+    {
+      "name": "dcupper",
+      "indices": [
+        "e"
+      ],
+      "expression": "f[e] <= susceptance[e] * (theta[tail[e]] - theta[head[e]]) + M_reverse[e] * (1 - x[e]), for e in S",
+      "optional": false
+    },
+    {
+      "name": "forward",
+      "indices": [
+        "e"
+      ],
+      "expression": "f[e] <= forward_limit[e] * x[e], for e in S",
+      "optional": false
+    },
+    {
+      "name": "reverse",
+      "indices": [
+        "e"
+      ],
+      "expression": "f[e] >= -reverse_limit[e] * x[e], for e in S",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the seed for all random draws. Set num_buses = 50 + additional_buses, where additional_buses is an integer from 0 to 250 with default 30. The bus set N contains IDs 1 through num_buses. Set num_lines to the nearest integer to num_buses * 186 / 118, using the reported case study's ratio of lines to buses. The default synthetic grid has 80 buses and 126 lines. 2. 2. Place the buses in ascending ID order across successive rows of a square lattice of width ceil(sqrt(num_buses)), with 25 km between adjacent grid points. Add an independent uniform offset from [-6, 6] km to each coordinate of each bus to obtain its location. 3. 3. Order all unordered bus pairs by Euclidean distance between their locations, breaking ties by the lower endpoint ID and then the higher one. Form a minimum spanning tree by accepting pairs in that order whenever they connect different components. Add the shortest unused pairs until the grid has num_lines lines. Orient each selected pair from its lower ID, tail[e], to its higher ID, head[e]. Sort the endpoint pairs lexicographically and assign the line IDs E from 0 through num_lines - 1. 4. 4. To implement the case study's random choice of a fixed spanning tree, shuffle E and accept lines in that order whenever they connect different components. The resulting fixed set T has num_buses - 1 lines. The remaining num_lines - num_buses + 1 lines form S and appear in switchable_lines in ascending ID order. At the defaults, 79 lines are fixed and 47 are switchable. 5. 5. Use the jittered locations of occupied lattice cells whose zero-based row and column are both multiples of four as synthetic town centers. For each bus n, let r[n] be its Euclidean distance in km to the nearest center. Draw customers[n] uniformly from the integers 4000 through floor(12000 + 55000 * exp(-r[n] / 35)), inclusive. Set baseline_demand[n] = 0.0015 * customers[n] MW. Following the case study's demand sampling rule, draw demand[n] independently and uniformly from [0.9 * baseline_demand[n], 1.1 * baseline_demand[n]] for use in bus balance. 6. 6. Divide ascending bus IDs into consecutive blocks of six, including any shorter final block. In each block, assign a steam plant to the bus with the largest r[n], breaking ties by lowest ID. Assign a peaker to every other bus. For both plant types set min_generation[n] = 0 MW. Set max_generation[n] to ceil(1.1 * baseline_demand[n]) MW plus 140 MW for steam or 5 MW for a peaker. These values bound dispatch. 7. 7. Draw each steam plant's heat_rate uniformly from [9, 11] GJ/MWh and each peaker's from [10, 14] GJ/MWh. Set marginal_cost[n] to heat_rate[n] times a fuel price of 2.5 currency units/GJ for steam or 7 for a peaker. This gives the hourly objective coefficient in currency units per MWh of output. 8. 8. Independently assign each line a heavy conductor with probability 0.35 or a standard conductor with probability 0.65. Use reactance per km of 0.32 ohm/km and ampacity of 0.55 kA for heavy conductors, or 0.42 ohm/km and 0.30 kA for standard conductors. For a line of Euclidean length L in km, set susceptance[e] = 115^2 / (L * reactance per km) in MW per radian. Set forward_limit[e] = reverse_limit[e] = sqrt(3) * 115 * ampacity * rating_factor in MW. The nominal voltage is 115 kV and rating_factor ranges from 0.6 to 1.5 with default 1.0. 9. 9. At model construction, give each fixed line a directed length of forward_limit[e] / susceptance[e] from tail[e] to head[e] and reverse_limit[e] / susceptance[e] in the opposite direction. Define D(i,j) as the sum of directed lengths along the unique fixed-tree path from bus i to bus j, with D(i,i) = 0. Use D(1,n) and D(n,1) for the angle bounds. For each switchable line e, set M_forward[e] = susceptance[e] * D(tail[e],head[e]) and M_reverse[e] = susceptance[e] * D(head[e],tail[e]) for the lower and upper flow equations, respectively.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{n \\in N} c_{n} p_{n}",
+    "variables": {
+      "x": {
+        "symbol": "x_{e}",
+        "domain": "x_{e} \\in \\{0,1\\}",
+        "forall": "e \\in S"
+      },
+      "p": {
+        "symbol": "p_{n}",
+        "domain": "\\underline{p}_{n} \\le p_{n} \\le \\bar{p}_{n}",
+        "forall": "n \\in N"
+      },
+      "f": {
+        "symbol": "f_{e}",
+        "domain": "-u^{-}_{e} \\le f_{e} \\le u^{+}_{e}",
+        "forall": "e \\in E"
+      },
+      "theta": {
+        "symbol": "\\theta_{n}",
+        "domain": "-D_{1,n} \\le \\theta_{n} \\le D_{n,1}",
+        "forall": "n \\in N"
+      }
+    },
+    "constraints": {
+      "balance": {
+        "rows": [
+          "p_{n} + \\sum_{e \\in E \\text{ with } h_{e} = n} f_{e} - \\sum_{e \\in E \\text{ with } t_{e} = n} f_{e} = d_{n}"
+        ],
+        "forall": "n \\in N",
+        "condition": ""
+      },
+      "fixedflow": {
+        "rows": [
+          "f_{e} = b_{e} \\bigl(\\theta_{t_{e}} - \\theta_{h_{e}}\\bigr)"
+        ],
+        "forall": "e \\in T",
+        "condition": ""
+      },
+      "dclower": {
+        "rows": [
+          "f_{e} \\ge b_{e} \\bigl(\\theta_{t_{e}} - \\theta_{h_{e}}\\bigr) - M^{+}_{e} (1 - x_{e})"
+        ],
+        "forall": "e \\in S",
+        "condition": ""
+      },
+      "dcupper": {
+        "rows": [
+          "f_{e} \\le b_{e} \\bigl(\\theta_{t_{e}} - \\theta_{h_{e}}\\bigr) + M^{-}_{e} (1 - x_{e})"
+        ],
+        "forall": "e \\in S",
+        "condition": ""
+      },
+      "forward": {
+        "rows": [
+          "f_{e} \\le u^{+}_{e} x_{e}"
+        ],
+        "forall": "e \\in S",
+        "condition": ""
+      },
+      "reverse": {
+        "rows": [
+          "f_{e} \\ge -u^{-}_{e} x_{e}"
+        ],
+        "forall": "e \\in S",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "N",
+        "meaning": "Bus IDs from 1 through the number of buses",
+        "field": "num_buses"
+      },
+      {
+        "symbol": "c_{n}",
+        "meaning": "Marginal generation cost at bus n per MWh",
+        "field": "marginal_cost"
+      },
+      {
+        "symbol": "S",
+        "meaning": "Set of switchable line IDs",
+        "field": "switchable_lines"
+      },
+      {
+        "symbol": "\\underline{p}_{n}",
+        "meaning": "Minimum generation at bus n in MW",
+        "field": "min_generation"
+      },
+      {
+        "symbol": "\\bar{p}_{n}",
+        "meaning": "Maximum generation at bus n in MW",
+        "field": "max_generation"
+      },
+      {
+        "symbol": "u^{-}_{e}",
+        "meaning": "Reverse flow limit on line e in MW",
+        "field": "reverse_limit"
+      },
+      {
+        "symbol": "u^{+}_{e}",
+        "meaning": "Forward flow limit on line e in MW",
+        "field": "forward_limit"
+      },
+      {
+        "symbol": "E",
+        "meaning": "Line IDs from 0 through the number of lines minus one",
+        "field": "num_lines"
+      },
+      {
+        "symbol": "D_{i,j}",
+        "meaning": "Sum along the fixed tree path from bus i to bus j of each line's flow limit in the traversal direction divided by its susceptance, with zero for an empty path",
+        "field": ""
+      },
+      {
+        "symbol": "h_{e}",
+        "meaning": "Head bus, the second endpoint of line e",
+        "field": "lines"
+      },
+      {
+        "symbol": "t_{e}",
+        "meaning": "Tail bus, the first endpoint of line e",
+        "field": "lines"
+      },
+      {
+        "symbol": "d_{n}",
+        "meaning": "Demand at bus n in MW",
+        "field": "demand"
+      },
+      {
+        "symbol": "b_{e}",
+        "meaning": "Susceptance of line e in MW per radian",
+        "field": "susceptance"
+      },
+      {
+        "symbol": "T",
+        "meaning": "Fixed spanning tree obtained by excluding switchable lines from the full line set",
+        "field": ""
+      },
+      {
+        "symbol": "M^{+}_{e}",
+        "meaning": "Line susceptance times the directed fixed tree path length from tail to head",
+        "field": ""
+      },
+      {
+        "symbol": "M^{-}_{e}",
+        "meaning": "Line susceptance times the directed fixed tree path length from head to tail",
+        "field": ""
+      }
+    ]
+  }
+}

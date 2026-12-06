@@ -1,0 +1,123 @@
+{
+  "id": "maximum-variance-unfolding/e628cfeb1151",
+  "family_id": "maximum-variance-unfolding",
+  "version": "e628cfeb1151",
+  "collection": "sdp",
+  "title": "Maximum variance unfolding (semidefinite embedding) of a point cloud",
+  "miplib_instance": null,
+  "description": "K is PSD of order N, the Gram matrix of the embedded points. Maximize trace(K) subject to sum_ij K_ij = 0 (the embedding is centred) and K_ii + K_jj - 2K_ij = ||x_i - x_j||^2 for every pair in the neighbourhood graph: each point's k nearest neighbours plus all pairs among them. The program unfolds the manifold while preserving local distances. The benchmark instance swissroll of Hans Mittelmann's Several SDP codes on sparse and other SDP problems benchmark is an instance of this problem; its data: The 800-point Swiss roll SwissRoll.mat from Weinberger's SDE data page, with k = 4 (5-point cliques): 3379 distance constraints. The rebuilt edge set matches the file, and the distances agree to 1e-13. The points are (t cos t, h, t sin t) with t in [3pi/2, 9pi/2] and height span about 22, centred. inc_600/inc_1200 come from sde.m's slack option: objective 0.0001 tr K - 0.9999 sum xi, constraints distance - xi = D, xi >= 0, on a data set that is not documented.",
+  "formulation_summary": "Given N Euclidean points, form one clique from each point and its k nearest other points. Let E be the union of the clique edges. Find a centered positive semidefinite Gram matrix K that maximizes trace(K) while reproducing the input squared distance on every edge of E. The embedding dimension is determined by the solution.",
+  "problem_class": "data",
+  "tags": [],
+  "created_utc": "2026-11-26T19:49:22.418038+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "e628cfeb1151abe8be9d940471cae782977c9954ff474645fd6770976e737fe5",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "num_neighbors",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Number of nearest other points per center. Increasing k on a fixed cloud retains the existing cliques' edges and can add distance equalities.",
+      "default": 8,
+      "minimum": 4,
+      "maximum": 8,
+      "adjustable": true
+    },
+    {
+      "name": "num_points",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of points sampled on the roll. The reference benchmark has 800.",
+      "default": 232,
+      "minimum": 128,
+      "maximum": 3200,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "num_neighbors": 4,
+      "num_points": 400
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "medium": 1,
+      "hard": 1
+    },
+    "diversity": "ok",
+    "fidelity": null,
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 80200,
+        "constraints": 1684,
+        "nonzeros": 85649,
+        "integer_variables": 0,
+        "matrices": 1,
+        "largest_matrix": 400,
+        "scalars": 0
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://web.archive.org/web/20060104172432id_/http://www.seas.upenn.edu:80/~kilianw/sde/",
+    "relation": "cited",
+    "title": "Unsupervised Learning of Image Manifolds by Semidefinite Programming",
+    "authors": [
+      "Kilian Weinberger",
+      "Lawrence Saul"
+    ],
+    "year": null
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "num_points",
+      "rule": "Convert the profile parameter num_points to an integer n. Generate one point for each index i from 0 through n\u22121 and return n.",
+      "basis": "parameter",
+      "evidence": "The only input to this field is the profile parameter num_points."
+    },
+    {
+      "field": "num_neighbors",
+      "rule": "Convert the profile parameter num_neighbors to an integer k. Use k at every clique center, including after the connectivity fallback, and return k.",
+      "basis": "parameter",
+      "evidence": "The only input to this field is the profile parameter num_neighbors."
+    },
+    {
+      "field": "input_dimension",
+      "rule": "Return the constant 8. Each point has three spatial coordinates followed by five Gaussian-noise coordinates.",
+      "basis": "source",
+      "evidence": "\"The inputs to the algorithm had D= 8 dimensions,\nconsisting of the three dimensions shown in the figure, plus five extra\ndimensions\n1\nfilled with low variance\nGaussian noise.\" https://web.archive.org/web/20060104172432id_/http://www.seas.upenn.edu:80/~kilianw/sde/"
+    },
+    {
+      "field": "points",
+      "rule": "Initialize one Python Random stream with seed. Set a = 3\u03c0/2 and b = 9\u03c0/2. For each point in index order, first draw t uniformly from a to b, then draw h uniformly from 0 to 22. Form the spatial triple (t cos t, h, t sin t). Next generate five noise coordinates in order. For each coordinate, draw two successive uniform 32-bit integers B and C from 0 through 2\u00b3\u00b2\u22121. Set u = (B + 0.5)/2\u00b3\u00b2 and v = (C + 0.5)/2\u00b3\u00b2, and append 0.01\u221a(\u22122 ln u) cos(2\u03c0v). Each coordinate uses a fresh pair of draws. After generating all num_points raw rows, compute each column mean with math.fsum divided by num_points and subtract it from every entry in that column. Build edge_pairs and edge_squared_distances from these centered rows. Test connectivity by traversing the undirected edges from index 0. Keep the centered rows if the traversal reaches every point. Otherwise, replace the spatial triples once as follows. Define A(t) = (t hypot(1,t) + asinh(t))/2 and L = A(b) \u2212 A(a). Set R = round(\u221a(22 num_points/L)) using Python rounding and C_grid = \u2308num_points/R\u2309. Set the first and last column angles to a and b. For each interior column c, target A(a) + Lc/(C_grid\u22121). Start with bounds [a,b] and bisect 54 times. At each midpoint m, replace the lower bound by m if A(m) is below the target, and replace the upper bound by m otherwise. Use the midpoint of the final bounds as the column angle. For each original index i, set r = \u230ai/C_grid\u230b and c = i mod C_grid. With t equal to column c's angle, replace the spatial triple by (t cos t, 22r/(R\u22121), t sin t) and retain that row's five raw noise values. Center all eight columns again by the same rule, rebuild both edge fields, and return these rows after this single fallback.",
+      "basis": "assumed",
+      "evidence": "The problem statement supplies the spatial formula, angle range, approximate height span, and centering requirement. The article supplies the five low-variance Gaussian coordinates. The generator chooses the uniform sampling laws, exact height interval, noise scale and discrete Box\u2013Muller construction, and the connectivity-triggered grid replacement. These are synthetic generation choices."
+    },
+    {
+      "field": "edge_pairs",
+      "rule": "For each center i in the current centered points, compute the sum of squared coordinate differences to every point across all eight coordinates. Set its self-distance to +\u221e. Stably sort by increasing squared distance, preserving increasing point index on ties, and select the first num_neighbors indices. Sort the selected indices together with i, then enumerate every two-element combination. Store the smaller endpoint first and merge duplicate pairs across cliques. Emit zero-based pairs in increasing order of first endpoint and then second endpoint. The first edge list drives the connectivity test in the points rule. If the fallback runs, repeat this construction on the replacement points and return the rebuilt list.",
+      "basis": "parameter",
+      "evidence": "The fields points and num_neighbors determine the returned pairs. The problem statement specifies the neighborhood cliques, and the generator fixes the tie rule, deduplication, and output order."
+    },
+    {
+      "field": "edge_squared_distances",
+      "rule": "After ordering the pairs, compute one value for each edge_pairs[e] = [i,j] by subtracting the endpoint coordinate vectors, squaring each difference, and summing across all eight coordinates. Return those sums in edge_pairs order. The generator computes this list before the connectivity test and, if the fallback runs, recomputes it using the replacement points and rebuilt pairs.",
+      "basis": "source",
+      "evidence": "\"Returns the distance matrix DD of the column vectors of X.\nDD(i,j)=sum((X(:,i)-X(:,j)).^2);\" https://web.archive.org/web/20060108050737id_/http://www.seas.upenn.edu:80/~kilianw/sde/download.htm"
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 2,
+    "reason": "Points have uniform angles and heights on a Swiss roll plus five low-variance Gaussian noise coordinates, and the cloud is centered. If the neighborhood graph is disconnected, the points move to a grid on the roll, keeping their noise coordinates, and are centered again; every pair within each point's nearest-neighbor clique is joined, and the squared distances come from the final coordinates."
+  }
+}

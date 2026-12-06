@@ -1,0 +1,76 @@
+{
+  "semantic_checks": [
+    "The feasible binary vectors are exactly the synchronous fixed points. For each target, the row for its actual input pattern forces its bit to equal the table output. Every other row has at least one mismatched regulator bit and is satisfied.",
+    "The initial candidate can be any binary vector. Period-one closure is enforced component by component because every update reads and constrains the same vector. The planted state does not fix any model variable.",
+    "Every fixed point has objective zero. Multiple fixed points are permitted, and a network with no fixed point yields an infeasible model."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Choose one binary activation per node, with no prescribed initial state.",
+      "executable_code": "L0023: nodes = list(range(n))\nL0064: x = [model.addVar(name=f'x_{i}', vtype='B', lb=0, ub=1) for i in data['nodes']]",
+      "reason": "Consecutive identifiers coincide with list positions. Each node starts with the full binary domain, and build_model reads only nodes, regulators and truth_tables."
+    },
+    {
+      "requirement": "Evaluate every target and every table entry using the listed regulator order, most significant bit first.",
+      "executable_code": "L0065: for i in data['nodes']:\nL0066:     inputs = data['regulators'][i]\nL0067:     for a, output in enumerate(data['truth_tables'][i]):\nL0069:         for j, r in enumerate(inputs):\nL0070:             bit = (a >> (len(inputs) - 1 - j)) & 1",
+      "reason": "Position zero receives the highest-order bit and the last position receives bit zero. The loops include the final node and final table entry. L0040–L0046 select three regulators per generated target, and L0053 supplies all eight outputs."
+    },
+    {
+      "requirement": "After one synchronous update, every node must reproduce its initial bit.",
+      "executable_code": "L0068: terms = [x[i] if output else 1 - x[i]]\nL0071: terms.append(1 - x[r] if bit else x[r])\nL0072: model.addCons(pyscipopt.quicksum(terms) >= 1, name=f'update_{i}_{a}')",
+      "reason": "At the matching input pattern, all regulator terms are zero. The output term must therefore be one, forcing x[i] to the specified bit. Conversely, a fixed point satisfies the matching row by its output and each other row by a mismatch. This enforces the terminal condition with bounded linear expressions and no big-M coefficient."
+    },
+    {
+      "requirement": "Accept any fixed point and return its state in node order.",
+      "executable_code": "L0073: model.setObjective(0, 'minimize')\nL0078: return {'node_state': [int(round(values[f'x_{i}'])) for i in data['nodes']]}\nL0082: return {f'x_{i}': solution['node_state'][i] for i in data['nodes']}",
+      "reason": "The constant objective assigns every feasible state the same value. The two mappings preserve every binary decision in both directions."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task specifies complete truth tables, most-significant-bit-first indexing, and node_state as the sole solution field.",
+    "The three-regulator module layout, random output bits and planted fixed point are documented synthetic choices. The direct truth-table inequality is the specification's chosen encoding."
+  ],
+  "notes": "Two boundary cases follow directly from L0068–L0072. With zero regulators, the sole row contains only the output term and fixes the target to its constant output. For a self-regulating node with negation table [1, 0], the two rows reduce to 2*x[i] >= 1 and 2*(1-x[i]) >= 1, correctly excluding both binary states. With identity table [0, 1], both states satisfy both rows.",
+  "source_alignment": "Moon, Lee and Paulevé define synchronous update on page 2 and identify time zero with time T for an uncontrolled attractor on page 6. At T = 1 this gives precisely x = f(x). The retrieved MIPLIB entry identifies bnatt400 as singleton-attractor detection and supplies benchmark statistics. Its aggregate counts do not establish the individual regulators or truth tables.",
+  "harness_checked_notes": [
+    "L0024–L0025 record every planted bit. L0050–L0057 construct and check its table lookup in the same regulator order used by the model.",
+    "This was a static semantic review. SCIP incumbent time and MPS roundtrip were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Find a singleton attractor of a Boolean network, meaning a binary state that every node reproduces after one synchronous update, or determine that no such state exists.",
+    "checks": [
+      {
+        "requirement": "Generate ordered node identifiers, ordered regulator lists, and a Boolean output for every assignment of each node's inputs.",
+        "executable_code": "L0033–L0034 creates identifiers 0 through n−1. L0038–L0067 traverses them in order and gives each node three distinct regulators, either three local nodes or two local nodes and one from a neighboring module. L0022–L0027 enumerates eight-bit tables with four ones and retains those in which flipping each input can change the output. L0069–L0077 appends one complete table per node. The modular topology and balanced functions are synthetic generation choices permitted by the task.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use the listed regulator order, most significant bit first, and preserve every fixed point of the generated network.",
+        "executable_code": "L0072–L0077 computes the planted state's table index as 4b0 + 2b1 + b2. If the selected entry equals the target bit, flip is zero and the table is retained. If it differs, flip is one and every output is complemented, making that entry equal the target bit. L0079–L0083 verifies the same index using reversed shifts. L0088–L0097 builds the model from the nodes, regulators, and resulting tables without fixing any variable to the witness.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce each truth-table entry exactly when its regulator pattern occurs.",
+        "executable_code": "L0091–L0096 sums one output-agreement bit and three input-mismatch bits and requires the sum to be at least one. For an expected input of 0, the mismatch term is x[r]. For an expected input of 1, it is 1−x[r]. When all three inputs match, their terms vanish. Output 1 then requires x[i] ≥ 1, and output 0 requires 1−x[i] ≥ 1. A mismatch at the first, second, or third input contributes one by itself, so the row allows either target bit. Multiple mismatches also satisfy the row. The binary bounds at L0088 make these cases exhaustive.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Evaluate every update function on the same candidate state and require zero changed nodes.",
+        "executable_code": "L0088 creates one binary vector x. L0089–L0096 visits every node and all eight entries of its table, extracting input j from bit position len(inputs)−1−j. For any candidate x, exactly one pattern matches at each node. Its row forces x[i] to the table output on that same vector. Thus every fixed point satisfies all rows, and any state with a changed node violates that node's matching row.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Accept any fixed point as a solution and return its bits in node order.",
+        "executable_code": "L0097 minimizes the literal zero, so all feasible states have equal value, as required for this feasibility problem. L0101–L0106 reads and writes the bit for x_i at position i in node_state.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 1
+}

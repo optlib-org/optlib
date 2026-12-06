@@ -1,0 +1,72 @@
+{
+  "semantic_checks": [
+    "Every feasible binary assignment selects exactly one label per vertex and defines a partition into at most k nonempty parts. Conversely, every partition into at most k parts can use distinct available labels and satisfy every assignment row.",
+    "The objective minimizes the weight of edges inside parts. For each edge, exactly one product equals 1 when the endpoints share a label. All products equal 0 when the labels differ.",
+    "Every objective variable has finite bounds [0, 1]. The quadratic form is indefinite: for vertices 1 and 2 at a fixed label, the Hessian principal block is [[0, 1], [1, 0]], with eigenvalues +1 and -1.",
+    "Initial and final state conditions do not apply to this static partition. The last vertex receives the same assignment equality as the first. The definition imposes no part capacities, balance requirements, or flow constraints."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign every vertex, including vertex n, to exactly one of k labels. Labels may be unused.",
+      "executable_code": "L0046: k = data['max_parts']\nL0048: for i in range(1, data['num_vertices'] + 1):\nL0050: model.addVar(name=_x_name(i, p), vtype='B', lb=0, ub=1)\nL0051: for p in range(1, k + 1)\nL0054: model.addCons(quicksum(row) == 1, name=f'assign_{i}')",
+      "reason": "Each of the n rows contains k binary entries and sums to one. Across all rows the memberships sum to n. A whole label column can be zero, so even a partition with one occupied label is feasible."
+    },
+    {
+      "requirement": "Charge each undirected Clique edge its weight exactly once if its endpoints share a label, and minimize the total.",
+      "executable_code": "L0034: edges = [[i, j] for i in range(1, n + 1) for j in range(i + 1, n + 1)]\nL0039: 'edge_weights': [j - i for i, j in edges],\nL0057: weight * x[i - 1][p] * x[j - 1][p]\nL0058: for (i, j), weight in zip(data['edges'], data['edge_weights'])\nL0059: for p in range(k)\nL0061: set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "The pair loop gives every i < j once, and the weight list uses the same edge order. The endpoint offsets select the correct vertex rows. Column positions 0 through k−1 cover all k labels, and both factors use the same column."
+    },
+    {
+      "requirement": "Preserve the supplied labels in both directions through the sole solution field vertex_assignment.",
+      "executable_code": "L0023: return f'x_{i}_{p}'\nL0066: return {'vertex_assignment': [\nL0067: [int(round(values[_x_name(i, p)])) for p in range(1, data['max_parts'] + 1)]\nL0068: for i in range(1, data['num_vertices'] + 1)\nL0073: assignment = solution['vertex_assignment']\nL0075: _x_name(i, p): assignment[i - 1][p - 1]\nL0076: for i in range(1, data['num_vertices'] + 1)\nL0077: for p in range(1, data['max_parts'] + 1)",
+      "reason": "Export and import associate the same named binary with array position [i−1][p−1], including the last vertex and label. They preserve unused columns and label permutations."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies the labeled binary QP and its solution array. The specification fixes the profile ranges, lexicographic edge order, and witness label.",
+    "Scaled instances apply the documented deterministic Clique rule to the requested vertex count. The model requires no inferred weights or additional partition constraints."
+  ],
+  "notes": "As a direct coefficient check at the default size, assigning consecutive vertex groups 1–13, 14–26, and 27–40 to distinct labels costs 364 + 364 + 455 = 1183. This attains the optimum reported in Table 4.",
+  "source_alignment": "Section 2 of Ghaddar, Anjos, and Liers gives the at-most-k condition and within-part objective. Section 4.2.1 gives the Clique weight |i−j|, which equals j−i on the generated edges. MINLPLib equations e1–e40 match the assignment rows, and the displayed terms of e41 match the same-label products. QPLIB_3714 reports quadratic minimization with indefinite curvature.",
+  "harness_checked_notes": [
+    "At n = 40 and k = 3, the loop limits give 780 edges, 120 assignment binaries, 40 linear assignment rows, and 2340 quadratic products in the original QP.",
+    "L0029–L0033 give every assignment binary a witness value, selecting label 1 in each row. The generated data are seed-independent at fixed profile values.",
+    "These conclusions follow from inspection of the supplied code. Solver runtime and QPS round-trip behavior were not measured in this review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Minimum k-partition assigns every vertex of an undirected weighted graph to exactly one of k available labels, allowing unused labels, and minimizes the total weight of edges whose endpoints share a label.",
+    "checks": [
+      {
+        "requirement": "Generate the deterministic Clique family with weight |i − j| on every undirected edge.",
+        "executable_code": "L0027–L0040 read n and k from the profile and enumerate i from 1 through n and j from i + 1 through n. Each pair i < j appears once. The weight list traverses those same pairs in the same order and stores j − i, which equals |i − j|. No returned value depends on the seed. At n = 40 this gives 780 edges with weights from 1 through 39.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Represent exactly the partitions into at most k nonempty parts using one binary assignment row per vertex.",
+        "executable_code": "L0046–L0054 create k binary variables for each of the n vertices and require their row sum to equal 1. Each vertex therefore selects exactly one label. A label column may contain only zeros, so every feasible assignment defines at most k nonempty parts. Conversely, assigning distinct labels to the parts of any permitted partition satisfies every row. The defaults in L0006–L0007 give 120 assignment binaries and 40 assignment equalities.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the weight of each internal edge exactly once.",
+        "executable_code": "L0056–L0061 pair every generated edge with its weight and sum weight × x[i − 1][p] × x[j − 1][p] over all k label columns. For endpoint bits (1,1) the term equals the weight. For (1,0), (0,1), and (0,0) it equals zero. The assignment equalities allow exactly one joint (1,1) column for endpoints sharing a label and none for endpoints with different labels. L0061 passes this sum to the minimization recipe. Its objective variable can attain the sum for every assignment. The default expression contains 780 × 3 = 2340 distinct quadratic terms.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Preserve the objective's dependence on the chosen partition.",
+        "executable_code": "At the defaults, placing all 40 vertices in label 1 incurs the sum of all pairwise distances, 10660. Assigning vertices 1–13, 14–26, and 27–40 to three separate labels incurs 364 + 364 + 455 = 1183 under L0056–L0060. Both assignments satisfy L0054. The all-in-one witness from L0029–L0033 therefore does not fix the solution or the objective.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Return the binary assignment indexed by vertex and then by part label.",
+        "executable_code": "L0065–L0069 read x_i_p in increasing vertex order with increasing label order inside each row. L0072–L0078 map entry [i − 1][p − 1] back to the same variable name, preserving every binary assignment.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

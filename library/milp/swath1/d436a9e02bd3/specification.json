@@ -1,0 +1,151 @@
+{
+  "ready": true,
+  "family": "directed generalized traveling salesman problem",
+  "title": "Planning missions for radar surveillance",
+  "formulation_summary": "A swath is a group of valid nodes. The tour selects one node per group, including the base, and uses the same node to enter and leave each group. Let N be the imaging swath count, S={0,...,N} with base 0, V_i the nodes of swath i, A the supplied nonzero directed arcs, and P the ordered pairs of distinct swaths joined by an arc. The model uses the GAMS node-to-swath coupling and a static Miller–Tucker–Zemlin formulation for connectivity. The solution decision is the selected directed arcs.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "p",
+        "j",
+        "q"
+      ],
+      "type": "binary",
+      "description": "For each arc (i,p,j,q) in A, one selects travel from node p of swath i to node q of swath j."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For each (i,j) in P, one means swath j immediately follows swath i."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Order potential for each swath. The base has bounds [0,0]. Imaging swaths have bounds [1,N]. Visit positions provide valid values."
+    },
+    {
+      "name": "z",
+      "indices": [],
+      "type": "continuous",
+      "description": "Total tour length in the common distance unit, bounded between zero and (N+1) times the largest arc length."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "z"
+  },
+  "constraints": [
+    {
+      "name": "enter",
+      "indices": [
+        "j"
+      ],
+      "expression": "Σ_{(i,p,j,q)∈A} x[i,p,j,q] = 1 for each j∈S, including the base.",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "i",
+        "p"
+      ],
+      "expression": "Σ_{(j,q,i,p)∈A} x[j,q,i,p] − Σ_{(i,p,j,q)∈A} x[i,p,j,q] = 0 for each valid node (i,p).",
+      "optional": false
+    },
+    {
+      "name": "link",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "y[i,j] = Σ_{p,q:(i,p,j,q)∈A} x[i,p,j,q] for each (i,j)∈P.",
+      "optional": false
+    },
+    {
+      "name": "order",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "u[i] − u[j] + N y[i,j] ≤ N−1 for each (i,j)∈P with i,j≠0.",
+      "optional": false
+    },
+    {
+      "name": "distance",
+      "indices": [],
+      "expression": "z = Σ_{(i,p,j,q)∈A} arc_lengths[i,p,j,q] x[i,p,j,q].",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "swath_count": "Number N of required imaging swaths, excluding the base.",
+    "swath_ids": "List of dimensionless identifiers in index order, s0 through sN.",
+    "valid_nodes": "List of [swath_id,node_id] pairs in swath and then node order. Node identifiers are n1 through n4.",
+    "geometry": "List indexed by swath position. Each entry is [center_x,center_y,full_length,full_width,angle], with coordinates and dimensions in synthetic distance units and counterclockwise angle in radians. The base is a point with zero dimensions and angle.",
+    "arc_lengths": "Sparse mapping keyed by origin_swath|origin_node|destination_swath|destination_node. Values are directed lengths in synthetic distance units. Zero or absent entries supply no arc.",
+    "feasibility_witness": "Flat mapping giving every x and y variable by its model name. Use the numeric suffixes of swath and node identifiers as model indices.",
+    "solution_fields": {
+      "selected_arcs": "The sole solution field. A mapping on all available arc keys using the arc_lengths encoding. One selects the arc, zero omits it. Decode from x. Encode by assigning all x from this field and all y from their swath-pair sums."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "swath_count",
+      "type": "integer",
+      "default": 20,
+      "minimum": 6,
+      "maximum": 160,
+      "role": "size",
+      "description": "Number of rectangular imaging swaths in the synthetic scene."
+    },
+    {
+      "name": "arcs_per_node",
+      "type": "integer",
+      "default": 16,
+      "minimum": 3,
+      "maximum": 16,
+      "role": "difficulty",
+      "description": "Exact number of available outgoing transitions per valid node. Smaller values restrict the choice of successors."
+    }
+  ],
+  "data_recipe": [
+    "1. Set N from swath_count. The default reproduces the documented imaging swath count. [parameter: swath_count]",
+    "2. Construct s0,...,sN. Give s0 only n1 and each imaging swath n1 through n4, extending the documented indexing rule to N. [source: \"'valid swath node combinations'  / s0.n1, (s1*s20).set.n /\" https://gams.com/51/gamslib_ml/libhtml/gamslib_swath.html]",
+    "3. Before sampling the arc pool, draw a uniform permutation of the imaging swaths. Draw two distinct node identifiers uniformly without replacement at each imaging swath. Using the first choices throughout gives one closed candidate tour through the base, and using the second choices gives another. Reserve their transitions. [assumed: two unoptimized tours give a feasibility construction and a cost comparison without searching for a solution]",
+    "4. Place the base at (0,0). Use ceil(sqrt(N)) cluster centers on a row-major square lattice of width ceil(sqrt(ceil(sqrt(N)))); offset the lattice origin by half a cell on both axes. Use cell spacing 45 distance units. [fitted: the spacing approximates recurrent nonunit reference matrix magnitudes 44.4802 and 46.9352; their physical interpretation is unverified]",
+    "5. Assign imaging swaths cyclically to clusters in identifier order. Offset each center independently by uniform draws in [−8,8] on both axes. Draw rectangle length uniformly in [2,6], width in [0.5,1.5], and angle in [0,π). Store the resulting rectangle attributes. [assumed: nearby rectangles create groups with short local transitions and longer intergroup transitions]",
+    "6. Derive four directed traversals from each rectangle. In local coordinates n1 traverses the positive-width long edge from negative to positive longitudinal coordinate, n2 reverses it, n3 traverses the negative-width long edge in the forward direction, and n4 reverses it. Rotate and translate endpoints by the stored angle and center. The base has coincident entry and exit. Define a transition length as the origin traversal length plus Euclidean distance from its exit to the destination entry. [assumed: this gives four reproducible node meanings, directed costs, and exactly one traversal charge per visited rectangle]",
+    "7. For each origin node, form candidate destinations from all valid nodes of the six nearest distinct other swaths by center distance, breaking ties by swath index. Include its reserved destinations as well. Keep the reserved arcs and fill the remaining slots by uniform sampling without replacement up to exactly arcs_per_node outgoing arcs. Six neighboring swaths supply at least 21 candidate nodes, and at most two slots are reserved. [parameter: arcs_per_node]",
+    "8. Store the computed positive length for each retained ordered endpoint pair. All other entries are absent. [source: \"a(sx,s,n) = l(sx,s,n);\" https://gams.com/51/gamslib_ml/libhtml/gamslib_swath.html]",
+    "9. Sum the stored lengths on each reserved tour and use the longer one as the witness, choosing the first on a tie. Set precisely its x and induced y entries to one and every other binary to zero. Both tours are available by construction. [assumed: the witness has a feasible alternative of equal or lower cost]"
+  ],
+  "boundary_conditions": [
+    "Start at s0.n1 and return to s0.n1. The final selected transition contributes its full supplied length.",
+    "Each group receives one unit of selected arc flow. Conservation at each valid node forces one departure from the arrival node and zero departures from unused nodes.",
+    "Every selected imaging-to-imaging transition increases u by at least one. Thus every cycle must contain the base, whose single arrival permits exactly one cycle. Positions 1 through N satisfy the order rows for any legal tour. The last imaging swath can have position N."
+  ],
+  "assumptions": {
+    "source_supported": "GAMS loads directed lengths, forms the available arc set, links node arcs to swath successors, and minimizes their selected length sum. Its default solve loop adds subtour cuts until one tour remains. Its alternative orgse branch gives swath-level MTZ rows.",
+    "user_specified": "Implement the stated single-tour application, use selected_arcs as the sole solution field, and use swath1 as a size and structure reference. Synthetic inputs are permitted.",
+    "synthetic_data": "Rectangle locations, dimensions, orientations, candidate tours and transition pools are generated. The six-neighbor pool is a synthetic availability rule.",
+    "inferred_model": "The four edge traversals and their distance formula define synthetic arc lengths. The bounded imaging positions permit MTZ multiplier N in place of the GAMS card(s)=N+1. Unavailable swath pairs have implicit successor value zero; their order inequalities follow from the position bounds."
+  },
+  "evidence_links": [
+    "https://gams.com/51/gamslib_ml/libhtml/gamslib_swath.html",
+    "https://miplib.zib.de/instance_details_swath1.html"
+  ],
+  "limitations": [
+    "The retrieved GAMS listing loads swathdat.gdx. Its length values, physical unit and node geometry were unavailable in the retrieved material. The cited Interfaces paper was not retrieved.",
+    "The MIPLIB page reports 2,306 binaries and 4,499 continuous variables for swath1. The retrieved evidence does not identify which individual decisions received those domains. The specified application uses binary arc selection.",
+    "The defaults give 81 valid nodes and 1,296 arc binaries before successor and order variables. The witness establishes feasibility for every supported profile. Solver time to an independently found incumbent has not been measured."
+  ]
+}

@@ -1,0 +1,101 @@
+{
+  "semantic_checks": [
+    "The selected binary arcs form one directed cycle through depot 0 and all n customers. This holds even when a leg has zero duration.",
+    "Every feasible tour has a model assignment using its customer positions as ranks, its earliest feasible visit times as customer clocks, and its immediate return time as the final clock.",
+    "The objective minimizes the sum of directed leg durations, including the return. Waiting contributes zero. The solution mappings preserve the tour and its cost."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "One depot departure, one depot return, and exactly one visit per customer.",
+      "executable_code": "L0079 `stops = range(n + 1)`. L0087–L0088 create `vtype='B', lb=0, ub=1` arcs only `if i != j`. For every `i in stops`, L0094–L0097 form `outgoing = [x[i][j] for j in stops if i != j]` and `incoming = [x[j][i] for j in stops if i != j]` and constrain both sums to equal 1.",
+      "reason": "Each physical stop, including depot 0, has exactly one predecessor and one successor. Self-loops are excluded."
+    },
+    {
+      "requirement": "All visits belong to the same depot tour.",
+      "executable_code": "L0091 gives each customer rank `vtype='C', lb=1, ub=n`. L0106–L0108 impose `u[j] >= u[i] + 1 - n * (1 - x[i][j])` when `i != 0 and j != 0`.",
+      "reason": "A cycle of k customers disconnected from the depot would imply that its starting rank is at least itself plus k. On an unused arc the right side is at most 1, so the row admits every assignment of tour positions within the bounds."
+    },
+    {
+      "requirement": "Depart at time zero, use row 0 on the first leg, and respect inclusive customer windows with waiting.",
+      "executable_code": "L0084 `bounds = [[0, 0]] + windows + [[0, horizon]]`. L0089–L0090 apply `lb=lo, ub=hi` to each clock in index order. L0102–L0105 use `dest = n + 1 if j == 0 else j` and `t[dest] >= t[i] + travel[i][j] - m * (1 - x[i][j])`.",
+      "reason": "The bounds fix t[0] to zero and give customer j the window at index j−1. A selected first leg requires t[j] ≥ travel[0][j]. At each customer, the greater of opening time and predecessor time plus leg duration is an admissible visit time through the closing endpoint."
+    },
+    {
+      "requirement": "Return to physical depot 0 after the last customer using column 0.",
+      "executable_code": "L0083 `horizon = max(0, max(windows[i - 1][1] + travel[i][0] for i in customers))`. L0084 and L0089–L0090 bound the final clock in `[0, horizon]`. L0102 maps `j == 0` to `n + 1` in the L0104 timing constraint.",
+      "reason": "For the selected return from i, the final clock must be at least t[i] + travel[i][0]. Since t[i] is at most customer i's closing time, the horizon admits an immediate return from every feasible last visit."
+    },
+    {
+      "requirement": "Unused arcs impose no timing restrictions.",
+      "executable_code": "L0098–L0105 iterate over all distinct ordered pairs and compute `m = max(0, bounds[i][1] + travel[i][j] - bounds[dest][0])`.",
+      "reason": "At x[i][j] = 0, even the latest origin time gives a right side at most the destination's lower bound. At x[i][j] = 1, the relaxation term vanishes."
+    },
+    {
+      "requirement": "Charge every selected directed leg once and minimize total travel time.",
+      "executable_code": "L0063–L0064 construct off-diagonal entries as `service[i] + dist[x][y]`. L0109 `cost = pyscipopt.quicksum(travel[i][j] * x[i][j] for i in stops for j in stops if i != j)`. L0110 `model.setObjective(cost, 'minimize')`.",
+      "reason": "The objective uses the same directed matrix as the timing rows, including the last customer's service and return drive. Clock values carry no charge."
+    },
+    {
+      "requirement": "Represent a solution by its ordered tour, including both depot occurrences.",
+      "executable_code": "L0115–L0120 start with `tour = [0]` and follow the selected successor `for _ in stops`. L0127–L0129 encode `zip(tour, tour[1:])` and assign `int(successor[i] == j)` to every off-diagonal arc.",
+      "reason": "Decoding takes exactly n+1 legs around the single cycle. Encoding includes the final pair back to 0 and determines every binary variable."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic instances and requires one vehicle, hard customer windows, free waiting, and a directed travel-time objective.",
+    "The grid, directional street speeds, service durations, shuffled dispatch order, and appointment margins are documented synthetic choices. Locations and handling times enter the model through the travel matrix.",
+    "Separate departure and return clocks, continuous customer ranks, and bound-derived big-M coefficients are documented formulation choices."
+  ],
+  "notes": "At n = 1 the degree rows force both legs of [0, 1, 0]. The customer-pair rank family is empty and both timing rows still apply. Any slack in the return clock leaves the represented tour and its objective unchanged.",
+  "source_alignment": "The supplied IRIDIA 2013 excerpt (p. 3) describes the depot-rooted Hamiltonian tour, customer windows, and sum-of-travel-times routing objective. The Beam-ACO excerpt (pp. 1–2, 5) supports travel-cost minimization and completion by returning to node 0 after visiting all customers. The benchmark collection excerpt documents outbound row 0, inbound column 0, and inclusion of origin service in matrix entries. The implementation follows these conventions.",
+  "harness_checked_notes": [
+    "L0067–L0073 construct windows around cumulative times on the planted tour and encode its arc indicators. This was a static semantic audit. Harness execution, MPS roundtrip, and time to a SCIP incumbent at the default size were unverified."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The asymmetric traveling salesman problem with time windows minimizes total directed travel time for one vehicle that leaves depot 0, visits every customer exactly once within its inclusive window with waiting allowed, and returns to depot 0.",
+    "checks": [
+      {
+        "requirement": "Generate a directed travel-time matrix with service at the origin when supplied.",
+        "executable_code": "L0023–L0040 compute shortest driving times on a 25-by-25 grid with direction-dependent step costs of 1 or 3. L0051–L0064 generate distinct customer locations in four clusters, assign 2–6 service minutes to each customer and zero to the depot, and fill every matrix entry. For i != j, entry [i][j] is the driving time from i to j plus service[i]. The diagonal is zero. The grid, clusters and service distribution are synthetic choices permitted by the task.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Supply an inclusive window for every customer and leave the visit order to the model.",
+        "executable_code": "L0047–L0049 and L0066–L0085 accumulate travel times along a shuffled customer order. For floor(n/3) customers the base window runs from zero to the planned return rounded up to an hour. For each remaining customer it extends 60 minutes on either side of the planned visit rounded to the nearest hour. L0081 widens both ends by the margin, clips the opening at zero, and appends the pair in customer ID order. L0090–L0096 read the count, matrix and windows. The shuffled order supplies a feasible example without imposing any successor in build_model.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Select exactly one departure and return at the depot and visit each customer exactly once on one connected tour.",
+        "executable_code": "L0091–L0100 create a binary x[i][j] for every ordered pair of distinct stops. L0105–L0109 set each stop's outgoing sum and incoming sum to one, so the selected arcs form disjoint cycles covering all stops. L0103 and L0118–L0120 cover every distinct customer pair. When x[i][j] = 1, u[j] >= u[i] + 1, which is impossible around a customer-only cycle. When x[i][j] = 0, the right side is u[i] + 1 - n <= 1 <= u[j]. Consequently every selected arc belongs to the one cycle through the depot. Conversely, assigning each customer its position from 1 through n satisfies the rank rows for any tour, including the one-customer case.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce directed travel time on each selected leg and allow waiting within the customer windows.",
+        "executable_code": "L0095–L0102 fix the departure time at zero and bound each customer time inclusively by its own window. L0110–L0117 cover all distinct ordered pairs, using travel[0][j] for the first leg and travel[i][0] with a separate return-time variable for the last. When x[i][j] = 1, the row requires t[dest] >= t[i] + travel[i][j]. The inequality permits waiting. When x[i][j] = 0, M = max(0, upper[i] + travel[i][j] - lower[dest]) makes the right side at most lower[dest] for every permitted t[i]. An unused arc therefore imposes no timing restriction.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve every feasible tour under the depot time bounds.",
+        "executable_code": "L0095–L0096 and L0114–L0117 give the return time an upper bound H = max_i(closing[i] + travel[i][0]) on generated data. If k is last, an immediate return reaches the depot at t[k] + travel[k][0] <= H. Fixing departure at zero also preserves each feasible order because an earlier arrival can wait until the customer's visit starts. Thus every feasible tour has a timing assignment within both depot bounds.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the sum of directed leg durations, including the return, with zero cost for waiting.",
+        "executable_code": "L0121–L0122 minimize the sum of travel[i][j] * x[i][j] over all distinct ordered stops. A selected arc contributes its full matrix entry and an unused arc contributes zero. The selected cycle charges each leg once, including the last customer's service and drive back to depot 0. Visit times and waiting have no objective coefficient. The shuffled order never enters the objective.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent the solution as an ordered tour beginning and ending at depot 0.",
+        "executable_code": "L0126–L0132 start at 0 and follow the selected successor exactly n+1 times. The degree and rank rows guarantee that this lists all n customers once and ends at 0. L0135–L0141 encode consecutive tour pairs in the same origin-to-destination orientation.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

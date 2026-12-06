@@ -1,0 +1,161 @@
+{
+  "problem": {
+    "title": "Fixed cost network flow problem",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance beasleyC3 (Fixed cost network flow problem). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://research.dial.uclouvain.be/server/api/core/bitstreams/b5d07a41-c58b-4791-bfe4-12521cf1e1ce/content",
+      "https://steinlib.zib.de/showset.php?C",
+      "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/steininfo.html"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "beasleyC3"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Single-commodity uncapacitated fixed-charge network flow, Steiner specialization",
+    "title": "Fixed-cost network flow for Beasley Series C terminal connection",
+    "formulation_summary": "Given a weighted undirected graph, create two directed arcs per edge. Choose which arc orientations to open and send one aggregate commodity from a root terminal to all other terminals. Each receiving terminal consumes one unit. Opening an orientation incurs its edge's cost once, regardless of the amount carried. At the default size, 500 vertices, 625 edges and 83 terminals give 1,250 binary variables, 1,250 continuous variables, 1,750 rows and 5,000 matrix nonzeros.",
+    "variables": [
+      {
+        "name": "y",
+        "indices": [
+          "a"
+        ],
+        "type": "binary",
+        "description": "One if directed arc a is open, zero if closed. Each orientation has its own decision. An open arc may carry zero flow."
+      },
+      {
+        "name": "x",
+        "indices": [
+          "a"
+        ],
+        "type": "continuous",
+        "description": "Flow units carried from the tail to the head of directed arc a, bounded between zero and U = num_terminals - 1."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum over directed arcs a of (fixed_costs[a] * y[a] + unit_flow_costs[a] * x[a])"
+    },
+    "constraints": [
+      {
+        "name": "balance",
+        "indices": [
+          "v"
+        ],
+        "expression": "sum of x[a] over arcs entering v - sum of x[a] over arcs leaving v = node_demands[v], for every vertex v",
+        "optional": false
+      },
+      {
+        "name": "link",
+        "indices": [
+          "a"
+        ],
+        "expression": "x[a] <= (num_terminals - 1) * y[a], for every directed arc a",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "DATA_FIELDS": {
+        "num_nodes": "Number of vertices, with integer IDs from 0 through num_nodes - 1.",
+        "num_edges": "Number of undirected edges before conversion to arcs.",
+        "num_terminals": "Number of distinct designated terminals, including the root.",
+        "edges": "List in edge index order. Entry e is [u, v], the two vertex IDs of undirected edge e, with u < v.",
+        "edge_costs": "List in edge index order. Entry e is the one-time cost in cost units of opening either orientation of edge e.",
+        "terminals": "List of num_terminals distinct vertex IDs designated for connection.",
+        "root": "Vertex ID of the terminal supplying all flow.",
+        "arcs": "List of [tail, head] vertex IDs. For edges[e] = [u, v], entries 2e and 2e+1 are [u, v] and [v, u], respectively.",
+        "node_demands": "List in vertex ID order of signed required net inflows in flow units. The root has value -(num_terminals - 1), each other terminal has value 1, and each remaining vertex has value 0.",
+        "fixed_costs": "List in arc order of opening charges in cost units. Both orientations of edge e have charge edge_costs[e].",
+        "unit_flow_costs": "List in arc order of variable costs in cost units per flow unit, all zero."
+      },
+      "SOLUTION_FIELDS": {
+        "arc_open": "List in arc order of binary opening decisions, equal to one for each open orientation.",
+        "arc_flow": "List in arc order of nonnegative continuous flow amounts in flow units."
+      },
+      "solution_mapping": "Read and write arc_open[a] from y_a and arc_flow[a] from x_a in both directions. Preserve open arcs carrying zero flow and preserve continuous flow values.",
+      "feasibility_witness": "Flat dictionary containing y_a and x_a for every arc, with a replaced by its zero-based decimal index."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_nodes",
+        "type": "integer",
+        "default": 500,
+        "minimum": 24,
+        "maximum": 4000,
+        "role": "size",
+        "description": "Number of vertices in the underlying graph. Edge and terminal counts scale with it at the C3 proportions."
+      }
+    ],
+    "data_recipe": [
+      "1. Set n to num_nodes and assign vertex IDs 0 through n-1. [parameter: num_nodes]",
+      "2. Set m = floor(625n/500) undirected edges and t = floor(83n/500 + 0.5) terminals. This reproduces the C3 counts at n = 500 and gives 30 edges and four terminals at n = 24. [source: \"c03 500 625 83 Ps 754\" https://steinlib.zib.de/showset.php?C]",
+      "3. Generate a sparse random undirected graph on these vertices with m edges and one weight between 1 and 10 per edge. [source: \"These instances are random generated sparse graphs with edge weights between 1 and 10.\" https://steinlib.zib.de/showset.php?C]",
+      "4. Construct a spanning tree first. Randomly permute the vertex IDs and join each vertex after the first to one uniformly chosen earlier vertex. Add m-(n-1) distinct edges sampled uniformly without replacement from the remaining unordered vertex pairs. Sample ranks in the complement of the tree edges and map ranks to pairs in lexicographic order to avoid rejection or a dense adjacency matrix. Store each edge with its smaller endpoint first and sort the edge list lexicographically. [assumed: this connected simple-graph sampler preserves sparse alternative routes and supplies a feasible routing tree for every seed]",
+      "5. Draw one integer weight independently per undirected edge. For weights 1 through 10 respectively, use probability numerators 114, 138, 146, 114, 114, 110, 126, 126, 136, 126 over 1250. The four unreported frequencies are fitted estimates. [fitted: positive integral costs from 1 to 10, the six reported cost frequencies, and quartiles of 3, 5 and 8]",
+      "6. Sample t distinct vertices uniformly without replacement in random order and take the first as root. [assumed: uniform designation gives each vertex the same chance of being a terminal and each selected terminal the same chance of supplying flow]",
+      "7. Give the root signed demand -(t-1), every other terminal demand +1 and all remaining vertices demand zero. [source: \"An arbitrary node is deﬁned as root node with supply equal to the number of terminal nodes minus one. Each terminal node has a demand of one unit.\" https://research.dial.uclouvain.be/server/api/core/bitstreams/b5d07a41-c58b-4791-bfe4-12521cf1e1ce/content]",
+      "8. Emit both orientations consecutively for each edge, copying its opening cost to each orientation as required by the problem definition. [source: \"Undirected edges have been modeled with two directed arcs.\" https://research.dial.uclouvain.be/server/api/core/bitstreams/b5d07a41-c58b-4791-bfe4-12521cf1e1ce/content]",
+      "9. Assign zero unit flow cost to every arc. [source: \"the Steiner tree problem which can be viewed as a special case of UFC in which the ﬂow costs are zero.\" https://research.dial.uclouvain.be/server/api/core/bitstreams/b5d07a41-c58b-4791-bfe4-12521cf1e1ce/content]",
+      "10. Root the sampled spanning tree at the designated root. For the witness, open every directed arc. On each parent-to-child tree arc send the number of receiving terminals in the child's subtree. Set every other flow to zero. Store all decisions in final arc order under their exact model variable names. [assumed: opening every orientation gives a deliberately expensive feasible witness independent of edge costs]"
+    ],
+    "boundary_conditions": [
+      "The network is static. Initial and final time states do not apply.",
+      "Total signed demand is zero. The root exports t-1 units net. A receiving terminal can forward flow after retaining one unit, and every nonterminal forwards exactly its inflow.",
+      "In the witness, a child's subtree count equals the sum of its children's counts plus its own unit demand. The root's children account for all t-1 receiving terminals. Every witness arc flow is therefore within its opening bound."
+    ],
+    "assumptions": {
+      "source_supported": "Ortega and Wolsey identify Beasley C3 as a Steiner instance using equations (1)–(4). Annex A records one source, 82 demand nodes, 82 units of demand and zero flow costs. SteinLib records 625 undirected edges and 83 terminals.",
+      "user_specified": "Generate new instances, use the stated directed-arc data and solution fields, and preserve every feasible opening and flow decision admitted by the balance and forcing constraints.",
+      "synthetic_data": "Vertex attachments, additional edges, weights, terminal membership and root identity are sampled. Proportional scaling and the graph sampler are generation choices. The reported optimum of 754 belongs to the original C3 graph.",
+      "inferred_model": "No additional decision or constraint family is needed. Section 5 discusses an incoming-arc limit for tree-structured optimal solutions. Imposing it would exclude feasible opening decisions allowed by the supplied problem definition. The two declared row families also account for every reference row."
+    },
+    "evidence_links": [
+      "https://research.dial.uclouvain.be/server/api/core/bitstreams/b5d07a41-c58b-4791-bfe4-12521cf1e1ce/content",
+      "https://steinlib.zib.de/showset.php?C",
+      "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/steininfo.html",
+      "https://miplib.zib.de/instance_details_beasleyC3.html"
+    ],
+    "limitations": [
+      "The retrieved Series C description identifies the graph class and weight range. Its cited original sampling scheme was not recovered in the supplied evidence.",
+      "The default matches the reference dimensions and has an explicit feasible witness. SCIP time to an independently discovered incumbent on generated instances has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_nodes",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of vertices in the underlying graph. Edge and terminal counts scale with it at the C3 proportions.",
+      "default": 500,
+      "minimum": 24,
+      "maximum": 4000,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "a2f6959f983bd6d5a9a73a0b56be7ba116072e09c0e06ac91ae5f72df53151c1",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/beasleyc3/a2f6959f983b/config.json --generator library/milp/beasleyc3/a2f6959f983b/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

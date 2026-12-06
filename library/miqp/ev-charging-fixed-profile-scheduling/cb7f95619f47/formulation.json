@@ -1,0 +1,120 @@
+{
+  "generator_sha256": "cb7f95619f47d09cf9e2a52ef290df1d5e3d3e52dcfceea39cea9108484bb6fd",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-03T20:45:22+00:00",
+  "title": "Electric vehicle charging with fixed profiles",
+  "summary": "Each vehicle $i \\in I$ selects exactly one admissible start slot $\\tau \\in A_{i}$ by setting $s_{i,\\tau}=1$, then charges at constant power $P$ for $L$ consecutive slots. Total demand $d_{t}$ combines residential base load $b_{t}$ with power drawn by charging vehicles. The objective $\\min \\sum_{t \\in T} d_{t}^{2}$ favors schedules that flatten demand over the day.",
+  "formulation_summary": "Each vehicle selects one of 81 quarter-hour starts and draws 3.3 kilowatts for 16 consecutive slots. In each of the 96 slots, a continuous demand variable equals the residential base load plus the power drawn by all vehicles charging in that slot. The objective minimizes the sum of squared slot demands, which also minimizes their variance because every schedule delivers the same total energy.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{t in S} d[t]^2"
+  },
+  "variables": [
+    {
+      "name": "s",
+      "indices": [
+        "i",
+        "tau"
+      ],
+      "type": "binary",
+      "description": "For vehicle i in I and start slot tau in A[i], s[i,tau] is 1 if the vehicle starts charging in that slot and 0 otherwise."
+    },
+    {
+      "name": "d",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Total demand in kilowatts in slot t in S, with bounds b[t] <= d[t] <= b[t] + n * P."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "choice",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{tau in A[i]} s[i,tau] = 1 for each i in I",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "t"
+      ],
+      "expression": "d[t] = b[t] + P * sum_{i in I} sum_{tau in A[i] with tau <= t < tau + L} s[i,tau] for each t in S",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set fleet size n = num_evs and index the vehicles by I = {0, ..., n - 1}. The parameter num_evs is an integer from 1 to 800, with default 100. Set p = penetration_percent, the target number of vehicles per 100 households. This integer ranges from 20 to 240, with default 100. Following the case study convention, 100 means one vehicle per household. The generator rounds the implied household count upward, setting num_households = H = ceil(100 * n / p). 2. 2. Use the case study's 24-hour grid starting at 20:00 on February 13, 2011. Set slot_minutes = 15, num_slots = 96, and S = {0, ..., 95}. Give every vehicle the same four-hour session with charging_power_kw = P = 3.3 kilowatts and charging_duration_slots = L = 16. For each i in I, set admissible_start_slots[i] = A[i] = {0, ..., 80} in chronological order. The last start is 16:00 the following day. 3. 3. Generate one synthetic residential profile per seed. Independently draw three uniform values in kilowatts per household and store them in residential_components_kw in this order: overnight base B from [0.26, 0.34], morning peak increment M from [0.18, 0.28], and evening peak increment E from [0.45, 0.65]. Reusing a seed gives the same per-household profile across fleet sizes and penetration levels. 4. 4. For each t in S, evaluate demand at the slot midpoint h = (20 + (t + 0.5) / 4) modulo 24. Define the circular distance in hours as r(h,c) = min(abs(h - c), 24 - abs(h - c)). Set base_load_kw[t] = b[t] = H * (B + M * exp(-r(h,8)^2 / (2 * 2^2)) + E * exp(-r(h,19)^2 / (2 * 3^2))). The peak centers of 08:00 and 19:00 and their respective widths of two and three hours are synthetic assumptions.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{t \\in T} d_{t}^{2}",
+    "variables": {
+      "s": {
+        "symbol": "s_{i,\\tau}",
+        "domain": "s_{i,\\tau} \\in \\{0,1\\}",
+        "forall": "i \\in I,\\ \\tau \\in A_{i}"
+      },
+      "d": {
+        "symbol": "d_{t}",
+        "domain": "b_{t} \\le d_{t} \\le b_{t} + n P",
+        "forall": "t \\in T"
+      }
+    },
+    "constraints": {
+      "choice": {
+        "rows": [
+          "\\sum_{\\tau \\in A_{i}} s_{i,\\tau} = 1"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "d_{t} = b_{t} + P \\sum_{i \\in I} \\sum_{\\substack{\\tau \\in A_{i} \\\\ \\tau \\le t < \\tau + L}} s_{i,\\tau}"
+        ],
+        "forall": "t \\in T",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "T",
+        "meaning": "Time slots indexed from zero",
+        "field": "num_slots"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Vehicles indexed from zero",
+        "field": "num_evs"
+      },
+      {
+        "symbol": "A_{i}",
+        "meaning": "Admissible start slots for vehicle i",
+        "field": "admissible_start_slots"
+      },
+      {
+        "symbol": "b_{t}",
+        "meaning": "Residential base load in kilowatts in slot t",
+        "field": "base_load_kw"
+      },
+      {
+        "symbol": "n",
+        "meaning": "Number of vehicles",
+        "field": "num_evs"
+      },
+      {
+        "symbol": "P",
+        "meaning": "Charging power in kilowatts per vehicle",
+        "field": "charging_power_kw"
+      },
+      {
+        "symbol": "L",
+        "meaning": "Charging duration in consecutive slots",
+        "field": "charging_duration_slots"
+      }
+    ]
+  }
+}

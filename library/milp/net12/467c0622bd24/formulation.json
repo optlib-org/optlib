@@ -1,0 +1,282 @@
+{
+  "generator_sha256": "467c0622bd24f36bb959cbc9470aed91b2b208385ac4b2aeb07680168629d55e",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T18:27:56+00:00",
+  "title": "Survivable network design with shared backup capacity",
+  "summary": "Choose which links to install ($x_{e}$) and how many capacity modules to buy ($y_{e}$) to minimize total installation and module costs. For each demand $q \\in D$, select working and backup paths ($p_{0,q,a}$ and $p_{1,q,a}$) that share no physical link. On each arc $a \\in A$, capacity $k y_{\\ell_{a}}$ must cover the full working load plus the largest backup load triggered by failure of any single other link.",
+  "formulation_summary": "Binary arc decisions, flow balance and increasing node orders define two simple directed paths for each demand. The paths can use only installed links and cannot share a physical link, even in opposite directions. For each surviving arc, capacity covers its full nominal working load plus the backup traffic activated by each possible failure of another link, considered one failure at a time. The objective minimizes fixed link deployment costs and the cost of modules that supply capacity in both directions.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{e in E} (deployment_costs[e] * x[e] + capacity_costs[e] * y[e])"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "e"
+      ],
+      "type": "binary",
+      "description": "Equals one if physical link e is installed."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "e"
+      ],
+      "type": "integer",
+      "description": "Number of bidirectional capacity modules installed on link e, from 0 through M[e]. Each module supplies its rated capacity independently in each direction."
+    },
+    {
+      "name": "p",
+      "indices": [
+        "r",
+        "q",
+        "a"
+      ],
+      "type": "binary",
+      "description": "Equals one if the path of role r for demand q uses directed arc a."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "r",
+        "q",
+        "v"
+      ],
+      "type": "continuous",
+      "description": "Node order for path role r of demand q, bounded between 0 and n - 1. It increases by at least one along each selected arc."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "q",
+        "a",
+        "f"
+      ],
+      "type": "continuous",
+      "description": "Backup traffic allowance on arc a for demand q when link f fails, defined only for f different from link(a). It ranges from 0 to d[q] and must equal d[q] when the working path uses f and the backup path uses a. Otherwise it may be zero."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "r",
+        "q",
+        "v"
+      ],
+      "expression": "sum_{a in out(v)} p[r,q,a] - sum_{a in in(v)} p[r,q,a] = h[q,v]",
+      "optional": false
+    },
+    {
+      "name": "order",
+      "indices": [
+        "r",
+        "q",
+        "a"
+      ],
+      "expression": "u[r,q,j] - u[r,q,i] >= 1 - n * (1 - p[r,q,a]) for a = (i,j)",
+      "optional": false
+    },
+    {
+      "name": "disjoint",
+      "indices": [
+        "q",
+        "e"
+      ],
+      "expression": "sum_{r in R} (p[r,q,2e] + p[r,q,2e+1]) <= x[e]",
+      "optional": false
+    },
+    {
+      "name": "install",
+      "indices": [
+        "e"
+      ],
+      "expression": "y[e] <= M[e] * x[e]",
+      "optional": false
+    },
+    {
+      "name": "activation",
+      "indices": [
+        "q",
+        "a",
+        "f"
+      ],
+      "expression": "z[q,a,f] >= d[q] * (p[1,q,a] + p[0,q,2f] + p[0,q,2f+1] - 1) for f in E with f != link(a)",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "a",
+        "f"
+      ],
+      "expression": "sum_{q in D} (d[q] * p[0,q,a] + z[q,a,f]) <= traffic_per_capacity_unit * y[link(a)] for f in E with f != link(a)",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the seed for all random choices. The size parameter num_demands gives the number Q of distinct directed demands, an integer from 1 to 96 with default 12. Index demands by D = {0, ..., Q - 1}. Set num_nodes to n = 5 + ceil(log2(Q)), giving 5 to 12 sites and 9 at the default. Label the sites V = {0, ..., n - 1} in cyclic order. The site count sets the bounds and coefficient in the path-order constraints. 2. 2. Construct a synthetic candidate network with a perimeter link from each site to the next and a chord from each site to the site two positions ahead, wrapping around the ring. Make n switch attempts. In each, select two distinct current chords uniformly and choose one of the two alternate endpoint pairings with equal probability. Replace the chords only if all four endpoints are distinct and both proposed links are absent from the current network. This preserves the perimeter and leaves every site incident to four links. 3. 3. Store each link with its smaller endpoint first and sort the endpoint pairs lexicographically to form edges. Set num_edges to m = 2n and E = {0, ..., m - 1}, giving 18 links at the default. For edges[e] = [i,j], arc 2e goes from i to j and arc 2e+1 goes from j to i. These 2m arcs form A. For a in A, link(a) is its physical link. The sets out(v) and in(v) contain the arcs leaving and entering site v. Both paths use this same network, with roles R = {0,1} for working and backup, respectively. 4. 4. Give link e = [i,j] cyclic distance L[e] = min(j - i, n - (j - i)). Give each site v weight H[v] equal to the sum of the distances of its incident links. Start with all n * (n - 1) ordered pairs of distinct sites. For each demand q, sample one remaining pair (s,t) with probability H[s] * H[t] divided by the sum of those products over all remaining pairs. Remove that ordered pair. The reverse pair remains eligible until drawn. 5. 5. After each pair selection, independently draw its volume d[q] as 1, 2 or 3 traffic units with respective probabilities 8/23, 7/23 and 8/23. Store the origin, destination and volume as traffic_matrix[q]. For flow balance, h[q,v] is 1 at the origin, -1 at the destination and 0 elsewhere. The volume bounds the backup allowance, determines the activated backup traffic and weights the nominal working load. 6. 6. Let T be total demand volume and B[v] the sum of volumes whose destination is v. For link e = [i,j], set M[e] = T - min(B[i], B[j]). This is both the module count upper bound and the coefficient linking module purchases to installation. 7. 7. Set traffic_per_capacity_unit to 8 traffic units per module in each direction and capacity_costs[e] to 1 cost unit per module on every link. Rank links by increasing cyclic distance, breaking ties by link index. Set deployment_costs[e] to 10 for the first round(12 * m / 22) links and 20 for the rest, rounding to the nearest integer. The objective charges the deployment price once per installed link and the module price for each unit purchased.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{e \\in E} \\left(c^{\\mathrm{dep}}_{e} x_{e} + c^{\\mathrm{cap}}_{e} y_{e}\\right)",
+    "variables": {
+      "x": {
+        "symbol": "x_{e}",
+        "domain": "x_{e} \\in \\{0,1\\}",
+        "forall": "e \\in E"
+      },
+      "y": {
+        "symbol": "y_{e}",
+        "domain": "y_{e} \\in \\{0,\\ldots,M_{e}\\}",
+        "forall": "e \\in E"
+      },
+      "p": {
+        "symbol": "p_{r,q,a}",
+        "domain": "p_{r,q,a} \\in \\{0,1\\}",
+        "forall": "r \\in R,\\ q \\in D,\\ a \\in A"
+      },
+      "u": {
+        "symbol": "u_{r,q,v}",
+        "domain": "0 \\le u_{r,q,v} \\le n - 1",
+        "forall": "r \\in R,\\ q \\in D,\\ v \\in V"
+      },
+      "z": {
+        "symbol": "z_{q,a,f}",
+        "domain": "0 \\le z_{q,a,f} \\le d_{q}",
+        "forall": "q \\in D,\\ a \\in A,\\ f \\in E \\text{ with } f \\ne \\ell_{a}"
+      }
+    },
+    "constraints": {
+      "balance": {
+        "rows": [
+          "\\sum_{a \\in A^{+}_{v}} p_{r,q,a} - \\sum_{a \\in A^{-}_{v}} p_{r,q,a} = h_{q,v}"
+        ],
+        "forall": "r \\in R,\\ q \\in D,\\ v \\in V",
+        "condition": ""
+      },
+      "order": {
+        "rows": [
+          "u_{r,q,j_{a}} - u_{r,q,i_{a}} \\ge 1 - n\\left(1 - p_{r,q,a}\\right)"
+        ],
+        "forall": "r \\in R,\\ q \\in D,\\ a \\in A",
+        "condition": ""
+      },
+      "disjoint": {
+        "rows": [
+          "\\sum_{r \\in R} \\left(p_{r,q,2e} + p_{r,q,2e+1}\\right) \\le x_{e}"
+        ],
+        "forall": "q \\in D,\\ e \\in E",
+        "condition": ""
+      },
+      "install": {
+        "rows": [
+          "y_{e} \\le M_{e} x_{e}"
+        ],
+        "forall": "e \\in E",
+        "condition": ""
+      },
+      "activation": {
+        "rows": [
+          "z_{q,a,f} \\ge d_{q}\\left(p_{1,q,a} + p_{0,q,2f} + p_{0,q,2f+1} - 1\\right)"
+        ],
+        "forall": "q \\in D,\\ a \\in A,\\ f \\in E \\text{ with } f \\ne \\ell_{a}",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "\\sum_{q \\in D} \\left(d_{q} p_{0,q,a} + z_{q,a,f}\\right) \\le k y_{\\ell_{a}}"
+        ],
+        "forall": "a \\in A,\\ f \\in E \\text{ with } f \\ne \\ell_{a}",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "E",
+        "meaning": "Physical link indices, numbered from zero",
+        "field": "num_edges"
+      },
+      {
+        "symbol": "c^{\\mathrm{dep}}_{e}",
+        "meaning": "Fixed cost to install link e",
+        "field": "deployment_costs"
+      },
+      {
+        "symbol": "c^{\\mathrm{cap}}_{e}",
+        "meaning": "Cost per capacity module on link e",
+        "field": "capacity_costs"
+      },
+      {
+        "symbol": "M_{e}",
+        "meaning": "Total demand volume minus the smaller of the two volume totals destined for the endpoints of link e",
+        "field": ""
+      },
+      {
+        "symbol": "R",
+        "meaning": "Path roles fixed by the formulation, 0 for working and 1 for backup",
+        "field": ""
+      },
+      {
+        "symbol": "D",
+        "meaning": "Directed demand indices, numbered from zero",
+        "field": "num_demands"
+      },
+      {
+        "symbol": "A",
+        "meaning": "Directed arcs from the edge list. Arc 2e follows the stored endpoint order of link e and arc 2e+1 reverses it.",
+        "field": ""
+      },
+      {
+        "symbol": "n",
+        "meaning": "Number of nodes",
+        "field": "num_nodes"
+      },
+      {
+        "symbol": "V",
+        "meaning": "Node indices, numbered from zero",
+        "field": "num_nodes"
+      },
+      {
+        "symbol": "d_{q}",
+        "meaning": "Traffic volume of demand q",
+        "field": "traffic_matrix"
+      },
+      {
+        "symbol": "\\ell_{a}",
+        "meaning": "Physical link index obtained by dividing arc index a by two and rounding down",
+        "field": ""
+      },
+      {
+        "symbol": "A^{+}_{v}",
+        "meaning": "Directed arcs whose tail in the oriented edge list is node v",
+        "field": ""
+      },
+      {
+        "symbol": "A^{-}_{v}",
+        "meaning": "Directed arcs whose head in the oriented edge list is node v",
+        "field": ""
+      },
+      {
+        "symbol": "h_{q,v}",
+        "meaning": "Net outflow from the demand endpoints in the traffic matrix, 1 at the origin, \u22121 at the destination and 0 elsewhere",
+        "field": ""
+      },
+      {
+        "symbol": "j_{a}",
+        "meaning": "Head node of arc a from the edge list and arc direction",
+        "field": ""
+      },
+      {
+        "symbol": "i_{a}",
+        "meaning": "Tail node of arc a from the edge list and arc direction",
+        "field": ""
+      },
+      {
+        "symbol": "k",
+        "meaning": "Traffic capacity supplied by one module in each direction",
+        "field": "traffic_per_capacity_unit"
+      }
+    ]
+  }
+}

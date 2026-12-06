@@ -1,0 +1,122 @@
+{
+  "semantic_checks": [
+    "The model conserves each handled product at each location in all 104 buckets. A recipe start or shipment uses the same decision variable for its withdrawal, receipt and resource consumption.",
+    "Purchasing, production, shipping, inventory, delivery and shortage quantities are nonnegative continuous variables. Only designated minimum-lot starts have binary indicators, and only designated fixed-lot activities have integer counts.",
+    "Every activity upper bound follows from a capacity row. Each inventory upper bound includes opening stock and all possible receipts through that bucket. Neither bound excludes a feasible plan on the generated data.",
+    "The objective minimizes all five specified cost components at their matching indices. The two solution mappings preserve all nine decision families and their keys (L0061–L0071, L0329–L0343)."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use initial inventory in bucket zero and carry ending inventory into each succeeding bucket.",
+      "executable_code": "L0169 `data['initial_stock'].append([l, p, 0])`. L0291–L0302 use `opening = initial[l, p]`, `rhs = opening + pyscipopt.quicksum(terms) if terms else opening`, `model.addCons(ending == rhs, name=_name('balance', key))`, then `opening = ending`.",
+      "reason": "The first equality uses the supplied initial quantity. Each later equality uses the preceding stock variable. An empty activity list yields ending stock equal to opening stock."
+    },
+    {
+      "requirement": "Balance purchases, recipe inputs and outputs, shipments and deliveries at the correct product, location and time.",
+      "executable_code": "L0255 `net[l, p, t].append(amount * v)`. L0262 `receipt(l, p, t, v, 1, limit)`. L0271–L0277 select the recipe plant and apply `net[l, p, t].append(-amount * v)` and `receipt(l, p, arriving, v, amount, limit)`. L0280–L0284 use `net[origin, p, t].append(-v)` and `receipt(dest, p, arriving, v, 1, limit)`. L0290 `net[data['demands'][d]['location'], p, t].append(-delivered)`.",
+      "reason": "Purchases enter on receipt. Recipes consume inputs at start and supply their stated yields on completion. A shipment leaves its origin at departure and reaches its destination at arrival. Delivery withdraws material at the customer site."
+    },
+    {
+      "requirement": "Exclude pre-horizon work and freight and exclude starts or departures that would arrive beyond the horizon.",
+      "executable_code": "L0189–L0192 and L0201–L0206 use `for t in range(weeks - lag):` and append `key + [t + lag]` to the corresponding receipt table. L0269 and L0278 iterate those tables to create activities.",
+      "reason": "Every start and departure is at or after zero. With the generated one- or two-week lags, the latest receipt is in week 103. No earlier activity supplies an inbound receipt."
+    },
+    {
+      "requirement": "Balance and charge final inventory, allow a positive terminal stock, and preserve valid stock bounds.",
+      "executable_code": "L0256 `incoming_bound[l, p, t] += amount * limit`. L0294–L0301 use `limit = opening`, `for t in range(len(data['time_buckets'])):`, `limit = limit + incoming_bound.get((l, p, t), 0)` and `ending = variable('stock', key, limit)`. L0247 sets `lb=0, ub=limit`. L0170 emits holding costs for `t in range(weeks)` and L0323–L0325 charge them.",
+      "reason": "Week 103 has the same balance, nonnegativity and holding charge as every earlier week. Its upper bound accumulates possible receipts without subtracting withdrawals, so it is valid. There is no prescribed terminal quantity."
+    },
+    {
+      "requirement": "Account for each requested quantity exactly once in its due bucket.",
+      "executable_code": "L0285–L0289 use `key = [d, p, t]`, `delivered = variable('deliver', key, quantity)`, `missing = variable('miss', key, quantity)` and `model.addCons(delivered + missing == quantity, name=_name('fulfillment', key))`.",
+      "reason": "Both quantities lie between zero and the request size. Their sum is the request size. Only delivery enters stock balance, and the indexed shortage incurs its penalty once, with no backlog carryover."
+    },
+    {
+      "requirement": "Enforce shared capacity and derive valid activity bounds.",
+      "executable_code": "L0242–L0243 use `limit = capacities[r, t] / use` and `upper[name] = min(limit, upper.get(name, limit))`. L0306 `consumption[r, t].append(use * variables[_name(family, key)])`. L0310 `model.addCons(pyscipopt.quicksum(terms) <= available, name=_name('capacity', [r, t]))`.",
+      "reason": "All activities charged to a pool compete in one row for that bucket. Each generated purchase, start and departure has a positive unit-use record (L0176, L0194, L0208). Since all consumption is nonnegative, every capacity/use ratio bounds its activity individually."
+    },
+    {
+      "requirement": "Enforce minimum production runs and exact integer multiples for fixed production and transport lots.",
+      "executable_code": "L0314–L0316 create `active = variable('active', key, 1, 'B')` and impose `variables[name] <= upper[name] * active` and `variables[name] >= minimum * active`. L0317–L0322 pair make with batches and ship with loads, create `n = variable(count, key, math.floor(upper[name] / lot), 'I')` and impose `variables[name] == lot * n`.",
+      "reason": "An inactive start has zero activity. An active start reaches its positive minimum. Each fixed-lot quantity is exactly its own lot size times a nonnegative integer, whose upper bound follows from the activity bound."
+    },
+    {
+      "requirement": "Minimize procurement, production, transport, holding and non-delivery costs.",
+      "executable_code": "L0323 pairs `buy`, `make`, `ship`, `stock` and `miss` with their respective cost tables. L0324 uses `row[-1] * variables[_name(family, row[:-1])]` for every tariff row. L0325 `model.setObjective(objective, 'minimize')`.",
+      "reason": "The full key preceding each coefficient selects the decision it prices, including the due bucket for shortage and the ending bucket for holding."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The problem definition requires exact due-bucket demand accounting, the three designated lot rules and the nine solution fields.",
+    "The network, product lines, request calendars, capacities and tariffs are synthetic. The specification supplies the timing assumptions for material withdrawals, receipts and resource occupancy."
+  ],
+  "notes": "A terminal test is to buy one unit of raw grade zero at a supplier in week 103, leave operations and deliveries idle, and record all demand as missed. The model permits one unit of final stock and charges 1 for purchase plus 0.1 for holding. Discarding that unit at the horizon would violate the final balance.",
+  "source_alignment": "The supplied 2016 excerpts describe stock balance, shared capacities, cost minimization and both minimum-run inequalities. The revised 2019 excerpts support discrete production and transport and penalties for unmet demand. The MIPLIB page supplies benchmark statistics. The instance-specific geography and tariffs are documented synthetic choices.",
+  "harness_checked_notes": [
+    "L0227–L0230 assign zero to each discrete witness variable. Zero operations, stocks and deliveries with shortage equal to each request complete that witness algebraically.",
+    "This was a static semantic review. Solver runtime, MPS roundtrip and harness execution were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Supply network planning chooses procurement, production, shipments, inventory and deliveries by time bucket to minimize operating costs and unmet-demand penalties while conserving each product at each location, accounting for every request, respecting shared capacities and enforcing each applicable lot rule.",
+    "checks": [
+      {
+        "requirement": "Generate the network, recipes, requests and capacity pools over the entities specified in the problem definition.",
+        "executable_code": "L0078–L0087 and L0093–L0121 generate products with quantity units, site-specific handled products and directed lanes whose eligible products are handled at both endpoints. L0130–L0147 attach each request to a town and generate quantities for its assortment and due weeks. L0148–L0159 attach capacity pools to sites and assign capacity in every week. L0177–L0188 attach each recipe to a plant and record its input and output coefficients. L0220–L0226 create 104 consecutive seven-day buckets and compute all seven entity counts from the generated collections. The district layout, weekly timing, assortments and numerical coefficients are synthetic instance choices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent all available activities and carry their specified timing into the model.",
+        "executable_code": "L0166–L0176 create stock data for every handled pair and a purchase option for every supplier product and week. L0189–L0210 enumerate every start and departure whose receipt falls inside the horizon. Production takes one week and transport takes one or two weeks. L0259–L0285 create one nonnegative continuous variable per generated purchase, start and departure. L0286–L0299 similarly create delivery and shortage variables for every request entry and stock for every handled pair in every bucket.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Conserve each handled product at each location in every bucket.",
+        "executable_code": "L0255–L0285 credit purchases at receipt, subtract each recipe input coefficient times activity at the plant in the start bucket, and credit each output coefficient times the same activity in the receipt bucket. Each shipment is subtracted at its origin on departure and added at its destination on arrival. L0291 subtracts delivery at the request location in its due bucket. L0292–L0303 iterate over every handled pair and every bucket, equate ending stock to opening stock plus those signed terms, and carry that ending stock into the next equality. A bucket with no activity still has a balance row.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Account exactly once for each requested quantity.",
+        "executable_code": "For every generated (demand, product, due bucket, quantity) row, L0246–L0249 and L0286–L0291 give delivery and shortage bounds from zero to the requested quantity and impose delivery + shortage = requested quantity. Only the delivered amount leaves inventory.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Limit the combined use of each shared resource in each bucket.",
+        "executable_code": "L0176, L0194 and L0208 assign one unit of receiving, processing or dispatch capacity per unit of the corresponding activity. L0305–L0311 group every use coefficient times its activity variable by resource and capacity bucket, then bound the entire sum by that bucket's available capacity. An empty group would give 0 <= available, which holds for the nonnegative capacities generated at L0151–L0159.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Derived activity and inventory bounds must preserve feasible plans.",
+        "executable_code": "L0238–L0244 take the smallest capacity divided by positive unit use for each activity. Each such ratio is already an upper bound because all other consumption in its capacity row is nonnegative. L0255–L0257 and L0292–L0299 bound ending stock by initial stock plus the cumulative upper bounds on all purchases, production receipts and shipment receipts through that bucket. Stock balance subtracts only nonnegative outflows, so even a plan retaining every receipt satisfies this bound.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "A minimum-lot recipe must be idle or run at least its specified minimum.",
+        "executable_code": "L0180–L0182 and L0190–L0196 designate every available line-zero intermediate start with minimum 2. For every designated start, L0312–L0317 impose minimum × active <= activity <= upper × active. With active = 0, activity is exactly zero. With active = 1, activity lies between the positive minimum and the capacity-derived upper bound. Thus zero activity forces the indicator off and positive activity forces it on.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply fixed production and transport lots exactly where designated.",
+        "executable_code": "L0181–L0198 record a lot of 12 for the designated finishing recipe at each available start. L0199–L0210 record a lot of 12 for the case-packed product on the designated local town lanes at every available departure. L0318–L0323 traverse both complete tables and impose activity = lot size × nonnegative integer count. Count zero gives zero activity, and count k gives exactly k lots. The count bound floor(upper / lot size) follows from the equality and the activity's existing upper bound.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize procurement, production, transport and ending-stock costs plus penalties for undelivered units.",
+        "executable_code": "L0145–L0146, L0169–L0175, L0192–L0193 and L0205–L0207 generate a coefficient for each corresponding decision key. L0324–L0326 sum purchase tariff × units bought, recipe tariff × applications started, lane tariff × units dispatched, weekly holding tariff × ending units, and request penalty × missing units over all rows of their respective tables, then minimize that sum.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "The objective must distinguish feasible plans and the data must affect the solution.",
+        "executable_code": "L0083–L0087, L0141–L0146 and L0180–L0210 give a concrete improvement over missing every request. Buy and dispatch at most 4.02 raw units locally in week 0, convert them into two line-zero intermediates in week 1, finish two pieces of the second finish in week 2, and dispatch them through the local depot in weeks 3 and 4. They arrive in week 5 for delivery in week 5 or 6 according to the request phase. The two-unit conversion meets the minimum, the second finish has no fixed lot, and the generated local capacities suffice. Including up to one week of holding, the added cost is under 17 while the avoided penalty is at least 200. Requested quantities also vary with the generated baselines, so the delivery and shortage values satisfying one instance's request equalities cannot be fixed across all instances.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

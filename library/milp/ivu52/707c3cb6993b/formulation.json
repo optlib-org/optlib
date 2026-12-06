@@ -1,0 +1,110 @@
+{
+  "generator_sha256": "707c3cb6993bb0744d2674a441f8da0e2485a2f3757d0d06b9e23c376493f3b0",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T02:19:14+00:00",
+  "title": "Set partitioning for bus driver duty scheduling",
+  "summary": "For a fixed bus timetable, choose among feasible driver duties $j \\in J$ using binary decisions $x_{j}$ to minimize total cost $\\sum_{j \\in J} c_{j}x_{j}$. The selected duties must cover each passenger task $r \\in T$ exactly once and each garage task $r \\in H$ exactly $u_{a_{r}}$ times, once if its movement is scheduled and zero times otherwise.",
+  "formulation_summary": "The model selects duties from a generated pool of single-task, straight and split duties. Each passenger task has an exact-cover row, and each garage-movement task has an equality whose right-hand side is one for a scheduled movement and zero for an unused alternative. The objective minimizes the total cost of selected duties. Timing and work rules determine which duties enter the pool.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{j in J} c[j] * x[j]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "j"
+      ],
+      "type": "binary",
+      "description": "For each candidate duty j in J, one if the duty is selected and zero otherwise."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "cover",
+      "indices": [
+        "r"
+      ],
+      "expression": "sum_{j in I(r)} x[j] = 1 for each r in T",
+      "optional": false
+    },
+    {
+      "name": "synchronize",
+      "indices": [
+        "r"
+      ],
+      "expression": "sum_{j in I(r)} x[j] = u[a(r)] for each r in H",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set N to vehicle_blocks, an integer from 8 to 640 with default 80. The synthetic network has D = ceil(N / 12) districts. Assign blocks b = 0 through N - 1 to districts in round-robin order. District d has interchange h = 5 * d, outer terminals h + 1 and h + 2, and garages h + 3 and h + 4. For each block, independently choose its assigned garage and its first outer terminal, each uniformly from the two choices. The seed controls all random draws. 2. 2. Generate eight hourly out-and-back cycles per block, alternating outer terminals. For cycle k = 0 through 7, the outbound trip leaves the interchange at minute 360 + 60 * k plus a uniform integer from 0 to 4. The return leaves the outer terminal at minute 390 + 60 * k plus a fresh uniform integer from 0 to 4. Each leg has an independently drawn uniform integer duration from 16 to 23 minutes. All clock times are minutes from midnight. 3. 3. Generate three garage movements per block in this order: a pull-out from the assigned garage ending at the first passenger departure, a pull-in to that garage starting at the last passenger arrival, and an alternative pull-out from the other garage ending at the same first departure. Each movement connects its garage to the interchange in the indicated direction and has a fresh uniform integer duration from 10 to 15 minutes. For movement a, let u[a] be its scheduled_deadheads indicator. The three indicators are 1, 1 and 0 respectively. 4. 4. Make one indivisible driving task per trip or movement, copying its endpoints and times. Number the 16 * N passenger tasks T first, followed by the 3 * N garage-movement tasks H. For r in H, a(r) is its parent movement ID. In the duty network, task r is node r + 1, the source is 0 and the sink is 19 * N + 1. Add a source-to-sink link and links from the source to every task and from every task to the sink. Link two tasks in time order when the first ends where the second starts and the gap is either 0 to 20 minutes for continued work or 30 to 120 minutes for a break, inclusive. These links permit a driver to change buses. 5. 5. Define three synthetic duty types in order: tripper, straight and split. A tripper has one task in one part. A straight duty has one part and a split duty has two. Ordinary duties, meaning straight or split, contain 2 to 12 tasks in total and at most 10 per part. For every type, a part spans at most 300 minutes including continuation gaps, total driving time is at most 480 minutes, and elapsed duty time is at most 600 minutes. Only split duties have a between-part break, lasting 30 to 120 minutes. 6. 6. First retain one single-task tripper for every task. Then use every task in turn as an anchor for ordinary duties. Extend forward if its start is before minute 600 and backward otherwise, restoring chronological order for backward paths. At each extension enforce the duty limits, continuing the current part across a short gap or starting a second part across a break. For each anchor draw a preferred length uniformly from the integers 7 to 10. Emit a legal path before its extensions if its task count lies between that draw and 10 inclusive. Emit other legal paths after their extensions. At each branching point, order extensions by independent exponential draws of mean 1 + gap in minutes, smallest first, then take candidates from the branches in round-robin order. 7. 7. Take at most duties_per_task ordinary candidates from each anchor, stopping earlier if its paths are exhausted. This integer quota ranges from 4 to 64 and defaults to 48. Give identical ordered task lists the same part ID and retain each ordered sequence of part IDs only once across all anchors. Store each retained sequence as a compatible sequence and as a duty with its type. Let J be the resulting duty IDs and I(r) the duties whose parts contain task r. The pool has at most 19 * N * (1 + duties_per_task) duties. The reported default instance has 74,480 duties, 1,280 passenger tasks and 240 garage-movement tasks. 8. 8. For each duty j, compute P as the sum of its part spans, measured from the first task's start to the last task's finish in each part. Compute B as the whole duty's elapsed time minus P, which gives the between-part break for a split duty and zero otherwise. The synthetic tariff is 8 for a tripper, 1.581 + 0.0028 * P for a straight duty, and 1.581 + 0.0028 * P + 0.001 * B + 1.25 for a split duty. Round the result to four decimal places and store it as duty_costs[j], the objective coefficient c[j].",
+  "changes": [
+    "The generator inserts all single-task trippers before sampling ordinary duties, so trippers receive the first duty IDs.",
+    "The sampler draws one preferred length per anchor and interleaves branches in round-robin order after ranking extensions by random priorities that favor shorter gaps.",
+    "Duty costs are explicitly rounded to four decimal places."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{j \\in J} c_{j} x_{j}",
+    "variables": {
+      "x": {
+        "symbol": "x_{j}",
+        "domain": "x_{j} \\in \\{0,1\\}",
+        "forall": "j \\in J"
+      }
+    },
+    "constraints": {
+      "cover": {
+        "rows": [
+          "\\sum_{j \\in I_{r}} x_{j} = 1"
+        ],
+        "forall": "r \\in T",
+        "condition": ""
+      },
+      "synchronize": {
+        "rows": [
+          "\\sum_{j \\in I_{r}} x_{j} = u_{a_{r}}"
+        ],
+        "forall": "r \\in H",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "J",
+        "meaning": "Set of candidate duty IDs",
+        "field": "duties"
+      },
+      {
+        "symbol": "c_{j}",
+        "meaning": "Cost of selecting duty j",
+        "field": "duty_costs"
+      },
+      {
+        "symbol": "I_{r}",
+        "meaning": "Set of duties covering task r, derived from duties and parts_of_work",
+        "field": ""
+      },
+      {
+        "symbol": "T",
+        "meaning": "Set of passenger task IDs",
+        "field": "tasks"
+      },
+      {
+        "symbol": "u_{a}",
+        "meaning": "Scheduled indicator for garage movement a",
+        "field": "scheduled_deadheads"
+      },
+      {
+        "symbol": "a_{r}",
+        "meaning": "Parent garage movement ID of task r",
+        "field": "tasks"
+      },
+      {
+        "symbol": "H",
+        "meaning": "Set of garage-movement task IDs",
+        "field": "tasks"
+      }
+    ]
+  }
+}

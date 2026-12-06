@@ -1,0 +1,282 @@
+{
+  "ready": true,
+  "family": "Time-indexed clinical rotation assignment and scheduling with hospital contracts",
+  "title": "Minimum-cost clinical clerkship schedules under AUC service requirements",
+  "formulation_summary": "Use the Section 3.1 start decisions with the AUC rules compared in Section 5.1. Create a start only when hospital k offers rotation j, capacity C[j,k,t] is positive, t >= eligibility_weeks[i], and t + L[j] - 1 <= T. All sums use existing starts. Define linear expressions A[i,j,t] = sum_k x[i,j,k,t], B[i,r,t] = sum_{j,k in region r} x[i,j,k,t], and H[i,j,k] = sum_t x[i,j,k,t]. The region and final-rotation auxiliaries below give an exact alternative to enumerating forbidden chronological triples.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j",
+        "k",
+        "t"
+      ],
+      "type": "binary",
+      "description": "One if student i starts rotation j at hospital k in week t."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "k",
+        "u"
+      ],
+      "type": "binary",
+      "description": "One if fixed-cost hospital k's contract year u is activated, for u = 1,...,max_contract_years[k]."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "In [0,1]. At a feasible integer schedule it equals one exactly for the student's final rotation."
+    },
+    {
+      "name": "p",
+      "indices": [
+        "i",
+        "r",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "In [0,1]. Region presence certificate, forced to one at a selected start in region r. It may bridge idle weeks."
+    },
+    {
+      "name": "d",
+      "indices": [
+        "i",
+        "r",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "In [0,1]. Upper bound on the positive increase in the region presence certificate that week."
+    },
+    {
+      "name": "m",
+      "indices": [
+        "i"
+      ],
+      "type": "binary",
+      "description": "One permits the student to relocate. A single-region schedule can always use zero."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{k fixed,u} annual_contract_fees[k] z[k,u] + sum_{i,j,k,t} per_student_fees[j,k] x[i,j,k,t]"
+  },
+  "constraints": [
+    {
+      "name": "completion",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "sum_t A[i,j,t] = 1.",
+      "optional": false
+    },
+    {
+      "name": "occupancy",
+      "indices": [
+        "i",
+        "w"
+      ],
+      "expression": "sum_{j,k,t: t <= w < t+L[j]} x[i,j,k,t] <= 1 for weeks with candidate occupancy.",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "j",
+        "k",
+        "t"
+      ],
+      "expression": "sum_i x[i,j,k,t] <= C[j,k,t] times z[k,U[k,t]] at fixed-cost hospitals, or <= C[j,k,t] at variable-cost hospitals. Emit for slots with candidate students.",
+      "optional": false
+    },
+    {
+      "name": "final",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_j f[i,j] = 1.",
+      "optional": false
+    },
+    {
+      "name": "successor",
+      "indices": [
+        "i",
+        "j",
+        "t"
+      ],
+      "expression": "A[i,j,t] <= f[i,j] + sum_{h != j,s: t+L[j] <= s <= min(T,t+L[j]+max_idle_weeks)} A[i,h,s] for candidate (i,j,t). An empty successor sum is zero.",
+      "optional": false
+    },
+    {
+      "name": "presence",
+      "indices": [
+        "i",
+        "r",
+        "t"
+      ],
+      "expression": "B[i,r,t] <= p[i,r,t] for candidate regional starts.",
+      "optional": false
+    },
+    {
+      "name": "location",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "sum_r p[i,r,t] <= 1.",
+      "optional": false
+    },
+    {
+      "name": "entry",
+      "indices": [
+        "i",
+        "r",
+        "t"
+      ],
+      "expression": "d[i,r,t] >= p[i,r,t] - p[i,r,t-1], with p[i,r,0]=0.",
+      "optional": false
+    },
+    {
+      "name": "noreturn",
+      "indices": [
+        "i",
+        "r"
+      ],
+      "expression": "sum_t d[i,r,t] <= 1. Two starts in r separated by a start elsewhere would require two full increases.",
+      "optional": false
+    },
+    {
+      "name": "relocations",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{r,t} d[i,r,t] <= 1 + max_region_relocations m[i].",
+      "optional": false
+    },
+    {
+      "name": "cohort",
+      "indices": [],
+      "expression": "sum_i m[i] <= I - ceil(I min_single_region_percent / 100).",
+      "optional": false
+    },
+    {
+      "name": "bundle",
+      "indices": [
+        "i",
+        "k",
+        "j"
+      ],
+      "expression": "H[i,j,k] = H[i,a,k] at each fixed hospital, where a is its lowest offered rotation ID and j ranges over its other offerings. Omit identities with both sums empty. The family can be empty for singleton offerings.",
+      "optional": true
+    }
+  ],
+  "data_schema": {
+    "indexing": "IDs and weeks are one-based. Dense lists use position ID minus one. Sparse records use explicit integer IDs, in the stated order.",
+    "num_students": "I, cohort headcount.",
+    "num_rotations": "J, number of required rotations.",
+    "num_hospitals": "K, number of affiliated hospitals.",
+    "num_weeks": "T, number of planning weeks.",
+    "eligibility_weeks": "Earliest eligible week by student i.",
+    "rotation_lengths": "L[j], occupied weeks by rotation j.",
+    "hospital_rotations": "List of offered rotation IDs by hospital k.",
+    "start_capacities": "Positive [j,k,t,seats] records. Missing triples have zero start capacity.",
+    "fixed_cost_hospitals": "Sorted fixed-cost hospital IDs. All others charge placement fees only.",
+    "max_contract_years": "[k,years] records for fixed hospitals.",
+    "contract_year_by_week": "[k,year_list] records for fixed hospitals. Entry t-1 gives U[k,t].",
+    "annual_contract_fees": "[k,fee] records in dollars per active year.",
+    "per_student_fees": "[j,k,fee] records in dollars per student placement for every offered pair.",
+    "hospital_regions": "Region ID by hospital k.",
+    "max_region_relocations": "Allowed changes of region per student.",
+    "min_single_region_percent": "Required single-region share of the cohort, in percent.",
+    "max_idle_weeks": "Allowed unoccupied weeks between consecutive rotations.",
+    "teaching_profiles": "Synthetic hospital attributes by k: full-service witness-site status, weekly teaching rate in dollars, fixed-site fee fraction and fiscal offset where applicable, and intake cadence, phase and team size by offered rotation.",
+    "feasibility_witness": "Flat values for every x, z and m using the declared family names and one-based indices.",
+    "solution_fields": {
+      "rotation_starts": "Selected [i,j,k,t] records, with omitted binaries zero.",
+      "active_contract_years": "Activated [k,u] records, including any purchased unused year. Decode and encode both decision fields directly. On encoding set m from actual region changes."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "num_students",
+      "type": "integer",
+      "default": 10,
+      "minimum": 2,
+      "maximum": 350,
+      "role": "size",
+      "description": "Students requiring complete clerkships."
+    },
+    {
+      "name": "num_hospitals",
+      "type": "integer",
+      "default": 5,
+      "minimum": 5,
+      "maximum": 40,
+      "role": "size",
+      "description": "Affiliated hospitals. Five sites suffice for the largest cohort even with five seven-week rotations."
+    },
+    {
+      "name": "study_cell",
+      "type": "integer",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 53,
+      "role": "other",
+      "description": "Zero-based lexicographic index into (rotation count [3,5], unique-region percent [20,40,60], fixed-cost percent [25,50,75], idle weeks [3,5,7]), last factor varying fastest."
+    }
+  ],
+  "data_recipe": [
+    "1. Use the requested student and hospital counts directly. [parameter: num_students, num_hospitals]",
+    "2. Set the horizon to 52 weeks. Decode study_cell in lexicographic order over rotation count {3,5}, singleton-region percentage {20,40,60}, fixed-cost percentage {25,50,75} and idle limit {3,5,7}, with the idle limit varying fastest. [parameter: study_cell; source: performance-study factors in the supplied problem definition]",
+    "3. Independently draw each rotation length uniformly from 3, 5 and 7 weeks. A call produces one curriculum. Five independently seeded calls supply the five replicates of a study combination. [source: rotation-length values and replication in the supplied performance-study rule; assumed: uniform independent sampling]",
+    "4. Independently select the fixed hospitals and randomly order the hospitals for geographic grouping. Round the target fixed and singleton counts to the nearest integer with halves rounded up. Assign the singletons first, then form pairs, using a final triple for an odd remainder. Set the move limit to one and the minimum single-region share to 75 percent. [source: study shares and AUC service limits in the supplied problem definition; assumed: rounding and shared-region grouping]",
+    "5. Let D be 53 minus the curriculum length in weeks. In each region draw a permutation of the curriculum and two orientation dates, one uniformly in each half of weeks 1 through D, splitting after floor(D/2). The regional intakes progress through the permutation without gaps. Give successive hospitals in the region successive lead specialties from that permutation, cycling when necessary. [assumed: affiliates coordinate two visiting-student intakes per year and divide lead teaching responsibilities]",
+    "6. Draw up to one full-service witness site per student from the variable hospitals, using all variable hospitals when there are fewer than students. Add randomly selected fixed sites only if necessary to reach ceil(I/(4D)) sites. Divide students evenly among these sites, assigning remainder students to the first sites in sampled order and shuffling student IDs. Each site draws its own curriculum permutation. For n assigned students, draw n distinct tickets from four seats per week over the first min(D,max(18,ceil(n/4))) weeks. A ticket starts a gap-free clerkship at its site. Draw eligibility uniformly from max(1,e-4) through e, where e is the earlier of intake and week 13. [assumed: school-reserved complete clerkships, staggered licensing clearance and a four-seat admission limit; user requirement: a feasible witness across all profiles]",
+    "7. Full-service witness sites and geographically isolated sites offer every rotation. Each other affiliate offers every rotation with probability one quarter, otherwise it omits one uniformly chosen non-lead specialty. [assumed: isolated centers support complete clerkships and shared-region affiliates can refer a specialty to another provider]",
+    "8. For each offered rotation with P providers, set regular team size to 1+min(3,floor(I/(6P))). First book its planted starts. On both regional intake dates for that rotation, add one team of seats up to the four-seat limit. Independently draw a departmental cadence from 3, 4, 5 and 6 weeks and a uniform zero-based phase. Draw an annual seat target equal to ceil(I*b/(100P)), where b is a uniform integer from 190 through 260. On unbooked cadence dates that allow completion, sample enough distinct dates to supply the remaining target at team size, requesting at least two supplemental dates and using all available dates if fewer exist. All unlisted starts have capacity zero. [assumed: finite affiliated-school seat allotments, shared regional admissions and additional departmental intakes; user requirement: zero to four seats per department-week]",
+    "9. Draw each hospital's weekly teaching rate uniformly from 190 through 270 dollars. For each department draw a percentage of that rate, 55 through 75 for the lead specialty and 95 through 130 otherwise, uniformly in whole percentage points. Round the resulting weekly price to the nearest dollar with halves rounded up and multiply by rotation length. Variable hospitals charge that placement price. Fixed hospitals charge a site-wide fraction sampled from {0.3,0.4,0.5} and an annual retainer. Draw the retainer volume as max(1,I*v/(100K)) complete offered bundles, with v uniform in integers from 65 through 105. The annual retainer is the undiscounted price of the offered bundle times its discounted-away fraction times that volume, rounded to whole dollars with ties to even. For each fixed site draw offset b uniformly from 0 through 51 weeks, map t to 1+floor((t-1+b)/52), and use the final mapped year as the maximum. [assumed: specialty-dependent teaching costs, volume-based retainers and hospital fiscal calendars]",
+    "10. Encode the reserved clerkships, activate exactly the fixed hospital-years containing reserved starts, and set every relocation permission to zero. Supply values for every x, z and m through the existing solution encoder. [user requirement: a flat feasibility witness; assumed: fee-independent baseline bookings]"
+  ],
+  "boundary_conditions": [
+    "Week t through t+L[j]-1 is occupied inclusively. Waiting before the first rotation and after the last is unrestricted. The final selected start alone can lack a timely successor.",
+    "Every student contributes exactly J starts. Capacity counts admissions in their start week. A placement crossing a fiscal boundary consumes only its start year's authorization.",
+    "A region certificate can extend from its first to last start. The first entry establishes location. Each subsequent distinct-region entry counts one move. Week T has no prescribed terminal presence.",
+    "Annual activations are independent, including nonconsecutive years. There is no carryover or minimum utilization requirement."
+  ],
+  "assumptions": {
+    "source_supported": "Deterministic eligibility, start-slot capacities, fixed and placement fees, and AUC relocation, cohort, idleness and all-or-none requirements.",
+    "user_specified": "Use the supplied problem and its two solution fields. Synthetic inputs are permitted. Weekly start capacities range from zero to four.",
+    "synthetic_data": "Eligibility draws, teaching profiles, hospital groupings, calendars, fees and reserved seats follow the stated recipe.",
+    "inferred_model": "Weekly region certificates and final-rotation weights encode the service rules. Variable-cost hospital capacity applies directly. Individual location preferences carry no specified hard requirement or objective weight."
+  },
+  "evidence_links": [
+    "https://utoronto.scholaris.ca/bitstreams/71e79ffc-cd59-4e76-89eb-82f065464e91/download"
+  ],
+  "limitations": [
+    "The retrieved excerpts establish the study factors and scheduling rules. The synthetic calendars, prices and seat distributions are not recovered AUC records. The default is a small published size combination with a constructive witness. SCIP incumbent time has not been measured."
+  ],
+  "amendments": [
+    {
+      "attempt": 1,
+      "reason": "trivial",
+      "data_recipe": [
+        "1. Use the requested student and hospital counts directly. [parameter: num_students, num_hospitals]",
+        "2. Set the horizon to 52 weeks. Decode study_cell in lexicographic order over rotation count {3,5}, singleton-region percentage {20,40,60}, fixed-cost percentage {25,50,75} and idle limit {3,5,7}, with the idle limit varying fastest. [parameter: study_cell; source: performance-study factors in the supplied problem definition]",
+        "3. Independently draw each rotation length uniformly from 3, 5 and 7 weeks. A call produces one curriculum. Five independently seeded calls supply the five replicates of a study combination. [source: rotation-length values and replication in the supplied performance-study rule; assumed: uniform independent sampling]",
+        "4. Independently select the fixed hospitals and randomly order the hospitals for geographic grouping. Round the target fixed and singleton counts to the nearest integer with halves rounded up. Assign the singletons first, then form pairs, using a final triple for an odd remainder. Set the move limit to one and the minimum single-region share to 75 percent. [source: study shares and AUC service limits in the supplied problem definition; assumed: rounding and shared-region grouping]",
+        "5. Let D be 53 minus the curriculum length in weeks. In each region draw a permutation of the curriculum and two orientation dates, one uniformly in each half of weeks 1 through D, splitting after floor(D/2). The regional intakes progress through the permutation without gaps. Give successive hospitals in the region successive lead specialties from that permutation, cycling when necessary. [assumed: affiliates coordinate two visiting-student intakes per year and divide lead teaching responsibilities]",
+        "6. Draw up to one full-service witness site per student from the variable hospitals, using all variable hospitals when there are fewer than students. Add randomly selected fixed sites only if necessary to reach ceil(I/(4D)) sites. Divide students evenly among these sites, assigning remainder students to the first sites in sampled order and shuffling student IDs. Each site draws its own curriculum permutation. For n assigned students, draw n distinct tickets from four seats per week over the first min(D,max(18,ceil(n/4))) weeks. A ticket starts a gap-free clerkship at its site. Draw eligibility uniformly from max(1,e-4) through e, where e is the earlier of intake and week 13. [assumed: school-reserved complete clerkships, staggered licensing clearance and a four-seat admission limit; user requirement: a feasible witness across all profiles]",
+        "7. Full-service witness sites and geographically isolated sites offer every rotation. Each other affiliate offers every rotation with probability one quarter, otherwise it omits one uniformly chosen non-lead specialty. [assumed: isolated centers support complete clerkships and shared-region affiliates can refer a specialty to another provider]",
+        "8. For each offered rotation with P providers, set regular team size to 1+min(3,floor(I/(6P))). First book its planted starts. On both regional intake dates for that rotation, add one team of seats up to the four-seat limit. Independently draw a departmental cadence from 3, 4, 5 and 6 weeks and a uniform zero-based phase. Draw an annual seat target equal to ceil(I*b/(100P)), where b is a uniform integer from 190 through 260. On unbooked cadence dates that allow completion, sample enough distinct dates to supply the remaining target at team size, requesting at least two supplemental dates and using all available dates if fewer exist. All unlisted starts have capacity zero. [assumed: finite affiliated-school seat allotments, shared regional admissions and additional departmental intakes; user requirement: zero to four seats per department-week]",
+        "9. Draw each hospital's weekly teaching rate uniformly from 190 through 270 dollars. For each department draw a percentage of that rate, 55 through 75 for the lead specialty and 95 through 130 otherwise, uniformly in whole percentage points. Round the resulting weekly price to the nearest dollar with halves rounded up and multiply by rotation length. Variable hospitals charge that placement price. Fixed hospitals charge a site-wide fraction sampled from {0.3,0.4,0.5} and an annual retainer. Draw the retainer volume as max(1,I*v/(100K)) complete offered bundles, with v uniform in integers from 65 through 105. The annual retainer is the undiscounted price of the offered bundle times its discounted-away fraction times that volume, rounded to whole dollars with ties to even. For each fixed site draw offset b uniformly from 0 through 51 weeks, map t to 1+floor((t-1+b)/52), and use the final mapped year as the maximum. [assumed: specialty-dependent teaching costs, volume-based retainers and hospital fiscal calendars]",
+        "10. Encode the reserved clerkships, activate exactly the fixed hospital-years containing reserved starts, and set every relocation permission to zero. Supply values for every x, z and m through the existing solution encoder. [user requirement: a flat feasibility witness; assumed: fee-independent baseline bookings]"
+      ]
+    }
+  ]
+}

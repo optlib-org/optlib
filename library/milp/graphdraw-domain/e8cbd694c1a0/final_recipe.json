@@ -1,0 +1,230 @@
+{
+  "problem": {
+    "title": "Graph drawing: placing symbols in the plane and routing their connections",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance graphdraw-domain (Graph drawing: placing symbols in the plane and routing their connections). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "graphdraw-domain"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Grid placement of rectangular graph symbols",
+    "title": "Graph drawing by minimum-distance placement of connected symbols",
+    "formulation_summary": "Place each rectangular symbol at an integer lower-left corner on a square canvas. For every pair of symbols, certify one axis and direction in which their outlines are separated. Minimize the weighted Manhattan length between the centers of connected symbols, plus their total Manhattan displacement from the canvas center. The retrieved benchmark page identifies placement as its first phase and assigns connector routing to a second phase. The supplied structure defines the placement MILP.",
+    "variables": [
+      {
+        "name": "zV",
+        "indices": [
+          "i",
+          "j",
+          "a",
+          "s"
+        ],
+        "type": "binary",
+        "description": "For i<j and axis a in {0,1}, s=0 certifies i precedes j and s=1 certifies j precedes i. Write Z(i,j,a) for the corresponding directed variable, reversing s when the arguments are swapped."
+      },
+      {
+        "name": "dist",
+        "indices": [
+          "e",
+          "a"
+        ],
+        "type": "continuous",
+        "description": "Axis-length allowance for connection e, in grid units. Bounds are 0 and B+|h[i,a]-h[j,a]|/2 for its endpoints i,j."
+      },
+      {
+        "name": "center",
+        "indices": [
+          "i",
+          "a"
+        ],
+        "type": "continuous",
+        "description": "Absolute center-displacement allowance in grid units. Use bounds 0 and (B-h[i,a]-1)/2, the largest attainable displacement. The supplied group gives no numerical bounds for this family."
+      },
+      {
+        "name": "x",
+        "indices": [
+          "i",
+          "a"
+        ],
+        "type": "integer",
+        "description": "Lower-left coordinate on axis a in grid units, from 1 through B-h[i,a] inclusive."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "w sum_{e,a} dist[e,a] + sum_{i,a} center[i,a], with w=2(B+1), hence 86 at the reference size."
+    },
+    "constraints": [
+      {
+        "name": "triangle",
+        "indices": [
+          "i",
+          "j",
+          "k",
+          "a",
+          "s"
+        ],
+        "expression": "For i<j<k, Z(u,v,a)+Z(v,t,a)+Z(t,u,a)<=2, taking (u,v,t)=(i,j,k) for s=0 and (i,k,j) for s=1.",
+        "optional": false
+      },
+      {
+        "name": "axisVdifLB",
+        "indices": [
+          "i",
+          "j",
+          "a"
+        ],
+        "expression": "For i<j, x[j,a]-x[i,a]-(B+h[i,a]+g) Z(i,j,a)>=-B.",
+        "optional": false
+      },
+      {
+        "name": "axisVdifRT",
+        "indices": [
+          "i",
+          "j",
+          "a"
+        ],
+        "expression": "For i<j, x[i,a]-x[j,a]-(B+h[j,a]+g) Z(j,i,a)>=-B.",
+        "optional": false
+      },
+      {
+        "name": "compDistAxis",
+        "indices": [
+          "e",
+          "a",
+          "s"
+        ],
+        "expression": "For endpoints i<j let D=x[i,a]-x[j,a] and H=(h[i,a]-h[j,a])/2. For sign t=1 if s=0 and -1 if s=1, dist[e,a]-t D>=t H.",
+        "optional": false
+      },
+      {
+        "name": "choose",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "expression": "For i<j, sum_a (Z(i,j,a)+Z(j,i,a))=1.",
+        "optional": false
+      },
+      {
+        "name": "centerDistAxis",
+        "indices": [
+          "i",
+          "a",
+          "s"
+        ],
+        "expression": "Let T=(B+1-h[i,a])/2. For sign t=1 if s=0 and -1 if s=1, center[i,a]-t x[i,a]>=-t T.",
+        "optional": false
+      },
+      {
+        "name": "DistAxisLB",
+        "indices": [
+          "e",
+          "a"
+        ],
+        "expression": "Let L[e,a]=g+(h[i,a]+h[j,a])/2 for endpoints i,j, and b=1-a. Then dist[e,a]+L[e,a] Z(i,j,b)+L[e,a] Z(j,i,b)>=L[e,a].",
+        "optional": false
+      },
+      {
+        "name": "DistSumLB",
+        "indices": [
+          "e"
+        ],
+        "expression": "dist[e,0]+dist[e,1]>=min_a L[e,a].",
+        "optional": false
+      },
+      {
+        "name": "CenterDistSumLB",
+        "indices": [],
+        "expression": "sum_{i,a} center[i,a]>=3n. Every pair of symbol centers is at least six Manhattan units apart. Summing the triangle inequality through the canvas center over all unordered pairs gives this bound.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "canvas": "B, the greatest outline coordinate in grid units on both axes. The least is 1.",
+      "clearance": "g, the required outline gap on the certified separation axis, in grid units.",
+      "symbols": "List in symbol-ID order. Each record has role (core or detail) and extent [width,height] in grid units. Its length is n. Axes 0 and 1 mean horizontal and vertical.",
+      "connections": "List in edge-ID order of distinct undirected endpoint pairs [i,j] with i<j, using zero-based symbol IDs. Each connection joins the two symbol centers for distance measurement.",
+      "feasibility_witness": "Flat mapping from every exact x and zV variable name to its planted integer value.",
+      "solution_fields": {
+        "positions": "Lower-left [horizontal,vertical] coordinates in grid units, in symbol-ID order. Decode the integer coordinates. To encode a placement, fix x and certify the first satisfied separation in (axis,direction) order for each pair. The continuous families attain the geometric distances at their minimum-cost completion."
+      }
+    },
+    "parameter_schema": [
+      {
+        "name": "symbols",
+        "type": "integer",
+        "default": 10,
+        "minimum": 3,
+        "maximum": 80,
+        "role": "size",
+        "description": "Number of rectangular symbols in the diagram. Connections and all pair and triple relations scale with this count."
+      }
+    ],
+    "data_recipe": [
+      "1. Set n to symbols. Use symbol IDs 0 through n-1. [parameter: symbols]",
+      "2. Build a graph of symbols and connections before deriving distances or separation coefficients. Model placement as the benchmark phase. [source: \"firstly the optimal placement of entities is solved, i.e.: entities are positioned so as to minimize the distances between connected entities\" https://miplib.zib.de/instance_details_graphdraw-domain.html]",
+      "3. Treat the first ceil(n/2) symbols as core records and the remainder as details. Connect the first two cores. Attach each subsequent core to both endpoints of a uniformly chosen existing core edge. Attach each detail to both endpoints of a uniformly chosen core edge. Store the resulting endpoint pairs. This gives local groups of related symbols and exactly 2n-3 connections, including 17 at n=10. [assumed: shared relationships provide a connected ER-style diagram with the reference edge density]",
+      "4. Reserve a feasible grid of slots first. Take C=ceil(sqrt(9n/10)) columns, R=ceil(n/C) rows, B=max(14C,10R), and g=1. Shuffle the n symbol IDs with the supplied seed and assign them to the first n slots in row-major order. A slot in zero-based column c and row r has lower-left coordinate (1+14c,1+10r). [fitted: B=42 at n=10 reproduces the separation RHS -42 and accommodates outline extents up to 13 by 9 with a one-unit gap]",
+      "5. Draw integer widths and heights independently from inclusive ranges. Use widths 9–11 and heights 6–8 for cores, widths 9–13 and heights 5–9 for details, uniformly within each range. Every edge has a core endpoint. [fitted: coordinate upper bounds 29–37, endpoint half-extent differences within -2 to 2, axis separation bounds 6.5–13 and connection-sum bounds 6.5–9.5 at the default]",
+      "6. Derive centers, coordinate bounds, distance bounds and row coefficients from the stored extents, endpoints, clearance and canvas using the displayed equations. Use weight 2(B+1) for connection length and unit weight for center displacement. [fitted: the objective has 34 coefficients of 86 and 20 of 1 at the default, and distance upper bounds range from 42 to 44]",
+      "7. Record the planted slot coordinates and one certificate per pair, setting every other binary to zero. Use the first satisfied axis and direction. Different columns leave at least 14-13=1 horizontal clearance, and distinct slots in one column leave at least 10-9=1 vertical clearance. Each directed certificate increases its axis coordinate strictly, excluding directed triangles. Complete the witness with actual geometric distances if continuous values are desired. [assumed: a shelf placement gives a feasible certificate for every permitted size and seed]"
+    ],
+    "boundary_conditions": [
+      "All outlines lie in [1,B] squared, with equality allowed at the boundary. A gap equal to g is sufficient. A zero indicator leaves that directional inequality inactive because the coordinate difference is at least -B.",
+      "The canvas center is ((B+1)/2,(B+1)/2). Symbol centers may have half-integer coordinates. A pair separated on both axes still selects exactly one certificate.",
+      "The diagram is static. There are no initial or final states, flow balances or connector-path decisions."
+    ],
+    "assumptions": {
+      "source_supported": "The retrieved MIPLIB page identifies optimal entity placement as the modeled phase, discusses nonuniform symbol sizes, and reports 180 binaries, 20 integers and 54 continuous variables.",
+      "user_specified": "Use all four variable groups and all nine row groups supplied in the problem definition. At n=10 the formulas give 45 pairs, 120 triples and 17 connections, hence 254 variables, 865 rows and 2,600 nonzeros.",
+      "synthetic_data": "The core/detail graph, symbol dimensions and planted placement are synthetic. Only the graph, dimensions, canvas and clearance enter the optimization problem.",
+      "inferred_model": "Rectangular outlines, center attachment points, Manhattan distances, directional certificates, the center-displacement bound and the size-dependent weight are reconstructions. The weight defines a weighted sum. The two distance lower-bound families follow from the certified outline separation."
+    },
+    "evidence_links": [
+      "https://miplib.zib.de/instance_details_graphdraw-domain.html"
+    ],
+    "limitations": [
+      "The retrieved page cites a publication and describes the two phases. The publication itself was not retrieved. The original symbol geometry, graph-generation method and detailed row equations were not independently recovered.",
+      "The default dimensions and counts are verified algebraically. Solver time to a first incumbent was not measured. The supplied construction gives a feasible integer assignment independently of solver timing."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "symbols",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of rectangular symbols in the diagram. Connections and all pair and triple relations scale with this count.",
+      "default": 10,
+      "minimum": 3,
+      "maximum": 80,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "e8cbd694c1a0e4f1946937ef998c30b903f0579a73251569633635141c2a3a38",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/graphdraw-domain/e8cbd694c1a0/config.json --generator library/milp/graphdraw-domain/e8cbd694c1a0/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

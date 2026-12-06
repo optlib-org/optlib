@@ -1,0 +1,138 @@
+{
+  "problem": {
+    "title": "Finite-element distributed control of the Poisson equation with control bounds (Rees-Dollar-Wathen)",
+    "description": "Minimize 0.5||u - v||^2_L2 + beta||f||^2_L2 subject to -Laplace(u) = f on the unit square with u = v on the boundary, discretized by bilinear quadrilateral elements, with simple bounds on the control f. CUTEst sizes 33282 x 16129 and 132098 x 65025. The benchmark instance RDW2D52F of Hans Mittelmann's non-commercial convex QP (Maros-Meszaros collection) benchmark is an instance of this problem; its data: Deterministic: mesh size, regularization beta, target v and control bounds (variants 51F/51U/52B/52F/52U).",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://bitbucket.org/optrove/sif/raw/master/RDW2D52F.SIF",
+      "https://raw.githubusercontent.com/ralna/QPLIB/master/CUTEst/QPLIB_summary"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Convex quadratic optimal control with a finite-element Poisson state equation",
+    "title": "RDW2D52F distributed control of the Poisson equation with spatial control bounds",
+    "formulation_summary": "Choose nodal state u and forcing f on a uniform mesh of the unit square. Both fields use continuous bilinear interpolation. Let h=1/N. In the specified corner order, each cell contributes a consistent mass matrix Mₑ=(h²/36)[[4,2,2,1],[2,4,1,2],[2,1,4,2],[1,2,2,4]] and a stiffness matrix Kₑ=(1/6)[[4,-1,-1,-2],[-1,4,-2,-1],[-1,-2,4,-1],[-2,-1,-1,4]]. Assemble M and K by adding contributions at shared nodes. The QP has 2(N+1)² continuous variables and (N−1)² linear equality rows. The Hessian in (u,f) order is block diagonal with positive definite blocks M and 2βM.",
+    "variables": [
+      {
+        "name": "u",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "continuous",
+        "description": "State coefficient at node [i,j], for 0≤i,j≤N. Fix both boundary bounds to target_state[i][j]. Interior coefficients are free in sign and uniquely determined by the forcing and boundary values."
+      },
+      {
+        "name": "f",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "continuous",
+        "description": "Forcing coefficient at node [i,j], for 0≤i,j≤N. Its inclusive bounds are control_lower_bounds[i][j] and control_upper_bounds[i][j]."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "½(u−v)ᵀM(u−v) + β fᵀMf, with v=target_state and β=beta. Evaluate over all cells, including boundary cells, retaining the tracking constant ½vᵀMv."
+    },
+    "constraints": [
+      {
+        "name": "poisson",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "expression": "For 1≤i,j≤N−1 and p=(i,j), Σ_q (K[p,q]u[q]−M[p,q]f[q])=0. Sum over every node q sharing a cell with p, including p and any boundary neighbors.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "cells_per_axis": "Integer N giving the number of equal mesh intervals along each axis.",
+      "node_coordinates": "Array [i][j][axis] of coordinates in unit-square lengths for 0≤i,j≤N. Axis 0 is x and axis 1 is y.",
+      "elements": "Array [i][j][corner] for 0≤i,j<N. Each of the four entries is a node index pair [a,b] in the local matrix order.",
+      "beta": "Scalar control regularization coefficient, with benchmark value 0.005 and unspecified physical units.",
+      "target_state": "Array [i][j] of desired nodal values in state units, including prescribed boundary values.",
+      "control_lower_bounds": "Array [i][j] of inclusive lower nodal forcing limits in forcing units.",
+      "control_upper_bounds": "Array [i][j] of inclusive upper nodal forcing limits in forcing units.",
+      "feasibility_witness": "Flat mapping from model variable names to values. Set each f_i_j to its stored lower bound and each boundary u_i_j to its stored target. The solver can complete the interior state."
+    },
+    "parameter_schema": [
+      {
+        "name": "cell_budget",
+        "type": "integer",
+        "default": 16384,
+        "minimum": 4,
+        "maximum": 262144,
+        "role": "size",
+        "description": "Maximum number of square cells. Use the finest uniform power-of-two mesh that fits. Budgets 16384 and 65536 reproduce the two requested benchmark sizes exactly."
+      }
+    ],
+    "data_recipe": [
+      "1. Choose the largest integer k≥1 with 4ᵏ≤cell_budget. Set cells_per_axis=N=2ᵏ. The default gives N=128 and the range covers N=2 through N=512. [parameter: cell_budget]",
+      "2. Set h=1/N and node_coordinates[i][j]=[ih,jh] for every 0≤i,j≤N. [source: \"Number of nodes in each direction (a power of 2)\" and \"R/ H         ONE                      RN\" and \"R* X         RI                       H\" and \"R* Y         RJ                       H\" https://bitbucket.org/optrove/sif/raw/master/RDW2D52F.SIF]",
+      "3. For each 0≤i,j<N, construct elements[i][j] from the four nodes [i,j], [i,j+1], [i+1,j], [i+1,j+1], in that order. [source: \"ZV E(I,J)    U1                       U(I,J)\\n ZV E(I,J)    U2                       U(I,J+)\\n ZV E(I,J)    U3                       U(I+,J)\\n ZV E(I,J)    U4                       U(I+,J+)\" https://bitbucket.org/optrove/sif/raw/master/RDW2D52F.SIF]",
+      "4. Set beta=0.005 at every mesh size. [source: \"RE BETA                0.005         $-PARAMETER\" https://bitbucket.org/optrove/sif/raw/master/RDW2D52F.SIF]",
+      "5. At every node (x,y), set target_state[i][j]=exp(−64((x−0.5)²+(y−0.5)²)). [source: \"RA X-        X         -0.5\" and \"RA Y-        Y         -0.5\" and \"R+ SS        X-**2                    Y-**2\\n RM -64SS     SS        -64.0\\n R( V         EXP                      -64SS\\n A= V(I,J)    V\" https://bitbucket.org/optrove/sif/raw/master/RDW2D52F.SIF]",
+      "6. At every boundary node, including corners, set both control bounds to zero. [source: \"XX RDW2D52F  F(0,0)    0.0\" and \"XX RDW2D52F  F(0,I)    0.0\" and \"XX RDW2D52F  F(N,I)    0.0\" and \"XX RDW2D52F  F(I,0)    0.0\" and \"XX RDW2D52F  F(I,N)    0.0\" https://bitbucket.org/optrove/sif/raw/master/RDW2D52F.SIF]",
+      "7. At every interior node set the lower bound to 0.1(2−x)exp(−x²−y²). Set the upper bound to 0.6 for j≤N/2 and 0.9 for j>N/2. The centerline belongs to the 0.6 region. [source: \"R- ARG       -X1**2                   X2**2\\n R( EARG      EXP                      ARG\\n R* UA        0.1(2-X1)                EARG\\n ZL RDW2D52F  F(I,J)                   UA\" and \"DO J         1                        N/2\\n XU RDW2D52F  F(I,J)    0.6\" and \"DO J         N/2+1                    N-1\\n XU RDW2D52F  F(I,J)    0.9\" https://bitbucket.org/optrove/sif/raw/master/RDW2D52F.SIF]",
+      "8. Form the partial feasibility witness from the stored lower bounds and boundary targets. Every interior lower bound is at most 0.2. For interior nodes I and boundary nodes B, the remaining equation is K_II u_I=(Mf)_I−K_IB v_B. The Dirichlet stiffness block is positive definite, so each admissible forcing has exactly one completion, and the bounded forcing box gives a bounded feasible set. [assumed: the lower-bound forcing is a deterministic witness choice]"
+    ],
+    "boundary_conditions": {
+      "spatial": "At all 4N distinct nodes with i or j equal to 0 or N, fix u[i,j]=v[i,j] and f[i,j]=0 by variable bounds.",
+      "conservation": "Each interior nodal test function enforces the weak Poisson balance between the state gradient and distributed forcing. Boundary coefficients contribute to this balance.",
+      "initial_final": "The problem is stationary and has no initial or final time conditions.",
+      "indicators": "There are no indicator variables."
+    },
+    "assumptions": {
+      "source_supported": "The RDW2D52F SIF supplies the element coefficients, objective weights, boundary values, forcing bounds and deterministic nodal data. Its active subdivision count is 256.",
+      "user_specified": "The solution fields are exactly state and control. Each is a full nodal array [i][j], mapped directly and reversibly to u_i_j and f_i_j. At N=128 the model has 33282 variables and 16129 rows. At N=256 it has 132098 variables and 65025 rows.",
+      "synthetic_data": "None. A given mesh has identical data for every seed.",
+      "inferred_model": "The cell-budget parameter selects among documented dyadic meshes. The default selects the smaller requested benchmark. This parameterization and the witness choice are generator conventions."
+    },
+    "evidence_links": [
+      "https://bitbucket.org/optrove/sif/raw/master/RDW2D52F.SIF"
+    ],
+    "limitations": [
+      "Solver time at the default mesh has not been measured. The default is based on the exact dimensions of the requested N=128 benchmark."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "cell_budget",
+      "type": "integer",
+      "role": "size",
+      "description": "Maximum number of square cells. Use the finest uniform power-of-two mesh that fits. Budgets 16384 and 65536 reproduce the two requested benchmark sizes exactly.",
+      "default": 16384,
+      "minimum": 4,
+      "maximum": 262144,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "a38b07b8f48abccfc736cc557cba76bcf0a09df50612715b861040bb115523a4",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": "same by definition",
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/convex-qp/fem-distributed-control/a38b07b8f48a/config.json --generator library/convex-qp/fem-distributed-control/a38b07b8f48a/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

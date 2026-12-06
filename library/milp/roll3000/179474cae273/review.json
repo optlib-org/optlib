@@ -1,0 +1,227 @@
+{
+  "approved": true,
+  "primary_review": {
+    "semantic_checks": [
+      "Objective direction matches specification: minimize sum_j fixed_cost[j]*ytot[j] (L2259-2260).",
+      "x variables are integer with bounds 0..ub_j derived from max platform length (L2185-2186), supporting capacity limits.",
+      "y variables are binary (L2188), enforcing composition selection exactly one (L2198-2199).",
+      "z variables are nonnegative integers (L2192), representing station inventories.",
+      "ytot variables are nonnegative integers (L2195), representing fleet count.",
+      "Seat cover constraints implemented for both classes (L2211-2217).",
+      "Length limit constraints implemented using min_platform_length from trip data (L2219-2222).",
+      "Composition link equates x[t][j] to sum_c count[c][j]*y[t][c] (L2207-2209), coupling x and y.",
+      "Transition incompatibility constraints are added for each listed triple (L2224-2226).",
+      "Flow balance constraints are built per station and type using event ordering and continuous auxiliary w variables (L2235-2253), with cycle closure (L2253).",
+      "Fleet definition sums z at all stations to ytot[j] (L2255-2257), matching specification's alternative definition.",
+      "Data generation follows the documented recipe: types with length=3+i and seat capacities, compositions enumeration, compatibility rules, planted witness.",
+      "The planted solution is constructed by choosing a composition, setting x and y accordingly, distributing initial inventories at the first station, and deriving demands within capacity.",
+      "The objective uses fixed_cost[j] equal to type length, consistent with the source assumption.",
+      "Model variables and constraints use unique names with indices, avoiding duplicates.",
+      "There is no random sampling in build_model; all randomness is confined to generate_data using random.Random(seed).",
+      "No solver parameters are set.",
+      "Model is bounded through variable bounds and constraints.",
+      "The solution_from_model and model_from_solution functions correctly map between model variables and problem solution dictionary.",
+      "The DATA_FIELDS and SOLUTION_FIELDS are defined and appear appropriate, though some keys (train_sequences) duplicate trips without clear need.",
+      "The implementation uses only linear constraints and objective.",
+      "The code imports only allowed modules (random, pyscipopt)."
+    ],
+    "constraint_evidence": [
+      {
+        "requirement": "flow_balance: z[O_t][j] + x[t][j] = z[D_t][j] + x[n(t)][j] with cycle closure, implemented via time-expanded flow per station and type.",
+        "executable_code": "L2235-2253: for each station s and type j, iterate sorted events (departures and arrivals); maintain continuous w variable after each event; at departure subtract x, at arrival add x; start from z[s][j] for first event; end with w_vars[-1] == z[s][j].",
+        "reason": "This enforces conservation of units at each station across time and closes the cycle. The formulation uses auxiliary w variables to capture inventory after each event, equivalent to the stated balance constraints."
+      },
+      {
+        "requirement": "seat_cover: sum_j seat_capacity[j] * x[t][j] >= demand[t] for each class.",
+        "executable_code": "L2211-2217: for each trip t and class cls (0 or 1), terms = [types[j][seat_key] * x[t][j] for j]; addCons(quicksum(terms) >= trip[demand_key]).",
+        "reason": "Directly models seat coverage for first and second class demands."
+      },
+      {
+        "requirement": "length_limit: sum_j length[j] * x[t][j] <= min_platform_length[t].",
+        "executable_code": "L2219-2222: terms = [types[j]['length'] * x[t][j] for j]; addCons(quicksum(terms) <= trip['min_platform_length']).",
+        "reason": "Ensures train length does not exceed platform length for each trip."
+      },
+      {
+        "requirement": "composition_selection: sum_c y[t][c] = 1.",
+        "executable_code": "L2197-2199: for t, terms = [y[t,c] for c]; addCons(quicksum(terms) == 1).",
+        "reason": "Exactly one composition is selected per trip."
+      },
+      {
+        "requirement": "composition_link: x[t][j] >= order_count[c][j] * y[t][c] (as equality due to model choice).",
+        "executable_code": "L2206-2209: for t,j, terms = [comp_count[c][j] * y[t,c] for c]; addCons(x[t,j] == quicksum(terms)).",
+        "reason": "Ties x to the selected composition's unit type counts. Equality holds because exactly one y=1. This is stronger than specification's inequality but equivalent given the selection constraint."
+      },
+      {
+        "requirement": "transition: y[t][c1] + y[n(t)][c2] <= 1 for incompatible pairs.",
+        "executable_code": "L2224-2226: for each (t,c1,c2) in incompatible, next_t = trips[t]['next_trip']; addCons(y[t,c1] + y[next_t,c2] <= 1).",
+        "reason": "Forbids incompatible transitions between consecutive trips, using the provided next_trip index."
+      },
+      {
+        "requirement": "fleet_definition: ytot[j] >= max_t x[t][j] (or sum over station inventories at cycle period).",
+        "executable_code": "L2255-2257: ytot[j] == quicksum(z[s,j] for s in range(S)).",
+        "reason": "Uses the alternative definition: total fleet equals initial station inventories at the cycle boundary. This is consistent with conservation and yields the total number of units of type j."
+      }
+    ],
+    "counterexamples": [],
+    "assumptions": [
+      "The model uses an equality in composition_link rather than inequality; valid because exactly one composition is selected.",
+      "Flow balance is implemented with auxiliary continuous variables for inventory after each event, which is equivalent to the original balance constraints.",
+      "The fleet definition sums initial inventories across stations, assuming all units are counted and no units are in transit at the reference time (cycle boundary). This matches the cyclic property.",
+      "The data generation creates a closed walk with self-loops (duration 5) and inter-station moves (duration 10). Turnaround time is fixed at 5.",
+      "Demand draws are bounded by the minimum total seat capacity of candidate compositions, ensuring feasibility of the planted solution, but this may make demands less challenging.",
+      "The compatibility rule allows only identical compositions or one-unit coupling/uncoupling at the front/rear, as inferred from the source and data recipe.",
+      "The objective fixed cost equals type length, as assumed in the source.",
+      "The train_sequences field duplicates trips; the model uses train_sequences, while data also stores trips separately.",
+      "Infeasible transition constraints are generated for every trip, not just transition_pairs (which is redundant).",
+      "The model_from_solution function distributes extra fleet units arbitrarily across stations (round-robin) to satisfy total fleet; this may not respect all transition constraints but is only used for fixing variables when testing solutions from the problem definition."
+    ],
+    "notes": [
+      "The code appears to correctly implement the specification, including all required constraints and objective.",
+      "The use of continuous w variables for flow balance is a standard technique and does not introduce integrality issues because x and z are integer and the balance equations are linear; w will be integer automatically.",
+      "The data generation ensures a feasible planted solution and includes a feasibility witness with all integer/binary variables fixed.",
+      "Potential concern: the seed reproducibility is maintained by using random.Random(seed) at the start of generate_data; no other random calls. The build_model is deterministic.",
+      "The closed walk construction may produce trips with origin==destination (self-loops), which have length 0 but duration 5; this is allowed and does not affect constraints except length_limit uses abs(o-d)=0, so min_platform_length is still used. The model can handle this.",
+      "The transition_pairs list is generated but not directly used in build_model (it uses incompatible_transitions and next_trip in trip data). This is not a problem, as the incompatible list is derived consistently with next_trip.",
+      "The solution_from_model and model_from_solution functions are present and appear functional.",
+      "The DATA_FIELDS includes 'train_sequences' and 'trips' as separate keys even though they contain the same data. This may be redundant but does not affect correctness.",
+      "The parameter_schema ranges are respected: num_trips 5-160, num_stations 2-20, num_types 1-5, max_units_per_train 3-12. The code handles these ranges without failure.",
+      "The model includes only linear constraints and objective, and all variables are integer or binary as required.",
+      "No solver parameters are set, so the default solver settings are used.",
+      "The implementation does not use any rejected constructs (no if __name__ == '__main__', no locals/globals, etc.).",
+      "The code is compact and comments explain final choices."
+    ],
+    "source_alignment": "The implementation aligns with the source descriptions of the rolling stock circulation problem: integer multicommodity flow, composition constraints, seat cover, length limit, shunting transition restrictions, and fixed cost minimization. The use of two unit types (3 and 4 carriages) and linear seat capacity fits the retrieved excerpts.",
+    "harness_checked_notes": [
+      "The feasibility_witness is provided as a flat dict with variable names matching the model (x_t_j, y_t_c, z_s_j, ytot_j).",
+      "The data includes all fields required by the specification.",
+      "The model has no runtime errors during construction.",
+      "The default sizes (num_trips=20, num_stations=5, num_types=2, max_units_per_train=12) produce a manageable model.",
+      "No imports beyond allowed list."
+    ],
+    "issues": [],
+    "approved": true
+  },
+  "adversarial_review": {
+    "semantic_checks": [
+      "Objective is minimize sum_j fixed_cost[j] * ytot[j]; fixed_cost equals length, consistent with source.",
+      "x variables are integer with upper bounds computed as max_platform // unit length; length limit constraints also enforce max.",
+      "y variables are binary and selection enforced by composition_selection sum y = 1.",
+      "Composition link uses equality: x[t][j] = sum_c count[c][j] * y[t][c]; this forces x to match counts exactly.",
+      "Seat cover constraints for both classes are linear and demand is per trip.",
+      "Length limit constraints enforce sum length[j] * x[t][j] <= min_platform_length[t] (set to max_units).",
+      "Flow balance implemented via time-expanded event network with continuous w variables; cycle closure enforced by w_last == z[s][j].",
+      "Fleet definition ytot[j] = sum_s z[s][j] uses station inventories, consistent with total units at cycle start.",
+      "Incompatible transitions constraints y[t][c1] + y[next_t][c2] <= 1 for listed pairs, matching specification.",
+      "Reproducibility: all randomness from random.Random(seed).",
+      "Integrality: x, z, ytot integer; y binary; w continuous.",
+      "All constraints are linear."
+    ],
+    "constraint_evidence": [
+      {
+        "requirement": "flow_balance",
+        "executable_code": "model.addCons(lhs == w_var, name=f\"flow_balance_{s}_{j}_{k}\") and model.addCons(w_vars[-1] == z[(s, j)], name=f\"flow_balance_cycle_{s}_{j}\")",
+        "reason": "Event-based flow conservation with departure subtracting x and arrival adding x; last inventory equals initial z, enforcing cycle closure."
+      },
+      {
+        "requirement": "seat_cover",
+        "executable_code": "model.addCons(quicksum(terms) >= trip[demand_key], name=f\"seat_cover_{t}_{cls}\")",
+        "reason": "For each trip and class, sum of seat capacity times x must be at least demand."
+      },
+      {
+        "requirement": "length_limit",
+        "executable_code": "model.addCons(quicksum(terms) <= trip[\"min_platform_length\"], name=f\"length_limit_{t}\")",
+        "reason": "Total carriage length of allocated units on a trip must not exceed the platform limit."
+      },
+      {
+        "requirement": "composition_selection",
+        "executable_code": "model.addCons(quicksum(terms) == 1, name=f\"composition_selection_{t}\")",
+        "reason": "Exactly one composition is selected per trip."
+      },
+      {
+        "requirement": "composition_link",
+        "executable_code": "model.addCons(x[(t, j)] == quicksum(terms), name=f\"composition_link_{t}_{j}\")",
+        "reason": "x is forced to equal the count of type j in the chosen composition; no inequality, matching spec's x >= count but equality is valid because composition selection sums to 1 and x has no other drivers."
+      },
+      {
+        "requirement": "transition",
+        "executable_code": "model.addCons(y[(t, c1)] + y[(next_t, c2)] <= 1, name=f\"transition_{t}_{c1}_{c2}\")",
+        "reason": "For each incompatible triple, at most one of the two adjacent compositions can be chosen."
+      },
+      {
+        "requirement": "fleet_definition",
+        "executable_code": "model.addCons(ytot[j] == quicksum(terms), name=f\"fleet_definition_{j}\")",
+        "reason": "Total fleet per type is sum of initial station inventories (which by cycle closure equal total units in circulation)."
+      }
+    ],
+    "counterexamples": [],
+    "assumptions": [
+      "Composition link implemented as equality instead of inequality; given composition_selection y sums to 1 and no other constraints on x, it effectively enforces the required x[t][j] >= count[c][j]*y[t][c] with equality for optimal/feasible assignments due to length/seat limits.",
+      "Fleet definition uses sum of z over stations; since cycle closure holds, this equals total units in the system, equivalent to max_t x[t][j] (though not explicitly cross-checked in the model).",
+      "The event network uses continuous w variables to model inventory over time; no explicit upper/lower bounds on w, but continuity and nonnegativity are inherent from constraints and rational data.",
+      "The generated demand for each trip uses rng.randint(0, min_cap1) and min_cap2 of the planted composition; as min_cap is the minimum over all candidate compositions, the planted composition satisfies seat cover, but the model allows other compositions that may cause infeasibility? Actually min_cap ensures that the minimum capacity composition can meet demand, so all compositions with at least min_cap capacity are feasible for seat cover. However, demand is sampled against min_cap, so even the smallest candidate composition satisfies demand; the planted composition is among candidates and thus also satisfies demand. The model still enforces demand constraints.",
+      "The closed walk generation is deterministic and ensures the sequence is a closed walk starting and ending at station 0; no randomness, so reproducibility is fine.",
+      "Incompatible transitions are generated from pairwise compatibility rule; this is an inferred approximation of shunting rules, as documented in spec.",
+      "The objective is fixed-cost only; variable costs ignored, matching specification."
+    ],
+    "notes": "All constraints from specification are present. The model is a correct MILP representation of the rolling stock circulation problem as defined in the spec. The source paper describes additional details (e.g., maintenance, variable costs) but these are not required by the task. Potential over-constraining? Composition link equality is stricter than inequality but does not exclude feasible solutions because composition_selection forces exactly one y=1 and x must be integer nonnegative; the minimal feasible x for a chosen composition is exactly the count, and any larger x would only increase objective (via ytot indirectly?) Actually x does not directly affect objective, but larger x could allow more inventory and thus larger ytot, but since ytot is minimized and flow constraints allow smaller inventory, the optimal solution will have x equal to composition counts. However, a feasible assignment with x larger than composition count might still satisfy all constraints (if inventory can absorb the extra), but the fleet definition ytot = sum z will count those extra units as stored somewhere, increasing objective. Since objective minimizes ytot, such assignment would be suboptimal and the model would choose the lower ytot. Crucially, the problem definition says x is the number of units allocated to trip; if the composition has fewer units, x cannot exceed count of that type because composition determines exact units. In reality, x must equal count. So equality is correct. No violation.",
+    "source_alignment": "The model captures the integer multicommodity flow with composition details as described in the paper, including seat cover, length limits, composition transitions, and fleet size. Synthetic data and inferred compatibility rules are clearly documented.",
+    "harness_checked_notes": [
+      "Feasibility witness provided and seems consistent with data generation; harness will verify exact feasibility.",
+      "Data generation loops are finite and no rejection sampling; no risk of infinite loop.",
+      "Model sizes at default parameters are moderate; harness will handle if too large by lowering defaults."
+    ],
+    "issues": [],
+    "approved": true
+  },
+  "issues": [],
+  "source_alignment": "agent_reviewed",
+  "fidelity_review": {
+    "problem": "The task names the Rolling Stock and Line Planning problem: given a cyclic timetable for a single railway line and forecasted passenger demands per trip, determine integer numbers of train units of different types and their ordered compositions per trip so that all passengers can be seated, maximum train lengths and allowed composition transitions are respected, with a feasible circulation of train units, minimizing fixed and/or variable rolling stock costs.",
+    "checks": [
+      {
+        "requirement": "Seat demand constraints: For every trip and every class, the sum of seat capacities of allocated train units must cover the demand.",
+        "executable_code": "L0211-L0217: for t in range(T): for cls in range(2): terms = [types[j][seat_key] * x[(t,j)] for j in range(J)]; model.addCons(quicksum(terms) >= trip[demand_key])",
+        "verdict": "Matches; constraints are built over all trips and both classes, with x linked to composition y via L0206-L0209."
+      },
+      {
+        "requirement": "Maximum train length constraints: The total length of train units on each trip must not exceed the trip's minimum platform length.",
+        "executable_code": "L0219-L0222: terms = [types[j]['length'] * x[(t,j)] for j in range(J)]; addCons(quicksum(terms) <= trip['min_platform_length'])",
+        "verdict": "Matches; constraint is over all trips and uses the trip-specific platform limit. The problem source additionally mentions a hard cap of 12 carriages, but the generated data set min_platform_length to max_units (likely <=12) so the condition is satisfied within this implementation."
+      },
+      {
+        "requirement": "Composition transition constraints: Only allowed transitions between compositions of consecutive trips (with coupling to front, uncoupling from rear, or same composition) may be used.",
+        "executable_code": "L0224-L0226: for (t,c1,c2) in incompatible: addCons(y[t,c1] + y[next_t,c2] <= 1); incompatible is computed in generate_data L0117-L0134.",
+        "verdict": "Matches; the incompatible set is generated from the problem's allowed transitions as described in the source: same composition, adding a unit at the front (c2[1:]==c1), removing the front unit (c1[:-1]==c2). No other transition is allowed."
+      },
+      {
+        "requirement": "Composition selection and linking: Each trip must use exactly one composition; the integer train unit counts x must equal the counts of the selected composition.",
+        "executable_code": "L0197-L0199, L0206-L0209: sum(y)=1 per trip; x[t,j] == sum(comp_count[c][j]*y[t,c])",
+        "verdict": "Matches; this ensures integer x and binary y are consistent with the ordered composition."
+      },
+      {
+        "requirement": "Circulation (flow balance) constraints: The number of train units of each type at each station must remain nonnegative at all times, with a cyclic balance at the start of the cycle.",
+        "executable_code": "L0228-L0253: For each station and type, variables w at each time-sorted event (departure or arrival); flow balance equations prev_expr +/- x = w; initial prev z[s,j], final w == z[s,j].",
+        "verdict": "Matches; this is a valid exact compact formulation of train unit circulation for a cyclic timetable. It is not a relaxation or a heuristic; flow variables w are exact continuous but integrality is induced by integral x and z, and the balances are linear equations."
+      },
+      {
+        "requirement": "Fleet count definition: Total number of train units of each type equals the sum of station storage variables at the start of the cycle.",
+        "executable_code": "L0255-L0257: ytot[j] == sum_s z[s,j]",
+        "verdict": "Matches; this defines ytot as the total fleet size."
+      },
+      {
+        "requirement": "Objective: Minimize fixed costs of train units (here fixed cost = length of unit).",
+        "executable_code": "L0259-L0260: objective_terms = [types[j]['fixed_cost'] * ytot[j]]; setObjective(sum, sense='minimize')",
+        "verdict": "Matches; the problem asks to minimize fixed and/or variable costs. The generated data sets fixed_cost = length, which is a valid instance of fixed cost. Variable costs are not included, but the problem allows either fixed and/or variable costs, and the cited MIPLIB instance roll3000 has a linear objective with no constant, so this is acceptable."
+      },
+      {
+        "requirement": "No extraneous constraints or restrictions that cut off feasible solutions or admit infeasible ones.",
+        "executable_code": "All model additions reviewed; variable bounds ub_j are deliberately set as max_platform//length, which is a safe upper bound because any individual trip's train length cannot exceed the global max platform length; x and y linked; z integer nonnegative; w continuous nonnegative exact flow variables.",
+        "verdict": "Matches; no artificial constraints found. The incompatible list includes all pairs for every trip; this is the full family."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 3
+}

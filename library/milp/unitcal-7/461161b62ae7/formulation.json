@@ -1,0 +1,488 @@
+{
+  "generator_sha256": "461161b62ae703d3c308cf6acfb687e06eda91fe6f7fad879a50836e9ab9c8d1",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T06:26:31+00:00",
+  "title": "California unit commitment with spinning reserve and power purchases",
+  "summary": "For each hour of the week, the operator chooses generator commitments $u_{i,t}$, output $p_{i,t}$, spinning reserve $r_{i,t}$ and power purchases $b_{j,t}$. The schedule minimizes operating costs $c_{i,t}$, ramping costs $a_{i,t}$, startup and shutdown costs $\\sigma^{+}_{i}s_{i,t}+\\sigma^{-}_{i}h_{i,t}$ and purchase costs $\\pi_j b_{j,t}$. Output and purchases must exactly cover net load $d_t$, while online generators meet reserve requirement $q_t$ within capacity $M_i$, ramp limits $\\rho^{+}_{i},\\rho^{-}_{i}$ and minimum online and offline times $U_i,D_i$.",
+  "formulation_summary": "The model schedules machines at four gas-steam stations, an aggregate combustion turbine, and two fixed-price purchase offers over 168 consecutive hours. Generation and purchases exactly cover net load each hour, while online generators provide spinning reserve within their spare capacity and individual reserve limits. Binary commitment, startup, and shutdown decisions enforce minimum online and offline times, including obligations inherited at the start of the week. The objective combines switching and purchase costs with a three-segment convex operating cost and separate rates for upward and downward output changes.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i in I, t in T} (c[i,t] + a[i,t] + SU[i] * s[i,t] + SD[i] * h[i,t]) + sum_{j in J, t in T} price[j] * b[j,t]"
+  },
+  "variables": [
+    {
+      "name": "u",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "binary",
+      "description": "Equals one when generator i is online in hour t."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "binary",
+      "description": "Equals one when generator i starts up at the beginning of hour t."
+    },
+    {
+      "name": "h",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "binary",
+      "description": "Equals one when generator i shuts down at the beginning of hour t."
+    },
+    {
+      "name": "p",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Generator output in MW, from zero to M[i]."
+    },
+    {
+      "name": "r",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Spinning reserve held by the generator in MW, from zero to S[i]."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "j",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Power purchased under offer j in MW, from zero to B[j]."
+    },
+    {
+      "name": "c",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Operating cost for the hour in dollars, bounded below by zero and above by the full-output cost C[i,3]."
+    },
+    {
+      "name": "a",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Cost of changing output from the preceding hour in dollars, from zero to max(Kup[i] * RU[i], Kdown[i] * RD[i])."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "t"
+      ],
+      "expression": "sum_{i in I} p[i,t] + sum_{j in J} b[j,t] = net[t]",
+      "optional": false
+    },
+    {
+      "name": "reserve",
+      "indices": [
+        "t"
+      ],
+      "expression": "sum_{i in I} r[i,t] >= req[t]",
+      "optional": false
+    },
+    {
+      "name": "minimum",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "p[i,t] >= m[i] * u[i,t]",
+      "optional": false
+    },
+    {
+      "name": "headroom",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "p[i,t] + r[i,t] <= M[i] * u[i,t]",
+      "optional": false
+    },
+    {
+      "name": "spinning",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "r[i,t] <= S[i] * u[i,t]",
+      "optional": false
+    },
+    {
+      "name": "transition",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "u[i,t] - u[i,t-1] = s[i,t] - h[i,t]",
+      "optional": false
+    },
+    {
+      "name": "uptime",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "sum_{v=max(0,t-U[i]+1)}^t s[i,v] <= u[i,t]",
+      "optional": false
+    },
+    {
+      "name": "downtime",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "sum_{v=max(0,t-D[i]+1)}^t h[i,v] <= 1 - u[i,t]",
+      "optional": false
+    },
+    {
+      "name": "carry",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "u[i,t] = u[i,-1] for t < remaining[i]. The family is empty if remaining[i] = 0 for every generator.",
+      "optional": true
+    },
+    {
+      "name": "rise",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "p[i,t] - p[i,t-1] <= RU[i]",
+      "optional": false
+    },
+    {
+      "name": "fall",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "p[i,t-1] - p[i,t] <= RD[i]",
+      "optional": false
+    },
+    {
+      "name": "operating",
+      "indices": [
+        "i",
+        "t",
+        "k"
+      ],
+      "expression": "c[i,t] >= slope[i,k] * p[i,t] + (C[i,k] - slope[i,k] * L[i,k]) * u[i,t]",
+      "optional": false
+    },
+    {
+      "name": "upcost",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "a[i,t] >= Kup[i] * (p[i,t] - p[i,t-1])",
+      "optional": false
+    },
+    {
+      "name": "downcost",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "a[i,t] >= Kdown[i] * (p[i,t-1] - p[i,t])",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the California case roster and a Monday-through-Sunday horizon. T = {0,...,167} indexes one-hour periods. The integer size parameter steam_units ranges from 4 to 32 and defaults to 4. I = {0,...,steam_units} indexes the steam machines followed by one aggregate combustion turbine. J = {0,1} indexes offers Econ01 and Econ02. Each has hourly capacity B[j] = 500 MW. Their prices are 17.5 and 30 dollars per MWh, respectively. K = {0,1,2} indexes each generator's three operating-cost segments. 2. 2. Using the instance seed, draw seven independent synthetic daily amplitudes A[d], uniformly on [0.72,1] for Monday through Friday and [0.48,0.70] for Saturday and Sunday. Then draw each day's peak hour H[d] uniformly from the integers 16 through 19. Let Amin and Amax be the week's smallest and largest amplitudes. Set the daily trough to 4990 + round(300 * (A[d] - Amin) / (Amax - Amin)) MW and the daily peak to 4990 + 4759 * A[d] / Amax MW. 3. 3. For each day, linearly interpolate a shape x at integer hours through the hour-value pairs (0,0.14), (3,0), (6,0.12), (8,0.72 on weekdays or 0.48 on weekends), (11,0.47), (13,0.33), (H[d]-2,0.76), (H[d],1), (H[d]+2,0.72), and (23,0.20). Set hourly load to trough + (peak - trough) * x^q. Choose one exponent q for the whole week using 48 bisection steps on [1/32,32], increasing the lower endpoint when weekly energy exceeds 1,178,861 MWh and decreasing the upper endpoint otherwise. Use the final midpoint. Floor all 168 loads, then add one MW at a time to hours in descending order of fractional remainder, breaking ties by earlier hour, until the weekly total is reached. The synthetic chronology preserves the case minimum of 4,990 MW, maximum of 9,749 MW, and weekly energy of 1,178,861 MWh. 4. 4. In roster order Stm1, Stm5, Stm6, Stm7, and the aggregate combustion turbine, the case tuples (maximum MW, minimum MW, startup dollars, minimum online hours, minimum offline hours) are (750,50,15000,24,48), (330,50,15000,6,3), (330,50,15000,6,3), (340,85,15000,6,3), and (1000,0,0,1,1). Assign steam machines round-robin to stations numbered 0 through 3. Within each station, give local machine l, numbered from zero, weight 1 + 0.02 * l and divide by the sum of the station's weights to get its share. The turbine has share one. Multiply the parent maximum, minimum, and startup cost by the share to obtain M[i], m[i], and SU[i]. Retain the parent durations U[i] and D[i]. Machine subdivision and the shutdown charge SD[i] = 0.1 * SU[i] are modeling assumptions. 5. 5. Draw the synthetic cost curve separately for each machine. In roster order, draw slope[i,0] uniformly from [10,14], [11,16], [14,19], [16,22], or [25,31] dollars per MWh. Add an independent uniform draw from [2.5,6.5] to get slope[i,1], then another from [4.5,10] to get slope[i,2]. Let w[i] = M[i] - m[i]. The four endpoints L[i,0] through L[i,3] are m[i], m[i] + f1 * w[i], m[i] + f2 * w[i], and M[i], with independent uniform draws f1 from [0.23,0.43] and f2 from [0.60,0.79]. 6. 6. Let z be the relative position of the machine's first slope in its sampling interval, from zero to one. Linearly interpolate hourly overhead per MW of maximum output as z goes from zero to one. The endpoint pairs in roster order are (5,3), (10,7), (8,4.4), (7.5,3.5), and (3.7,1.5) dollars. Set C[i,0] = slope[i,0] * m[i] + overhead * M[i]. For k in K, set C[i,k+1] = C[i,k] + slope[i,k] * (L[i,k+1] - L[i,k]). The first three endpoint costs determine the supporting lines in the operating rows. The last gives the upper bound on hourly operating cost. 7. 7. Use the same z to interpolate nominal parent ramp capability between the endpoint pairs (140,230), (65,100), (75,125), (90,145), and (650,1000) MW per hour in roster order. Multiply by machine share to obtain nominal ramp[i] in each direction. Set spinning capacity S[i] to (0.08 + 0.10 * z) * w[i] for steam and (0.18 + 0.12 * z) * w[i] for the turbine. Draw upward and downward movement prices Kup[i] and Kdown[i] independently and uniformly in dollars per MW. Their intervals are [4,11] and [2,8] for steam, and [0.5,4] and [0.25,2] for the turbine. These flexibility and cost coefficients are synthetic. 8. 8. Preschedule qualified-facility contracts, nuclear generation, and coal generation at 1000, 2000, and 1000 MW every hour. Draw one weekly run-of-river output R uniformly from the integers 650 through 735 MW against a 900 MW rating. Set the shaving fraction to 0.65 - 0.10 * (R - 650) / 85. For each day, compute the threshold from the final integer gross loads as the daily minimum plus this fraction of the daily range. Pond hydro supplies the hourly excess above the threshold, clipped to [0,1500] MW. These output levels and the shaving rule are assumptions for the five prescheduled supply classes. Subtract all five outputs from gross load to obtain net[t] in MW. Set req[t] = reserve_fraction * net[t]. The reserve_fraction parameter ranges from 0.01 to 0.04 and defaults to 0.03. 9. 9. Derive initial conditions and final directional ramp limits from a synthetic operating schedule. Keep Stm1 machines and the turbine online throughout this calculation. For each other steam machine at station g with local index l and each day d numbered from zero, start a candidate outage at hour 24 * d + ((g - 1 + l + d) mod 3). Its duration is 4 + ((g + l + d) mod 3) hours. Take the full outage if net load is at most 1800 MW in every hour of the outage. Keep the machine online in all other hours. 10. 10. At each hour t of that calculation, let A be the set of online machines, mA = sum_{i in A} m[i], and wA = sum_{i in A} w[i]. Take total purchases Q = min(1000, net[t] - mA). The reference output G[i,t] is zero for offline machines and m[i] + (w[i] / wA) * (net[t] - Q - mA) for online machines. Set the pre-horizon datum p[i,-1] = G[i,0]. Over consecutive hours t = 1,...,167, set RU[i] to the larger of nominal ramp[i] and the largest increase G[i,t] - G[i,t-1]. Set RD[i] to the larger of nominal ramp[i] and the largest decrease G[i,t-1] - G[i,t]. 11. 11. A machine online at hour zero in the reference schedule has signed elapsed time e[i] = U[i] hours. An offline machine has e[i] = -1 hour. The pre-horizon datum u[i,-1] equals one if e[i] is positive and zero otherwise. Let duration be U[i] for an initially online machine or D[i] for an initially offline machine. Set remaining[i] = max(0, duration - abs(e[i])). This determines how many opening hours are fixed by the carry rows.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in I}\\sum_{t \\in T}\\left(c_{i,t}+a_{i,t}+\\sigma^{+}_{i}s_{i,t}+\\sigma^{-}_{i}h_{i,t}\\right)+\\sum_{j \\in J}\\sum_{t \\in T}\\pi_{j}b_{j,t}",
+    "variables": {
+      "u": {
+        "symbol": "u_{i,t}",
+        "domain": "u_{i,t}\\in\\{0,1\\}",
+        "forall": "i\\in I,\\ t\\in T"
+      },
+      "s": {
+        "symbol": "s_{i,t}",
+        "domain": "s_{i,t}\\in\\{0,1\\}",
+        "forall": "i\\in I,\\ t\\in T"
+      },
+      "h": {
+        "symbol": "h_{i,t}",
+        "domain": "h_{i,t}\\in\\{0,1\\}",
+        "forall": "i\\in I,\\ t\\in T"
+      },
+      "p": {
+        "symbol": "p_{i,t}",
+        "domain": "0\\le p_{i,t}\\le M_{i}",
+        "forall": "i\\in I,\\ t\\in T"
+      },
+      "r": {
+        "symbol": "r_{i,t}",
+        "domain": "0\\le r_{i,t}\\le S_{i}",
+        "forall": "i\\in I,\\ t\\in T"
+      },
+      "b": {
+        "symbol": "b_{j,t}",
+        "domain": "0\\le b_{j,t}\\le B_{j}",
+        "forall": "j\\in J,\\ t\\in T"
+      },
+      "c": {
+        "symbol": "c_{i,t}",
+        "domain": "0\\le c_{i,t}\\le F_{i,3}",
+        "forall": "i\\in I,\\ t\\in T"
+      },
+      "a": {
+        "symbol": "a_{i,t}",
+        "domain": "0\\le a_{i,t}\\le\\max\\left\\{\\kappa^{+}_{i}\\rho^{+}_{i},\\ \\kappa^{-}_{i}\\rho^{-}_{i}\\right\\}",
+        "forall": "i\\in I,\\ t\\in T"
+      }
+    },
+    "constraints": {
+      "balance": {
+        "rows": [
+          "\\sum_{i \\in I}p_{i,t}+\\sum_{j \\in J}b_{j,t}=d_{t}"
+        ],
+        "forall": "t\\in T",
+        "condition": ""
+      },
+      "reserve": {
+        "rows": [
+          "\\sum_{i \\in I}r_{i,t}\\ge q_{t}"
+        ],
+        "forall": "t\\in T",
+        "condition": ""
+      },
+      "minimum": {
+        "rows": [
+          "p_{i,t}\\ge m_{i}u_{i,t}"
+        ],
+        "forall": "i\\in I,\\ t\\in T",
+        "condition": ""
+      },
+      "headroom": {
+        "rows": [
+          "p_{i,t}+r_{i,t}\\le M_{i}u_{i,t}"
+        ],
+        "forall": "i\\in I,\\ t\\in T",
+        "condition": ""
+      },
+      "spinning": {
+        "rows": [
+          "r_{i,t}\\le S_{i}u_{i,t}"
+        ],
+        "forall": "i\\in I,\\ t\\in T",
+        "condition": ""
+      },
+      "transition": {
+        "rows": [
+          "u_{i,t}-s_{i,t}+h_{i,t}=\\begin{cases}\\eta_{i} & t=0 \\\\ u_{i,t-1} & t>0\\end{cases}"
+        ],
+        "forall": "i\\in I,\\ t\\in T",
+        "condition": ""
+      },
+      "uptime": {
+        "rows": [
+          "\\sum_{v=\\max\\{0,\\,t-U_{i}+1\\}}^{t}s_{i,v}\\le u_{i,t}"
+        ],
+        "forall": "i\\in I,\\ t\\in T",
+        "condition": ""
+      },
+      "downtime": {
+        "rows": [
+          "\\sum_{v=\\max\\{0,\\,t-D_{i}+1\\}}^{t}h_{i,v}\\le 1-u_{i,t}"
+        ],
+        "forall": "i\\in I,\\ t\\in T",
+        "condition": ""
+      },
+      "carry": {
+        "rows": [
+          "u_{i,t}=\\eta_{i}"
+        ],
+        "forall": "i\\in I,\\ t\\in T\\text{ with }t<\\ell_{i}",
+        "condition": "When at least one generator has $\\ell_{i}>0$."
+      },
+      "rise": {
+        "rows": [
+          "p_{i,t}\\le\\rho^{+}_{i}+\\begin{cases}P_{i} & t=0 \\\\ p_{i,t-1} & t>0\\end{cases}"
+        ],
+        "forall": "i\\in I,\\ t\\in T",
+        "condition": ""
+      },
+      "fall": {
+        "rows": [
+          "p_{i,t}\\ge-\\rho^{-}_{i}+\\begin{cases}P_{i} & t=0 \\\\ p_{i,t-1} & t>0\\end{cases}"
+        ],
+        "forall": "i\\in I,\\ t\\in T",
+        "condition": ""
+      },
+      "operating": {
+        "rows": [
+          "c_{i,t}\\ge\\lambda_{i,k}p_{i,t}+\\left(F_{i,k}-\\lambda_{i,k}L_{i,k}\\right)u_{i,t}"
+        ],
+        "forall": "i\\in I,\\ t\\in T,\\ k\\in K",
+        "condition": ""
+      },
+      "upcost": {
+        "rows": [
+          "a_{i,t}\\ge\\kappa^{+}_{i}\\begin{cases}p_{i,t}-P_{i} & t=0 \\\\ p_{i,t}-p_{i,t-1} & t>0\\end{cases}"
+        ],
+        "forall": "i\\in I,\\ t\\in T",
+        "condition": ""
+      },
+      "downcost": {
+        "rows": [
+          "a_{i,t}\\ge\\kappa^{-}_{i}\\begin{cases}P_{i}-p_{i,t} & t=0 \\\\ p_{i,t-1}-p_{i,t} & t>0\\end{cases}"
+        ],
+        "forall": "i\\in I,\\ t\\in T",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Generators indexed from zero",
+        "field": "num_generators"
+      },
+      {
+        "symbol": "T",
+        "meaning": "Consecutive hours indexed from zero",
+        "field": "num_hours"
+      },
+      {
+        "symbol": "\\sigma^{+}_{i}",
+        "meaning": "Generator startup cost",
+        "field": "startup_cost"
+      },
+      {
+        "symbol": "\\sigma^{-}_{i}",
+        "meaning": "Generator shutdown cost",
+        "field": "shutdown_cost"
+      },
+      {
+        "symbol": "J",
+        "meaning": "Purchase offers indexed from zero",
+        "field": "num_transactions"
+      },
+      {
+        "symbol": "\\pi_{j}",
+        "meaning": "Offer price per MWh",
+        "field": "transaction_price_per_mwh"
+      },
+      {
+        "symbol": "M_{i}",
+        "meaning": "Maximum generator output in MW",
+        "field": "maximum_output_mw"
+      },
+      {
+        "symbol": "S_{i}",
+        "meaning": "Generator spinning reserve capacity in MW",
+        "field": "spinning_capacity_mw"
+      },
+      {
+        "symbol": "B_{j}",
+        "meaning": "Hourly purchase capacity in MW",
+        "field": "transaction_capacity_mw"
+      },
+      {
+        "symbol": "F_{i,k}",
+        "meaning": "Hourly cost at breakpoint k, with breakpoint 3 at full output",
+        "field": "operating_cost_curve"
+      },
+      {
+        "symbol": "\\kappa^{+}_{i}",
+        "meaning": "Cost per MW of output increase",
+        "field": "ramp_up_cost"
+      },
+      {
+        "symbol": "\\rho^{+}_{i}",
+        "meaning": "Maximum hourly output increase in MW",
+        "field": "ramp_up_mw_per_hour"
+      },
+      {
+        "symbol": "\\kappa^{-}_{i}",
+        "meaning": "Cost per MW of output decrease",
+        "field": "ramp_down_cost"
+      },
+      {
+        "symbol": "\\rho^{-}_{i}",
+        "meaning": "Maximum hourly output decrease in MW",
+        "field": "ramp_down_mw_per_hour"
+      },
+      {
+        "symbol": "d_{t}",
+        "meaning": "Hourly net load in MW",
+        "field": "net_load_mw"
+      },
+      {
+        "symbol": "q_{t}",
+        "meaning": "Hourly spinning reserve requirement in MW",
+        "field": "spinning_reserve_requirement_mw"
+      },
+      {
+        "symbol": "m_{i}",
+        "meaning": "Minimum online output in MW",
+        "field": "minimum_output_mw"
+      },
+      {
+        "symbol": "\\eta_{i}",
+        "meaning": "Initial commitment, one for positive signed initial hours in state and zero otherwise",
+        "field": ""
+      },
+      {
+        "symbol": "U_{i}",
+        "meaning": "Minimum consecutive online hours",
+        "field": "minimum_up_hours"
+      },
+      {
+        "symbol": "D_{i}",
+        "meaning": "Minimum consecutive offline hours",
+        "field": "minimum_down_hours"
+      },
+      {
+        "symbol": "\\ell_{i}",
+        "meaning": "Remaining initial obligation in hours, computed by subtracting absolute elapsed hours from the minimum duration for the initial state and taking the maximum with zero",
+        "field": ""
+      },
+      {
+        "symbol": "P_{i}",
+        "meaning": "Generator output immediately before hour zero in MW",
+        "field": "initial_output_mw"
+      },
+      {
+        "symbol": "\\lambda_{i,k}",
+        "meaning": "Operating cost slope on segment k",
+        "field": "operating_cost_curve"
+      },
+      {
+        "symbol": "L_{i,k}",
+        "meaning": "Output at breakpoint k in MW",
+        "field": "operating_cost_curve"
+      },
+      {
+        "symbol": "K",
+        "meaning": "Segments indexed 0, 1, and 2 between consecutive operating cost breakpoints",
+        "field": "operating_cost_curve"
+      }
+    ]
+  }
+}

@@ -1,0 +1,107 @@
+{
+  "ready": true,
+  "family": "Convex quadratic optimal control with trapezoidal dynamics",
+  "title": "Minimum control effort to bring a vehicle to rest at the origin (Betts–Huffman UBH1)",
+  "formulation_summary": "Let G = num_grid_points, N = G - 1, and h = stepsize. A single vehicle has three axes, indexed by i = 0, 1, 2 in SIF axis order. Each node k = 0, ..., N has a position, velocity and acceleration on each axis. Consecutive nodes obey two trapezoidal updates per axis. The QP has 9G continuous variables, 6N linear equality rows and a diagonal positive semidefinite Hessian. The solution fields are exactly position, velocity and acceleration. Each is a dense array in [i][k] order, mapped directly in both directions to p_i_k, v_i_k and a_i_k respectively.",
+  "variables": [
+    {
+      "name": "p",
+      "indices": [
+        "i",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Position in model length units. Fix the initial and terminal values by equal lower and upper bounds. Interior positions are free in sign and bounded implicitly by the dynamics."
+    },
+    {
+      "name": "v",
+      "indices": [
+        "i",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Velocity in length units per time unit. Fix the initial and terminal values by equal lower and upper bounds. Interior velocities are free in sign and bounded implicitly by the dynamics."
+    },
+    {
+      "name": "a",
+      "indices": [
+        "i",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Acceleration in length units per squared time unit, between acceleration_lower_bound and acceleration_upper_bound inclusive at every node."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "(h/2) sum_{i=0}^2 sum_{k=1}^N (a[i,k-1]^2 + a[i,k]^2). Each endpoint square has coefficient h/2 and each interior square has coefficient h."
+  },
+  "constraints": [
+    {
+      "name": "displacement",
+      "indices": [
+        "i",
+        "k"
+      ],
+      "expression": "p[i,k] - p[i,k-1] = (h/2)(v[i,k-1] + v[i,k]) for each axis and k = 1, ..., N.",
+      "optional": false
+    },
+    {
+      "name": "impulse",
+      "indices": [
+        "i",
+        "k"
+      ],
+      "expression": "v[i,k] - v[i,k-1] = (h/2)(a[i,k-1] + a[i,k]) for each axis and k = 1, ..., N.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_grid_points": "Integer count G of time nodes including both endpoints.",
+    "initial_time": "Start time in model time units.",
+    "final_time": "Arrival time in model time units.",
+    "stepsize": "Uniform interval duration h in model time units.",
+    "initial_position": "Three initial position components in length units, in SIF axis order 1, 2, 3.",
+    "initial_velocity": "Three initial velocity components in length units per time unit, in the same axis order.",
+    "acceleration_lower_bound": "Shared scalar minimum acceleration component in length units per squared time unit.",
+    "acceleration_upper_bound": "Shared scalar maximum acceleration component in length units per squared time unit.",
+    "feasibility_witness": "Flat mapping from every p_i_k, v_i_k and a_i_k variable name to a feasible value in its variable's units."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_grid_points",
+      "type": "integer",
+      "default": 5001,
+      "minimum": 3,
+      "maximum": 40008,
+      "role": "size",
+      "description": "Number of nodes at which the vehicle state and control are represented over the fixed physical horizon. The collection benchmark uses 2001 nodes. The larger default uses the SIF's listed 5000-interval setting to target a longer solve."
+    }
+  ],
+  "data_recipe": [
+    "1. Set G to num_grid_points and N to G - 1. Index the G vehicle states and controls from 0 through N. [parameter: num_grid_points]",
+    "2. Set initial_time = 0 and final_time = 1000. [source: \"RE T0                  0.0\\n RE TF                  1000.0\" https://bitbucket.org/optrove/sif/raw/master/UBH1.SIF]",
+    "3. Set T = final_time - initial_time and stepsize = T/N. Node k is at initial_time + k times stepsize. [source: \"RI RN        N\\n R- TTIME     TF                       T0\\n R/ K         TTIME                    RN\" https://bitbucket.org/optrove/sif/raw/master/UBH1.SIF]",
+    "4. Set all three initial position components to 1000 and the initial velocities in axis order to -10, +10, -10. [source: \"XX UBH1      Y(1,0)    1000.0\\n XX UBH1      Y(2,0)    1000.0\\n XX UBH1      Y(3,0)    1000.0\\n XX UBH1      Y(4,0)    -10.0\\n XX UBH1      Y(5,0)    10.0\\n XX UBH1      Y(6,0)    -10.0\" https://bitbucket.org/optrove/sif/raw/master/UBH1.SIF]",
+    "5. Set acceleration_lower_bound = -1 and acceleration_upper_bound = 1. [source: \"XL UBH1      U(I,T)    -1.0\\n XU UBH1      U(I,T)    1.0\" https://bitbucket.org/optrove/sif/raw/master/UBH1.SIF]",
+    "6. Construct the witness separately on each axis. Write P and V for its prescribed initial position and velocity. With s = k/N and C = 6(-P/T - V/2)/(1 - 1/N²), take v[i,k] = V(1-s) + C s(1-s) and a[i,k] = (-V + C(1-2s))/T. Starting from P, accumulate position with the displacement equation and store the prescribed terminal zero exactly. The affine acceleration integrates exactly by trapezoids. The normalized trapezoidal sums of 1-s and s(1-s) are 1/2 and (1-1/N²)/6, so total displacement is -P. For N ≥ 2, |C| ≤ 48 and |a[i,k]| ≤ 0.058. [assumed: this deterministic witness certifies feasibility across the profile range while preserving every UBH1 datum]"
+  ],
+  "boundary_conditions": [
+    "For each axis, p[i,0] = initial_position[i] and v[i,0] = initial_velocity[i]. At the explicit final node N, p[i,N] = 0 and v[i,N] = 0. Both endpoint accelerations remain decisions within the shared control bounds.",
+    "The displacement and impulse balances hold on every interval, including the first and last. Their sums give the prescribed net changes in position and velocity on each axis. There are no indicator variables."
+  ],
+  "assumptions": {
+    "source_supported": "The executable SIF uses nodes 0 through N and intervals 1 through N. Its active N = 1000 gives 1001 nodes. The collection's 12000 rows, 18009 variables, 48000 constraint nonzeros and 6003 quadratic variables correspond to N = 2000 and h = 0.5. The retrieved HiGHS log reports objective 1.1160008157 at those benchmark dimensions.",
+    "user_specified": "Generate the unscaled, single-vehicle, three-axis problem deterministically from the grid size. Preserve its fixed arrival time, endpoint states and componentwise acceleration bounds.",
+    "synthetic_data": "None. Every physical input is fixed by UBH1. Grid size alone varies, and every seed gives identical data at a given size.",
+    "inferred_model": "The profile range, default grid size and feasibility witness are generator choices. The minimum of three nodes gives two intervals, allowing the prescribed velocity change and displacement to be met independently. The QP equations and weights come directly from the SIF."
+  },
+  "evidence_links": [
+    "https://bitbucket.org/optrove/sif/raw/master/UBH1.SIF",
+    "https://www.doc.ic.ac.uk/~im/00README.QP",
+    "https://plato.asu.edu/ftp/qpbench_logs/CUTE/UBH1.hgs"
+  ],
+  "limitations": [
+    "The retrieved HiGHS log records 0.30 seconds for the 2001-node benchmark. Runtime at the proposed 5001-node default has not been measured with the validation solver, so the requested multi-second target remains unverified."
+  ]
+}

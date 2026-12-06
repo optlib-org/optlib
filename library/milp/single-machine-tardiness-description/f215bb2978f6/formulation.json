@@ -1,0 +1,198 @@
+{
+  "generator_sha256": "f215bb2978f6658c03d65db7da2364b661be44a15a2d0dfe2d0c1666b1500122",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-25T19:48:22+00:00",
+  "title": "Single-machine scheduling with release dates and weighted tardiness",
+  "summary": "Choose a start time $s_{j}$ for each job $j \\in J$ on one machine. Each job starts at or after its release date $r_{j}$ and runs uninterrupted for $p_{j}$ time units without overlapping another job. Minimize total weighted tardiness $\\sum_{j \\in J} w_{j} t_{j}$, where the tardiness $t_{j}=\\max\\{0,s_{j}+p_{j}-d_{j}\\}$ counts the time units past the due date $d_{j}$, each weighted by $w_{j}$.",
+  "formulation_summary": "Continuous start times and one binary ordering decision per pair of jobs place each job in an uninterrupted interval between its release date and a common completion horizon. The pairwise constraints prevent overlap and allow the machine to idle. A binary indicator makes each job\u2019s tardiness equal to the positive part of its completion time minus its due date. The objective minimizes the weighted sum of those tardiness values.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{j in J} w[j] * t[j]"
+  },
+  "variables": [
+    {
+      "name": "s",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Start time of job j in J, with r[j] <= s[j] <= H - p[j]."
+    },
+    {
+      "name": "before",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For i, j in J with i < j, 1 means i finishes by the start of j, and 0 means j finishes by the start of i."
+    },
+    {
+      "name": "late",
+      "indices": [
+        "j"
+      ],
+      "type": "binary",
+      "description": "For job j in J, 1 selects completion at or after the due date, and 0 selects completion at or before it. Either value is valid at equality."
+    },
+    {
+      "name": "t",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Tardiness of job j in J, measured in time units, with 0 <= t[j] <= T[j]."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "forward",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "s[i] + p[i] <= s[j] + (H - r[j]) * (1 - before[i,j]) for i, j in J with i < j",
+      "optional": false
+    },
+    {
+      "name": "reverse",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "s[j] + p[j] <= s[i] + (H - r[i]) * before[i,j] for i, j in J with i < j",
+      "optional": false
+    },
+    {
+      "name": "delay",
+      "indices": [
+        "j"
+      ],
+      "expression": "t[j] >= s[j] + p[j] - d[j] for j in J",
+      "optional": false
+    },
+    {
+      "name": "ontime",
+      "indices": [
+        "j"
+      ],
+      "expression": "t[j] <= T[j] * late[j] for j in J",
+      "optional": false
+    },
+    {
+      "name": "penalty",
+      "indices": [
+        "j"
+      ],
+      "expression": "t[j] <= s[j] + p[j] - d[j] + E[j] * (1 - late[j]) for j in J",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set n = num_jobs, an integer from 2 through 250 with default 20. Create the job set J = {0, ..., n - 1}. Use the supplied seed for all synthetic draws, visiting jobs in increasing identifier order for each group of draws. 2. 2. Draw each processing time p[j] independently and uniformly from the integers 1 through 10. Compute total processing time P = sum_{j in J} p[j]. 3. 3. Given P, draw each release date r[j] independently and uniformly from the real interval [0, pi1 * P]. The release-window parameter pi1 ranges from 0 to 1.5 and defaults to 0.5. At zero, every job is released at time zero. 4. 4. Given P, draw each job\u2019s slack independently and uniformly from the real interval [0, pi2 * P], independently of the release draws. Set its due date d[j] to r[j] + p[j] plus that slack. The slack-window parameter pi2 ranges from 0 to 1 and defaults to 0.25. At zero, each due date equals the job\u2019s earliest possible completion. 5. 5. Draw each objective weight w[j] independently and uniformly from the integers 1 through 10. 6. 6. When building the model, compute the completion horizon H = max_{j in J} r[j] + P. This gives the latest start H - p[j] and the ordering coefficient H - r[j] for a row in which job j is ordered second. Compute the maximum tardiness T[j] = max(0, H - d[j]) and maximum earliness E[j] = max(0, d[j] - r[j] - p[j]) for the tardiness bounds and constraints.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{j \\in J} w_{j} t_{j}",
+    "variables": {
+      "s": {
+        "symbol": "s_{j}",
+        "domain": "r_{j} \\le s_{j} \\le H - p_{j}",
+        "forall": "j \\in J"
+      },
+      "before": {
+        "symbol": "b_{i,j}",
+        "domain": "b_{i,j} \\in \\{0,1\\}",
+        "forall": "i,j \\in J \\text{ with } i < j"
+      },
+      "late": {
+        "symbol": "\\ell_{j}",
+        "domain": "\\ell_{j} \\in \\{0,1\\}",
+        "forall": "j \\in J"
+      },
+      "t": {
+        "symbol": "t_{j}",
+        "domain": "0 \\le t_{j} \\le u_{j}",
+        "forall": "j \\in J"
+      }
+    },
+    "constraints": {
+      "forward": {
+        "rows": [
+          "s_{i} + p_{i} \\le s_{j} + (H - r_{j})(1 - b_{i,j})"
+        ],
+        "forall": "i,j \\in J \\text{ with } i < j",
+        "condition": ""
+      },
+      "reverse": {
+        "rows": [
+          "s_{j} + p_{j} \\le s_{i} + (H - r_{i}) b_{i,j}"
+        ],
+        "forall": "i,j \\in J \\text{ with } i < j",
+        "condition": ""
+      },
+      "delay": {
+        "rows": [
+          "t_{j} \\ge s_{j} + p_{j} - d_{j}"
+        ],
+        "forall": "j \\in J",
+        "condition": ""
+      },
+      "ontime": {
+        "rows": [
+          "t_{j} \\le u_{j} \\ell_{j}"
+        ],
+        "forall": "j \\in J",
+        "condition": ""
+      },
+      "penalty": {
+        "rows": [
+          "t_{j} \\le s_{j} + p_{j} - d_{j} + e_{j}(1 - \\ell_{j})"
+        ],
+        "forall": "j \\in J",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "J",
+        "meaning": "Set of jobs",
+        "field": "jobs"
+      },
+      {
+        "symbol": "w_{j}",
+        "meaning": "Tardiness weight of job j",
+        "field": "weights"
+      },
+      {
+        "symbol": "r_{j}",
+        "meaning": "Release date of job j",
+        "field": "release_dates"
+      },
+      {
+        "symbol": "H",
+        "meaning": "Completion horizon equal to the latest release date plus the sum of all processing times",
+        "field": ""
+      },
+      {
+        "symbol": "p_{j}",
+        "meaning": "Processing time of job j",
+        "field": "processing_times"
+      },
+      {
+        "symbol": "u_{j}",
+        "meaning": "Maximum tardiness of job j, equal to the positive part of the completion horizon minus its due date",
+        "field": ""
+      },
+      {
+        "symbol": "d_{j}",
+        "meaning": "Due date of job j",
+        "field": "due_dates"
+      },
+      {
+        "symbol": "e_{j}",
+        "meaning": "Maximum earliness of job j, equal to the positive part of its due date minus its release date minus its processing time",
+        "field": ""
+      }
+    ]
+  }
+}

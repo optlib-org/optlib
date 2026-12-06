@@ -1,0 +1,111 @@
+{
+  "semantic_checks": [
+    "The model enforces exact staffing for every day and shift and at most one assignment per nurse per day. Every generated nurse holds the skill required by every generated shift.",
+    "Every feasible roster determines one alternating sequence of maximal working and free intervals. The model scores both boundary runs, including a single 28-day run when a nurse works every day or has every day free.",
+    "Assignments, intervals and count selections are binary. Each continuous conjunction variable lies in [0,1] and is forced to its Boolean value by its rows. All variables are bounded, and the formulation uses linear expressions throughout.",
+    "The objective minimizes weighted penalty points. The assignment tensor is sufficient to reconstruct every interval, count, gate and objective contribution."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Cover each demanded shift exactly and enforce daily nurse capacity.",
+      "executable_code": "L0288–L0293 bound each binary assignment by int(data['shift_demand'][d][s] > 0), form work from the shift sum, and impose assigned <= 1. L0321–L0323 impose quicksum(row[d][s] for row in x) == quantity.",
+      "reason": "The equality rules out both understaffing and overstaffing. Zero demand fixes every corresponding assignment to zero. L0092–L0093 and L0142 give each duty and nurse the common Nurse skill."
+    },
+    {
+      "requirement": "Start on day 0 in either state, alternate at interior boundaries, and finish on the last day in either state.",
+      "executable_code": "L0200–L0204 create both interval types for every i <= j < horizon. L0208 selects exactly one interval starting at 0. L0209 selects exactly one ending at horizon - 1. L0214–L0216 equate starts at d with opposite-type ends at d - 1. L0211 links work[d] to all working intervals covering d.",
+      "reason": "Every interval advances time. The single start and interior equalities propagate one unbranched path, and the finish equality explicitly covers the terminal condition. Alternation makes each selected interval maximal. L0189–L0193 and L0205–L0207 charge its inclusive length once, using the applicable lower and upper weights, including at either endpoint."
+    },
+    {
+      "requirement": "Determine conjunctions and event counts exactly.",
+      "executable_code": "L0302–L0305 impose v <= literal for every input and v >= quicksum(literals) - (len(literals) - 1). L0222–L0224 select one k from 0 through len(events) and equate it to the event sum.",
+      "reason": "Any false literal forces the gate to zero, and all true literals force it to one. This also fixes gates used as inputs to later gates. L0071–L0075 form the assignment group and every active four-weekend group. L0225–L0231 charge the selected count its assignment penalty or four-week excess."
+    },
+    {
+      "requirement": "Score complete contract weekends, identical weekend shifts and consecutive worked weekends.",
+      "executable_code": "L0061–L0064 match complete weekday sequences. L0239 computes weekend work as the complement of an all-free gate. L0241–L0244 count the first worked day and each internal free-to-work transition as block starts. L0247–L0249 compute each used shift's shortfall. L0250–L0253 test every fully observed window of cap + 1 weekends.",
+      "reason": "A three-day work/free/work weekend has two blocks and contributes 3 × 2 − 2 = 4 complete-weekend units, matching the source example. An entirely free weekend contributes zero to both weekend preferences. Four successive worked weekends against a cap of two trigger two consecutive-window units and one four-week count with excess two."
+    },
+    {
+      "requirement": "Charge night recovery once per triggered origin and respect both horizon boundaries.",
+      "executable_code": "L0050–L0051 and L0281 identify the generated overnight duty. L0313–L0317 use following = range(d + 1, min(len(dates), d + recovery + 1)) and gate([night[d], 1 - recovered]).",
+      "reason": "The literal 1 - work[t] + night[t] is false exactly for non-night work. One or two such days trigger one charge for that origin. On the first day only an observed night can initiate a charge. The penultimate origin tests one day, and the final day has no subsequent day to test."
+    },
+    {
+      "requirement": "Score all applicable pattern occurrences and requests, and minimize their combined cost with contract penalties.",
+      "executable_code": "L0259–L0272 enumerate fully contained starts, reject weekday mismatches, and charge each matching conjunction or unrestricted match. L0318–L0319 select patterns by contract. L0326–L0331 select the requested day or shift event, charge weight times its complement for on or its value for off, and minimize quicksum(costs).",
+      "reason": "The pattern loop includes the last legal start and permits overlaps. For example, L-E-L-E-L contains two L-E-L occurrences. Requests use the named nurse and date directly, including on the first and last days."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user requires new sprint-style instances and permits synthetic data. The January calendar, contract targets, staffing proportions, priorities, second pattern and request samples are synthetic inputs.",
+    "The specification defines four-week periods as rolling groups of four complete contract weekends. Alternating intervals, conjunction gates and count selections implement its scoring rules."
+  ],
+  "notes": "The explicit finish equality is redundant with the start and interior conservation equations, and it preserves both possible terminal states. The competition document's Appendix A prints final-gap penalty increments proportional to the gap length itself. L0189–L0193 and L0205–L0207 follow the supplied specification's explicit shortfall and excess formula for every maximal free run.",
+  "source_alignment": "The supplied INRC excerpts support the two hard rules in §2.2.1, the contract and request categories in §2.1, the split-weekend example in Table 4, and the shared recovery number for both subsequent days in Table 7. Santos et al. report 58 for sprint early 02 in Table 6. That value and the MIPLIB dimensions describe the reference instance. The task permits new ward data and a different exact formulation.",
+  "harness_checked_notes": [
+    "L0151 constructs the witness through the same solution encoder that assigns x, run and count values at L0160–L0186. The decoder returns only shift_assignment at L0155–L0157.",
+    "This review inspected executable expressions. No solver or harness run was performed, so incumbent timing, witness acceptance and MPS roundtrip remain unverified here."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The INRC 2010 nurse rostering problem assigns nurses to cover each day’s demand exactly for every shift type, permits at most one shift per nurse per day, and minimizes weighted penalties for contract violations, unwanted patterns, and unmet requests.",
+    "checks": [
+      {
+        "requirement": "Generate the ward, calendar, shifts, contracts, patterns, and requests used by the model.",
+        "executable_code": "L0090–L0100 and L0141–L0149 generate 28 consecutive dates from January 4 through January 31, four shift types, and one contract ID per nurse. Every nurse holds the skill required by every generated shift. Only N crosses midnight, from minute 1350 to minute 390. L0104–L0123 allocate daily staffing slots to distinct nurses and derive integer demand for each day and type. L0125–L0149 supply ordered pattern conditions, contract targets, positive weights, and requests referencing generated nurses, dates, and shifts.",
+        "verdict": "Pass. The calendar, staffing mix, contract values, patterns, and requests are synthetic choices permitted by the task. They preserve the specified objects and their relationships."
+      },
+      {
+        "requirement": "Represent every feasible roster and enforce both hard constraints.",
+        "executable_code": "L0286–L0293 create a binary assignment for every nurse, day, and shift type and bound each nurse’s daily sum by one. L0321–L0323 equate the sum over all nurses to demand for every day and type. The upper bound of zero at L0288 applies exactly when that equality already forces every assignment to zero. L0155–L0157 return the assignment array in the same index order.",
+        "verdict": "Pass. These rows enforce exact coverage and the daily limit. The auxiliary constructions below admit an extension for every roster satisfying them."
+      },
+      {
+        "requirement": "Score maximal working-day and free-day runs, including boundary runs.",
+        "executable_code": "L0200–L0216 include every interval [i,j] for both work and free days. One interval starts on day zero. At each later boundary, an interval ending on the preceding day forces one interval of the opposite kind to start, and zero incoming intervals force zero such starts. All intervals advance in time, so the selected intervals form one alternating partition ending on the final day. L0211 equates daily work to coverage by a working interval. L0189–L0193 and L0205–L0207 charge each selected interval of length k its weighted shortfall max(0,L−k) and excess max(0,k−U).",
+        "verdict": "Pass under the supplied problem definition. The partition is uniquely determined by the roster and includes leading, trailing, and whole-horizon runs. There is a source-text discrepancy here: the supplied Appendix A pseudocode multiplies a terminal over-limit free gap by its full length, while the task expressly specifies the magnitude of the bound violation. The code implements the latter."
+      },
+      {
+        "requirement": "Make every logical indicator exact, including when its value reduces a penalty.",
+        "executable_code": "L0298–L0306 impose 0 ≤ v ≤ 1, v ≤ each literal, and v ≥ sum(literals)−(number of literals−1). When all literals are one, the lower bound forces v=1. For each input separately, setting that input to zero forces v=0 through its own upper bound, regardless of the other inputs. The daily work sum is binary by L0288–L0293, so its complement and the resulting nested gate outputs are binary-valued as well.",
+        "verdict": "Pass. Every gate is an exact conjunction on integer rosters, even though its output variable is continuous."
+      },
+      {
+        "requirement": "Score total assignments and each applicable four-week count.",
+        "executable_code": "L0054–L0064 and L0308–L0310 identify four complete Saturday–Sunday weekends for C0 and four complete Friday–Sunday weekends for C1. L0237–L0239 compute a worked-weekend flag as one minus the conjunction of all free-day indicators. It is zero when all days are free and one when any individual day is worked. L0071–L0075 group all daily work indicators and each successive window of four weekend flags. L0221–L0231 select exactly one count k from zero through the group length and equate k to the event sum. The first group pays the weighted assignment shortfall and excess. Each four-week group pays its weight times max(0,k−2).",
+        "verdict": "Pass. The count range includes every possible total. Both generated contracts have exactly one applicable four-week window."
+      },
+      {
+        "requirement": "Score consecutive worked weekends and incomplete work blocks within each weekend.",
+        "executable_code": "L0250–L0253 examine every window of cap+1 weekend flags. A window contributes one weight when all flags are one and zero if any individual flag is zero. A worked run of length r therefore contributes max(0,r−cap) weights. L0240–L0244 count a work block on the first day if worked and on each later free-to-work transition. Of the four preceding/current pairs, only (0,1) starts a block. The charge in units is weekend width times block count minus total worked days.",
+        "verdict": "Pass. For a three-day weekend, work–free–work costs 3×2−2=4 units, a single two-day block costs one, and an entirely free weekend costs zero."
+      },
+      {
+        "requirement": "Score the identical-shift target for each shift type worked during a weekend.",
+        "executable_code": "L0245–L0249 iterate over every working shift type. For a type assigned k times in a weekend of width W, the conjunction of its daily absence indicators is one when k=0. An assignment on any single day forces that conjunction to zero. The resulting charge is zero for an unused type and W−k units for a used type.",
+        "verdict": "Pass. Each used shift type receives its own shortfall. For example, an early shift and a late shift on a two-day weekend incur one unit each."
+      },
+      {
+        "requirement": "Apply the two-day recovery numbering after every night assignment.",
+        "executable_code": "L0281 and L0311–L0317 examine every origin with a following roster day and the next one or two days still in the horizon. The expression 1−work[t]+night[t] is one on a free day, one on a night shift, and zero on a non-night working day. The outer conjunction charges exactly when the origin is a night and at least one following day has a non-night assignment. A non-night origin or an entirely free-or-night recovery window forces zero.",
+        "verdict": "Pass. In Table 7 of the supplied competition excerpt, non-night shifts on both following days share number 1. Either day can trigger the charge, and both together trigger one charge for that origin. A subsequent night can itself be an origin."
+      },
+      {
+        "requirement": "Score all matching unwanted patterns, including overlapping occurrences.",
+        "executable_code": "L0318–L0319 visit every pattern listed for the nurse’s contract. L0257–L0272 try every start at which the full sequence fits, compare each specified weekday, and test the shift or work condition on its own successive date. A weekday mismatch skips the start. With matching weekdays, all required literals true gives one charge, and any individual false literal gives zero. For the generated patterns this tests all 26 starts for L–E–L and all four Friday starts for Friday night followed by Saturday work.",
+        "verdict": "Pass. Start positions are independent, so L–E–L–E–L earns two occurrence penalties."
+      },
+      {
+        "requirement": "Score each day and shift request and minimize a roster-dependent objective.",
+        "executable_code": "L0324–L0331 visit every request. The event is the nurse’s daily assignment sum for a day request and the specified assignment bit for a shift request. An on request costs its weight when the event is zero. An off request costs its weight when the event is one. L0331 minimizes the sum of these terms and the contract and pattern terms above.",
+        "verdict": "Pass. For a concrete possible default-size instance, take two same-contract nurses free throughout except for one early shift to allocate between them. The other eight nurses can fill the remaining demand. Swapping that shift preserves coverage and all combined contract and pattern costs. If only the first nurse has a day-on request on that date and neither has a shift request there, the two objective values differ by precisely that request’s weight. Daily demand also varies across generated instances, precluding a universal fixed roster."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

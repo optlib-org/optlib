@@ -1,0 +1,76 @@
+{
+  "generator_sha256": "b8f26c9d6529c8b0a2b0bae26e018069b350a74ea2e8dba4026b5d680a808016",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T01:22:16+00:00",
+  "title": "Set partitioning for capacitated vehicle routing",
+  "summary": "Choose routes from a candidate pool $R$ to minimize total travel cost $\\sum_{r\\in R} c_{r}x_{r}$, where $x_{r}=1$ if route $r$ is selected and $0$ otherwise. Each candidate route starts and ends at the depot and respects vehicle capacity. Each customer $i\\in C$ must belong to the stop set $V_{r}$ of exactly one selected route $r$.",
+  "formulation_summary": "The model assigns one binary decision to each candidate route and minimizes the sum of the selected routes\u2019 travel costs, including the return to the depot. One equality per customer requires exactly one selected route to contain that customer. The generator enforces vehicle capacity when it constructs the routes, and the model places no limit on the number of routes selected.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{r in R} route_costs[r] * x[r]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "r"
+      ],
+      "type": "binary",
+      "description": "For each route r in R, x[r] is 1 if the entire route is selected and 0 otherwise."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "visit",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{r in R with i in V(r)} x[r] = 1 for each i in C",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the supplied seed for all random draws. Set n = num_customers, an integer from 8 through 256 with default 32. Set nodes to the depot 0 followed by the customer set C = {1, ..., n}. Start the ordered route pool with the n direct trips [0, i, 0], in increasing customer order. 2. 2. Generate synthetic coordinates and loads. Place the depot at (0, 0) with demand zero. Independently for each customer, choose one of (1, 0), (0, 1), (-1, 0) and (0, -1) with equal probability, then draw a point uniformly by area in the disk of radius 0.45 around that center. The radial offset is 0.45 times the square root of a uniform draw on [0, 1), with an independent angle uniform on [0, 2\u03c0). Draw each customer demand independently and uniformly from the integers 4 through 8. Store the positions in coordinates and the loads in node_demands. Set vehicle_capacity to 72. 3. 3. Compute the Euclidean distance between every ordered pair of nodes from their coordinates. These unscaled distances are symmetric, have zero diagonal and determine the neighborhoods, insertion costs and pricing scores. 4. 4. Use each customer in increasing order as an anchor. Take its nearest min(16, n - 1) other customers, breaking distance ties by smaller node identifier. An eligible subset of neighbors gives 6 through min(12, n - 1) stops including the anchor, with total demand at most vehicle_capacity. Count eligible subsets by remaining neighbors, required stop count and remaining load. Sample uniformly without replacement within each of three separate batches by drawing distinct integer ranks and decoding them into subsets. The first two batches request four subsets each per anchor. The third requests routes_per_customer, an integer from 4 through 144 with default 128. Cap each request at the number of eligible subsets. A subset can recur across batches. 5. 5. Convert each sampled subset into an ordered tour. Start with [0, anchor, 0] and insert the sampled neighbors in increasing node identifier order. For each neighbor, choose the position after the anchor that adds the least distance, including the position just before the return to the depot. Break ties by the earliest position. 6. 6. Give each customer an initial price equal to its direct round-trip distance. Score every first-batch tour using its unscaled length minus the sum of its customer prices. Process tours in increasing score order, preserving draw order on ties. Admit a tour if its score is strictly negative and it shares no customer with a previously admitted first-batch tour. For each admitted tour, multiply its customers\u2019 prices by the tour length divided by the sum of their prices. Customers outside the admitted tours retain their initial prices. 7. 7. Using the updated prices, retain every second-batch tour with strictly negative score. Append these tours and then all third-batch tours to the pool, keeping the first occurrence of each ordered node sequence. Store the pool as candidate_routes and its actual size as num_routes. Define R = {0, ..., num_routes - 1} and V(r) as the set of interior customer stops of candidate_routes[r]. These sets determine the visit equalities. 8. 8. Compute the median unscaled length of the pooled routes, averaging the two middle lengths for an even pool size. Multiply every pairwise distance by the common factor 266.417 divided by that median to obtain arc_costs. For each r in R, sum arc_costs over consecutive nodes of candidate_routes[r], including the final arc to the depot, to obtain the objective coefficient route_costs[r].",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{r \\in R} c_{r} x_{r}",
+    "variables": {
+      "x": {
+        "symbol": "x_{r}",
+        "domain": "x_{r} \\in \\{0,1\\}",
+        "forall": "r \\in R"
+      }
+    },
+    "constraints": {
+      "visit": {
+        "rows": [
+          "\\sum_{r \\in R \\text{ with } i \\in V_{r}} x_{r} = 1"
+        ],
+        "forall": "i \\in C",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "R",
+        "meaning": "Candidate route indices, starting at zero",
+        "field": "num_routes"
+      },
+      {
+        "symbol": "c_{r}",
+        "meaning": "Travel cost of route r, including its return to the depot",
+        "field": "route_costs"
+      },
+      {
+        "symbol": "V_{r}",
+        "meaning": "Set of interior customer stops on route r",
+        "field": "candidate_routes"
+      },
+      {
+        "symbol": "C",
+        "meaning": "Customer indices, starting at one",
+        "field": "num_customers"
+      }
+    ]
+  }
+}

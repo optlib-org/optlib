@@ -1,0 +1,102 @@
+{
+  "semantic_checks": [
+    "The objective counts each selected root once and maximizes the number of clusters. Every county belongs to exactly one cluster, and each cluster uses its earliest county as root.",
+    "District allocations are integers. A selected root receives between 1 and k districts, an unused root receives zero, and the allocations sum to k. Both population limits scale with the cluster's allocation.",
+    "The flow constraints enforce connectivity in both directions of the equivalence. Every assigned county must be reachable from its root through assigned counties, and every connected cluster admits a flow within the stated capacity.",
+    "The partition is static. At the first position, the assignment row forces x[0,0] = 1. At the last candidate root, only the last county is eligible. If selected, it forms a singleton with zero flow and remains subject to both population bounds and both allocation links.",
+    "The solution mappings preserve the assignment matrix and district counts. Export restores the structural zeros above the diagonal, and import fixes every modeled integer decision."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign each county exactly once and use the earliest member as root.",
+      "executable_code": "L0139: x = [[model.addVar(name=f'x_{i}_{j}', vtype='B', lb=0, ub=1) for j in range(i + 1)] for i in range(n)]\nL0142: model.addCons(quicksum(x[i]) == 1, name=f'assign_{i}')\nL0145: root = x[j][j]\nL0151: for i in range(j + 1, n):\nL0152: model.addCons(x[i][j] <= root, name=f'membership_{i}_{j}')",
+      "reason": "County i selects one j ≤ i. Selecting j requires j to select itself, so the root belongs to the cluster and precedes every other member."
+    },
+    {
+      "requirement": "Allocate exactly k districts, with positive integer counts precisely at selected roots.",
+      "executable_code": "L0140: y = [model.addVar(name=f'y_{j}', vtype='I', lb=0, ub=k) for j in range(n)]\nL0143: model.addCons(quicksum(y) == k, name='districts')\nL0146: model.addCons(y[j] >= root, name=f'minimum_{j}')\nL0147: model.addCons(y[j] <= k * root, name=f'activation_{j}')",
+      "reason": "The two links give y[j] = 0 when the root is unused and 1 ≤ y[j] ≤ k when selected. This holds even for zero-population counties."
+    },
+    {
+      "requirement": "Apply both inclusive population limits to the counties assigned to each root.",
+      "executable_code": "L0148: population = quicksum(p[i] * x[i][j] for i in range(j, n))\nL0149: model.addCons(population >= lower * y[j], name=f'lowerpop_{j}')\nL0150: model.addCons(population <= upper * y[j], name=f'upperpop_{j}')",
+      "reason": "The sum includes the root and every eligible member. Counties preceding j have structural zero assignments. Summing cluster populations therefore counts the statewide population exactly once."
+    },
+    {
+      "requirement": "Use the supplied undirected county graph and bound flow for each candidate root.",
+      "executable_code": "L0136: position = {county: i for i, county in enumerate(data['counties'])}\nL0137: edges = [[position[a], position[b]] for a, b in data['county_edges']]\nL0154: capacity = n - 1 - j\nL0158: if a >= j and b >= j:\nL0159: for u, v in ((a, b), (b, a)):\nL0160: flow = model.addVar(name=f'f_{u}_{v}_{j}', vtype='C', lb=0, ub=capacity)\nL0161: outgoing[u].append(flow)\nL0162: incoming[v].append(flow)",
+      "reason": "Eligibility follows the supplied county order. Each eligible border supports both directions, and each arc appears at its actual tail and head. The capacity equals the maximum possible number of nonroot members."
+    },
+    {
+      "requirement": "Serve each assigned nonroot using flow confined to its cluster, including at isolated counties.",
+      "executable_code": "L0163: for i in range(j, n):\nL0164: if outgoing[i]:\nL0165: sent = quicksum(outgoing[i])\nL0166: model.addCons(sent <= capacity * x[i][j], name=f'dispatch_{i}_{j}')\nL0167: if i > j:\nL0168: model.addCons(quicksum(incoming[i]) - sent == x[i][j], name=f'balance_{i}_{j}')\nL0169: elif i > j:\nL0170: model.addCons(x[i][j] == 0, name=f'balance_{i}_{j}')",
+      "reason": "An unassigned nonroot has zero outflow by dispatch and zero inflow by balance. An assigned component excluding j would have positive net demand summed over its members and zero flow across its boundary. Conversely, on a rooted spanning tree, sending each child its subtree size serves every member within capacity. Summing nonroot balances forces the root's net supply. A singleton admits zero flow."
+    },
+    {
+      "requirement": "Maximize the cluster count.",
+      "executable_code": "L0171: model.setObjective(quicksum(x[j][j] for j in range(n)), 'maximize')",
+      "reason": "Each nonempty cluster contributes exactly one diagonal assignment, regardless of its population or district allocation."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic geography and populations. The implementation grows connected county territories from side-adjacent tracts, aggregates tract populations by owner, and uses the selected reference case for district count and population scale.",
+    "The specification supplies the explicit flow balances, dispatch capacities and allocation links. The retrieved dissertation excerpt identifies flow-based contiguity and states the required connectedness."
+  ],
+  "notes": "L0175–L0187 expose exactly the two specified solution fields. Auxiliary flow can be completed for every connected assignment. The tract and settlement records describe how the county graph and populations were constructed. Those county-level inputs suffice for the optimization.",
+  "source_alignment": "The formulation matches Shahmizad's Cluster model (1) and earliest-root restriction on PDF pages 37–38 of the supplied excerpts. Pages 16–17 support shared-border adjacency, county contraction and population aggregation. Pages 25–26 establish k minus the maximum cluster count as a lower bound on county splits. The code optimizes the stated cluster count directly.",
+  "harness_checked_notes": [
+    "L0096–L0097 give every modeled x and y for the statewide single cluster. The contracted graph is connected, and the generated population bounds bracket the statewide ideal, so a spanning-tree flow completes this witness.",
+    "This was a static semantic review. No solver run, incumbent timing or MPS roundtrip was independently measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Shahmizad’s maximum county clustering problem partitions all counties into as many connected clusters as possible, with each cluster receiving a positive integer district count, all counts summing to k, and each cluster’s population between L and U times its count.",
+    "checks": [
+      {
+        "requirement": "Construct the synthetic county graph by merging connected tracts and retaining every shared border of positive length.",
+        "executable_code": "L0033–L0062 and L0099–L0103 create 16n grid cells, sample n distinct seeds, and grow each county by assigning an unowned side-neighbor to the same owner as the current cell. Each county therefore has a path from every tract to its seed. Scanning all four side-neighbors and recording the smaller owner first produces exactly one undirected edge per adjacent county pair. Corner contact contributes no edge. The connected grid yields a connected planar county graph.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate county populations as sums of tract populations and use the selected chamber’s district count.",
+        "executable_code": "L0026–L0030 and L0090–L0095 select k as 6, 60, or 150 for the Oregon congressional, Oregon House, or Texas House case. The midpoint of the reference population bounds sets the synthetic statewide population scale. L0065–L0085 and L0104–L0112 combine positive rural weights with concentrated metropolitan weights, apportion the statewide total in whole persons, and add each tract’s population to its owner. L0121–L0126 return the ordered county identifiers, county totals, and underlying tracts.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Compute the district population bounds from the statewide ideal and the selected deviation.",
+        "executable_code": "For the congressional one-person option, L0114–L0116 compute floor(total/k) and ceil(total/k). Otherwise, L0118–L0120 compute ceil((10000−bp)total/(10000k)) and floor((10000+bp)total/(10000k)). Thus 50 and 500 basis points give the stated ±0.5% and ±5% bounds.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Assign every county exactly once and use the earliest member of each cluster as its root.",
+        "executable_code": "L0136–L0142 use list position as county order, create binary x[i,j] for every j from 0 through i, and set each row sum to one. L0145 and L0151–L0152 impose x[i,j] ≤ x[j,j] for every i > j. A zero diagonal forces every later assignment in its column to zero. A one diagonal assigns j to itself and permits later counties to join. Earlier counties cannot join that column. L0175–L0178 restore their fixed zeros in the returned matrix.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Allocate exactly k districts, giving a positive integer allocation to each selected root and zero to every unused root.",
+        "executable_code": "L0140 and L0143 bound every integer y[j] between zero and k and set their sum to k. L0145–L0147 give 0 ≤ y[j] ≤ 0 when x[j,j] is zero and 1 ≤ y[j] ≤ k when it is one. The upper bound k follows from the statewide sum and nonnegativity.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce both population bounds for every cluster.",
+        "executable_code": "For every j, L0144–L0150 sum p[i] times the binary assignment over all i from j through n−1. An assigned county contributes its full population and an unassigned county contributes zero. This range includes every possible member under the root ordering. The two rows bound the sum below by L times y[j] and above by U times y[j], inclusively.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce connectivity for every selected root while preserving every connected assignment.",
+        "executable_code": "L0154–L0168 create both arc directions for every input edge whose endpoints can belong to root j. At an unassigned nonroot, the dispatch bound forces zero outflow and the balance equation then forces zero inflow. At an assigned nonroot, inflow exceeds outflow by one. L0169–L0170 exclude isolated nonroots from the cluster. Summing balances over any assigned component without j would require positive net inflow, although no flow can enter it. Conversely, for any connected cluster, sending one unit from j to each other member along a spanning tree satisfies every balance. Total outflow at any vertex is at most the number of nonroot members, which is at most n−1−j. The dispatch and arc bounds therefore preserve every connected cluster, including a singleton with zero flow.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize the number of clusters as in Shahmizad §2.3.1, equation (1a).",
+        "executable_code": "L0171 maximizes the sum of x[j,j] over every county. Each selected root contributes one and each unused root contributes zero. The assignment and coupling rows give each cluster exactly one selected root. Merging two adjacent feasible clusters and adding their district allocations preserves connectivity and both population bounds while reducing this objective by one. The single-cluster witness at L0096–L0097 is returned as data and never constrains the model.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,247 @@
+{
+  "generator_sha256": "77eff30bdc4f86d35f69b95bd1f3da5bbbac9fd557768d7f618230d23baeb6bd",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-26T17:30:11+00:00",
+  "title": "Boundary control of the two-dimensional heat equation",
+  "summary": "Choose the top-edge heat input $u_{k,i}$ to minimize the weighted squared deviation of the final temperature $y_{m,i,j}$ from the target $q_{i,j}$ plus a control energy penalty. The temperature $y_{k,i,j}$ starts at zero and evolves on the unit square under the discretized heat equation with Robin boundary conditions. The bounds are $0 \\le u_{k,i} \\le 2$ and $0 \\le y_{k,i,j} \\le 0.8$.",
+  "formulation_summary": "The model chooses a continuous temperature at every grid node and time level, and a continuous control at each noncorner top-edge node after the initial time. Crank\u2013Nicolson time stepping couples five-point spatial stencils at consecutive time levels. Second-order Robin conditions apply the control on the top edge and have zero right-hand sides on the other three edges, with corners excluded from all edge equations. The convex quadratic objective combines trapezoidally weighted squared terminal error over the entire square, including its corners, with weighted squared control over time.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "(dx * dy / 2) * sum_{i in I, j in I} w[i] * w[j] * (y[m,i,j] - yt[i,j])^2 + (a * dt * dx / 2) * sum_{k in K, i in J} v[k] * u[k,i]^2"
+  },
+  "variables": [
+    {
+      "name": "y",
+      "indices": [
+        "k",
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Temperature at time k * dt and position (i * dx, j * dy), for k in H and i,j in I, including all corners. Each value lies in [state_lower_bound, sa]."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "k",
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Top-edge control at time k * dt and position (i * dx, 1), for k in K and i in J. Each value lies in [control_lower_bound, ua]."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "initial",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "y[0,i,j] = ic[i,j] for i,j in I.",
+      "optional": false
+    },
+    {
+      "name": "heat",
+      "indices": [
+        "k",
+        "i",
+        "j"
+      ],
+      "expression": "y[k+1,i,j] - y[k,i,j] = (dt / (2 * dx^2)) * (S(k,i,j) + S(k+1,i,j)) for k = 0,...,m-1 and i,j in J, where S(k,i,j) = y[k,i-1,j] + y[k,i+1,j] + y[k,i,j-1] + y[k,i,j+1] - 4 * y[k,i,j].",
+      "optional": false
+    },
+    {
+      "name": "top",
+      "indices": [
+        "k",
+        "i"
+      ],
+      "expression": "y[k,i,n] + (3 * y[k,i,n] - 4 * y[k,i,n-1] + y[k,i,n-2]) / (2 * dy) = u[k,i] for k in K and i in J.",
+      "optional": false
+    },
+    {
+      "name": "bottom",
+      "indices": [
+        "k",
+        "i"
+      ],
+      "expression": "y[k,i,0] + (3 * y[k,i,0] - 4 * y[k,i,1] + y[k,i,2]) / (2 * dy) = 0 for k in K and i in J.",
+      "optional": false
+    },
+    {
+      "name": "left",
+      "indices": [
+        "k",
+        "j"
+      ],
+      "expression": "y[k,0,j] + (3 * y[k,0,j] - 4 * y[k,1,j] + y[k,2,j]) / (2 * dx) = 0 for k in K and j in J.",
+      "optional": false
+    },
+    {
+      "name": "right",
+      "indices": [
+        "k",
+        "j"
+      ],
+      "expression": "y[k,n,j] + (3 * y[k,n,j] - 4 * y[k,n-1,j] + y[k,n-2,j]) / (2 * dx) = 0 for k in K and j in J.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Take the integer spatial resolution n from the profile, with default 48 and range 2 through 128. Divide each axis of the unit square into n intervals. Set dx = 1/n and dy = dx. The node indices I = {0,...,n} have size n+1, and the interior indices J = {1,...,n-1} have size n-1. There are (n+1)^2 spatial nodes. All data are deterministic at fixed resolutions, independent of the seed. 2. 2. Take the integer time resolution m from the profile, with default 0 and input range 0 through 128. If m is zero or omitted, set m = n. Set the terminal time t = 1 and the time spacing dt = t/m. The state levels H = {0,...,m} have size m+1, and the control levels K = {1,...,m} have size m. The heat equations use dt / (2 * dx^2). The top and bottom Robin equations use dy for their inward differences, and the left and right equations use dx. 3. 3. At each i,j in I, set ic[i,j] = 0 for the initial equality and yt[i,j] = 0.5 * (i * dx) * (j * dy) + 0.25 for terminal tracking. The target ranges from 0.25 to 0.75. 4. 4. Set state_lower_bound = 0 and sa = 0.8 for every temperature. Set control_lower_bound = 0 and ua = 2 for every top-edge control. 5. 5. Set the control-energy coefficient a = 0.001. For terminal tracking, use w[i] = 0.5 at i = 0 or n and w[i] = 1 at interior indices on either axis, giving each squared error coefficient (dx * dy / 2) * w[i] * w[j]. For control energy, use v[k] = 1 for 1 <= k < m and v[m] = 0.5, giving each squared control coefficient (a * dt * dx / 2) * v[k].",
+  "changes": [
+    "The generator sets the spatial default n to 48. The specification narrative gives 16, and the separate parameter listing gives 30.",
+    "The generator sets the time input default m to 0, which selects n. The separate parameter listing gives 30. The generated default grid therefore has 48 spatial intervals per axis and 48 time intervals."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\frac{h_{1}h_{2}}{2}\\sum_{i \\in I}\\sum_{j \\in I} w_{i}w_{j}\\left(y_{m,i,j}-q_{i,j}\\right)^{2}+\\frac{\\alpha\\tau h_{1}}{2}\\sum_{k \\in K}\\sum_{i \\in J} v_{k}u_{k,i}^{2}",
+    "variables": {
+      "y": {
+        "symbol": "y_{k,i,j}",
+        "domain": "\\underline{y} \\le y_{k,i,j} \\le \\bar{y}",
+        "forall": "k \\in H,\\ i \\in I,\\ j \\in I"
+      },
+      "u": {
+        "symbol": "u_{k,i}",
+        "domain": "\\underline{u} \\le u_{k,i} \\le \\bar{u}",
+        "forall": "k \\in K,\\ i \\in J"
+      }
+    },
+    "constraints": {
+      "initial": {
+        "rows": [
+          "y_{0,i,j}=p_{i,j}"
+        ],
+        "forall": "i \\in I,\\ j \\in I",
+        "condition": ""
+      },
+      "heat": {
+        "rows": [
+          "y_{k+1,i,j}-y_{k,i,j}=\\frac{\\tau}{2h_{1}^{2}}\\sum_{\\ell \\in \\{k,k+1\\}}\\left(y_{\\ell,i-1,j}+y_{\\ell,i+1,j}+y_{\\ell,i,j-1}+y_{\\ell,i,j+1}-4y_{\\ell,i,j}\\right)"
+        ],
+        "forall": "k \\in H\\setminus\\{m\\},\\ i \\in J,\\ j \\in J",
+        "condition": ""
+      },
+      "top": {
+        "rows": [
+          "y_{k,i,n}+\\frac{3y_{k,i,n}-4y_{k,i,n-1}+y_{k,i,n-2}}{2h_{2}}=u_{k,i}"
+        ],
+        "forall": "k \\in K,\\ i \\in J",
+        "condition": ""
+      },
+      "bottom": {
+        "rows": [
+          "y_{k,i,0}+\\frac{3y_{k,i,0}-4y_{k,i,1}+y_{k,i,2}}{2h_{2}}=0"
+        ],
+        "forall": "k \\in K,\\ i \\in J",
+        "condition": ""
+      },
+      "left": {
+        "rows": [
+          "y_{k,0,j}+\\frac{3y_{k,0,j}-4y_{k,1,j}+y_{k,2,j}}{2h_{1}}=0"
+        ],
+        "forall": "k \\in K,\\ j \\in J",
+        "condition": ""
+      },
+      "right": {
+        "rows": [
+          "y_{k,n,j}+\\frac{3y_{k,n,j}-4y_{k,n-1,j}+y_{k,n-2,j}}{2h_{1}}=0"
+        ],
+        "forall": "k \\in K,\\ j \\in J",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "h_{1}",
+        "meaning": "Horizontal grid spacing",
+        "field": "dx"
+      },
+      {
+        "symbol": "h_{2}",
+        "meaning": "Vertical grid spacing",
+        "field": "dy"
+      },
+      {
+        "symbol": "I",
+        "meaning": "All node indices on either axis, from 0 through n",
+        "field": ""
+      },
+      {
+        "symbol": "w_{i}",
+        "meaning": "Spatial quadrature weight derived from n, equal to one half at indices 0 and n and one elsewhere",
+        "field": ""
+      },
+      {
+        "symbol": "m",
+        "meaning": "Number of time intervals",
+        "field": "m"
+      },
+      {
+        "symbol": "q_{i,j}",
+        "meaning": "Target terminal temperature at the node",
+        "field": "yt"
+      },
+      {
+        "symbol": "\\alpha",
+        "meaning": "Control energy coefficient",
+        "field": "a"
+      },
+      {
+        "symbol": "\\tau",
+        "meaning": "Time step length",
+        "field": "dt"
+      },
+      {
+        "symbol": "K",
+        "meaning": "Control time levels from 1 through m",
+        "field": ""
+      },
+      {
+        "symbol": "J",
+        "meaning": "Interior node indices on either axis, from 1 through n minus one",
+        "field": ""
+      },
+      {
+        "symbol": "v_{k}",
+        "meaning": "Time quadrature weight derived from m, equal to one half at level m and one at earlier control levels",
+        "field": ""
+      },
+      {
+        "symbol": "\\underline{y}",
+        "meaning": "Temperature lower bound",
+        "field": "state_lower_bound"
+      },
+      {
+        "symbol": "\\bar{y}",
+        "meaning": "Temperature upper bound",
+        "field": "sa"
+      },
+      {
+        "symbol": "H",
+        "meaning": "State time levels from 0 through m",
+        "field": ""
+      },
+      {
+        "symbol": "\\underline{u}",
+        "meaning": "Control lower bound",
+        "field": "control_lower_bound"
+      },
+      {
+        "symbol": "\\bar{u}",
+        "meaning": "Control upper bound",
+        "field": "ua"
+      },
+      {
+        "symbol": "p_{i,j}",
+        "meaning": "Initial temperature at the node",
+        "field": "ic"
+      },
+      {
+        "symbol": "n",
+        "meaning": "Number of grid intervals on each axis",
+        "field": "n"
+      }
+    ]
+  }
+}

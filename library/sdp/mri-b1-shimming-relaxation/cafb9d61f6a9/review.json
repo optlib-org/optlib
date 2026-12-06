@@ -1,0 +1,86 @@
+{
+  "semantic_checks": [
+    "The same Hermitian PSD transmit matrix X serves every pixel and the whole-load SAR constraint. Its rank is unrestricted.",
+    "For every pixel, the two inequalities imply t ≥ |a_i^T X conjugate(a_i) − b²|. Minimizing t makes it equal to the largest such error.",
+    "A phase-sensitive check confirms the imaginary coefficient's sign. For distinct coils k < l, set x_k = 1, x_l = j and all other weights to zero. The embedding of xxᴴ has Y[k,n+l] = 1. The encoded pixel form gives |a_k|² + |a_l|² − 2 Im(conj(a_k)a_l), exactly |a_k + j a_l|².",
+    "The problem is static. It specifies no initial conditions, terminal conditions, flow balances, indicators, integer decisions or big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Enforce the structured real embedding of a Hermitian PSD matrix.",
+      "executable_code": "L0149 declares 'matrices': [{'name': 'Y', 'size': 2 * n}]. In L0131–L0139, `for k in range(n)` emits `imdiag` for each k, `for l in range(k, n)` emits `real` for every k ≤ l, and `if k < l` emits `skew` for each distinct pair. All three families have sides `0.0, 0.0`.",
+      "reason": "The matrix declaration enforces symmetric PSD Y. The equalities match the two diagonal blocks and make the upper-right block skew-symmetric, including its zero diagonal. Thus Y has exactly the required form [[R, −S], [S, R]], including entries involving the last coil."
+    },
+    {
+      "requirement": "Use the Hermitian trace with the ordinary complex response row a_i^T.",
+      "executable_code": "L0134–L0135 set `real_ref = ['Y', k, l]` and `cross_ref = ['Y', k, n + l]`. L0120–L0123 append `[real_ref, z.real]` on the diagonal and `[real_ref, 2.0 * z.real]`, `[cross_ref, -2.0 * z.imag]` off the diagonal. L0142 uses `lambda k, l: a[k].conjugate() * a[l]`.",
+      "reason": "Each off-diagonal pair contributes twice its real trace contribution. Since the cross reference stores −Im(X[k,l]), the negative imaginary coefficient gives the required positive product of the two imaginary parts. Each diagonal entry is counted once."
+    },
+    {
+      "requirement": "Bound both sides of the squared-field error at every pixel.",
+      "executable_code": "L0129 sets `target_squared = data['target_magnitude'] ** 2`. L0140 iterates `for i in range(data['num_pixels']):`. L0143–L0144 use `terms + [['t', 1.0]], target_squared, None` and `terms + [['t', -1.0]], None, target_squared`.",
+      "reason": "For all pixels from 0 through m−1, these rows impose b²−t ≤ Tr(H_i X) ≤ b²+t using one common target and one common t."
+    },
+    {
+      "requirement": "Limit average SAR to ρ using the electric fields, conductivity and mass density.",
+      "executable_code": "L0044 sets `denominator = 2.0 * sum(density)`. L0048 computes `z = sum(s * (u.conjugate() * v) for s, u, v in zip(conductivity, columns[k], columns[l])) / denominator`. L0049–L0051 fill the conjugate pair. L0145 reads `complex(*data['g'][k][l])`, and L0146 emits `_constraint('sar', sar_terms, None, data['sar_limit'])`.",
+      "reason": "G is a positively weighted Hermitian Gram matrix. L0099 and L0107 compute ρ as the specified multiple of the ramp's quadratic SAR on the same scale. The single upper-bound row enforces Tr(GX) ≤ ρ."
+    },
+    {
+      "requirement": "Minimize the continuous, nonnegative epigraph variable t.",
+      "executable_code": "L0148 sets `'sense': 'minimize'`. L0150 declares `{'name': 't', 'lower': 0.0, 'upper': None}`. L0151 sets `'objective': {'constant': 0.0, 'terms': [['t', 1.0]]}`.",
+      "reason": "For each feasible X, the least admissible t is its worst absolute squared-field error. The objective minimizes that value without an additional penalty or upper bound."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies the real embedding, circular coil array, elliptical load, reference-ramp mean magnitude as b, and relative SAR budget.",
+    "The head dimensions, sample coordinates, tissue layers, coil calibrations and field maps are synthetic. The propagation formulas, single axial electric component and equal-volume mass weighting are documented modeling assumptions."
+  ],
+  "notes": "L0098 and L0106 average the reference field magnitudes before L0129 squares the mean. The central pixel has positive reference magnitude because its coil contributions have positive gains and residual phases within ±0.2 radians, so the generated target satisfies b > 0.",
+  "source_alignment": "The supplied excerpt from Luo et al., Section VI, pages 8–9, gives the physical problem in (29) and the reviewed epigraph SDP in (31). It also documents the 16-element, 7 Tesla head simulation. Randomization and nonlinear refinement are subsequent steps for obtaining physical transmit weights. The numerical field maps here are synthetic.",
+  "harness_checked_notes": [
+    "L0100–L0108 return no feasibility_witness entry. Witness presence and format are harness checks.",
+    "This review inspected the supplied executable expressions. No solver run, SDPA roundtrip or default runtime measurement was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The transmit B1 shimming SDP chooses a Hermitian positive semidefinite coil matrix X to minimize the maximum absolute deviation of the relaxed squared pixel fields from b², subject to the average SAR limit ρ.",
+    "checks": [
+      {
+        "requirement": "Generate a complex field response for every pixel and coil using the requested synthetic geometry.",
+        "executable_code": "L0056–L0066 place n coils at angles 2πk/n on a circle of radius 12. L0073–L0097 generate m pixels inside an ellipse and n complex coefficients per pixel. Each B1 coefficient has magnitude proportional to 1/(d+2) and phase −2πk/n + δ + κ(d−12), where d is coil-to-pixel distance and κ depends on tissue. The ellipse dimensions, tissue thresholds and coil parameter ranges are synthetic choices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Construct G from electric field coefficients, conductivity and mass density, and calibrate b and ρ to the reference phase ramp.",
+        "executable_code": "L0041–L0052 and L0103–L0107 give G = Eᴴ diag(σ) E / (2 Σᵢ densityᵢ). Consequently xᴴGx is a positive weighted sum of |(Ex)ᵢ|² and G is Hermitian PSD. With wₖ = exp(2πjk/n), L0098–L0107 set b = Σᵢ |(Aw)ᵢ|/m and ρ = sar_multiplier × wᴴGw. Both are positive: at the center pixel the ramp cancels the coil-angle phase, and all remaining B1 and electric phasors have positive real parts under the offset ranges in L0064–L0066.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent exactly the Hermitian PSD decision matrix in the requested real embedding.",
+        "executable_code": "L0149 declares one SDP matrix block Y of order 2n. For every k ≤ l, L0131–L0139 equate corresponding entries of its diagonal blocks. They also zero the diagonal of its upper-right block and make that block skew-symmetric for every k < l. By block symmetry, writing R for the upper-left block and −S for the upper-right gives Y = [[R,−S],[S,R]]. Its real quadratic form on [u,v] equals (u+jv)ᴴ(R+jS)(u+jv), so the PSD block represents exactly X = R+jS ⪰ 0 with unrestricted rank.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Bound the absolute squared-field error at every pixel, with the conjugation specified in equation (31).",
+        "executable_code": "L0115–L0124 use each upper-triangular coil pair once. For Hermitian H, the diagonal contribution is HₖₖRₖₖ. Each k < l contributes 2 Re(Hₖₗ)Rₖₗ − 2 Im(Hₖₗ)Y[k,n+l], which equals 2 Re(Hₖₗ conjugate(Xₖₗ)) because Y[k,n+l] = −Sₖₗ. The sum is therefore Tr(HX). L0140–L0144 use Hₖₗ = conjugate(aₖ)aₗ for every i from 0 through m−1. The two rows give qᵢ+t ≥ b² and qᵢ−t ≤ b² for qᵢ = aᵢᵀX conjugate(aᵢ).",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the average SAR limit Tr(GX) ≤ ρ.",
+        "executable_code": "L0145–L0146 pass Gₖₗ into the same trace expression over all upper-triangular coil pairs and set its upper bound to the generated sar_limit. This gives exactly Tr(GX) ≤ ρ.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the worst pixel error without an additional decision restriction or a fixed zero optimum.",
+        "executable_code": "L0148–L0152 minimize t with coefficient one and zero constant. For each feasible X, the smallest feasible t is maxᵢ |qᵢ−b²|. The explicit lower bound t ≥ 0 already follows from either pixel's paired inequalities for any chosen pixel. At X = 0 the smallest t is b². For sufficiently small ε > 0, X = εI respects the positive SAR limit and gives 0 < ε‖aᵢ‖² < 2b² at every pixel, improving strictly on X = 0. All products in the row coefficients involve instance data. There are no binary decisions or logical linearizations.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

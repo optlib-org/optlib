@@ -1,0 +1,135 @@
+{
+  "generator_sha256": "4506d0f2573f71d1fb7ee6c06de0f798a889698331a83cdc7c58787a876ddb7f",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-26T20:05:04+00:00",
+  "title": "Semidefinite relaxation of minimum-interference frequency assignment",
+  "summary": "For $k$ channels, the model chooses transceiver correlations $X_{i,j}$ to minimize total relaxed interference, with each soft pair $(i,j) \\in S$ contributing $w_{i,j}(1+(k-1)X_{i,j})/k$. The correlations form a positive semidefinite matrix with $X_{i,i}=1$. The distinct-channel value $-1/(k-1)$ fixes the correlation for each hard pair in $H$ and gives a lower bound for each soft pair in $S$.",
+  "formulation_summary": "In a discrete assignment, a soft pair contributes its full interference weight when its transceivers share a channel and zero when they use distinct channels. The relaxation lets those contributions vary continuously through a symmetric positive semidefinite correlation matrix. Each hard pair is fixed at the distinct-channel correlation, and each soft pair has a nonnegative slack measuring how far its correlation exceeds that value.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i in V} (d_i / (2 * k)) * X[i,i] + sum_{(i,j) in S} ((k - 1) / k) * w_ij * X[i,j]"
+  },
+  "variables": [
+    {
+      "name": "X",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Real symmetric positive semidefinite correlation matrix of order n. Its rows and columns are indexed by transceivers i and j in V."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "For each soft pair (i,j) in S, the excess of its correlation above the distinct-channel value. The lower bound is zero and there is no explicit upper bound."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "diag",
+      "indices": [
+        "i"
+      ],
+      "expression": "X[i,i] = 1 for each i in V",
+      "optional": false
+    },
+    {
+      "name": "hard",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "X[i,j] = -1 / (k - 1) for each (i,j) in H",
+      "optional": false
+    },
+    {
+      "name": "soft",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "X[i,j] - s[i,j] = -1 / (k - 1) for each (i,j) in S",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. Set n from num_transceivers (integer, 12 to 1392, default 76) and k from num_channels (integer, 2 to 64, default 50). The transceiver set V contains IDs 1 through n. The complete graph contains all M = n * (n - 1) / 2 pairs (i,j) with i < j. The channel count k sets the distinct-channel correlation and scales the objective coefficients.\n2. Use the supplied seed for all random draws. To determine which pairs qualify for hard separation, set q = 2 when k = 2 and q = k - 1 otherwise. Draw one uniform permutation of channel IDs 1 through q. Assign its entries to transceivers in ID order, cycling through the same permutation until all n have a label.\n3. Group consecutive transceivers into ceil(n / 6) sites of up to six radios each. Assign sector indices 0, 1, 2 cyclically within each site. Group consecutive sites into T = ceil(ceil(n / 6) / 12) towns of up to twelve sites. With grid width L = ceil(sqrt(T)), center town t, numbered from zero, at (6 * (t mod L), 6 * floor(t / L)) kilometers.\n4. Independently offset each site uniformly by area within a disk of radius 2 kilometers around its town center. Draw its radius as 2 * sqrt(u) kilometers and its angle as 2 * pi * v radians, with independent uniform u and v in [0,1). Draw each site's sector-zero azimuth uniformly in [0,360) degrees. Sector a points at that azimuth plus 120 * a degrees. Independently draw each transceiver's relative power p_i uniformly on [0.8,1.2].\n5. Compute an exposure score for every pair. For sites at distinct coordinates, let D be their distance in kilometers and let g_i = (1 + cos(theta_i)) / 2, where theta_i is the angle between radio i's sector direction and the direction from its site to j's site. Compute g_j facing back toward i. The score is (p_i * g_i + p_j * g_j + 0.1) / (1 + D^2). For coincident coordinates, use 2 * (p_i + p_j) if the sector indices match and p_i + p_j otherwise.\n6. Set the number of hard pairs to the nearest integer to 1026 * M / 15051, using the supplied benchmark counts. Among pairs with different channel labels, take same-site pairs first, then different-site pairs. Within each group take the highest exposure scores first, breaking ties by ascending (i,j). The selected pairs form H. All remaining pairs form S. The label, geometry, power, exposure and selection rules are synthetic generation assumptions.\n7. Rank the m pairs in S by increasing exposure, breaking ties by ascending (i,j). Assign weight w_ij by interpolating linearly in log weight against zero-based rank. Anchor rank 0 at 0.000146, ranks floor((m - 1) / 2) and floor(m / 2) at 0.1335, and rank m - 1 at 1.384. This synthetic calibration gives the soft weights the supplied benchmark minimum, median and maximum. Store both pair lists in ascending endpoint order.\n8. For each transceiver i, compute d_i as the sum of soft weights incident to i. Its diagonal objective coefficient is d_i / (2 * k), with zero terms omitted. Each soft pair contributes one upper-triangular coefficient (k - 1) * w_ij / k. Hard pairs have zero objective weight, and the objective constant is zero.",
+  "changes": [
+    "The default size is 76 transceivers instead of the benchmark's 174. At 50 channels, the default model has 194 hard pairs, 2,656 soft slacks and 2,926 equality rows."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in V} \\frac{d_{i}}{2k} X_{i,i} + \\sum_{(i,j) \\in S} \\frac{k-1}{k} w_{i,j} X_{i,j}",
+    "variables": {
+      "X": {
+        "symbol": "X_{i,j}",
+        "domain": "X \\succeq 0",
+        "forall": "i \\in V,\\ j \\in V"
+      },
+      "s": {
+        "symbol": "s_{i,j}",
+        "domain": "s_{i,j} \\ge 0",
+        "forall": "(i,j) \\in S"
+      }
+    },
+    "constraints": {
+      "diag": {
+        "rows": [
+          "X_{i,i} = 1"
+        ],
+        "forall": "i \\in V",
+        "condition": ""
+      },
+      "hard": {
+        "rows": [
+          "X_{i,j} = -\\frac{1}{k-1}"
+        ],
+        "forall": "(i,j) \\in H",
+        "condition": ""
+      },
+      "soft": {
+        "rows": [
+          "X_{i,j} - s_{i,j} = -\\frac{1}{k-1}"
+        ],
+        "forall": "(i,j) \\in S",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "V",
+        "meaning": "Set of transceiver IDs",
+        "field": "transceivers"
+      },
+      {
+        "symbol": "d_{i}",
+        "meaning": "Sum of soft interference weights incident to transceiver i",
+        "field": ""
+      },
+      {
+        "symbol": "k",
+        "meaning": "Number of channels",
+        "field": "num_channels"
+      },
+      {
+        "symbol": "S",
+        "meaning": "Set of soft transceiver pairs",
+        "field": "soft_interference_weights"
+      },
+      {
+        "symbol": "w_{i,j}",
+        "meaning": "Interference weight of soft pair (i, j)",
+        "field": "soft_interference_weights"
+      },
+      {
+        "symbol": "H",
+        "meaning": "Set of transceiver pairs requiring distinct channels",
+        "field": "hard_pairs"
+      }
+    ]
+  }
+}

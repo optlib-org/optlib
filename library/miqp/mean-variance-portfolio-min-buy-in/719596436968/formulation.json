@@ -1,0 +1,221 @@
+{
+  "generator_sha256": "719596436968295b5f347cfb8093433e602d4abfd722c303e272fd8349bf0647",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-26T14:19:43+00:00",
+  "title": "Minimum-variance portfolio selection with buy-in and cardinality limits",
+  "summary": "Choose which assets to hold using binary indicators $z_{i}$ and how much wealth to invest in each through portfolio weights $x_{i}$ to minimize annual portfolio variance. The weights must sum to one, expected annual return must reach at least $\\rho$, and at most $K$ assets may be selected. Each selected asset must satisfy $\\ell_{i} \\le x_{i} \\le u_{i}$.",
+  "formulation_summary": "The model splits each holding into a buy-in amount and an excess amount. Selecting an asset fixes the first amount at its minimum buy-in and limits the excess to the remaining capacity. The convex quadratic objective uses this split for part of the diagonal risk and equals portfolio variance at every binary-feasible selection. With 400 assets, the formulation has 1,600 variables, including 400 binaries, and 1,603 linear rows.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i in I} ((Q_ii - d_i) * x_i^2 + d_i * (l_i * a_i + 2 * l_i * b_i + b_i^2)) + sum_{i,j in I, j < i} 2 * Q_ij * x_i * x_j"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Fraction of total wealth invested in asset i, with bounds 0 <= x_i <= u_i."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "i"
+      ],
+      "type": "binary",
+      "description": "Equals one if asset i is selected and zero otherwise."
+    },
+    {
+      "name": "a",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Buy-in portion of the holding in asset i, with bounds 0 <= a_i <= l_i."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Portion of the holding above the minimum buy-in for asset i, with bounds 0 <= b_i <= u_i - l_i."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "budget",
+      "indices": [],
+      "expression": "sum_{i in I} x_i = 1",
+      "optional": false
+    },
+    {
+      "name": "returnfloor",
+      "indices": [],
+      "expression": "sum_{i in I} mu_i * x_i >= rho",
+      "optional": false
+    },
+    {
+      "name": "cardinality",
+      "indices": [],
+      "expression": "sum_{i in I} z_i <= K",
+      "optional": false
+    },
+    {
+      "name": "split",
+      "indices": [
+        "i"
+      ],
+      "expression": "x_i = a_i + b_i for each i in I",
+      "optional": false
+    },
+    {
+      "name": "activation",
+      "indices": [
+        "i"
+      ],
+      "expression": "a_i >= l_i * z_i for each i in I",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "i"
+      ],
+      "expression": "b_i <= (u_i - l_i) * z_i for each i in I",
+      "optional": false
+    },
+    {
+      "name": "buycap",
+      "indices": [
+        "i"
+      ],
+      "expression": "x_i <= u_i * z_i for each i in I",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the supplied seed for all random draws. Set n = n_assets, an integer from 16 to 3200 with default 400, and label the assets I = {1, ..., n}. Set K = max_assets, an integer from 6 to 16 with default 8. K is the cardinality cap. Draw a reference subset of K distinct assets uniformly without replacement to determine the return floor. 2. 2. Assign eight sectors by repeating labels 1 through 8 in order until there are n labels, then shuffling them uniformly across the assets. Each sector receives floor(n / 8) assets, with one additional asset in each of the first n mod 8 sectors. For each asset i, independently draw five synthetic attributes from uniform distributions. Market sensitivity m_i ranges from 0.65 to 1.35, sector sensitivity s_i from 0.6 to 1.4, baseline annual issuer volatility v_i from 12 to 24 percentage points, issuer-specific annual return e_i from -3 to 3 percentage points, and liquidity h_i from 0 to 1. 3. 3. Set annual expected return mu_i = 2 + 5 * m_i + 1.5 * s_i + e_i, in the range 3.15 to 13.85 percentage points. Set the return floor rho to the arithmetic mean of mu_i over the reference subset, in the same range. Use mu_i and rho in returnfloor. Set the buy-in limits l_i = 0.05 - 0.03 * h_i and u_i = 0.18 + 0.12 * h_i, giving ranges of 0.02 to 0.05 and 0.18 to 0.30 of total wealth, respectively. These limits determine the holding bounds and selection rows, and l_i also enters the objective. 4. 4. Choose the issuer variance multiplier t from the integer parameter risk_class. Classes 1, 2 and 3 give t = 0.5, 1 and 2, respectively, with class 2 the default. Set issuer variance V_i = t * v_i^2, ranging from 144 * t to 576 * t. Set the extracted diagonal d_i = V_i / 2, ranging from 72 * t to 288 * t. The objective subtracts d_i from the holding's diagonal covariance coefficient and applies it to the split holding terms. 5. 5. Construct the symmetric annual covariance matrix Q in squared percentage points. For each distinct pair, set Q_ij = 81 * m_i * m_j and add 49 * s_i * s_j if the two assets share a sector. Copy the result to Q_ji. Cross-sector covariances range from 34.2225 to 147.6225 and same-sector covariances from 51.8625 to 243.6625. Set Q_ii = 81 * m_i^2 + 49 * s_i^2 + V_i, ranging from 51.8625 + 144 * t to 243.6625 + 576 * t. The objective counts each distinct pair once with coefficient 2 * Q_ij.",
+  "changes": [
+    "The code explicitly bounds x_i between zero and u_i, sets the lower bound of a_i to zero, and sets the upper bound of b_i to u_i - l_i. The specification left these bounds implicit in the rows."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in I} \\left[(Q_{i,i} - d_{i}) x_{i}^{2} + d_{i} \\left(\\ell_{i} a_{i} + 2 \\ell_{i} b_{i} + b_{i}^{2}\\right)\\right] + \\sum_{\\substack{i,j \\in I \\\\ j < i}} 2 Q_{i,j} x_{i} x_{j}",
+    "variables": {
+      "x": {
+        "symbol": "x_{i}",
+        "domain": "0 \\le x_{i} \\le u_{i}",
+        "forall": "i \\in I"
+      },
+      "z": {
+        "symbol": "z_{i}",
+        "domain": "z_{i} \\in \\{0,1\\}",
+        "forall": "i \\in I"
+      },
+      "a": {
+        "symbol": "a_{i}",
+        "domain": "0 \\le a_{i} \\le \\ell_{i}",
+        "forall": "i \\in I"
+      },
+      "b": {
+        "symbol": "b_{i}",
+        "domain": "0 \\le b_{i} \\le u_{i} - \\ell_{i}",
+        "forall": "i \\in I"
+      }
+    },
+    "constraints": {
+      "budget": {
+        "rows": [
+          "\\sum_{i \\in I} x_{i} = 1"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "returnfloor": {
+        "rows": [
+          "\\sum_{i \\in I} \\mu_{i} x_{i} \\ge \\rho"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "cardinality": {
+        "rows": [
+          "\\sum_{i \\in I} z_{i} \\le K"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "split": {
+        "rows": [
+          "x_{i} = a_{i} + b_{i}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "activation": {
+        "rows": [
+          "a_{i} \\ge \\ell_{i} z_{i}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "b_{i} \\le (u_{i} - \\ell_{i}) z_{i}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "buycap": {
+        "rows": [
+          "x_{i} \\le u_{i} z_{i}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Asset indices from one through the asset count",
+        "field": "n_assets"
+      },
+      {
+        "symbol": "Q_{i,j}",
+        "meaning": "Annual return covariance of assets i and j",
+        "field": "covariance_matrix"
+      },
+      {
+        "symbol": "d_{i}",
+        "meaning": "Extracted diagonal variance for asset i",
+        "field": "extracted_diagonal"
+      },
+      {
+        "symbol": "\\ell_{i}",
+        "meaning": "Minimum wealth fraction for selected asset i",
+        "field": "min_buy_in"
+      },
+      {
+        "symbol": "u_{i}",
+        "meaning": "Maximum wealth fraction for asset i",
+        "field": "max_buy_in"
+      },
+      {
+        "symbol": "\\mu_{i}",
+        "meaning": "Expected annual return of asset i",
+        "field": "expected_returns"
+      },
+      {
+        "symbol": "\\rho",
+        "meaning": "Minimum expected annual portfolio return",
+        "field": "minimum_return"
+      },
+      {
+        "symbol": "K",
+        "meaning": "Maximum number of selected assets",
+        "field": "max_assets"
+      }
+    ]
+  }
+}

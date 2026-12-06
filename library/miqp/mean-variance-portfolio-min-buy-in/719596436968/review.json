@@ -1,0 +1,87 @@
+{
+  "semantic_checks": [
+    "Every feasible integer model solution gives a legal portfolio, and every legal portfolio has a unique lift. For asset i, the lifted holdings are a_i = l_i z_i and b_i = x_i − a_i.",
+    "The model minimizes exactly xᵀQx for every integer-feasible portfolio. The lifted objective is convex over the continuous relaxation.",
+    "All asset loops include the first and last assets. L0083–L0091 use zero-based data positions and one-based variable labels. L0112–L0115 and L0121–L0128 use the same correspondence in both solution mappings.",
+    "The generated bounds satisfy 0.02 ≤ l_i ≤ 0.05 and 0.18 ≤ u_i ≤ 0.30. The capacity coefficient u_i − l_i is the exact maximum excess holding for a selected asset."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Invest exactly one unit of wealth at allocation.",
+      "executable_code": "L0093: model.addCons(quicksum(x) == 1.0, name='budget')",
+      "reason": "The equality enforces both budget bounds. This is a single-period allocation. The definition specifies no per-asset initial endowment, terminal liquidation, or final holding target."
+    },
+    {
+      "requirement": "Meet the minimum expected portfolio return.",
+      "executable_code": "L0094: model.addCons(quicksum(data['expected_returns'][i] * x[i] for i in assets) >= data['minimum_return'], name='returnfloor')",
+      "reason": "Each asset's return multiplies its own wealth fraction. Equality with the floor is feasible."
+    },
+    {
+      "requirement": "Select at most max_assets using the binary indicators that control holdings.",
+      "executable_code": "L0089: z = [model.addVar(name=f'z_{i+1}', vtype='B', lb=0, ub=1) for i in assets]\nL0095: model.addCons(quicksum(z) <= data['max_assets'], name='cardinality')",
+      "reason": "The sum counts each binary once. L0098–L0100 use the same z[i] for asset i."
+    },
+    {
+      "requirement": "Enforce the buy-in interval on selected assets and zero holdings on unselected assets.",
+      "executable_code": "L0097: model.addCons(x[i] == a[i] + b[i], name=f'split_{i+1}')\nL0098: model.addCons(a[i] >= lower[i] * z[i], name=f'activation_{i+1}')\nL0099: model.addCons(b[i] <= (upper[i] - lower[i]) * z[i], name=f'capacity_{i+1}')\nL0100: model.addCons(x[i] <= upper[i] * z[i], name=f'buycap_{i+1}')",
+      "reason": "At z_i = 0, the buycap row and nonnegativity force x_i = 0. The split and nonnegative bounds then force a_i = b_i = 0. At z_i = 1, activation and the upper bound in L0090 force a_i = l_i. The bounds on b_i allow exactly 0 through u_i − l_i, so x_i ranges over the full closed interval [l_i, u_i]."
+    },
+    {
+      "requirement": "Minimize portfolio variance with the specified two-piece lift.",
+      "executable_code": "L0103: (q[i][i] - d[i]) * x[i] * x[i]\nL0104: + d[i] * (lower[i] * a[i] + 2.0 * lower[i] * b[i] + b[i] * b[i])\nL0106: ) + quicksum(2.0 * q[i][j] * x[i] * x[j] for i in assets for j in range(i))\nL0107: set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "For a selected asset the parenthesis equals l_i² + 2l_i b_i + b_i² = x_i². For an unselected asset it vanishes. This restores each extracted diagonal term exactly. The loop j < i visits each distinct pair once with coefficient 2Q_ij, as required for symmetric Q."
+    },
+    {
+      "requirement": "Use symmetric positive-semidefinite Q and nonnegative D with positive-semidefinite Q − D.",
+      "executable_code": "L0066: covariance[i][j] = covariance[j][i] = shared\nL0075: 'extracted_diagonal': [variance / 2.0 for variance in issuer_variance]",
+      "reason": "L0057–L0066 construct Q as a market outer product, eight sector outer products, and a positive issuer-variance diagonal. Subtracting D leaves half of that positive diagonal and all the outer products. Both Q and Q − D are positive definite."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic inputs. The annual return parameters, factor exposures, issuer-risk regimes, liquidity-based bounds, planted return floor, and half-issuer-variance extraction are documented synthetic choices.",
+    "The four asset-level rows implement the specification's reconstruction of the projected-perspective lift. The retrieved excerpts establish the projection principle but do not identify each benchmark row."
+  ],
+  "notes": "The explicit bounds in L0088–L0091 are implied by the specified rows and piece bounds. They preserve the feasible portfolios and their objective values. The solution encoding also admits both buy-in endpoints, with b_i = 0 at the minimum and b_i = u_i − l_i at the maximum.",
+  "source_alignment": "Section 4.3 of Frangioni, Furini and Gentile gives the full-budget equality, expected-return floor, binary buy-in coupling, and variance objective. Its discussion of constraint (31) and the MINLPLib description identify the cardinality-constrained variant. CommaLAB supplies the diagonal-extraction condition. The model matches the QPLIB_4270 dimensions and quadratic term count at 400 assets. Its coefficients come from the disclosed synthetic construction.",
+  "harness_checked_notes": [
+    "By inspection, the formulation has 4n portfolio variables, n of them binary, and 4n + 3 linear rows. At n = 400 it has 1,600 variables, 1,603 linear rows, and 80,600 quadratic terms before the objective recipe's internal representation.",
+    "L0037–L0041 plant K holdings of 1/K. These weights satisfy every generated buy-in interval, and L0073 sets the return floor to their mean asset return. L0077 uses the solution encoder for the witness.",
+    "This was a static semantic review. No solver runtime, witness execution, or QPS roundtrip was measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Choose asset holdings and binary selections that minimize portfolio variance while investing the full budget, meeting the minimum expected return, respecting each selected asset’s buy-in bounds, and selecting at most the specified number of assets.",
+    "checks": [
+      {
+        "requirement": "Generate a symmetric positive-semidefinite covariance matrix Q and a nonnegative diagonal D such that Q − D remains positive semidefinite.",
+        "executable_code": "L0043–L0066 construct Q as 81 times the market-loading outer product, plus 49 times one sector-loading outer product per sector, plus diagonal issuer variances. Each sector vector is zero outside its sector. L0057–L0058 make every issuer variance positive, and L0075 extracts half of each. Thus Q − D retains all factor terms and half of every issuer variance. The factor distributions and the one-half extraction fraction are synthetic choices.",
+        "verdict": "Pass. Both matrices are positive definite, and the extracted diagonal satisfies the CommaLAB generation rule."
+      },
+      {
+        "requirement": "Invest the full budget, meet the return floor, and count selections across all candidate assets.",
+        "executable_code": "L0083–L0089 create one holding x and one binary indicator z for every asset. L0093 sums all holdings and sets the sum equal to 1. L0094 sums expected_returns[i] times x[i] over the same range and imposes the generated floor. L0095 sums every z and imposes max_assets as an upper bound. The sampled support at L0037 determines the return floor at L0073, but the model ranges over all n assets.",
+        "verdict": "Pass. The three portfolio-wide rows implement the stated requirements and allow the optimizer to choose its own support."
+      },
+      {
+        "requirement": "For each asset, allow exactly zero when unselected and the entire buy-in interval when selected.",
+        "executable_code": "L0071–L0072 give lower bounds l in [0.02, 0.05] and upper bounds u in [0.18, 0.30]. L0088–L0091 bound x in [0,u], a in [0,l], and b in [0,u−l]. For every asset, L0096–L0100 impose x=a+b, a≥lz, b≤(u−l)z, and x≤uz. When z=0, the last row forces x=0, and the split and nonnegativity force a=b=0. When z=1, a≥l and a≤l force a=l, so x=l+b ranges over all of [l,u]. Conversely, every holding in that interval has the unique lift a=l and b=x−l.",
+        "verdict": "Pass. Both binary cases are exact, including both buy-in endpoints."
+      },
+      {
+        "requirement": "Minimize xᵀQx on every feasible portfolio.",
+        "executable_code": "L0102–L0107 minimize the sum of (Qii−di)xi² and di(li ai+2li bi+bi²) over every asset, plus 2Qij xi xj for every pair j<i. When zi=0, the lifted diagonal term is zero because xi=ai=bi=0. When zi=1, ai=li and bi=xi−li, so the expression multiplying di equals (li+bi)²=xi². The two diagonal terms therefore sum to Qii xi² in both cases. L0066 makes Q symmetric, so doubling each strict lower-triangle term accounts for both ordered entries.",
+        "verdict": "Pass. The lifted expression equals portfolio variance at every feasible holding, and the minimization sense is correct."
+      },
+      {
+        "requirement": "Use the benchmark-sized asset formulation by default and preserve meaningful portfolio choices.",
+        "executable_code": "L0007–L0010 declare n_assets as a size parameter with default 400. L0088–L0091 create 4n portfolio and lift variables, including n binaries. L0093–L0100 add 4n+3 linear rows. At the default this gives 1,600 such variables, 400 binaries, and 1,603 linear rows. L0107 passes the quadratic expression to PySCIPOpt’s nonlinear-objective helper, whose objective variable and epigraph row are solver machinery. L0037–L0041 and L0071–L0073 place the sampled equal-weight holdings strictly inside their buy-in intervals for every allowed cap. With unequal returns on two sampled assets, a small transfer from the lower-return asset to the higher-return one preserves feasibility. The positive-definite Q makes variance strictly convex along that transfer, so it cannot be constant there.",
+        "verdict": "Pass. The default counts match the requested portfolio formulation, and the generated return and covariance data affect the optimization."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

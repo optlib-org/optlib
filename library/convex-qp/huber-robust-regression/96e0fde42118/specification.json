@@ -1,0 +1,105 @@
+{
+  "ready": true,
+  "family": "Huber robust regression",
+  "title": "Huber robust regression as a quadratic program (OSQP benchmark)",
+  "formulation_summary": "Fit one coefficient vector x shared by all m observations. For residual t_i = (Ax)_i − b_i, the QP splits t_i into u_i + r_i − s_i. At fixed x, the minimizing split is u_i = clip(t_i, −M, M), r_i = max(t_i − M, 0), and s_i = max(−t_i − M, 0). Its cost is t_i² for |t_i| ≤ M and M(2|t_i| − M) otherwise. The split describes the optimum for fixed x. The feasible set admits every split satisfying the balance and variable domains.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Unrestricted fitted coefficient for feature j, in response units per unit of feature j. The solution field coefficients contains these values in feature order."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Unrestricted quadratically penalized residual component for observation i, in response units. The solution field quadratic_residual contains these values in observation order."
+    },
+    {
+      "name": "r",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Nonnegative positive excess for observation i, in response units, with no upper bound. The solution field positive_excess contains these values in observation order."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Nonnegative negative excess for observation i, in response units, with no upper bound. The solution field negative_excess contains these values in observation order."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "Σ_{i=1}^m [u_i² + 2M(r_i + s_i)], where M = threshold_m. In variable order (x,u,r,s), the Hessian is block diagonal with blocks (0, 2I_m, 0, 0), so it is positive semidefinite. The objective is bounded below by zero."
+  },
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "i"
+      ],
+      "expression": "Σ_{j=1}^n A_ij x_j − b_i − u_i − r_i + s_i = 0 for every i = 1,…,m. An empty feature row has prediction zero and retains its balance.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_features": "Integer count n of features, indexed by j = 1,…,n.",
+    "m": "Integer count of observations, indexed by i = 1,…,m.",
+    "a": "Sparse feature matrix A in observation order. List position i−1 holds the entries of row i as [j, value] pairs sorted by one-based feature index j. Each value is in units of feature j. Omitted entries equal zero.",
+    "b": "List of m observed responses in response units. Position i−1 holds b_i.",
+    "threshold_m": "Positive scalar M in response units at which the Huber loss changes from quadratic to linear.",
+    "v": "List of n synthetic generating coefficients. Position j−1 holds v_j in response units per unit of feature j.",
+    "observation_noise": "List of m additive noise values in response units. Position i−1 holds ε_i, the noise added to (Av)_i.",
+    "feasibility_witness": "Flat mapping from every indexed model variable name to its feasible value. Model names use one-based indices, including x_1 for the first coefficient and u_1, r_1, s_1 for the first observation."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_features",
+      "type": "integer",
+      "default": 48,
+      "minimum": 1,
+      "maximum": 3000,
+      "role": "size",
+      "description": "Number of fitted features. Each feature adds one coefficient and scales the observation count through m = 100n. The proposed default gives 4,800 observations, 14,448 continuous variables, and 34,560 nonzero feature values."
+    }
+  ],
+  "data_recipe": [
+    "1. Set n to num_features. [parameter: num_features]",
+    "2. Create m = 100n observations and set threshold_m to 1. [source: \"For each instance we choose m = 100n and M = 1.\" https://arxiv.org/pdf/1711.08013]",
+    "3. Allocate exactly 15% of the mn feature positions to the nonzero support. This gives the integer count 15n² for every supported n. [source: \"We generate the elements of A as Aij∼N (0, 1) with 15% nonzero elements.\" https://arxiv.org/pdf/1711.08013]",
+    "4. Select that many distinct positions uniformly without replacement over the entire matrix. A row may receive zero positions. [assumed: uniform support gives all observation-feature positions equal probability while preserving the exact global density]",
+    "5. At each selected position draw a standard normal feature value. All other feature values equal zero. [source: \"We generate the elements of A as Aij∼N (0, 1) with 15% nonzero elements.\" https://arxiv.org/pdf/1711.08013]",
+    "6. Generate v in feature order with mean zero and standard deviation 1/√n. [source: \"we ﬁrst generate a vector v∈ Rn as vi∼N (0, 1/n)\" https://arxiv.org/pdf/1711.08013]",
+    "7. For each observation, draw its noise from a mean-zero Gaussian with standard deviation 0.5 with probability 0.95, and uniformly from [0,10] with probability 0.05. Store the realized noise. [source: \"εi∼ { N (0, 1/4) with probability p = 0.95 U[0, 10] otherwise .\" https://arxiv.org/pdf/1711.08013]",
+    "8. Compute each b_i as the sparse dot product of stored row i with v plus its stored ε_i. [source: \"We then set b =Av +ε.\" https://arxiv.org/pdf/1711.08013]",
+    "9. Record the witness x_j = 0, u_i = −b_i, and r_i = s_i = 0. Each balance then equals −b_i − (−b_i) = 0. [assumed: this certificate follows directly from the balance and works for every realized response]"
+  ],
+  "boundary_conditions": {
+    "initial_state": "None. Observations have no time order.",
+    "final_state": "None. The last observation has the same residual balance as every other observation.",
+    "conservation": "For each observation, prediction minus observed response equals the signed sum u_i + r_i − s_i. All observations use the same x.",
+    "indicators": "There are no indicator decisions. The noise-mixture choice is a generator draw. The fitted residual determines which branch of the Huber loss applies."
+  },
+  "assumptions": {
+    "source_supported": "Appendix A.6, pages 27–28, gives the penalty, residual split, objective, excess domains, feature density, generating distributions, response construction, observation ratio, and threshold.",
+    "user_specified": "Use the Appendix A.6 QP and its four solution fields, permit synthetic data, and expose feature count as a size parameter. Both solution mappings copy all four vectors componentwise, preserving any feasible residual split.",
+    "synthetic_data": "Each seed generates a fresh feature matrix, generating coefficient vector, and noise vector. The observed responses are derived from those same draws. The generating coefficients v remain data while x is fitted.",
+    "inferred_model": "The mathematical formulation is fully specified. Generator choices are uniform placement of the fixed-size support, independent Gaussian draws conditional on that support, independent per-observation mixture draws, and independence between the feature, coefficient, and noise draws. The profile range, proposed default, storage convention, and witness are implementation choices."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/1711.08013"
+  ],
+  "limitations": [
+    "The proposed default targets a nontrivial solve. Its solve time on the validation harness has not been measured.",
+    "The recipe reproduces the documented benchmark distribution. Exact published random realizations and seeds were unavailable in the supplied evidence."
+  ]
+}

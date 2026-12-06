@@ -1,0 +1,73 @@
+{
+  "semantic_checks": [
+    "The sole problem input is n. L0016 and L0022 preserve the supplied board size, and L0026–L0034 create one binary variable per color on each square of {1,…,n}².",
+    "Every distinct pair sharing a row, column, or diagonal has a displacement equal to a positive integer multiple of exactly one direction in L0037. L0038–L0045 therefore generate each qualifying ordered pair exactly once. L0040 covers each self-pair once.",
+    "Both conflict expressions pair a black variable with a white variable. They permit empty squares and attacks between queens of the same color.",
+    "The model is a bounded MILP. Summing the self-pair inequalities and applying both count equalities gives 2 × tot ≤ n², so the integer upper bound floor(n²/2) preserves every legal placement.",
+    "L0054–L0058 and L0063–L0068 map the same square (i,j) to row i−1 and column j−1 in both solution arrays. The common count maps directly to army_size.",
+    "The problem has one static placement and no initial or final state. The spatial boundaries are inclusive on both axes. For n = 1, L0035 fixes tot to zero and L0047–L0048 force both occupancies to zero."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each square has binary black and white indicators, with at most one queen on the square.",
+      "executable_code": "L0033: b[i, j] = model.addVar(name=f'b_{i}_{j}', vtype='B', lb=0, ub=1)\nL0034: w[i, j] = model.addVar(name=f'w_{i}_{j}', vtype='B', lb=0, ub=1)\nL0040: model.addCons(b[i, j] + w[i, j] <= 1, name=f'peace_{i}_{j}_{i}_{j}')",
+      "reason": "For each square, the allowed local occupancy pairs are (0,0), (1,0), and (0,1)."
+    },
+    {
+      "requirement": "Forbid opposing queens on every shared row, column, or diagonal, in both color orders and up to the board edge.",
+      "executable_code": "L0027: axis = range(1, n + 1)\nL0037: directions = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]\nL0038: for i in axis:\nL0039:     for j in axis:\nL0041:         for di, dj in directions:\nL0042:             k, l = i + di, j + dj\nL0043:             while 1 <= k <= n and 1 <= l <= n:\nL0044:                 model.addCons(b[i, j] + w[k, l] <= 1, name=f'peace_{i}_{j}_{k}_{l}')\nL0045:                 k, l = k + di, l + dj",
+      "reason": "Each ray starts one step from its origin and advances through every in-bounds square on that line. Visiting every square as the black origin supplies the reverse color order. The loop stops at the edge without wrapping."
+    },
+    {
+      "requirement": "Maximize the common nonnegative integer number of queens in each army.",
+      "executable_code": "L0035: tot = model.addVar(name='tot', vtype='I', lb=0, ub=n * n // 2)\nL0047: model.addCons(quicksum(b.values()) == tot, name='blackcount')\nL0048: model.addCons(quicksum(w.values()) == tot, name='whitecount')\nL0049: model.setObjective(tot, sense='maximize')",
+      "reason": "Each occupied square contributes one to its color's sum. Both sums equal the objective variable, so every feasible placement receives exactly its per-army size as its objective value."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task permits deterministic resizing of the source's 8-by-8 board. For a given n, every seed represents the same board.",
+    "The specification declares tot integer explicitly. Its equality to a binary count already implies integrality in the GAMS formulation."
+  ],
+  "notes": "This review used the supplied executable lines and retrieved excerpts. The nine black positions in the GAMS excerpt occur inside an $onText block and impose no fixed placements.",
+  "source_alignment": "The ray inequalities and self-pairs implement the ordered conflict relation in GAMS COEX eq1. The two count equalities implement eq2 and eq3. Maximizing tot matches both the GAMS solve statement and the CSPLib definition.",
+  "harness_checked_notes": [
+    "L0017–L0022 assign zero to every named occupancy variable and to tot. Substitution gives zero on both sides of each count equality and satisfies every conflict inequality.",
+    "No solver or harness run was performed for this review. Runtime, roundtrip behavior, and time to an incumbent were unmeasured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The peaceably coexisting armies of queens problem maximizes the common size of two armies on an n × n board, with at most one queen per square and no opposing queens sharing a row, column, or diagonal.",
+    "checks": [
+      {
+        "requirement": "The board size n determines the entire instance.",
+        "executable_code": "L0015–L0022 take n from the profile and construct an all-zero witness without using the seed. L0025–L0034 use only n to build the board, with both coordinates ranging from 1 through n. The witness fixes no model variable.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Each square has one binary placement decision per color.",
+        "executable_code": "L0031–L0034 create one black binary and one white binary for every (i, j). L0053–L0059 export both boards in row-major order, and L0062–L0069 map entry [i-1][j-1] back to the corresponding variable.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Exclude opposing queens on every ordered pair of aligned squares, including a square paired with itself, while allowing attacks within an army.",
+        "executable_code": "L0040 imposes b[i,j] + w[i,j] <= 1 on each square. L0037–L0045 start from every square and advance one step at a time to the board edge in all eight horizontal, vertical, and diagonal directions. Each distinct aligned destination is reached, and starting from that destination covers the reverse order. Each inequality permits binary values (0,0), (1,0), and (0,1), and excludes (1,1). Every such row pairs opposite colors.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Both armies must have exactly army_size queens, and its bounds must preserve every legal placement.",
+        "executable_code": "L0047–L0048 separately equate the sum of all black binaries and the sum of all white binaries to tot. Summing L0040 over the board therefore gives 2 × tot <= n². Since each count is a nonnegative integer, the integer domain 0 through floor(n²/2) at L0035 preserves every legal count.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Maximize the number of queens in each army.",
+        "executable_code": "L0049 maximizes tot with coefficient 1 and no other objective terms. For every requested n from 6 through 14, the empty board has value 0, while a black queen at (1,1) and a white queen at (2,3) give a feasible value of 1. The objective varies with the placement and measures the common army size.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

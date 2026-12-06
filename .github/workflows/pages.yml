@@ -1,0 +1,57 @@
+name: Deploy OPTLIB to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', 'version.json', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.2'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v5
+      - name: Install frontend dependencies
+        run: npm ci --no-audit --no-fund
+        working-directory: web
+      - name: Check frontend types
+        run: npm run typecheck
+        working-directory: web
+      - name: Build the independent static website
+        run: npm run build:pages
+        working-directory: web
+        env:
+          OPTLIB_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+      - name: Upload static website only
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: web/dist/pages
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

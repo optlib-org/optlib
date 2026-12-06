@@ -1,0 +1,135 @@
+{
+  "problem": {
+    "title": "Sudoku as a QUBO (Mücke)",
+    "description": "Fill an N x N grid with N = n^2 (N = 9 for the usual Sudoku) with the numbers 1 to N so that each number appears exactly once in every row, every column and every n x n block, keeping the given clues. Mücke (A simple QUBO formulation of Sudoku, 2024, Section 2) uses binary z_ijk = 1 when cell (i, j) holds number k and the QUBO weight matrix S with S_uu = -1 (a reward for every placed number) and S_uv = lambda for u != v when the two cell-number pairs put the same number twice in a row, twice in a column or twice in a block, or two numbers in one cell, and 0 otherwise; lambda > 2 cancels the reward of two placed numbers (they use lambda = 3), so a completely and correctly filled grid has the least energy, minus the number of cells. Clues are imposed by clamping (Section 2.1): for a clue (i, j, k) fix z_ijk = 1 and the other numbers of cell (i, j) to 0, optionally also k to 0 in the rest of its row, column and block, and remove the fixed variables, which leaves a smaller QUBO plus a constant. The model uses the binary variables alone, with no other variables and no constraints, every penalty in the objective. As the QP contract requires, the quadratic objective is set with set_nonlinear_objective; the objective variable and the epigraph row that this recipe adds only carry the objective, which the harness reads back as the quadratic form in the binaries, and are not variables or constraints of the QUBO. Data: The paper's example is the hard New York Times Sudoku of January 8, 2024 with 24 clues (listed in Section 3). Instances: puzzles of order n = 3, 4 and 5 (9 x 9, 16 x 16 and 25 x 25 grids), each made from a complete valid grid (a pattern solution with random permutations of rows within bands, columns within stacks, bands, stacks and symbols) by removing cells at random and keeping a fraction of them as clues; fewer clues give larger QUBOs.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://arxiv.org/pdf/2403.04816"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Sudoku completion as a quadratic unconstrained binary optimization problem",
+    "title": "Sudoku as a QUBO (Mücke)",
+    "formulation_summary": "Let n be the block order, N = n², C the set of clues, and u = (i,j,k) a placement with coordinates in 1 through N. The block of cell (i,j) is (floor((i−1)/n), floor((j−1)/n)). Two distinct placements conflict if they put different symbols in one cell, or put the same symbol in two cells sharing a row, column or block. Fix every clue to 1 and every placement conflicting with a clue to 0. Let F contain all remaining placements, and let E contain each unordered conflicting pair in F exactly once. Derive F and E from the puzzle when building the model. The reduced QUBO retains the full puzzle's energy, including the clue offset.",
+    "variables": [
+      {
+        "name": "z",
+        "indices": [
+          "i",
+          "j",
+          "k"
+        ],
+        "type": "binary",
+        "description": "For each (i,j,k) in F, z_i_j_k equals 1 when symbol k is selected in row i, column j, and 0 otherwise. Names use the original one-based coordinates."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "−|C| − Σ_{u∈F} z_u + penalty_weight · Σ_{{u,v}∈E} z_u z_v"
+    },
+    "constraints": [],
+    "data_schema": {
+      "block_order": "Integer n, measured in cells along one side of a block. The grid has N = n² rows, columns and symbols, with n bands and n stacks.",
+      "clues": "List representing an unordered set of distinct [row, column, symbol] triples. All entries are unitless integers from 1 through N. Each clue specifies one pre-filled cell.",
+      "penalty_weight": "Energy per unordered conflicting pair of selected placements. Generated instances use 3.",
+      "feasibility_witness": "Flat dictionary from every free variable's exact name z_i_j_k to its integer value 0 or 1 in the sampled complete grid."
+    },
+    "parameter_schema": [
+      {
+        "name": "cell_budget",
+        "type": "integer",
+        "default": 81,
+        "minimum": 16,
+        "maximum": 648,
+        "role": "size",
+        "description": "Maximum number of cells in the puzzle. Use the largest integer n with n⁴ ≤ cell_budget. Board sizes change at 16, 81, 256 and 625 cells, giving block orders 2, 3, 4 and 5."
+      },
+      {
+        "name": "clue_fraction",
+        "type": "number",
+        "default": 0.25,
+        "minimum": 0.125,
+        "maximum": 0.31,
+        "role": "difficulty",
+        "description": "Fraction of cells retained as clues, with the count rounded down. Fewer clues leave more placement decisions free. The default gives 20 clues on a 9 × 9 board. A fraction of 0.30 gives the paper's example count of 24."
+      }
+    ],
+    "data_recipe": [
+      "1. Determine block_order from the cell budget and construct the N × N board with aligned n × n blocks. [parameter: cell_budget]",
+      "2. Construct a complete grid. For zero-based row r and column c, start with symbol 1 + ((n·(r mod n) + floor(r/n) + c) mod N). Using the harness seed, uniformly permute the bands, rows within each band, stacks, columns within each stack, and symbol labels. These operations preserve every row, column and block. [assumed: the cyclic pattern and independent uniform permutations implement the user's requested pattern-solution generator]",
+      "3. Set the clue count to floor(clue_fraction · N²). [parameter: clue_fraction]",
+      "4. Sample that many distinct cells uniformly without replacement. Record their one-based row, column and sampled-grid symbol as clues, and erase all other entries from the puzzle. [source: \"take a solved Sudoku, choose a subset of cells as clues and erase all other numbers, the resulting puzzle might have more than one solution\" https://arxiv.org/pdf/2403.04816]",
+      "5. Set penalty_weight to 3. [source: \"We simply set λ = 3 for the remainder of this article.\" https://arxiv.org/pdf/2403.04816]",
+      "6. Derive F from the recorded clues. For every free placement, record a witness bit equal to 1 exactly when its symbol matches the sampled complete grid. Every erased cell retains its sampled symbol because that placement conflicts with no clue. [assumed: the requested harness witness encodes the sampled grid using the same clamping and indexing as the QUBO]"
+    ],
+    "boundary_conditions": {
+      "clamping": "Reinsert 1 at each clue and 0 at every placement conflicting with any clue. The clues come from one valid grid, so they are mutually compatible. Their selected bits contribute exactly −|C|. Every free placement keeps linear coefficient −1.",
+      "ground_states": "A selected conflict has a free endpoint whose removal loses one unit of reward and saves at least three units of penalty. Thus every minimizer is conflict-free. A conflict-free selection occupies at most N² cells, and the witness attains energy −N². Every minimizer therefore occupies every cell exactly once. Each row, column and block then contains N distinct symbols and hence each symbol exactly once.",
+      "state_and_conservation": "The puzzle is static. The clues are its fixed boundary data. There are no initial or terminal periods or flow balances. A completed grid has exactly N occurrences of each symbol.",
+      "solution_fields": {
+        "cell_number_selected": "Full binary placement array in row, column, symbol order. List position [i−1][j−1][k−1] represents placement (i,j,k). Decode by reinserting fixed bits and copying every free bit. Encode by reading each free bit from that same position into z_i_j_k."
+      }
+    },
+    "assumptions": {
+      "source_supported": "Sections 2–3 use a unit placement reward, one penalty per unordered conflicting pair, λ = 3, and clue substitution. For the January 8, 2024 New York Times puzzle, the 24 triples listed in Section 3 leave 211 free indicators after full clamping. The paper reports 209 only after an additional optional QPRO+ preprocessing step.",
+      "user_specified": "Generate puzzles from permuted pattern solutions by random clue removal, support orders 3, 4 and 5, and use the binary QUBO with all penalties in the objective. Set the complete expression once with set_nonlinear_objective. Its objective carrier is internal to the solver representation.",
+      "synthetic_data": "The generated boards and clue locations are synthetic. The generator permits multiple completions, each with the same ground-state energy.",
+      "inferred_model": "Use all four documented clamping operations and stop there. Enumerate conflicts in lexicographic placement order, counting a row-and-block or column-and-block overlap once. The cell-budget parameter includes order 2 for small validation instances. The default clue count lies within the paper's reported 19–31-clue experiment."
+    },
+    "evidence_links": [
+      "https://arxiv.org/pdf/2403.04816"
+    ],
+    "limitations": [
+      "Random permutations of one pattern sample a subset of valid completed grids. Matching the reference clue count does not reproduce the historical clue locations or its 211-variable count.",
+      "The default targets a sparse-clue 9 × 9 puzzle. Solver runtime at that setting has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "cell_budget",
+      "type": "integer",
+      "role": "size",
+      "description": "Maximum number of cells in the puzzle. Use the largest integer n with n⁴ ≤ cell_budget. Board sizes change at 16, 81, 256 and 625 cells, giving block orders 2, 3, 4 and 5.",
+      "default": 81,
+      "minimum": 16,
+      "maximum": 648,
+      "adjustable": true
+    },
+    {
+      "name": "clue_fraction",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Fraction of cells retained as clues, with the count rounded down. Fewer clues leave more placement decisions free. The default gives 20 clues on a 9 × 9 board. A fraction of 0.30 gives the paper's example count of 24.",
+      "default": 0.25,
+      "minimum": 0.125,
+      "maximum": 0.31,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "1325f6ec4073f43c445cacf26c354ac8aba8e3d07dd4e31068bb5afddd2d6680",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": "Sample clues from a synthetic solution obtained by permuting a cyclic Sudoku grid.",
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/qubo/sudoku-qubo/1325f6ec4073/config.json --generator library/qubo/sudoku-qubo/1325f6ec4073/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

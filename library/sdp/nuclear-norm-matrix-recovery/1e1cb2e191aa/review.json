@@ -1,0 +1,85 @@
+{
+  "semantic_checks": [
+    "Every feasible Z yields a real m × n matrix X satisfying all p observations. Conversely, every X satisfying the observations admits a PSD completion. For a compact SVD X = UΣVᵀ, choosing W₁ = UΣUᵀ and W₂ = VΣVᵀ attains half-trace equal to the nuclear norm. Equation (2.6) gives the matching lower bound.",
+    "The recovered entries can have either sign. The planted rank and factors do not restrict the decision variable. The model has no integer decisions, indicators, capacities, flow balances or big-M bounds.",
+    "There are no initial or terminal states. At p = 0, the measurement loop emits no rows, and Z = 0 attains the minimum of zero because every PSD matrix has nonnegative trace. At p = mn in entry mode, sampling without replacement covers every position and the equalities fix all of X."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "One PSD block couples W₁, X, Xᵀ and W₂.",
+      "executable_code": "L0077: order = m + n\nL0078: refs = [['Z', i, m + j] for j in range(n) for i in range(m)]\nL0091: 'matrices': [{'name': 'Z', 'size': order}],",
+      "reason": "The matrix declaration imposes positive semidefiniteness on the full block. The first m indices define W₁ and the last n define W₂. Each cross-block reference occurs strictly above the diagonal, so symmetry supplies Xᵀ while leaving distinct entries of X independent of one another."
+    },
+    {
+      "requirement": "Enforce each dense measurement in column-major order with zero residual.",
+      "executable_code": "L0078: refs = [['Z', i, m + j] for j in range(n) for i in range(m)]\nL0080: for k in range(data['measurement_count']):\nL0081: row = data['measurement_coefficients'][k]\nL0085: terms = [[ref, a] for ref, a in zip(refs, row)]\nL0086: b = data['observations'][k]\nL0087: constraints.append({'name': f'meas_{k}', 'terms': terms, 'lower': b, 'upper': b})",
+      "reason": "Position c = i + mj references X[i,j]. Each generated dense row has mn coefficients, and each coefficient multiplies its entry once. Setting both bounds to observation k enforces the exact equality for every k from 0 through p−1."
+    },
+    {
+      "requirement": "A sampled position (I,J) imposes X[I−1,J−1] = b[k].",
+      "executable_code": "L0058: for c in rng.sample(range(width), p):\nL0059: coefficients.append([c])\nL0060: available.append([1 + c % n, 1 + c // n])\nL0061: observations.append(vector[c])\nL0083: terms = [[refs[row[0]], 1.0]]\nL0087: constraints.append({'name': f'meas_{k}', 'terms': terms, 'lower': b, 'upper': b})",
+      "reason": "For generated square instances, c identifies the same position in the singleton coefficient row, the recorded one-based pair and the observation vector. The unit term fixes exactly that entry. The builder itself uses the row count m as the column stride, which also works for rectangular inputs."
+    },
+    {
+      "requirement": "Minimize (tr(W₁) + tr(W₂))/2.",
+      "executable_code": "L0090: 'sense': 'minimize',\nL0093: 'objective': {'constant': 0.0, 'terms': [[['Z', i, i], 0.5] for i in range(order)]},",
+      "reason": "The loop includes every diagonal entry of both principal blocks exactly once with weight 0.5, including the last entry of W₂."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic instances. The specification selects one admissible rank per profile, and varying rank_fraction covers the specified rank sweep.",
+    "The retrieved experiment specifies i.i.d. factor entries. Standard normal latent factors are the documented synthetic choice. The Gaussian sensing variance 1/p is source-supported.",
+    "Uniform sampling of a fixed number of distinct entries is the specified choice among the sampling models discussed in the retrieved matrix-completion passage."
+  ],
+  "notes": "The planted matrix establishes feasibility through the Gram matrix of the stacked factors [L; R]. Exact recovery of that particular matrix is an experimental outcome. The paper’s relative Frobenius error threshold evaluates a recovered solution and imposes no additional primal constraint.",
+  "source_alignment": "The implementation matches the primal SDP in Recht, Fazel and Parrilo, equation (2.8). Its column stacking matches (4.4), its Gaussian scaling matches (4.5), and its noiseless observations match (6.1). The entry-mode equality matches the sampled-triple condition on page 4 of the retrieved excerpt.",
+  "harness_checked_notes": [
+    "This was a semantic review of the supplied code. No SDPA roundtrip, COPT solve or runtime measurement was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Recover a real matrix X of minimum nuclear norm subject to every measurement equality A(X) = b, using the equivalent positive semidefinite block formulation.",
+    "checks": [
+      {
+        "requirement": "The experimental sweep must cover every rank satisfying r(2n−r) ≤ p at fixed n and p.",
+        "executable_code": "L0035–L0039 compute n, round n² times measurement_fraction to obtain p, and find the largest admissible rank h among 0 through n. Since s(2n−s) increases over that range, the admissible ranks are exactly 0 through h. Each call selects one rank. For h > 0, setting rank_fraction to r/h selects any desired admissible r. For h = 0, the code selects zero.",
+        "verdict": "Pass. The rank parameter covers the full admissible sweep."
+      },
+      {
+        "requirement": "Construct the synthetic reference as Y₀ = YL YRᵀ from two n × r factors with i.i.d. entries.",
+        "executable_code": "L0042–L0044 draw both factors using standard Gaussian entries and compute reference[i][j] as the dot product of left row i with right row j. The factors have full column rank almost surely for positive r, giving a rank-r product. For r = 0, each empty dot product is zero. L0069–L0070 retain the rank, reference and factors.",
+        "verdict": "Pass. Standard Gaussian entries are a synthetic choice consistent with the specified i.i.d. factor rule."
+      },
+      {
+        "requirement": "Gaussian measurements must have independent coefficients of mean zero and variance 1/p, with b = A vec(Y₀) in column-major order.",
+        "executable_code": "L0045 stacks the reference by iterating over columns first and rows second. For p > 0, L0051–L0056 generate p rows of n² Gaussian draws with standard deviation 1/√p and compute each observation as the dot product of that row with the stacked reference. For p = 0, the coefficient and observation lists remain empty.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Entry measurements must select a random subset and return the reference value at each reported position.",
+        "executable_code": "L0058–L0061 sample p distinct flat indices uniformly without replacement. For each index c, the code stores [c], reports the one-based position [1 + c % n, 1 + c // n], and records vector[c]. L0082–L0083 decode [c] as a coefficient of one on exactly that entry. All other coefficients in the row are implicitly zero.",
+        "verdict": "Pass. The sparse row encoding, reported position and observation describe the same measurement."
+      },
+      {
+        "requirement": "Enforce A(X) = b for every supplied measurement.",
+        "executable_code": "L0078 makes refs[i + m*j] refer to Z[i,m+j], the decision for X[i,j]. L0080–L0087 iterate over every k from 0 through p−1. A Gaussian row computes the sum of A[k,i+m*j] times X[i,j] over all entries. An entry row computes only the selected X[i,j]. Both row bounds equal b[k], forcing a zero residual in either mode.",
+        "verdict": "Pass. All p measurement equalities are present."
+      },
+      {
+        "requirement": "Represent the full symmetric block [[W₁,X],[Xᵀ,W₂]] as positive semidefinite while leaving the rank of X unrestricted.",
+        "executable_code": "L0075–L0078 and L0089–L0094 declare one SDP matrix variable Z of order m+n and use its entire upper-right m × n block for X. Symmetry supplies Xᵀ in the lower-left block. The two principal blocks supply W₁ and W₂. Every real X admits a PSD extension: for X = UΣVᵀ, taking Z = [U; V]Σ[U; V]ᵀ gives the required blocks. The planted rank and factors never enter build_model.",
+        "verdict": "Pass. The cone applies to the complete block. There are no binary decisions, logical linearizations or derived decision bounds."
+      },
+      {
+        "requirement": "Minimize the sum of the singular values of X.",
+        "executable_code": "L0090 and L0093 minimize one half of each diagonal entry of Z, summed over all m+n indices, with zero constant. This is (tr(W₁) + tr(W₂))/2. For fixed X, every PSD extension gives an upper bound on its nuclear norm by equation (2.6), and the SVD extension above attains that norm because each principal block has trace tr(Σ).",
+        "verdict": "Pass. Minimizing over the auxiliary blocks gives exactly the required objective for each measurement-feasible X."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "ready": true,
+  "family": "Peng–Wei semidefinite relaxation of Euclidean k-means",
+  "title": "Peng–Wei semidefinite relaxation of k-means clustering (Iguchi–Mixon–Peterson–Villar)",
+  "formulation_summary": "Given N observed points and a target of k clusters, form their squared Euclidean distance matrix D and solve problem (3) for one N by N clustering matrix X. Figure 2 times this SDP on two equally populated unit balls in six dimensions with centers 2.3 length units apart. Equal populations govern data generation. The SDP uses only N, k and D.",
+  "variables": {
+    "clustering_matrix": "X is one real symmetric positive semidefinite matrix of order N, with dimensionless continuous entries indexed by point pair. For a partition into nonempty sets A, X = Σ_A 1_A 1_Aᵀ / |A|, where 1_A[i] equals one exactly when point i belongs to A and zero otherwise. The relaxation also admits fractional matrices.",
+    "scalars": []
+  },
+  "objective": {
+    "sense": "minimize",
+    "constant": 0.0,
+    "expression": "Tr(DX) = 2 Σ_{i<j} D[i,j] X[i,j]. Emit each off-diagonal term once with coefficient 2D[i,j]. The diagonal coefficients are zero. For a partition matrix, half the reported objective equals the sum of squared distances to the empirical cluster centroids."
+  },
+  "constraints": [
+    "trace requires Σ_i X[i,i] = k.",
+    "row_i requires Σ_j X[i,j] = 1 for each i. Each term has coefficient one and references the entry indexed by min(i,j), max(i,j).",
+    "nonneg_i_j requires X[i,j] ≥ 0 for every i ≤ j. Symmetry covers the opposite triangle.",
+    "Declare X as a single positive semidefinite block. Its order is N even when the points have only m coordinates."
+  ],
+  "data_schema": {
+    "num_points": "N, the integer number of observed points, equal to k times n.",
+    "num_clusters": "k, the integer target cluster count and number of generating balls.",
+    "dimension": "m, the integer number of Euclidean coordinates per point or center.",
+    "points": "points[i][h] is coordinate h of observation i in length units. The N by m list uses zero-based indices. Points from ball a occupy rows an through (a+1)n−1.",
+    "squared_distances": "squared_distances[i][j] is the squared Euclidean distance between observations i and j, in squared length units. The N by N list is symmetric with zero diagonal.",
+    "points_per_ball": "n, the integer number of observations generated independently in each ball.",
+    "ball_centers": "ball_centers[a][h] is coordinate h of generating center a in length units, in a zero-based k by m list.",
+    "min_center_distance": "Δ, the smallest Euclidean distance in length units between distinct stored centers."
+  },
+  "parameter_schema": [
+    {
+      "name": "additional_points_target",
+      "type": "integer",
+      "default": 40,
+      "minimum": 0,
+      "maximum": 350,
+      "role": "size",
+      "description": "Target number of observations above the requested minimum of 50. Select the closest admissible equal-population total to 50 plus this value. The default gives 90 observations with two balls."
+    },
+    {
+      "name": "num_clusters",
+      "type": "integer",
+      "default": 2,
+      "minimum": 2,
+      "maximum": 6,
+      "role": "data",
+      "description": "Number of generating balls and target trace k at the selected observation scale."
+    },
+    {
+      "name": "dimension",
+      "type": "integer",
+      "default": 6,
+      "minimum": 2,
+      "maximum": 10,
+      "role": "data",
+      "description": "Number of Euclidean coordinates per observation and center."
+    },
+    {
+      "name": "center_separation",
+      "type": "number",
+      "default": 2.3,
+      "minimum": 2.0,
+      "maximum": 4.0,
+      "role": "difficulty",
+      "description": "Minimum center-to-center distance in length units. Smaller values bring neighboring unit balls closer and can make planted-cluster recovery harder."
+    }
+  ],
+  "data_recipe": [
+    "1. Set k and m from the profile and take δ as the requested center separation. [parameter: num_clusters, dimension, center_separation]",
+    "2. Set T = 50 + additional_points_target. Choose N closest to T among multiples of k in [50,400], breaking ties toward the smaller total. Set n = N/k and assign n observation slots to each ball before drawing coordinates. [assumed: nearest admissible total reconciles the user's point range with the source's equal ball populations for every profile]",
+    "3. For k = 2, use centers −(δ/2)e₁ and +(δ/2)e₁. The choice of axis and origin preserves every Euclidean distance. At the default k, m and δ this reproduces the Figure 2 geometry. [source: \"Take two unit balls in R6 at distance 2.3 apart.\" https://arxiv.org/pdf/1509.07983]",
+    "4. For 3 ≤ k ≤ m, use γ_a = (δ/√2)e_{a+1} for zero-based a, with e₁,…,e_m the coordinate unit vectors. This extends the equidistant Figure 3 construction to the requested dimensions. [source: \"consider the unit balls in R20 centered at{ ∆√ 2ei}k i=1, where ei denotes the ith identity basis element.\" https://arxiv.org/pdf/1509.07983]",
+    "5. For k > m, place the k centers at angles 2πa/k on a circle of radius δ/(2 sin(π/k)) in the first two coordinates, with remaining coordinates zero. Adjacent centers attain the prescribed minimum distance. [assumed: a regular polygon gives every ball a nearest neighbor at the requested separation even when k coordinate axes are unavailable]",
+    "6. Compute min_center_distance from the stored centers as min_{a<b} ‖γ_a−γ_b‖₂. [source: \"We denote ∆ := mina⁄=b‖γa−γb‖2.\" https://arxiv.org/pdf/1509.07983]",
+    "7. Use the harness seed to draw independent offsets uniformly by volume in the m-dimensional unit ball. For each offset, draw an independent standard Gaussian vector g in m dimensions and an independent uniform U in [0,1). Use U^(1/m)g/‖g‖₂, taking e₁ as the direction on a numerical zero-norm draw. The radial distribution satisfies Pr(radius ≤ s) = s^m for 0 ≤ s ≤ 1. [source: \"Draw N/2 points uniformly at random from each ball\" https://arxiv.org/pdf/1509.07983]",
+    "8. Fill each ball's n slots by adding its center to its independent offsets. Retain the resulting coordinates in ball-major order. [source: \"For each a, draw i.i.d. vectors{ra,i}n i=1 from some rotation-invariant distributionD supported on the unit ball. The points from cluster a are then taken to be xa,i :=ra,i +γa.\" https://arxiv.org/pdf/1509.07983]",
+    "9. For each i < j, compute D[i,j] = Σ_h (points[i][h] − points[j][h])² once and copy it to D[j,i]. Set D[i,i] = 0. [source: \"define the N×N matrix D byDij :=‖xi−xj‖2 2.\" https://arxiv.org/pdf/1509.07983]"
+  ],
+  "boundary_conditions": {
+    "initial_and_final": "The model is static and has no initial state, final state or time index.",
+    "conservation": "Each row carries one unit of weight. Symmetry gives unit column sums, so total entry weight is N. The trace fixes the total diagonal weight at k.",
+    "feasibility": "The generating groups provide a feasible partition for every seed. Their normalized indicator outer products give a PSD matrix with row sums one, nonnegative entries and trace k. Group membership serves only as a feasibility witness. Optimization remains free to choose X."
+  },
+  "assumptions": {
+    "source_supported": "Problem (3) supplies the full trace objective and all four constraints. Definition 2 supplies independent equal-count samples around fixed centers. Figure 2 specifies uniform volume sampling and the default geometry.",
+    "user_specified": "Synthetic instances may use 2–6 balls, 2–10 coordinates, minimum center separation 2–4 and 50–400 total observations.",
+    "synthetic_data": "Each seed produces a fresh sample of observed coordinates. All objective coefficients follow from those coordinates.",
+    "inferred_model": "The SDP itself is fully specified. Generation choices are nearest-multiple sizing, coordinate conventions, extension of the Figure 3 layout, the polygon when k > m, and use of Figure 2's uniform volume law throughout the requested range."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/1509.07983"
+  ],
+  "limitations": [
+    "The default has a PSD block of order 90, 91 equality rows and 4,095 entrywise inequalities. Its COPT runtime is unmeasured. Figure 2 reports SDP timings only for N = 8, 16, 32 and 64. Setting additional_points_target to 14 with the other defaults reproduces its 64-point configuration.",
+    "Theorem 9 gives high-probability planted recovery under Δ > 2 + k²/m. Feasibility holds throughout the profile range, including at Δ = 2. Planted optimality is an outcome to evaluate on each instance."
+  ]
+}

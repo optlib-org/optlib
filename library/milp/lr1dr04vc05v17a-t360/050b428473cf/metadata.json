@@ -1,0 +1,190 @@
+{
+  "id": "lr1dr04vc05v17a-t360/050b428473cf",
+  "family_id": "lr1dr04vc05v17a-t360",
+  "version": "050b428473cf",
+  "collection": "milp",
+  "title": "Maritime inventory routing",
+  "miplib_instance": "lr1dr04vc05v17a-t360",
+  "description": "Generate new instances of the optimization problem behind MIPLIB instance lr1dr04vc05v17a-t360 (Maritime inventory routing). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+  "formulation_summary": "One loading terminal supplies D discharging terminals. Each vessel class k has a network on shared port-period nodes and two artificial endpoints. Let H(k,j,t) contain the travel and sink arcs leaving (j,t). Write f(k,a) for x(k,a) on travel and sink arcs and w(k,a) otherwise. Each departure in H uses one berth and transfers exactly Q[k] product units. The same departure therefore couples vessel routing, berth occupancy and inventory. The objective uses the cost-minimization convention stated beneath Group 2 equation (1a).",
+  "problem_class": "transportation",
+  "tags": [],
+  "created_utc": "2026-11-25T18:53:33.462412+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "050b428473cff1cd0326cecdff9ebc02db6649bd371c99ca2e9cd82d038eae9b",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "num_discharging_ports",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of LNG receiving terminals. Their contracts determine production scale and their count scales the fleet.",
+      "default": 1,
+      "minimum": 1,
+      "maximum": 32,
+      "adjustable": true
+    },
+    {
+      "name": "num_periods",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of operating days. The range includes the reference horizon of 360 days.",
+      "default": 56,
+      "minimum": 45,
+      "maximum": 512,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "num_discharging_ports": 4,
+      "num_periods": 64
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "hard": 2
+    },
+    "diversity": "ok",
+    "fidelity": null,
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 6014,
+        "constraints": 2250,
+        "nonzeros": 19267,
+        "integer_variables": 5374
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://mirplib.scl.gatech.edu/sites/default/files/Group2_MIP_Model.pdf",
+    "relation": "submitter",
+    "title": "A Mixed-Integer Linear Programming Formulation for \u201cGroup 2\u201d Maritime Inventory Routing Instances",
+    "authors": [
+      "Dimitri J. Papageorgiou"
+    ],
+    "year": 2013
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "num_discharging_ports, num_periods",
+      "rule": "Read num_discharging_ports from the profile and convert it to an integer D. Then read num_periods and convert it to an integer T. Return D and T under their respective field names.",
+      "basis": "parameter",
+      "evidence": "The inputs are the profile parameters num_discharging_ports and num_periods. The function accesses both by name and supplies no fallback value."
+    },
+    {
+      "field": "num_vessel_classes, vessel_classes",
+      "rule": "Set the number of classes to K = min(5, D + 1). Return the class IDs in ascending order from 0 through K \u2212 1.",
+      "basis": "parameter",
+      "evidence": "Both fields depend only on num_discharging_ports. The cap of 5 and the D + 1 scaling are generator assumptions."
+    },
+    {
+      "field": "ports, port_role",
+      "rule": "Create one port per region. Return ports in ascending ID order from 0 through D. Assign the role 'production' to port 0, the sole loading port, and 'consumption' to each of the D discharging ports.",
+      "basis": "source",
+      "evidence": "\"There is exactly one port within each region\" and \"There is a single loading port\" https://optimization-online.org/wp-content/uploads/2013/08/3990.pdf"
+    },
+    {
+      "field": "periods",
+      "rule": "Return the operating days in ascending order from 1 through T. Day t occupies array position t \u2212 1. Initial inventory precedes day 1.",
+      "basis": "parameter",
+      "evidence": "The sequence is computed from num_periods."
+    },
+    {
+      "field": "production_or_consumption, inventory_max",
+      "rule": "Use the ordered catalog of (daily consumption, tank capacity) pairs [(28, 392), (43, 688), (29, 377), (31, 465)]. Assign contracts to receivers in port order. For each successive block beginning after b = 0, 4, 8, \u2026 assigned receivers, draw a uniformly ordered sample of min(4, D \u2212 b) distinct pairs from the full catalog. Append that sample in draw order. The full catalog is available again for the next block. Set exporter production P to the sum of the D assigned consumption rates, counting repeated contracts across blocks. Form the port rate vector from P followed by the assigned receiver rates. Form the tank vector from max(300, 8P) followed by the tank capacities from the same assigned pairs. After drawing initial_inventory, repeat each port's rate and tank capacity unchanged for all T days to obtain production_or_consumption and inventory_max, respectively.",
+      "basis": "assumed",
+      "evidence": "The contract pairs, block sampling law, exact balance of exporter production with receiver consumption, exporter tank formula, and constant daily profiles are synthetic choices. The shared contract draw preserves the pairing of each receiver's rate and tank capacity."
+    },
+    {
+      "field": "berth_limit",
+      "rule": "Set the exporter limit to floor((3D + 3)/4) and each receiver limit to 1. Return one limit per port for use on every day.",
+      "basis": "parameter",
+      "evidence": "The limits are computed from num_discharging_ports and port order. The numerical berth allocation is assumed."
+    },
+    {
+      "field": "vessel_capacity",
+      "rule": "Compute M as the minimum of the port tank capacities used for inventory_max. Start with the assumed ordered candidate list [150, 180, 220, 260, 300]. Apply the sourced capacity requirement by retaining exactly the candidates q < M. Under the assumed sampling law, draw a uniformly ordered sample of K distinct values without replacement from the filtered list and assign them to vessel_classes in draw order. Filtering precedes the single sample. There is no redraw, repair, or fallback.",
+      "basis": "assumed",
+      "evidence": "The strict filter implements the quoted inequality. The candidate values, uniform ordered sampling without replacement, and assignment in draw order are assumed. \"We assume that port capacity always exceeds vessel capacity\" https://optimization-online.org/wp-content/uploads/2013/08/3990.pdf"
+    },
+    {
+      "field": "lane_distance",
+      "rule": "Start with the ordered distance bands [900, 1600], [1800, 3000], and [3200, 4600] nautical miles. Uniformly shuffle these three bands once. Set the exporter entry to 0. For receiver j in ascending order, select shuffled band (j \u2212 1) mod 3 using zero-based positions, then draw one uniform integer from that band's inclusive endpoints. Reusing a band entails a fresh distance draw.",
+      "basis": "assumed",
+      "evidence": "The three distance bands, common shuffle, cyclic assignment, and within-band integer distribution are synthetic."
+    },
+    {
+      "field": "service_speed",
+      "rule": "In vessel class order, draw one uniform integer from 320 through 420 inclusive, in nautical miles per day. Each class receives a fresh draw and speeds may coincide.",
+      "basis": "assumed",
+      "evidence": "The speed range and uniform integer distribution are generator assumptions."
+    },
+    {
+      "field": "travel_periods",
+      "rule": "Initialize every class, origin, and destination entry to null. For each class k and each receiver j, divide lane_distance[j] by service_speed[k], round up to a whole day, then add one handling day. Write that same duration to both [k][0][j] and [k][j][0]. Self-pairs and receiver-to-receiver pairs retain null. Once distance and speed have been drawn, voyage and handling times are deterministic.",
+      "basis": "assumed",
+      "evidence": "The source establishes deterministic handling within the voyage duration. The distance-over-speed calculation, whole-day ceiling, one-day increment, directional symmetry, and choice of applicable pairs are assumed. \"the time to load/discharge is deterministic and built into the travel time\" https://optimization-online.org/wp-content/uploads/2013/08/3990.pdf"
+    },
+    {
+      "field": "initial_arrivals",
+      "rule": "Initialize arrival, waiting, and exit counts to zero for every class, port, and day. Make a fleet list with class label i mod K at each zero-based position i from 0 through 4D. Uniformly shuffle the whole list once, preserving class totals. For each position i in the shuffled list, take its class k, assign receiver j = 1 + (i mod D), and set exit day e = 1 + 11 floor(i/D). Draw a release day r uniformly from the integers 1 through e inclusive. Increment the arrival count for (k, j, r), the exit count for (k, j, e), and the waiting count for (k, j, t) on every day r \u2264 t < e. Counts accumulate when assignments coincide. Return the arrival counts as initial_arrivals. Keep the waiting and exit counts for the witness. The exporter receives no releases.",
+      "basis": "assumed",
+      "evidence": "The fleet size, cyclic class totals, shuffled assignment, receiver rotation, exit spacing, and conditional release distribution form a synthetic planted schedule. It determines initial_arrivals, which source arcs exist, and the witness flows."
+    },
+    {
+      "field": "initial_inventory",
+      "rule": "First draw exporter stock uniformly from the integers 0 through its tank capacity inclusive. Then, in ascending receiver order, draw each receiver's stock uniformly from 0 through its assigned tank capacity minus 300 inclusive. Use the tank capacities already computed for inventory_max.",
+      "basis": "assumed",
+      "evidence": "The integer distributions and the fixed 300 units of initial receiver headroom are synthetic. The headroom accommodates a full planted discharge, including one on day 1."
+    },
+    {
+      "field": "inventory_min",
+      "rule": "Set the minimum ending stock to 0 at every port on every operating day.",
+      "basis": "parameter",
+      "evidence": "ports and num_periods determine the array dimensions. The common lower bound of 0 is a fixed generator choice."
+    },
+    {
+      "field": "shortage_penalty",
+      "rule": "For each port j, the assumed day-1 unit penalty is B = 6 + lane_distance[j]/1500. For each one-based day t, compute B \u00d7 (1 \u2212 0.05 \u00d7 (t \u2212 1)/T) directly. Each daily decrement is B \u00d7 0.05/T. The resulting penalties are positive and strictly decreasing at every port. They price lost production at the exporter and unmet demand at the receivers.",
+      "basis": "assumed",
+      "evidence": "The source requires strict decrease over time. The distance dependence, constants 6, 1500, and 0.05, and linear decline scaled by num_periods are assumed. \"parameters Pj,t must be monotonically decreasing in time, i.e., Pj,t > Pj,t+1.\" https://mirplib.scl.gatech.edu/sites/default/files/Group2_MIP_Model.pdf"
+    },
+    {
+      "field": "nodes",
+      "rule": "Build one node list shared by all vessel classes. In ascending port order and then ascending day order, append one record with kind 'regular', port j, and period t for each port-day pair. Its zero-based ID is jT + t \u2212 1. Append a record with kind 'source' at ID (D + 1)T, then a record with kind 'sink' at ID (D + 1)T + 1. Those two records contain only their kind.",
+      "basis": "source",
+      "evidence": "Sharing is documented by \"The node set is shared by all vessel classes\" https://optimization-online.org/wp-content/uploads/2013/08/3990.pdf . The Group 2 formulation specifies the regular nodes as \"set of regular nodes or port-time pairs: N ={n = (j,t ) :j\u2208J ,t\u2208T}\" and the additional nodes as \"set of all nodes (including a source node ns and a sink node nt)\" https://mirplib.scl.gatech.edu/sites/default/files/Group2_MIP_Model.pdf . The record layout, enumeration order, and numerical IDs are assumed."
+    },
+    {
+      "field": "arcs",
+      "rule": "Start an empty ordered arc list for each class k. Visit classes, ports j, and days t in ascending order. At regular node n = jT + t \u2212 1, first append one source-to-n arc if initial_arrivals[k][j][t \u2212 1] is positive, including when several vessels are released there. Next append an n-to-sink arc at every port-day, including those with zero planted exits. If t < T, append a waiting arc from n to n + 1. For travel from the exporter, consider each receiver h in ascending order. For travel from a receiver, consider only h = 0. With d = travel_periods[k][j][h], append a travel arc from n to hT + t \u2212 1 + d exactly when t + d \u2264 T. Each record stores tail ID, head ID, and type. Its zero-based insertion position is its class-local arc ID.",
+      "basis": "assumed",
+      "evidence": "Class-specific arc sets and the four types are documented by \"while each vessel class has its own arc set\" and \"arcs, which can be partitioned into source, sink, waiting, and travel arcs.\" https://optimization-online.org/wp-content/uploads/2013/08/3990.pdf . The release filter and aggregation, universal sink access, single-day waiting links, travel endpoints and horizon filter, record layout, and insertion order are assumed."
+    },
+    {
+      "field": "arc_cost",
+      "rule": "As each arc is appended, append its cost at the same class-local position. Use 0 for a source arc, 35 for a sink arc, and 0 for a waiting arc. For a travel arc of class k from j to h, take miles = lane_distance[max(j, h)], the sampled distance to the receiver in either direction. Compute 35 + (miles / service_speed[k]) \u00d7 65 \u00d7 (vessel_capacity[k] / 220). The sailing-time factor uses the unrounded quotient, with no added handling day. There is no separate cost draw.",
+      "basis": "assumed",
+      "evidence": "The arc-type charges, travel formula, and constants 35, 65, and 220 are synthetic. Each travel coefficient is derived from the sampled lane_distance, service_speed, and vessel_capacity fields."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "As each arc a of class k is appended, record its planted vessel count. Use the key w_k_a for source and waiting arcs and x_k_a for sink and travel arcs, substituting the numeric IDs. A source arc gets its head node's release count, a sink arc gets its tail node's planted exit count, a waiting arc gets its tail node's planted waiting count, and every travel arc gets 0. Thus each planted vessel enters at its assigned receiver, waits from release until exit, and discharges on its sink arc. After creating all arcs, visit ports in order. Start each port's stock at initial_inventory[j] and advance one day at a time. On day t let H be the sum over classes of vessel_capacity[k] times the planted exit count at (k, j, t), and let R be that port's daily production_or_consumption. At the exporter compute raw = stock + R \u2212 H, loss = max(0, raw \u2212 inventory_max[j][t \u2212 1]), and new stock = raw \u2212 loss. At a receiver compute raw = stock \u2212 R + H, loss = max(0, inventory_min[j][t \u2212 1] \u2212 raw), and new stock = raw + loss. Store new stock under s_j_t and loss under u_j_t, using numeric j and one-based t. Carry new stock into the next day.",
+      "basis": "assumed",
+      "evidence": "The witness uses the shuffled class assignments and release draws described under initial_arrivals. In the model, a sink departure counts as one berth operation and handles a full class cargo. The witness uses that convention, the initial receiver headroom, and the spaced exits. Its stock corrections are exporter overflow loss and receiver shortfall loss. There is no route search, resampling, or fallback solve in generate_data."
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 1,
+    "reason": "Receiving ports get consumption rates and tank sizes, production equals their total daily demand, and sailing distances, vessel speeds, cargo capacities and release dates are drawn at random. Release dates decide where vessels enter the network; distance and speed decide which voyages fit within the horizon after one handling day and, with cargo capacity, what each voyage costs."
+  }
+}

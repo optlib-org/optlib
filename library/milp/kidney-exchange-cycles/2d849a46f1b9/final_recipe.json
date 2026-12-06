@@ -1,0 +1,221 @@
+{
+  "problem": {
+    "title": "Kidney exchange clearing with bounded cycles (Abraham-Blum-Sandholm)",
+    "description": "Given incompatible patient-donor pairs, a directed compatibility graph with an arc from pair i to pair j when i's donor can give a kidney to j's patient, arc weights, and a maximum cycle length L, choose vertex-disjoint directed cycles of length at most L of maximum total weight. Abraham, Blum and Sandholm (EC 2007) formulate it as an integer program with one binary variable per cycle of length at most L and one constraint per pair that it lies on at most one chosen cycle. Data: The generator of Saidman et al. that the paper uses: patients and donors with blood types drawn from the US population's distribution, patient PRA levels (low, medium, high) with their crossmatch failure probabilities, spouse donors with a lower failure probability, and an arc wherever the donor is blood-type compatible and the crossmatch succeeds; L = 3; pools of hundreds to thousands of pairs.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://www.cs.cmu.edu/~sandholm/kidneyExchange.EC07.withGrantInfo.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Maximum-weight directed cycle packing",
+    "title": "Kidney exchange clearing with bounded cycles (Abraham–Blum–Sandholm)",
+    "formulation_summary": "For one batch of admitted patient–donor pairs V, let C be every simple directed cycle of length 2 through L in the compatibility graph. Use the cycle formulation from Section 5 of Abraham, Blum and Sandholm. Each column represents a complete exchange, and columns compete for pairs. The benchmark fixes L=3 and gives each transplant unit weight.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "c"
+        ],
+        "type": "binary",
+        "description": "x_c equals 1 exactly when every donation on candidate cycle c is selected. The index c is its zero-based position in candidate_cycles."
+      }
+    ],
+    "objective": {
+      "sense": "maximize",
+      "expression": "sum_{c in C} x_c * sum_{t=0}^{k_c-1} w[v_ct,v_c((t+1) mod k_c)], where k_c is the length of c, v_ct is its vertex at position t, and w[i,j] is the supplied weight of arc [i,j]. Unit weights give one point per transplanted patient."
+    },
+    "constraints": [
+      {
+        "name": "disjoint",
+        "indices": [
+          "i"
+        ],
+        "expression": "sum_{c in C containing pair i} x_c <= 1 for each i in V. Omit the tautological row for a pair on no candidate cycle. The family is empty exactly when C is empty.",
+        "optional": true
+      }
+    ],
+    "data_schema": {
+      "DATA_FIELDS": {
+        "num_pairs": "Number of admitted incompatible patient–donor pairs, including pairs with no feasible exchange.",
+        "pairs": "Integer pair identifiers in admission order, from 0 through num_pairs minus 1.",
+        "patient_blood_types": "Patient ABO group by pair i, one of O, A, B or AB.",
+        "donor_blood_types": "Intended donor ABO group by pair i, one of O, A, B or AB.",
+        "patient_sex": "Patient sex by pair i, female or male in the published simulation.",
+        "donor_relationships": "Intended donor relationship by pair i, spouse or other, both biologically unrelated.",
+        "patient_pra_levels": "Patient panel-reactive antibody category by pair i, low, medium or high.",
+        "crossmatch_failure_probabilities": "Probability of a positive crossmatch for patient i with a random donor, on a scale from 0 to 1.",
+        "own_crossmatch_failure_probabilities": "Pre-admission probability of a positive crossmatch for patient i with their intended donor, on a scale from 0 to 1.",
+        "own_crossmatch_positive": "Boolean realized own-donor crossmatch result by admitted pair i. True means positive.",
+        "compatibility_arcs": "List of directed donations [i,j] in lexicographic order. Donor i can give to patient j. Among distinct ABO-compatible pairs, arc presence records a negative crossmatch and absence records a positive one.",
+        "arc_weights": "Transplant utility per donation, indexed in exactly the same order as compatibility_arcs.",
+        "max_cycle_length": "Maximum number of pairs in one exchange cycle, fixed at 3.",
+        "candidate_cycles": "Complete list of simple directed cycles, each in donation order with its smallest identifier first and its closing arc implicit. Sort by length, then lexicographically."
+      },
+      "SOLUTION_FIELDS": {
+        "cycle_selected": "Binary list in candidate_cycles order. Entry c is the decision represented by x_c in both solution mappings."
+      },
+      "feasibility_witness": "Flat mapping from every model variable name x_c to 0. The empty exchange has objective 0, and each pair uses zero capacity."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_pairs",
+        "type": "integer",
+        "role": "size",
+        "description": "Number of incompatible patient-donor pairs admitted to one clearing batch.",
+        "default": 250,
+        "minimum": 25,
+        "maximum": 1000,
+        "adjustable": true
+      }
+    ],
+    "data_recipe": [
+      "1. Read n from num_pairs. Assign pair identifiers from 0 through n minus one in admission order, including pairs with no feasible exchange.",
+      "2. Use the supplied fitted prospective ABO frequencies O 0.4814, A 0.3373, B 0.1428 and AB 0.0385 for both patients and intended donors.",
+      "3. Under the specified independence assumption, give prospective patient group u and intended-donor group v joint probability equal to the product of their ABO frequencies.",
+      "4. Independently multiply by the prospective sex, relationship and PRA frequencies from the supplied simulation description. Use female/male probabilities 0.4090/0.5910, spouse/other probabilities 0.4897/0.5103 and low/medium/high PRA probabilities 0.7019/0.2000/0.0981.",
+      "5. Set the random-donor crossmatch failure probability p to 0.05, 0.45 or 0.90 for low, medium or high PRA, respectively.",
+      "6. Interpret a female patient's spouse donor as her husband. For this combination, set the intended-donor failure probability q to 1 minus 0.75 times (1 minus p). Use q equal to p in every other case.",
+      "7. Split each prospective record's probability mass between positive and negative own crossmatch results using factors q and 1 minus q. Retain an outcome if the result is positive or the donor is ABO incompatible. O donors can give to all groups, A to A or AB, B to B or AB, and AB to AB.",
+      "8. Draw n complete synthetic records independently with replacement from the combined retained masses, in admission order. Store each record's attributes, failure probabilities and realized own crossmatch. The admitted PRA counts arise from this sampling law.",
+      "9. For every distinct ABO-compatible donor i and patient j, draw an independent exchange crossmatch conditional on the recipient's PRA, with positive probability p_j. Record each negative result as an arc [i, j] in lexicographic order, with one unit of transplant utility.",
+      "10. Fix L at three. Enumerate every reciprocal cycle and directed triangle once, with its smallest identifier first. Order cycles by length and then lexicographically. Record all incident cycle indices for every pair. Assign zero to every cycle variable in the empty-exchange witness. On a cycle-free draw, assign zero to the fixed auxiliary matched_0."
+    ],
+    "boundary_conditions": [
+      "One static batch has a fixed graph at clearing. There are no initial or terminal time states.",
+      "Each selected pair donates once to its successor and receives once from its predecessor, including across the closing arc. Each unselected pair has zero selected incoming and outgoing donations.",
+      "Every pair may remain unmatched. A graph with no legal cycle has the unique empty decision list and optimum 0."
+    ],
+    "assumptions": {
+      "source_supported": "The one-donor simulation admits incompatible pairs. Section 5 gives the full cycle master, and the computational study uses column generation to solve large markets. Unit arc weights make transplant count the benchmark objective.",
+      "user_specified": "Use donor-to-recipient arc orientation, L=3, every legal candidate cycle, one binary decision per cycle, and one pair-use limit. Synthetic markets are permitted.",
+      "synthetic_data": "Pair attributes, realized crossmatches and the resulting compatibility graph are synthetic. The working ABO marginal is a calibration to reported pool composition.",
+      "inferred_model": "Use independent prospective attribute marginals and conditionally independent crossmatches. Treat a female patient's spouse as her husband for the published adjustment. Apply the standard ABO kidney compatibility rule. Canonical cycle order fixes reproducible decision indices."
+    },
+    "evidence_links": [
+      "https://www.cs.cmu.edu/~sandholm/kidneyExchange.EC07.withGrantInfo.pdf",
+      "https://web.stanford.edu/~alroth/papers/SaidmanRothSonmezUnverDelmonico.Transplantation.2006.pdf"
+    ],
+    "limitations": [
+      "The supplied excerpts reference Saidman Table 5 but do not show its ABO entries. The exact separate patient and donor marginals remain unverified.",
+      "The default has an explicit feasible witness. SCIP runtime was not measured. At 1,000 pairs the paper reports a mean of 3.31 million cycles, so explicit enumeration at the upper endpoint requires substantial memory.",
+      "A cycle-free draw is possible under the published screening law. On that event the exact formulation has zero binary variables, which conflicts with the harness requirement for at least one. Forcing a cycle would change the market distribution."
+    ],
+    "amendments": [
+      {
+        "attempt": 2,
+        "reason": "trivial",
+        "data_recipe": [
+          "1. Read n from num_pairs. Assign identifiers 0 through n minus 1 in admission order and retain every admitted pair. [parameter: num_pairs]",
+          "2. Use the fitted prospective ABO marginal O 0.4814, A 0.3373, B 0.1428 and AB 0.0385 for patients and for the underlying donor population. [fitted: working marginal supplied in the specification, based on reported incompatible-pool composition]",
+          "3. Model two referral routes before admission. For 18% of referrals draw an intended donor independently from the donor population. For 82% draw from the donor population conditional on having the patient's ABO group. Integrate the routes in the categorical probabilities. Given patient group u, donor group v has probability 0.18 times its population frequency plus 0.82 when v equals u. Averaging over patients gives the original donor ABO marginal. [synthetic assumption: the stress market includes a large ABO-typed referral program]",
+          "4. Independently of the blood groups, use prospective female/male probabilities 0.4090/0.5910, spouse/other probabilities 0.4897/0.5103 and low/medium/high PRA probabilities 0.7019/0.2000/0.0981. [source: Saidman et al. population characteristics quoted in the supplied problem definition]",
+          "5. Assign random-donor crossmatch failure probability p equal to 0.05, 0.45 or 0.90 for low, medium or high PRA. [source: Saidman et al. PRA-specific probabilities quoted in the supplied problem definition]",
+          "6. For a female patient with a spouse donor, set intended-donor failure probability q to 1 minus 0.75 times (1 minus p). Set q to p for every other pair. [source: Saidman et al. husband-specific negative crossmatch adjustment quoted in the supplied problem definition]",
+          "7. Multiply each prospective referral's joint attribute probability by q for a positive intended-donor crossmatch or by 1 minus q for a negative result. Retain the mass exactly when the intended donation is ABO incompatible or the result is positive. Draw n records with replacement from these retained masses and record their attributes and own-test outcomes. O donors can give to all groups, A to A or AB, B to B or AB, and AB to AB. [source: supplied one-donor admission rule and ABO screening specification]",
+          "8. Condition local donor screening on the observed intended-donor test. Define s as p/q after a positive result and zero after a negative result. For each distinct ABO-compatible donor and recipient, independently conditional on the records, draw a positive crossmatch with probability 0.72 times s plus 0.28 times p, using the recipient's values. Here p/q is the fraction of own-positive probability attributable to baseline reactivity under the assumption that the spouse adjustment adds failures. Before observing the own test, the mean of s is q times p/q, equal to p. Store every successful donation in donor-to-recipient lexicographic order. [synthetic assumption: local donors can share reactivity with the intended donor; source requirement: each arc passes both screens]",
+          "9. Give each compatible donation one unit of transplant utility. [source: Abraham, Blum and Sandholm unit-utility benchmark quoted in the supplied specification]",
+          "10. Set L to three. Enumerate all reciprocal donations and directed triangles starting at their smallest pair identifier. Sort by length and then lexicographically. For every pair, collect the indices of all enumerated cycles containing it. Set every cycle decision to zero for the empty-exchange witness, using the fixed zero variable on a cycle-free draw. [source: bounded-cycle packing formulation in the supplied specification; contract: complete incidence and flat feasibility witness]"
+        ]
+      },
+      {
+        "attempt": 3,
+        "reason": "source_conflict",
+        "data_recipe": [
+          "1. Read n from num_pairs and assign pair identifiers 0 through n minus one in admission order. Retain every admitted pair, including pairs with no feasible exchange.",
+          "2. Use the fitted prospective ABO frequencies O 0.4814, A 0.3373, B 0.1428 and AB 0.0385 for both patient and donor populations. These numerical frequencies are a supplied calibration.",
+          "3. Draw prospective patient and intended-donor ABO groups independently. The joint probability for patient group u and donor group v is the product of their population frequencies.",
+          "4. Independently draw prospective sex, donor relationship and PRA using the supplied simulation frequencies. Female and male probabilities are 0.4090 and 0.5910. Spouse and other probabilities are 0.4897 and 0.5103. Low, medium and high PRA probabilities are 0.7019, 0.2000 and 0.0981.",
+          "5. Set the recipient's random-donor crossmatch failure probability p to 0.05, 0.45 or 0.90 for low, medium or high PRA, respectively.",
+          "6. For a female patient with a spouse donor, treat the spouse as her husband and set the intended-donor failure probability q to 1 minus 0.75 times (1 minus p). Set q equal to p for every other intended donation.",
+          "7. Multiply each prospective record's mass by q for a positive intended-donor test and by 1 minus q for a negative test. Retain the mass when the intended donation is ABO incompatible or the test is positive. O donors can give to all groups, A to A or AB, B to B or AB, and AB to AB. Sample n records with replacement from the retained masses and store their attributes and realized own-test results.",
+          "8. For each distinct ABO-compatible donor i and patient j, independently draw a crossmatch conditional on patient j's PRA, with positive probability p_j. Include [i, j] exactly when that draw gives a negative crossmatch. Store donations in lexicographic donor-to-recipient order.",
+          "9. Assign one unit of transplant utility to every compatibility arc.",
+          "10. Fix L at three. Enumerate every reciprocal donation cycle and directed triangle with its smallest identifier first. Order cycles by length and then lexicographically. Record incident cycle indices for every pair. Use the all-zero cycle selection as the feasibility witness and set the fixed auxiliary binary to zero on a cycle-free draw."
+        ]
+      },
+      {
+        "attempt": 4,
+        "reason": "trivial",
+        "data_recipe": [
+          "1. Read n from num_pairs. Use identifiers 0 through n minus one in admission order and retain all n members of the clearing batch, including patients with no exchange. [Basis: supplied parameter and vertex definition.]",
+          "2. Use prospective ABO frequencies O 0.4814, A 0.3373, B 0.1428 and AB 0.0385 for both patients and intended donors. [Basis: fitted calibration in the supplied specification.]",
+          "3. Give prospective patient group u and intended-donor group v joint mass equal to the product of their frequencies. [Basis: independent prospective draws in the supplied specification.]",
+          "4. Independently multiply that mass by the prospective sex, relationship and PRA probabilities. Use female/male 0.4090/0.5910, spouse/other 0.4897/0.5103, and low/medium/high PRA 0.7019/0.2000/0.0981. [Basis: population frequencies in the supplied Saidman excerpt and the specification's independence assumption.]",
+          "5. Set random-donor crossmatch failure probability p to 0.05, 0.45 or 0.90 for low, medium or high PRA, respectively. [Basis: PRA-specific screening rates in the supplied Saidman excerpt.]",
+          "6. Set intended-donor failure probability q to 1 minus 0.75 times (1 minus p) for a female patient with a spouse donor. Use q equal to p otherwise. [Basis: husband-specific adjustment in the supplied Saidman excerpt and the specification's spouse interpretation.]",
+          "7. Split each prospective record's mass into positive and negative intended-donor results with factors q and 1 minus q. Retain a record if its result is positive or its intended donation is ABO incompatible. O donors can give to all groups, A to A or AB, B to B or AB, and AB to AB. [Basis: supplied one-donor admission and ABO rules.]",
+          "8. Condition the admitted batch on exactly ceil(4n/5) high-PRA recipients to simulate a specialty referral cohort. Draw that many complete records with replacement from the retained high-PRA masses and draw the remainder from the combined retained low- and medium-PRA masses. Shuffle the records uniformly into admission order and store all attributes and own-test results. [Basis: synthetic stress-cohort assumption. Stratified draws and a uniform shuffle give the original admitted-market law conditional on this count.]",
+          "9. Test every distinct ABO-compatible donor i and patient j independently with positive probability p_j. Include [i, j] exactly when the result is negative, order arcs lexicographically, and assign one unit of utility per arc. [Basis: supplied exchange screening rule and unit-utility benchmark.]",
+          "10. Set L to three. Enumerate every reciprocal cycle and directed triangle once with its smallest identifier first. Sort by length and then lexicographically, and record the incident cycle indices for every pair. Give every cycle variable value zero in the empty-exchange witness. On a cycle-free draw give matched_0 value zero. [Basis: supplied bounded-cycle formulation, incidence contract and feasibility-witness requirement.]"
+        ]
+      },
+      {
+        "attempt": 5,
+        "reason": "source_conflict",
+        "data_recipe": [
+          "1. Read n from num_pairs. Assign pair identifiers from 0 through n minus one in admission order, including pairs with no feasible exchange.",
+          "2. Use the supplied fitted prospective ABO frequencies O 0.4814, A 0.3373, B 0.1428 and AB 0.0385 for both patients and intended donors.",
+          "3. Under the specified independence assumption, give prospective patient group u and intended-donor group v joint probability equal to the product of their ABO frequencies.",
+          "4. Independently multiply by the prospective sex, relationship and PRA frequencies from the supplied simulation description. Use female/male probabilities 0.4090/0.5910, spouse/other probabilities 0.4897/0.5103 and low/medium/high PRA probabilities 0.7019/0.2000/0.0981.",
+          "5. Set the random-donor crossmatch failure probability p to 0.05, 0.45 or 0.90 for low, medium or high PRA, respectively.",
+          "6. Interpret a female patient's spouse donor as her husband. For this combination, set the intended-donor failure probability q to 1 minus 0.75 times (1 minus p). Use q equal to p in every other case.",
+          "7. Split each prospective record's probability mass between positive and negative own crossmatch results using factors q and 1 minus q. Retain an outcome if the result is positive or the donor is ABO incompatible. O donors can give to all groups, A to A or AB, B to B or AB, and AB to AB.",
+          "8. Draw n complete synthetic records independently with replacement from the combined retained masses, in admission order. Store each record's attributes, failure probabilities and realized own crossmatch. The admitted PRA counts arise from this sampling law.",
+          "9. For every distinct ABO-compatible donor i and patient j, draw an independent exchange crossmatch conditional on the recipient's PRA, with positive probability p_j. Record each negative result as an arc [i, j] in lexicographic order, with one unit of transplant utility.",
+          "10. Fix L at three. Enumerate every reciprocal cycle and directed triangle once, with its smallest identifier first. Order cycles by length and then lexicographically. Record all incident cycle indices for every pair. Assign zero to every cycle variable in the empty-exchange witness. On a cycle-free draw, assign zero to the fixed auxiliary matched_0."
+        ],
+        "parameter_schema": [
+          {
+            "name": "num_pairs",
+            "type": "integer",
+            "role": "size",
+            "description": "Number of incompatible patient-donor pairs admitted to one clearing batch.",
+            "default": 250,
+            "minimum": 25,
+            "maximum": 1000,
+            "adjustable": true
+          }
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_pairs",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of incompatible patient-donor pairs admitted to one clearing batch.",
+      "default": 250,
+      "minimum": 25,
+      "maximum": 1000,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "2d849a46f1b993cf31a30e49193c8a29634c2bd8c6cb6cb93df691b09b3bde51",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/kidney-exchange-cycles/2d849a46f1b9/config.json --generator library/milp/kidney-exchange-cycles/2d849a46f1b9/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

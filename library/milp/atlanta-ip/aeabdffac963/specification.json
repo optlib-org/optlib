@@ -1,0 +1,225 @@
+{
+  "ready": true,
+  "family": "Survivable bidirected network dimensioning with unique shortest-path routing",
+  "title": "Minimum-cost backbone capacity installation with OSPF restoration after single-node failures",
+  "formulation_summary": "Choose one capacity configuration and one directed integer weight vector for all states. Aggregate traffic by destination: demands reaching the same router on their way to the same destination must share their remaining path under unique shortest-path routing. In state o, delete the failed node, its incident arcs and demands touching it. For each remaining destination t, use every surviving candidate arc a=(u,v) with u different from t. Write Y[e]=sum_k y[e,k], R[o,t,u]=sum of outgoing b[o,t,a], and W=65535. These sums are expressions. Let B=(number of surviving nodes minus one)W. State and destination subscripts are suppressed inside the equations where unambiguous.",
+  "variables": [
+    {
+      "name": "y",
+      "indices": [
+        "e",
+        "k"
+      ],
+      "type": "binary",
+      "description": "One if option k is installed on physical link e."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "a"
+      ],
+      "type": "integer",
+      "description": "Directed OSPF weight in [1,65535], shared across states. Its value on an uninstalled link is immaterial."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "o",
+        "t",
+        "a"
+      ],
+      "type": "binary",
+      "description": "One if traffic to t uses arc a in state o."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "o",
+        "t",
+        "a"
+      ],
+      "type": "continuous",
+      "description": "Aggregate traffic rate to t on arc a, between zero and Q, the total surviving rate destined for t."
+    },
+    {
+      "name": "p",
+      "indices": [
+        "o",
+        "t",
+        "v"
+      ],
+      "type": "continuous",
+      "description": "Distance certificate at surviving node v in [0,B], fixed to zero at t."
+    },
+    {
+      "name": "h",
+      "indices": [
+        "o",
+        "t",
+        "v"
+      ],
+      "type": "continuous",
+      "description": "Remaining-hop certificate in [0,m-1] for m surviving nodes, fixed to zero at t. At each demand origin v bound it above by every applicable hop limit to t in this state."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{e,k} installation_costs[e][k] y[e,k]"
+  },
+  "constraints": [
+    {
+      "name": "installation",
+      "indices": [
+        "e"
+      ],
+      "expression": "sum_k y[e,k] <= 1.",
+      "optional": false
+    },
+    {
+      "name": "forwarding",
+      "indices": [
+        "o",
+        "t",
+        "u"
+      ],
+      "expression": "R[u] <= 1 for each surviving u different from t.",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "o",
+        "t",
+        "v"
+      ],
+      "expression": "sum_out f - sum_in f = q[v] at v different from t, and = -Q at t. q[v] sums the surviving demand rates from v to t, and Q=sum_v q[v].",
+      "optional": false
+    },
+    {
+      "name": "activation",
+      "indices": [
+        "o",
+        "t",
+        "a"
+      ],
+      "expression": "f[a] <= Q b[a].",
+      "optional": false
+    },
+    {
+      "name": "usage",
+      "indices": [
+        "o",
+        "t",
+        "a"
+      ],
+      "expression": "f[a] >= L b[a], where L is the smallest positive surviving individual demand rate to t.",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "o",
+        "a"
+      ],
+      "expression": "sum_t f[o,t,a] <= sum_k capacity_options[e(a)][k] y[e(a),k], summing existing flow variables. Each direction has its own row.",
+      "optional": false
+    },
+    {
+      "name": "metric",
+      "indices": [
+        "o",
+        "t",
+        "a"
+      ],
+      "expression": "p[u]-p[v] <= w[a] - (R[u]-b[a]) + (B+1)(1-Y[e(a)]).",
+      "optional": false
+    },
+    {
+      "name": "distance",
+      "indices": [
+        "o",
+        "t",
+        "a"
+      ],
+      "expression": "p[u]-p[v] >= w[a] - (B+W)(1-b[a]).",
+      "optional": false
+    },
+    {
+      "name": "hops",
+      "indices": [
+        "o",
+        "t",
+        "a"
+      ],
+      "expression": "h[u]-h[v] >= 1 - m(1-b[a]).",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "nodes": "Node-indexed records containing integer identifier, regional hub identifier, coordinates in synthetic km, and dimensionless sending and receiving activity.",
+    "network_topology": "Link-indexed records with link_endpoints=[u,v] and a ring-membership flag. Arc 2e goes from u to v and arc 2e+1 returns.",
+    "traffic_data": "Demand-indexed records with demand_endpoints=[source,destination] and positive demand_volumes in traffic units per unit time.",
+    "capacity_options": "[link][option] capacity in traffic units per unit time, available in full in each direction.",
+    "installation_costs": "[link][option] one-time monetary cost covering both directions.",
+    "operating_states": "[state] failed-node identifier, null in normal operation.",
+    "hop_limits": "[state][demand] maximum link count, null when an endpoint fails.",
+    "feasibility_witness": "Flat variable-name-to-number mapping for every y, w and b.",
+    "solution_fields": {
+      "capacity_option_selected": "[link][option] binary installation decisions.",
+      "routing_weights": "[arc] integer configured weight, null on uninstalled links.",
+      "routing_paths": "[state][demand] list of arc identifiers with binary use one, in traversal order. Other operational arcs have use zero. Null when an endpoint fails."
+    },
+    "solution_mapping": "Export each route by following b from its source to its destination. Import by taking the union of reported routes for each state and destination to set b, copying installations and configured weights, and assigning weight one to uninstalled directions. Continuous flows equal sums of the reported demand rates on each arc."
+  },
+  "parameter_schema": [
+    {
+      "name": "metro_sites",
+      "type": "integer",
+      "default": 5,
+      "minimum": 0,
+      "maximum": 40,
+      "role": "size",
+      "description": "Number of metro backbone sites in addition to eight regional hubs. Seven gives the published 15-node scale."
+    },
+    {
+      "name": "hop_allowance",
+      "type": "integer",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 6,
+      "role": "difficulty",
+      "description": "Additional hops allowed beyond the constructed restoration route. Smaller values tighten routing."
+    }
+  ],
+  "data_recipe": [
+    "1. Use the published Atlanta geography and traffic provenance as the reference. The retrieved excerpts give aggregate dimensions. The following steps specify the synthetic replacement for the unavailable link and traffic records. [source: \"The other group of problem instances, i.e., Atlanta, EP98, and NSF, are based on real network topologies with 15 nodes and 22 edges, 13 nodes and 24 edges, and 14 nodes and 21 edges, respectively, and real world trafﬁc data.\" https://opus4.kobv.de/opus4-zib/files/708/ZR-02-41.pdf]",
+    "2. Place eight regional hubs at equally spaced angles on a 500 km radius ring. Assign each additional metro site to a uniformly sampled hub sector, within 0.20 radians of its hub angle and at radius 460–540 km, uniformly. Connect consecutive sites in angular order, closing the ring. Add the shortest remaining hub-to-hub physical links until there are floor(22n/15) links for n sites, breaking ties by identifier. If hub pairs are exhausted, continue with shortest remaining site pairs. This gives 22 links at n=15 and connectivity after every single-node loss. [assumed: regional aggregation, short interhub corridors and a protection ring approximate backbone geography at the documented link density]",
+    "3. Draw independent sending and receiving activities uniformly in [2,5] for hubs and [0.5,2] for metro sites. Create one record per ordered pair of distinct sites. Rank pairs by sending activity times receiving activity divided by (1+distance/500), breaking ties by ordered identifiers. [assumed: catchment size, traffic asymmetry and proximity determine relative offered traffic]",
+    "4. Map the fractional traffic ranks from zero through one by linear interpolation through (rank,rate) knots (0,0.028), (0.05,0.047), (0.15,0.055), (0.25,0.065), (0.40,0.092), (0.55,0.147), (0.75,0.256), (0.90,0.998), (0.95,3.792), (1,8). Round rates to thousandths. [fitted: mixed-binary rows contain frequent magnitudes 0.055, 0.065, 0.092 and 0.147 and an upper-tail magnitude of 3.792; these are traffic-scale proxies, not measured traffic quantiles]",
+    "5. Construct the witness on the ring. Give both directions weight one, except on one ring link of even-sized rings, where both get weight two. Give chords weight n+2. The intact ring has odd total weight, so its two paths never tie. After a failure it is a chain. Every planted route weighs at most n, so no chord can tie or improve it. Compute routes and directional loads in the normal state and each node-deletion state. Set each surviving demand's limit to the smaller of m-1 and its constructed hop count plus hop_allowance. [assumed: a ring protection plan provides feasible service limits under a single common integer metric]",
+    "6. Scale the artificial port hierarchy against the largest planted load across all links, directions and states. [source: \"To these data sets we added artiﬁcial capacity structures similar to the STM-hierarchy, but scaled according to the demand values in the data sets.\" https://opus4.kobv.de/opus4-zib/files/708/ZR-02-41.pdf]",
+    "7. With peak load P, use base rate ceil(1000P/64)/1000, computing loads in integer thousandths before rounding upward. Multiply the base by 2,4,8,16,32,64 on every link. Price the six options at 1,2,3,5,9,17 monetary units respectively. [fitted: repeated powers of two through 64 in the reference bounds and six positive integer objective values each occurring 22 times; the association with ordered port sizes is inferred]",
+    "8. Install the largest option on every link for the witness. Set b to the union of the constructed paths and record all integer decisions with their exact model names. The installed capacity covers P separately in each direction. [assumed: provisioning all candidate links at the largest level supplies a feasible, deliberately expensive baseline]"
+  ],
+  "boundary_conditions": [
+    "States are independent contingencies with common installations and weights. State zero retains every installed link. Each other state removes exactly one node. Failed-endpoint demands contribute zero traffic.",
+    "There is no outgoing destination flow. Conservation injects every surviving demand in full. A used arc strictly decreases distance, so successive forwarding reaches the destination without a cycle.",
+    "On a used arc the distance difference equals its weight. At the first divergence from a routed path, the metric inequality on the alternative installed arc is strict by one. Summing to the destination proves uniqueness against every alternative, including paths exceeding the hop limit. A surviving normal path therefore persists after a failure elsewhere.",
+    "Conversely, actual shortest distances certify any valid routing. Give nodes disconnected from t distance B. Uniqueness gives the required unit gap at every forwarding node because weights are integral. Remaining route lengths certify the hop bounds."
+  ],
+  "assumptions": {
+    "source_supported": "The Atlanta computational study uses link hardware alone, real topology and traffic, and demand-scaled artificial capacities. MIPLIB identifies single-node restoration, bidirected capacity and path-length restrictions.",
+    "user_specified": "Installation cost is the entire objective. Common directed integer weights must realize every required unique path in all states. Synthetic inputs are permitted.",
+    "synthetic_data": "Geography, activity, traffic records, port menus, costs and hop limits are generated by the stated recipe.",
+    "inferred_model": "Destination aggregation and bounded distance certificates give a static linear formulation. Strictness is imposed only where traffic actually forwards, allowing ties elsewhere."
+  },
+  "evidence_links": [
+    "https://opus4.kobv.de/opus4-zib/files/708/ZR-02-41.pdf",
+    "https://opus4.kobv.de/opus4-zib/files/958/ZR-07-15.pdf",
+    "https://miplib.zib.de/instance_details_atlanta-ip.html"
+  ],
+  "limitations": [
+    "The retrieved excerpts do not identify Atlanta's individual links, traffic values or exact hop-limit table. The generated geography and traffic are synthetic.",
+    "Default size is estimated from the indexed formulation. Incumbent time has not been measured. The supplied witness enables a direct feasibility check."
+  ]
+}

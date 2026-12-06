@@ -1,0 +1,77 @@
+{
+  "semantic_checks": [
+    "The model has one binary variable per item. The same variable earns the item's profit once and charges its full consumption to every resource.",
+    "For any binary selection, each capacity row holds exactly when the selected items fit that resource's budget. Equality and unused capacity are both allowed.",
+    "The objective maximizes total selected profit with no offset. All variables have finite bounds, and all expressions are linear.",
+    "No initial or final condition applies. The only variables are the item decisions at L0054. There are no time indices, flows, indicators, or big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each candidate item has one decision in {0, 1}.",
+      "executable_code": "L0053: items = range(data['num_items'])\nL0054: x = [model.addVar(name=f'x_{j}', vtype='B', lb=0, ub=1) for j in items]",
+      "reason": "The range covers items 0 through n−1 exactly once. The binary domain and bounds enforce the two permitted choices."
+    },
+    {
+      "requirement": "For each resource i, selected consumption must be at most resource_capacities[i].",
+      "executable_code": "L0055: for i in range(data['num_resources']):\nL0056:     row = data['resource_consumptions'][i]\nL0057:     used = pyscipopt.quicksum(row[j] * x[j] for j in items)\nL0058:     model.addCons(used <= data['resource_capacities'][i], name=f'capacity_{i}')",
+      "reason": "Each row uses coefficients and capacity from the same resource i. Selecting j adds row[j] to that row, so spare capacity in one resource cannot offset an excess in another."
+    },
+    {
+      "requirement": "Maximize the sum of selected item profits.",
+      "executable_code": "L0059: profit = pyscipopt.quicksum(data['profits'][j] * x[j] for j in items)\nL0060: model.setObjective(profit, 'maximize')",
+      "reason": "The coefficient of x[j] is precisely the profit of item j. Maximization gives every feasible selection its specified objective value."
+    },
+    {
+      "requirement": "The sole solution field is selected, a binary list in item order.",
+      "executable_code": "L0065: return {'selected': [int(round(values[f'x_{j}'])) for j in range(data['num_items'])]}\nL0069: return {f'x_{j}': solution['selected'][j] for j in range(data['num_items'])}",
+      "reason": "Both conversions use the variable names created at L0054 and preserve each item's index. They are inverses on binary selections."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic inputs and requires each item to consume a positive amount of every resource.",
+    "The specification interprets items as projects and resources as teams. Lead-team assignment, positive person-day ranges, and profit proportional to total effort with a sampled variation are documented synthetic choices.",
+    "The specification interprets tightness as a fraction of each resource's aggregate demand and rounds the budget down to whole person-days. L0045 implements this assumption with integer arithmetic."
+  ],
+  "notes": "The tightness ratio is already reflected in the generated capacities at L0045–L0046. Applying the ratio again in the capacity rows would change the budgets.",
+  "source_alignment": "The binary domain, resource inequalities, and maximization objective match the supplied OR-Library excerpt after converting to zero-based indices. L0030 and L0046 assign ratios 0.25, 0.50, and 0.75 to positions 1–10, 11–20, and 21–30 respectively, matching its Chu–Beasley convention. The defaults of 60 items and 5 resources match Shah's Weish15 table entry. The instance coefficients are synthetic.",
+  "harness_checked_notes": [
+    "L0031 supplies zero for every binary variable named at L0054. This selection consumes zero in every row and satisfies every generated capacity.",
+    "This review used the supplied executable expressions. Solver runtime, incumbent timing, and MPS roundtrip were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The multidimensional 0–1 knapsack problem selects a subset of items to maximize total profit while keeping total consumption of each resource within its capacity.",
+    "checks": [
+      {
+        "requirement": "Generate a profit for every item, a consumption for every resource–item pair, and a capacity for every resource.",
+        "executable_code": "L0027–L0028 and L0032–L0045 build an m-by-n consumption matrix. Entry (i,j) is drawn from 30–100 when i equals j modulo m and from 5–40 otherwise. For each item, the code draws an integer profit between 80% and 120% of its column sum, rounded inward. Each resource capacity is its row sum multiplied by the tightness ratio and rounded down. These are synthetic data choices permitted by the task.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Assign tightness ratios of 0.25, 0.50, and 0.75 to positions 1–10, 11–20, and 21–30, respectively.",
+        "executable_code": "L0008 limits the position to 1–30. L0029–L0030 compute 1 + (position - 1) // 10, yielding 1, 2, and 3 over the three consecutive blocks. L0046 divides that integer by 4 and returns the required scalar.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent each subset by one binary decision per item.",
+        "executable_code": "L0053–L0054 create exactly one binary variable bounded by 0 and 1 for every index from 0 through n-1. L0064–L0069 map those variables to and from the selected list in item order. The all-zero witness constructed at L0031 and returned at L0047 imposes no restriction on these decisions.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the capacity of every resource over all selected items.",
+        "executable_code": "L0055–L0058 visit every resource i and sum row[j] * x[j] over every item j. When x[j] is 0, the item contributes zero. When it is 1, the item contributes its full consumption of resource i. The code bounds this sum by capacity i, allowing equality. These are the only constraint rows, so a binary selection is feasible exactly when it respects every capacity.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize the sum of the selected items’ profits.",
+        "executable_code": "L0059–L0060 maximize the sum of profits[j] * x[j] over all items. An excluded item contributes zero and a selected item contributes its given profit. All products in the model multiply a data coefficient by one binary variable and require no linearization. The optimum can depend on the data. For example, with four items, two resources, position 15, and all consumptions equal to 30, both capacities are 60. L0039 permits profits from 48 to 72 for each item, so any designated pair can be uniquely optimal when its two profits are 72 and the others are 48.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

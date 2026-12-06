@@ -1,0 +1,207 @@
+{
+  "problem": {
+    "title": "Soft-margin support vector machine training, the dual quadratic program (LIBSVM)",
+    "description": "Given l training vectors x_i in R^n with labels y_i in {+1, -1}, a kernel K and a penalty C > 0, the C-support vector classification dual is: minimize (1/2) alpha' Q alpha - e' alpha subject to y' alpha = 0 and 0 <= alpha_i <= C, where Q_ij = y_i y_j K(x_i, x_j) is positive semidefinite (Chang and Lin, LIBSVM, Section 2.1). With the linear kernel, Q = Z Z' for the matrix Z whose rows are y_i x_i. Data: Two-class data: synthetic classes drawn from Gaussians with overlapping means, or the binary data sets of the LIBSVM data collection; the linear or the Gaussian (RBF) kernel; C from a grid such as 2^-5 to 2^15.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://www.csie.ntu.edu.tw/~cjlin/papers/libsvm.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Binary C-support vector classification dual",
+    "title": "Soft-margin support vector machine training, the LIBSVM dual quadratic program",
+    "formulation_summary": "For a fixed training set and kernel, choose one bounded continuous coefficient per example. A single equality couples the two classes. LIBSVM Section 4.1, equation (13), gives the computational form, with Δ = 0 and p_i = −1 for this C-SVC task. Section 4.1.1 updates pairs of coefficients while preserving the same global equality.",
+    "variables": [
+      {
+        "name": "alpha",
+        "indices": [
+          "i"
+        ],
+        "type": "continuous",
+        "description": "Dual coefficient for training example i, with 1 ≤ i ≤ l and inclusive bounds 0 ≤ alpha_i ≤ penalty_c."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "½ Σ_i Q_ii alpha_i² + Σ_{i<j} Q_ij alpha_i alpha_j − Σ_i alpha_i, where Q_ij = y_i y_j K(x_i,x_j). For kernel 'linear', K(x_i,x_j) = Σ_k x_ik x_jk. For 'rbf', K(x_i,x_j) = exp(−rbf_gamma Σ_k (x_ik − x_jk)²). The constant is zero."
+    },
+    "constraints": [
+      {
+        "name": "balance",
+        "indices": [],
+        "expression": "Σ_{i=1}^l y_i alpha_i = 0.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "inputs": {
+        "num_examples": "Integer l, the number of labeled training examples.",
+        "num_features": "Integer n, the number of real attributes per example.",
+        "attributes": "Real l by n matrix of dimensionless scaled attributes. Position [i−1][k−1] holds feature k of training vector x_i. Both kernels use these coordinates.",
+        "class_labels": "List of l dimensionless signs. Position i−1 holds the observed class y_i, either +1 or −1. Both signs occur.",
+        "kernel": "String 'linear' or 'rbf', fixed for the training problem.",
+        "rbf_gamma": "Positive real γ in inverse squared scaled-feature-distance units. Only the RBF kernel uses this value.",
+        "penalty_c": "Positive real C, the common upper bound in dual-coefficient units."
+      },
+      "generator_records": {
+        "raw_attributes": "Real l by n matrix of the sampled Gaussian measurements before scaling, in synthetic measurement units, in the same row and feature order as attributes.",
+        "feasibility_witness": "Flat map assigning zero to each model variable alpha_i, using its exact indexed name."
+      },
+      "solution_fields": {
+        "alpha": "List of l real dual coefficients in training row order. Extraction reads alpha_1 through alpha_l in order. The inverse mapping assigns list entry i−1 to alpha_i."
+      }
+    },
+    "parameter_schema": [
+      {
+        "name": "num_examples",
+        "type": "integer",
+        "default": 270,
+        "minimum": 2,
+        "maximum": 2160,
+        "role": "size",
+        "description": "Number of training examples. Each additional example adds a dual coefficient and kernel interactions with the existing examples."
+      },
+      {
+        "name": "num_features",
+        "type": "integer",
+        "default": 13,
+        "minimum": 1,
+        "maximum": 104,
+        "role": "size",
+        "description": "Number of measured coordinates in each training vector."
+      },
+      {
+        "name": "use_rbf",
+        "type": "boolean",
+        "default": true,
+        "minimum": false,
+        "maximum": true,
+        "role": "data",
+        "description": "True selects the Gaussian RBF kernel. False selects the linear kernel."
+      },
+      {
+        "name": "c_grid_index",
+        "type": "integer",
+        "default": 4,
+        "minimum": 0,
+        "maximum": 10,
+        "role": "difficulty",
+        "description": "Selects C = 2^(−5 + 2 c_grid_index). Increasing the index loosens every coefficient upper bound."
+      },
+      {
+        "name": "gamma_grid_index",
+        "type": "integer",
+        "default": 6,
+        "minimum": 0,
+        "maximum": 9,
+        "role": "data",
+        "description": "Selects γ = 2^(−15 + 2 gamma_grid_index). Larger values make RBF similarity decay faster with distance."
+      }
+    ],
+    "data_recipe": [
+      "1. Set l and n from the two size parameters. [parameter: num_examples, num_features]",
+      "2. Assign floor(l/2) positive labels and the remaining labels negative, then shuffle their training row order with the seeded generator. [assumed: stratification represents both classes for every supported size, including l = 2]",
+      "3. Conditional on each label y_i, draw its raw feature vector independently from a multivariate Gaussian with identity covariance and mean (0.65 y_i, 0, …, 0). Retain the sampled coordinates. [assumed: unit noise and a 1.3-standard-deviation difference in one informative feature give the requested overlapping classes and preserve their degree of overlap as n grows]",
+      "4. For each feature k, compute its minimum a_k and maximum b_k over all training rows. When b_k > a_k, set x_ik = 2(raw_ik − a_k)/(b_k − a_k) − 1. Map a constant column to zero, the midpoint of the chosen interval. [source: \"For most sets, we linearly scale each attribute to [-1,1] or [0,1].\" https://www.csie.ntu.edu.tw/~cjlin/libsvmtools/datasets/binary.html]",
+      "5. Set kernel to 'rbf' when use_rbf is true and 'linear' otherwise. [parameter: use_rbf]",
+      "6. Take C and γ from the indexed powers of two in parameter_schema. Each chosen pair defines one training problem. [source: \"We found that trying exponentially growing sequences of C and γ is a practical method to identify good parameters (for example, C = 2 −5, 2−3, . . . ,215, γ = 2 −15, 2−13, . . . ,23).\" https://www.ee.columbia.edu/~sfchang/course/svia/papers/svm-practical-guide.pdf]",
+      "7. Record the all-zero coefficient witness. Its signed sum is zero and every coefficient lies in [0,C]. [assumed: the origin gives an exact feasibility witness for every training set and grid point]"
+    ],
+    "boundary_conditions": {
+      "initial_and_final_state": "This is a static training problem with no time index or endpoint conditions.",
+      "conservation": "The sum of alpha_i over positive examples equals the sum over negative examples. The common total is free.",
+      "indicator_meanings": "The observed sign y_i identifies the class. A positive optimal alpha_i identifies a support vector in that dual solution."
+    },
+    "assumptions": {
+      "source_supported": "LIBSVM gives the box-constrained quadratic formulation with one balance equality. The practical guide describes real feature vectors, the RBF kernel and the example parameter grid. The binary collection documents featurewise scaling.",
+      "user_specified": "Use the C-SVC dual with Q_ij = y_i y_j K(x_i,x_j), a common C, linear term −Σ_i alpha_i and either a linear or Gaussian RBF kernel. Synthetic overlapping Gaussian classes are permitted.",
+      "synthetic_data": "Class proportions, Gaussian means, identity covariance and the constant-column convention are generation choices. The default dimensions match the reported heart_scale dimensions of 270 records and 13 attributes. The generated measurements are synthetic.",
+      "inferred_model": "The supplied problem definition determines the mathematical model. The specification uses its direct upper-triangular expansion for both kernels. For the linear kernel, Q = ZZᵀ with Z_ik = y_i x_ik. For RBF, Q = diag(y) K diag(y) is positive semidefinite by congruence of the Gaussian Gram matrix. Either kernel therefore gives a convex objective on the bounded feasible set."
+    },
+    "evidence_links": [
+      "https://www.csie.ntu.edu.tw/~cjlin/papers/libsvm.pdf",
+      "https://www.csie.ntu.edu.tw/~cjlin/libsvmtools/datasets/binary.html",
+      "https://www.ee.columbia.edu/~sfchang/course/svia/papers/svm-practical-guide.pdf",
+      "https://doi.org/10.5120/ijca2015906480"
+    ],
+    "limitations": [
+      "The timing target remains unverified. The proposed default RBF instance has 270 coefficients and 36,585 upper-triangular quadratic terms. Solver time requires measurement in the target harness."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "c_grid_index",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Selects C = 2^(−5 + 2 c_grid_index). Increasing the index loosens every coefficient upper bound.",
+      "default": 4,
+      "minimum": 0,
+      "maximum": 10,
+      "adjustable": true
+    },
+    {
+      "name": "gamma_grid_index",
+      "type": "integer",
+      "role": "data",
+      "description": "Selects γ = 2^(−15 + 2 gamma_grid_index). Larger values make RBF similarity decay faster with distance.",
+      "default": 6,
+      "minimum": 0,
+      "maximum": 9,
+      "adjustable": true
+    },
+    {
+      "name": "num_examples",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of training examples. Each additional example adds a dual coefficient and kernel interactions with the existing examples.",
+      "default": 270,
+      "minimum": 2,
+      "maximum": 2160,
+      "adjustable": true
+    },
+    {
+      "name": "num_features",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of measured coordinates in each training vector.",
+      "default": 13,
+      "minimum": 1,
+      "maximum": 104,
+      "adjustable": true
+    },
+    {
+      "name": "use_rbf",
+      "type": "boolean",
+      "role": "data",
+      "description": "True selects the Gaussian RBF kernel. False selects the linear kernel.",
+      "default": true,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "ce34492bdd240d0adeb7c235df933a9e28e8cf6b3c581cf9c8e494249a1fb308",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "flagged",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/convex-qp/svm-dual/ce34492bdd24/config.json --generator library/convex-qp/svm-dual/ce34492bdd24/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

@@ -1,0 +1,180 @@
+{
+  "generator_sha256": "b6df51af194371bfcb397bf508c5a7476e6179e28fbcd8512084ab9ad79670b0",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-25T19:58:03+00:00",
+  "title": "Asymmetric traveling salesman problem with time windows",
+  "summary": "A single vehicle chooses directed legs $x_{i,j}$ to form a tour that starts at the depot, visits each customer in $C$ exactly once and returns to the depot. It minimizes total driving and service time $\\sum_{(i,j)\\in A} c_{i,j}x_{i,j}$, where $c_{i,j}$ includes service at the origin and driving to the destination. Waiting is allowed so that service at each customer $k\\in C$ starts within its window $L_{k}\\le t_{k}\\le U_{k}$.",
+  "formulation_summary": "The model selects one incoming and one outgoing directed leg at every stop. Customer ranks increase along selected legs between customers, ruling out cycles that omit the depot. Separate departure and return clocks let time advance around the tour, and customer clocks enforce service-start windows while allowing waiting. The objective sums the durations of the selected legs, each of which includes service at its origin.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{(i,j) in A} c[i,j] * x[i,j]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For each directed leg (i,j) in A, equals 1 if the vehicle travels directly from stop i to stop j and 0 otherwise."
+    },
+    {
+      "name": "t",
+      "indices": [
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Time in minutes at event k in K, bounded by L[k] and U[k]. The departure time is fixed at zero, each customer service-start time lies in its inclusive window, and the depot return time lies between zero and H."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Visit rank of customer i in C, bounded between 1 and n inclusive."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "departure",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{j in V, j != i} x[i,j] = 1 for each i in V",
+      "optional": false
+    },
+    {
+      "name": "arrival",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_{i in V, i != j} x[i,j] = 1 for each j in V",
+      "optional": false
+    },
+    {
+      "name": "timing",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "t[h(j)] >= t[i] + c[i,j] - M[i,j] * (1 - x[i,j]) for each (i,j) in A",
+      "optional": false
+    },
+    {
+      "name": "sequence",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "u[j] >= u[i] + 1 - n * (1 - x[i,j]) for distinct i,j in C. This family is empty when n = 1.",
+      "optional": true
+    }
+  ],
+  "data_recipe": "1. 1. Set n to num_customers, an integer from 1 through 240 with default 16. The customer set C = {1,...,n} and depot 0 form the stop set V. The leg set A contains all n * (n + 1) ordered pairs of distinct stops. Use the seed for all random draws in this synthetic instance. 2. 2. Before drawing addresses or service times, draw a uniform random permutation of C. Place depot 0 at both ends to form the dispatch route used to schedule receiving windows. 3. 3. Use integer coordinates from 0 through 24 on both axes and put the depot at (12,12). Assign customers in ID order to districts centered at (6,6), (18,6), (18,18) and (6,18), repeating in that order. Draw each address uniformly without replacement from the 81 intersections within four blocks of its district center on each axis. Store the coordinates in locations by stop ID. 4. 4. Connect adjacent grid intersections in both directions. Eastbound travel costs one minute per block on even rows and three on odd rows. Westbound travel costs three on even rows and one on odd rows. Northbound travel costs one minute on even columns and three on odd columns. Southbound travel costs three on even columns and one on odd columns. Set service_minutes at the depot to zero and draw each customer's service time independently and uniformly from the integers 2 through 6 minutes. 5. 5. For distinct stops i and j, set c[i,j] = travel_times[i][j] to service_minutes[i] plus the shortest directed driving time from locations[i] to locations[j]. Set diagonal entries to zero. The model uses c[i,j] both as the leg cost and as the minimum elapsed time on a selected leg. 6. 6. Start the dispatch route at minute zero and accumulate leg durations to obtain each customer's planned service-start time. Add the final leg back to the depot and round the resulting return time up to the smallest multiple of 60 at least as large as that time. Call this the shift end. 7. 7. Select floor(n / 3) customers uniformly without replacement and give them base windows from zero to the shift end. For each remaining customer, round its planned service-start time to the nearest multiple of 60, rounding half-hour ties up. Its base window opens 60 minutes before that center and closes 60 minutes after it. 8. 8. Set w to window_margin, an integer from 0 through 120 minutes with default 24. For each customer i, set a[i] = max(0, base opening - w) and b[i] = base closing + w. Store the inclusive windows [a[i], b[i]] in customer_windows in customer ID order. 9. 9. For the timing formulation, let r = n + 1 denote the depot return and K = V union {r} the set of n + 2 clock events. Set [L[0], U[0]] = [0, 0], [L[i], U[i]] = [a[i], b[i]] for each customer, and [L[r], U[r]] = [0, H], where H = max(0, max_{i in C} (b[i] + c[i,0])). Use h(0) = r and h(j) = j for customers. For each leg, compute M[i,j] = max(0, U[i] + c[i,j] - L[h(j)]).",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{(i,j) \\in A} c_{i,j} x_{i,j}",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,j}",
+        "domain": "x_{i,j} \\in \\{0,1\\}",
+        "forall": "(i,j) \\in A"
+      },
+      "t": {
+        "symbol": "t_{k}",
+        "domain": "L_{k} \\le t_{k} \\le U_{k}",
+        "forall": "k \\in K"
+      },
+      "u": {
+        "symbol": "u_{i}",
+        "domain": "1 \\le u_{i} \\le n",
+        "forall": "i \\in C"
+      }
+    },
+    "constraints": {
+      "departure": {
+        "rows": [
+          "\\sum_{j \\in V \\setminus \\{i\\}} x_{i,j} = 1"
+        ],
+        "forall": "i \\in V",
+        "condition": ""
+      },
+      "arrival": {
+        "rows": [
+          "\\sum_{i \\in V \\setminus \\{j\\}} x_{i,j} = 1"
+        ],
+        "forall": "j \\in V",
+        "condition": ""
+      },
+      "timing": {
+        "rows": [
+          "t_{h_{j}} \\ge t_{i} + c_{i,j} - M_{i,j}(1 - x_{i,j})"
+        ],
+        "forall": "(i,j) \\in A",
+        "condition": "where $h_{0} = n + 1$, $h_{j} = j$ for $j \\in C$, and $M_{i,j} = \\max\\{0, U_{i} + c_{i,j} - L_{h_{j}}\\}$"
+      },
+      "sequence": {
+        "rows": [
+          "u_{j} \\ge u_{i} + 1 - n(1 - x_{i,j})"
+        ],
+        "forall": "i \\in C,\\ j \\in C,\\ i \\ne j",
+        "condition": "when $n \\ge 2$"
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "A",
+        "meaning": "All ordered pairs of distinct stops in the stop set",
+        "field": ""
+      },
+      {
+        "symbol": "c_{i,j}",
+        "meaning": "Service minutes at the origin plus directed driving minutes to the destination",
+        "field": "travel_times"
+      },
+      {
+        "symbol": "L_{k}",
+        "meaning": "Customer window opening at a customer, zero at depot departure and return",
+        "field": ""
+      },
+      {
+        "symbol": "U_{k}",
+        "meaning": "Zero at departure, customer window closing at a customer, and at return the maximum of zero and all customer closing times plus their respective return-leg durations",
+        "field": ""
+      },
+      {
+        "symbol": "K",
+        "meaning": "Stop indices together with the depot return index, one above the customer count",
+        "field": ""
+      },
+      {
+        "symbol": "n",
+        "meaning": "Number of customers",
+        "field": "num_customers"
+      },
+      {
+        "symbol": "C",
+        "meaning": "Customer indices from one through the customer count",
+        "field": ""
+      },
+      {
+        "symbol": "V",
+        "meaning": "Customer indices together with depot index zero",
+        "field": ""
+      },
+      {
+        "symbol": "h_{j}",
+        "meaning": "Arrival event index derived from the destination stop",
+        "field": ""
+      },
+      {
+        "symbol": "M_{i,j}",
+        "meaning": "Timing relaxation derived from the origin upper bound, leg duration, and arrival lower bound",
+        "field": ""
+      }
+    ]
+  }
+}

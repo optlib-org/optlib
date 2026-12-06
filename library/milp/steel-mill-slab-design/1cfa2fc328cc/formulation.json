@@ -1,0 +1,237 @@
+{
+  "generator_sha256": "1cfa2fc328cce3d17d037bdd63f9ac3065d7206bec02f6e3b3f70d5e67357f04",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T04:13:14+00:00",
+  "title": "Steel mill slab design",
+  "summary": "The mill assigns each order to exactly one slab using $x_{i,s}$ and selects a standard size for each used slab using $y_{s,j}$. It minimizes the total weight of steel cast, $\\sum_{s \\in S}\\sum_{j \\in J} a_j y_{s,j}$. On each slab, the combined order weights $w_i$ must fit within the selected capacity $a_j$, and at most $k$ distinct route colours $r_i$ may occur.",
+  "formulation_summary": "The model provides one interchangeable slab slot per order and assigns every order to exactly one slot. Each occupied slot selects one standard size that covers its load, and the objective minimizes the sum of the selected sizes. Binary indicators track exactly which route colours occur on each slab and limit their number to two. Slots are ordered by nonincreasing assigned weight to reduce symmetry.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{s in S} sum_{j in J} a[j] * y[s,j]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "type": "binary",
+      "description": "Equals 1 exactly when order i is assigned to slab slot s."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "s",
+        "j"
+      ],
+      "type": "binary",
+      "description": "Equals 1 exactly when slab slot s uses size option j."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "s",
+        "c"
+      ],
+      "type": "binary",
+      "description": "Equals 1 exactly when slab slot s contains an order of route colour c. The index uses the original route label and ranges over colours present in the order book."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "assign",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{s in S} x[i,s] = 1 for i in I",
+      "optional": false
+    },
+    {
+      "name": "choice",
+      "indices": [
+        "s"
+      ],
+      "expression": "sum_{j in J} y[s,j] <= 1 for s in S",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "s"
+      ],
+      "expression": "sum_{i in I} w[i] * x[i,s] <= sum_{j in J} a[j] * y[s,j] for s in S",
+      "optional": false
+    },
+    {
+      "name": "nonempty",
+      "indices": [
+        "s"
+      ],
+      "expression": "sum_{j in J} y[s,j] <= sum_{i in I} x[i,s] for s in S",
+      "optional": false
+    },
+    {
+      "name": "presence",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "expression": "x[i,s] <= z[s,c[i]] for i in I and s in S",
+      "optional": false
+    },
+    {
+      "name": "support",
+      "indices": [
+        "s",
+        "c"
+      ],
+      "expression": "z[s,c] <= sum_{i in I[c]} x[i,s] for s in S and c in C",
+      "optional": false
+    },
+    {
+      "name": "colourlimit",
+      "indices": [
+        "s"
+      ],
+      "expression": "sum_{c in C} z[s,c] <= max_colours_per_slab for s in S",
+      "optional": false
+    },
+    {
+      "name": "loadorder",
+      "indices": [
+        "s"
+      ],
+      "expression": "sum_{i in I} w[i] * x[i,s] >= sum_{i in I} w[i] * x[i,s+1] for s = 0,...,d-2",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set d to the integer parameter num_orders, which ranges from 20 to 120 and defaults to 20. Both the order index set I and the candidate slab slot index set S run from 0 to d-1. 2. 2. Use the fixed slab_sizes menu [12, 14, 17, 18, 19, 20, 23, 24, 25, 26, 27, 28, 29, 30, 32, 35, 39, 42, 43, 44]. Its length gives num_slab_sizes = 20. The size index set J runs from 0 to 19. For each j, a[j] is the corresponding menu entry, used both as slab capacity and as its objective coefficient. Every slot has the same menu, and a size can be selected on multiple slabs. 3. 3. Using the supplied seed, draw one row independently and uniformly with replacement from the 111 embedded reference order records for each i in I. Copy its integer weight w[i] and route colour c[i] together into orders[i]. Weights range from 2 to 30 in slab-capacity units, and num_colours is fixed at 88, with route labels from 1 to 88. Each pair has probability equal to its number of reference rows divided by 111. Repeated draws create distinct orders. The sampled weights determine slab loads for the capacity and load ordering constraints. 4. 4. Form C from the distinct sampled route labels, retaining their original numbers. For each c in C, form I[c] from the orders whose sampled colour equals c. These sets determine the colour indicators and their links to assignments. Set max_colours_per_slab to the requested limit of 2 on every slab.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{s \\in S} \\sum_{j \\in J} a_{j} y_{s,j}",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,s}",
+        "domain": "x_{i,s} \\in \\{0,1\\}",
+        "forall": "i \\in I,\\ s \\in S"
+      },
+      "y": {
+        "symbol": "y_{s,j}",
+        "domain": "y_{s,j} \\in \\{0,1\\}",
+        "forall": "s \\in S,\\ j \\in J"
+      },
+      "z": {
+        "symbol": "z_{s,c}",
+        "domain": "z_{s,c} \\in \\{0,1\\}",
+        "forall": "s \\in S,\\ c \\in C"
+      }
+    },
+    "constraints": {
+      "assign": {
+        "rows": [
+          "\\sum_{s \\in S} x_{i,s} = 1"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "choice": {
+        "rows": [
+          "\\sum_{j \\in J} y_{s,j} \\le 1"
+        ],
+        "forall": "s \\in S",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "\\sum_{i \\in I} w_{i} x_{i,s} \\le \\sum_{j \\in J} a_{j} y_{s,j}"
+        ],
+        "forall": "s \\in S",
+        "condition": ""
+      },
+      "nonempty": {
+        "rows": [
+          "\\sum_{j \\in J} y_{s,j} \\le \\sum_{i \\in I} x_{i,s}"
+        ],
+        "forall": "s \\in S",
+        "condition": ""
+      },
+      "presence": {
+        "rows": [
+          "x_{i,s} \\le z_{s,r_{i}}"
+        ],
+        "forall": "i \\in I,\\ s \\in S",
+        "condition": ""
+      },
+      "support": {
+        "rows": [
+          "z_{s,c} \\le \\sum_{i \\in I_{c}} x_{i,s}"
+        ],
+        "forall": "s \\in S,\\ c \\in C",
+        "condition": ""
+      },
+      "colourlimit": {
+        "rows": [
+          "\\sum_{c \\in C} z_{s,c} \\le k"
+        ],
+        "forall": "s \\in S",
+        "condition": ""
+      },
+      "loadorder": {
+        "rows": [
+          "\\sum_{i \\in I} w_{i} x_{i,s} \\ge \\sum_{i \\in I} w_{i} x_{i,s+1}"
+        ],
+        "forall": "s \\in S \\text{ with } s+1 \\in S",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "S",
+        "meaning": "Consecutive slab slot indices starting at zero, one per order",
+        "field": ""
+      },
+      {
+        "symbol": "J",
+        "meaning": "Zero-based indices of the slab size menu entries",
+        "field": ""
+      },
+      {
+        "symbol": "a_{j}",
+        "meaning": "Capacity of slab size option j",
+        "field": "slab_sizes"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Zero-based indices of the order records",
+        "field": ""
+      },
+      {
+        "symbol": "C",
+        "meaning": "Distinct route colour labels present in the order records",
+        "field": ""
+      },
+      {
+        "symbol": "w_{i}",
+        "meaning": "Weight of order i",
+        "field": "orders"
+      },
+      {
+        "symbol": "r_{i}",
+        "meaning": "Original route colour label of order i",
+        "field": "orders"
+      },
+      {
+        "symbol": "I_{c}",
+        "meaning": "Indices of order records with route colour c",
+        "field": ""
+      },
+      {
+        "symbol": "k",
+        "meaning": "Maximum number of distinct route colours per slab",
+        "field": "max_colours_per_slab"
+      }
+    ]
+  }
+}

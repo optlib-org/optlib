@@ -1,0 +1,146 @@
+{
+  "generator_sha256": "5afba77ea3d5e77b980ab7253fbdc18ea37624a01f2d349a5bbb2ad54d8285d4",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T06:24:00+00:00",
+  "title": "Discrete p-median with a square service cost matrix",
+  "summary": "Choose exactly $h$ facilities in $I$ to close, minimizing total service cost. Each client $j\\in J$ incurs the cost $d_{j,k}$ at the first rank $k$ in its cost ranking where a facility is open. Each open facility can serve any number of clients.",
+  "formulation_summary": "The model uses a binary closure decision for each facility and ranks facilities separately for each client. A client's cost starts at its cheapest rate and increases by each successive rank difference whenever all facilities through that rank are closed. Three linking inequalities make each continuous prefix variable equal to the corresponding all-closed indicator. The exact opening budget bounds how many ranks can contribute to the objective.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{j in J} (d[j,1] + sum_{k=1..h} (d[j,k+1] - d[j,k]) * u[j,k])"
+  },
+  "variables": [
+    {
+      "name": "y",
+      "indices": [
+        "i"
+      ],
+      "type": "binary",
+      "description": "For facility i in I, 1 means closed and 0 means open."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "j",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "For client j in J and rank 2 <= k <= h, a value in [0,1] equal to 1 if all of the client's first k facilities are closed and 0 otherwise."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "cardinality",
+      "indices": [],
+      "expression": "sum_{i in I} y[i] = h",
+      "optional": false
+    },
+    {
+      "name": "closure",
+      "indices": [
+        "j",
+        "k"
+      ],
+      "expression": "u[j,k-1] + y[a[j,k]] - z[j,k] <= 1 for j in J and 2 <= k <= h. Empty when h < 2.",
+      "optional": true
+    },
+    {
+      "name": "prefix",
+      "indices": [
+        "j",
+        "k"
+      ],
+      "expression": "z[j,k] <= u[j,k-1] for j in J and 2 <= k <= h. Empty when h < 2.",
+      "optional": true
+    },
+    {
+      "name": "site",
+      "indices": [
+        "j",
+        "k"
+      ],
+      "expression": "z[j,k] <= y[a[j,k]] for j in J and 2 <= k <= h. Empty when h < 2.",
+      "optional": true
+    }
+  ],
+  "data_recipe": "1. 1. Set n = matrix_order, an integer from 8 to 400 with default 50. The facility set I and client set J each have labels 0 through n-1. Set p = max(2, ceil(n * open_percent / 100)), where open_percent is an integer from 5 to 40 with default 10. Exactly p facilities open and h = n-p close. Each client has unit demand. Both cost constructions below are synthetic. All shuffles use uniform random permutations from the seeded generator. 2. 2. Shuffle I to obtain the facility sequence F, indexed from zero. Set q = ceil(n/p). Attempt the cyclic construction in steps 3 through 6 if binomial(n-1,p-1) * p * q <= 16000000. Otherwise use the exchange construction in steps 7 through 9. A failed cyclic check also leads directly to the exchange construction. 3. 3. Shuffle offsets 0 through n-1 into a one-based rank order o. In the cyclic construction, shifts and offset arithmetic are modulo n. For each prefix length from 1 through q, check whether its offset set is unchanged by a nonzero cyclic shift. If so, swap the offset at that rank with the next one and check again. The check fails if the set is still unchanged by a nonzero shift. Draw independent uniform integer weights w[1] through w[q] from 1 through 7 and add 4*q to w[q]. 4. 4. For every p-element offset set S containing zero, score each rank r from 1 through q by counting the shifts s for which S intersects {s+o[1], ..., s+o[r]}. Maximize the sum of these counts weighted by w[r]. Take the first maximizing set in lexicographic order. Continue only if exactly p sets maximize the score and the chosen set is unchanged by no nonzero shift. Find the smallest shift s from 0 through n-1 for which L = {i-s for i in S} misses the first q offsets. If none exists, the check fails. 5. 5. Keep the first q offsets in place, follow them with the remaining offsets outside L in their current order, then append L in the order obtained by shifting the increasing members of S. Apply the prefix check and adjacent-swap rule from step 3 at lengths q+1 through h-1 and h+1 through n-1. These swaps preserve L as the final p offsets. Shuffle the clients into a sequence C indexed from zero. For each shift s, independently draw an integer slope g[s] uniformly from 1 through 3. 6. 6. Let R(i) be the one-based rank of offset i in the completed order. Compute m[d] = min_{i in L} R(i+d), T[t] = sum_{s=0..n-1} g[s] * m[t-s], and P = max_{t=0..n-1} T[t]. For shift s and rank r from 1 through n, assign facility F[s+o[r]] and client C[s] the cost g[s] * r + (P+1) * sum_{v=1..min(q,r-1)} w[v]. Add P-T[s] to this cost when r > h. This completes a successful cyclic construction. 7. 7. For the exchange construction, take B as the first p facilities of F and H as the remaining h. Let b0 and h0 be their respective first facilities. Form a list of n openings in this order: B, each B with b0 replaced by v for v in H, then each B with i replaced by h0 for i in B other than b0. Follow F order within each group. Independently shuffle H together with b0 into a left ring, B together with h0 into a right ring, and J into a sequence. Assign the listed openings in order to the shuffled clients. 8. 8. For a client assigned opening S, rank I excluding S using the left ring, then rank S using the right ring and reverse that second sequence. For either block, if it equals its ring minus one facility, traverse the ring from immediately after the omitted facility. Otherwise put the block's unique facility outside the ring first and uniformly shuffle the rest. Concatenate the blocks and give each facility its one-based rank as its initial cost. In the first two assigned columns, add 5*n^2+1 to the costs at ranks greater than h. 9. 9. Using these initial exchange costs, compute T(S) for each listed opening by summing the cheapest cost in S over all clients. Set W[b0] = 0. For each v in H set W[v] = T(B with b0 replaced by v) - T(B). For each i in B other than b0 set W[i] = T(B with b0 replaced by h0) - T(B with i replaced by h0). In each column whose first facility is f, add W[f] - min_{i in I} W[i] to every cost after the first rank. 10. 10. Store the resulting positive integer costs as service_costs[i][j], with facility rows and client columns. For the model, let a[j,k] be the facility at one-based rank k when client j's column is sorted by increasing cost, breaking ties by increasing facility index. Set d[j,k] = service_costs[a[j,k]][j]. The expression u[j,1] denotes y[a[j,1]], and u[j,k] denotes z[j,k] for 2 <= k <= h. The objective uses only the first h+1 costs because at most h facilities can be closed.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{j \\in J} \\left(d_{j,1} + \\sum_{k=1}^{h} \\left(d_{j,k+1} - d_{j,k}\\right) u_{j,k}\\right)",
+    "variables": {
+      "y": {
+        "symbol": "y_{i}",
+        "domain": "y_{i} \\in \\{0,1\\}",
+        "forall": "i \\in I"
+      },
+      "z": {
+        "symbol": "z_{j,k}",
+        "domain": "0 \\le z_{j,k} \\le 1",
+        "forall": "j \\in J,\\ k \\in \\{2,\\ldots,h\\}"
+      }
+    },
+    "constraints": {
+      "cardinality": {
+        "rows": [
+          "\\sum_{i \\in I} y_{i} = h"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "closure": {
+        "rows": [
+          "u_{j,k-1} + y_{a_{j,k}} - z_{j,k} \\le 1"
+        ],
+        "forall": "j \\in J,\\ k \\in \\{2,\\ldots,h\\}",
+        "condition": "When $h \\ge 2$, where $u_{j,1} = y_{a_{j,1}}$ and $u_{j,k} = z_{j,k}$ for $2 \\le k \\le h$."
+      },
+      "prefix": {
+        "rows": [
+          "z_{j,k} \\le u_{j,k-1}"
+        ],
+        "forall": "j \\in J,\\ k \\in \\{2,\\ldots,h\\}",
+        "condition": "When $h \\ge 2$."
+      },
+      "site": {
+        "rows": [
+          "z_{j,k} \\le y_{a_{j,k}}"
+        ],
+        "forall": "j \\in J,\\ k \\in \\{2,\\ldots,h\\}",
+        "condition": "When $h \\ge 2$."
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "J",
+        "meaning": "Client indices from zero through matrix_order minus one",
+        "field": "matrix_order"
+      },
+      {
+        "symbol": "d_{j,k}",
+        "meaning": "Service cost at rank k in client j's column",
+        "field": "service_costs"
+      },
+      {
+        "symbol": "h",
+        "meaning": "Required number of closures, equal to matrix_order minus p",
+        "field": ""
+      },
+      {
+        "symbol": "u_{j,k}",
+        "meaning": "Prefix closure indicator given by the first facility's closure decision at rank one and the corresponding prefix variable thereafter",
+        "field": ""
+      },
+      {
+        "symbol": "I",
+        "meaning": "Facility indices from zero through matrix_order minus one",
+        "field": "matrix_order"
+      },
+      {
+        "symbol": "a_{j,k}",
+        "meaning": "Facility at one-based rank k in client j's service_costs column, ordered by increasing cost then increasing facility index",
+        "field": ""
+      }
+    ]
+  }
+}

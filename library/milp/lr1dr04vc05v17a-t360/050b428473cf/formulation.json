@@ -1,0 +1,229 @@
+{
+  "generator_sha256": "050b428473cff1cd0326cecdff9ebc02db6649bd371c99ca2e9cd82d038eae9b",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-25T19:00:16+00:00",
+  "title": "Maritime inventory routing",
+  "summary": "Choose voyages and exits from service $x_{k,a}$ and vessel waits $w_{k,a}$ to move full cargoes $Q_k$ from one exporter to receiving ports. Minimize voyage and exit costs $c_{k,a} x_{k,a}$ plus penalties $p_{j,t} u_{j,t}$ for lost production or unmet demand. Vessel releases $A_{k,j,t}$ and sailing times constrain the schedule, daily berth limits $B_j$ restrict cargo transfers, and daily stock must satisfy $\\ell_{j,t} \\le s_{j,t} \\le h_{j,t}$.",
+  "formulation_summary": "Each vessel class has a network of port-day nodes with fixed releases, overnight waits, voyages and exits from service. A voyage or exit uses one berth and transfers one full vessel cargo at the departure port, loading at the exporter and unloading at a receiver. Daily inventory balances track production, demand and transfers within tank limits. The objective minimizes voyage and exit costs plus time-dependent penalties for lost production and unmet demand.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{k in C} sum_{a in X[k]} c[k,a] * x[k,a] + sum_{j in J} sum_{t in P} p[j,t] * u[j,t]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "k",
+        "a"
+      ],
+      "type": "binary",
+      "description": "For class k and voyage or exit arc a in X[k], equals one if a vessel takes that arc. Each such arc admits at most one vessel of that class."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "k",
+        "a"
+      ],
+      "type": "integer",
+      "description": "Number of class-k vessels on release or waiting arc a in W[k]. A release arc ending at (j,t) is fixed to A[k,j,t]. A waiting arc has lower bound zero and upper bound F[k]."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "j",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Ending stock at port j on day t, bounded below by L[j,t] and above by U[j,t]."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "j",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Nonnegative units of lost production at the exporter or unmet demand at a receiver on day t. The explicit upper bound is r[j,t] + U[j,t-1] - L[j,t] at the exporter and r[j,t] + U[j,t] - L[j,t-1] at a receiver. Both day-zero bounds equal initial stock I[j]."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "k",
+        "n"
+      ],
+      "expression": "sum_{a in X[k] leaving n} x[k,a] + sum_{a in W[k] leaving n} w[k,a] - sum_{a in X[k] entering n} x[k,a] - sum_{a in W[k] entering n} w[k,a] = b[k,n] for each k in C and n in N",
+      "optional": false
+    },
+    {
+      "name": "inventory",
+      "indices": [
+        "j",
+        "t"
+      ],
+      "expression": "s[j,t] = s[j,t-1] + d[j] * (r[j,t] - sum_{k in C} sum_{a in H[k,j,t]} Q[k] * x[k,a] - u[j,t]) for each j in J and t in P, using s[j,0] = I[j]",
+      "optional": false
+    },
+    {
+      "name": "berth",
+      "indices": [
+        "j",
+        "t"
+      ],
+      "expression": "sum_{k in C} sum_{a in H[k,j,t]} x[k,a] <= B[j] for each j in J and t in P",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set D from num_discharging_ports, an integer from 1 to 32 with default 4. Set T from num_periods, an integer from 45 to 512 with default 64. The ports are J = {0,...,D}, the operating days are P = {1,...,T}, and the vessel classes are C = {0,...,K-1} with K = min(5,D+1). Port 0 produces cargo and has inventory sign d[0] = 1. Each other port consumes cargo and has d[j] = -1. The seed controls the synthetic draws below. All integer sampling ranges include both endpoints. 2. 2. Assign receivers a daily demand and a tank capacity in successive blocks of up to four receivers. For each block, draw ordered pairs uniformly without replacement from (28,392), (43,688), (29,377) and (31,465), using the full catalog again for the next block. On every day t, r[j,t] is the assigned demand at receiver j and r[0,t] is total daily receiver demand. The inventory lower bound L[j,t] is zero. The upper bound U[j,t] is the assigned tank capacity at a receiver and max(300, 8 * r[0,t]) at the exporter. Daily berth limits are B[0] = ceil(3 * D / 4) and B[j] = 1 at every receiver. 3. 3. From the cargo capacities 150, 180, 220, 260 and 300, keep only those strictly below the smallest tank capacity across all ports. Draw K distinct entries uniformly without replacement and assign them in draw order as the class cargo sizes Q[k]. 4. 4. Set lane distance m[0] = 0. Uniformly shuffle the three distance bands 900\u20131600, 1800\u20133000 and 3200\u20134600 nautical miles once, then repeat that order cyclically across receivers. Independently draw each receiver's distance m[j] uniformly in whole nautical miles from its assigned band. For each class draw speed v[k] uniformly from 320 through 420 nautical miles per day. In either direction between the exporter and receiver j, the voyage duration is ceil(m[j] / v[k]) + 1 days, including one day for handling. Other port pairs have no voyage duration. 5. 5. Assign 4 * D + 1 ships to classes in round-robin order starting with class 0, then uniformly shuffle the resulting class labels. For position i counting from zero, assign the ship to receiver j = 1 + (i mod D) and independently draw its release day uniformly from 1 through 1 + 11 * floor(i / D). Aggregate ships by class, receiver and release day to obtain A[k,j,t], with zero in every other cell. Set F[k] to the total releases of class k. Using these class totals as endpoint supplies and fixing releases by cell are the model's assumptions for representing multiple vessels of one class. 6. 6. Independently draw initial stock I[j] uniformly in whole units from zero through the export tank capacity at port 0 and from zero through tank capacity minus 300 at each receiver. Set L[j,0] = U[j,0] = I[j] for the first day's loss bound. 7. 7. Form the shared node set N from all (D+1) * T port-day pairs plus a source and a sink. For each class k, W[k] contains one arc from the source to each port-day with positive A[k,j,t] and one waiting arc from (j,t) to (j,t+1) whenever t < T. The set X[k] contains an exit arc from every port-day to the sink and a voyage arc for every exporter\u2013receiver departure in either direction whose arrival day is at most T. The arrival day is the departure day plus the class-specific voyage duration. H[k,j,t] is the subset of X[k] leaving (j,t). Set b[k,n] to F[k] at the source, -F[k] at the sink and zero at every port-day. 8. 8. Set the arc cost c[k,a] to zero for releases and waits, and to 35 for exits. A voyage serving receiver j in either direction costs 35 + (m[j] / v[k]) * 65 * (Q[k] / 220). At every port and day, set the per-unit loss penalty p[j,t] = (6 + m[j] / 1500) * (1 - 0.05 * (t-1) / T) without rounding.",
+  "changes": [
+    "The code gives each loss variable an explicit finite upper bound derived from the daily rate and adjacent inventory bounds. The specification described that bound as implicit."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{k \\in C} \\sum_{a \\in V_{k}} c_{k,a} x_{k,a} + \\sum_{j \\in J} \\sum_{t \\in P} p_{j,t} u_{j,t}",
+    "variables": {
+      "x": {
+        "symbol": "x_{k,a}",
+        "domain": "x_{k,a} \\in \\{0,1\\}",
+        "forall": "k \\in C,\\ a \\in V_{k}"
+      },
+      "w": {
+        "symbol": "w_{k,a}",
+        "domain": "w_{k,a} \\in \\mathbb{Z}_{\\ge 0},\\qquad \\begin{cases} w_{k,a} = A_{k,j,t} & a \\text{ is a release arc into } (j,t) \\\\ w_{k,a} \\le F_{k} & a \\text{ is a waiting arc} \\end{cases}",
+        "forall": "k \\in C,\\ a \\in E_{k}"
+      },
+      "s": {
+        "symbol": "s_{j,t}",
+        "domain": "\\ell_{j,t} \\le s_{j,t} \\le h_{j,t}",
+        "forall": "j \\in J,\\ t \\in P"
+      },
+      "u": {
+        "symbol": "u_{j,t}",
+        "domain": "0 \\le u_{j,t} \\le \\begin{cases} r_{j,t} + h_{j,t-1} - \\ell_{j,t} & d_{j} = 1 \\\\ r_{j,t} + h_{j,t} - \\ell_{j,t-1} & d_{j} = -1 \\end{cases}",
+        "forall": "j \\in J,\\ t \\in P"
+      }
+    },
+    "constraints": {
+      "balance": {
+        "rows": [
+          "\\sum_{\\substack{a \\in V_{k} \\\\ a \\text{ leaves } n}} x_{k,a} + \\sum_{\\substack{a \\in E_{k} \\\\ a \\text{ leaves } n}} w_{k,a} - \\sum_{\\substack{a \\in V_{k} \\\\ a \\text{ enters } n}} x_{k,a} - \\sum_{\\substack{a \\in E_{k} \\\\ a \\text{ enters } n}} w_{k,a} = b_{k,n}"
+        ],
+        "forall": "k \\in C,\\ n \\in N",
+        "condition": ""
+      },
+      "inventory": {
+        "rows": [
+          "s_{j,t} = s_{j,t-1} + d_{j} \\left(r_{j,t} - \\sum_{k \\in C} \\sum_{a \\in H_{k,j,t}} Q_{k} x_{k,a} - u_{j,t}\\right)"
+        ],
+        "forall": "j \\in J,\\ t \\in P",
+        "condition": "where $s_{j,0} = I_{j}$"
+      },
+      "berth": {
+        "rows": [
+          "\\sum_{k \\in C} \\sum_{a \\in H_{k,j,t}} x_{k,a} \\le B_{j}"
+        ],
+        "forall": "j \\in J,\\ t \\in P",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "C",
+        "meaning": "Vessel classes",
+        "field": "vessel_classes"
+      },
+      {
+        "symbol": "V_{k}",
+        "meaning": "Voyage and exit arcs for class k",
+        "field": "arcs"
+      },
+      {
+        "symbol": "c_{k,a}",
+        "meaning": "Cost of arc a for class k",
+        "field": "arc_cost"
+      },
+      {
+        "symbol": "J",
+        "meaning": "Ports",
+        "field": "ports"
+      },
+      {
+        "symbol": "P",
+        "meaning": "Operating days",
+        "field": "periods"
+      },
+      {
+        "symbol": "p_{j,t}",
+        "meaning": "Penalty per unit of lost production or unmet demand at port j on day t",
+        "field": "shortage_penalty"
+      },
+      {
+        "symbol": "A_{k,j,t}",
+        "meaning": "Class k vessels released at port j on day t",
+        "field": "initial_arrivals"
+      },
+      {
+        "symbol": "F_{k}",
+        "meaning": "Total class k releases summed over all ports and days",
+        "field": ""
+      },
+      {
+        "symbol": "E_{k}",
+        "meaning": "Release and waiting arcs for class k",
+        "field": "arcs"
+      },
+      {
+        "symbol": "\\ell_{j,t}",
+        "meaning": "Minimum stock at port j on day t, equal to initial stock on day zero",
+        "field": "inventory_min"
+      },
+      {
+        "symbol": "h_{j,t}",
+        "meaning": "Maximum stock at port j on day t, equal to initial stock on day zero",
+        "field": "inventory_max"
+      },
+      {
+        "symbol": "r_{j,t}",
+        "meaning": "Production at the exporter or demand at a receiver on day t",
+        "field": "production_or_consumption"
+      },
+      {
+        "symbol": "d_{j}",
+        "meaning": "Inventory sign at port j, +1 for the exporter and \u22121 for a receiver",
+        "field": "port_role"
+      },
+      {
+        "symbol": "b_{k,n}",
+        "meaning": "Net vessel supply for class k, equal to total class releases at the source, their negative at the sink and zero at each port-day node",
+        "field": ""
+      },
+      {
+        "symbol": "N",
+        "meaning": "Port-day nodes together with the source and sink",
+        "field": "nodes"
+      },
+      {
+        "symbol": "H_{k,j,t}",
+        "meaning": "Voyage and exit arcs for class k departing port j on day t",
+        "field": "arcs"
+      },
+      {
+        "symbol": "Q_{k}",
+        "meaning": "Full cargo capacity of a class k vessel",
+        "field": "vessel_capacity"
+      },
+      {
+        "symbol": "I_{j}",
+        "meaning": "Initial stock at port j",
+        "field": "initial_inventory"
+      },
+      {
+        "symbol": "B_{j}",
+        "meaning": "Daily berth limit at port j",
+        "field": "berth_limit"
+      }
+    ]
+  }
+}

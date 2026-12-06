@@ -1,0 +1,76 @@
+{
+  "semantic_checks": [
+    "L0046–L0060 generate the specified deterministic data. The row count is 3*(n//4), including when n is not divisible by four. The objective and equality triples use the specified modular formulas over all n groups and m rows.",
+    "L0033 preserves every occurrence of a variable. For n=10, equality row 5 has indices [5,10,5] and becomes 4*x_5 + 2*x_10 = 6. Objective group 10 has indices [10,10,10] and contributes 45*x_10^2.",
+    "L0072–L0077 enforce the continuous decision bounds and every modular equality. L0085–L0092 give each feasible x a unique feasible group value. Eliminating those values recovers the required positive weighted squares and hence a positive semidefinite Hessian.",
+    "L0037–L0042 and L0099 use the same one-based variable names in both solution conversions. The exported solution contains exactly x and preserves its order.",
+    "Initial condition: none. The SIF value 0.5 is a solver starting point. Final condition: none. The index n labels an ordinary bounded decision. The static QP has no flow, capacity, indicator, or big-M requirements."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Every x_j is continuous and lies in [0.1, 10.0], including x_1 and x_n.",
+      "executable_code": "L0059–L0060: 'lower_bounds': [0.1] * n, 'upper_bounds': [10.0] * n. L0072–L0073: model.addVar(name=f'x_{j}', vtype='C', lb=lower[j - 1], ub=upper[j - 1]) for j in range(1, data['n'] + 1)",
+      "reason": "The loop includes both endpoints, and each variable receives both bounds from its own list position."
+    },
+    {
+      "requirement": "Every row i from 1 through m enforces x[a] + 2*x[b] + 3*x[c] = 6, counting repeated indices.",
+      "executable_code": "L0033: return [c * vector[j - 1] for j, c in zip(indices, coefficients)]\nL0075: for i, indices in enumerate(data['constraint_indices'], start=1):\nL0076:     activity = quicksum(_terms(x, indices, data['constraint_coefficients']))\nL0077:     model.addCons(activity == data['constraint_rhs'][i - 1], name=f'balance_{i}')",
+      "reason": "L0047, L0049 and L0056–L0058 supply exactly m ordered triples, the coefficients [1.0, 2.0, 3.0], and one right-hand side of 6.0 per row. Each term position contributes once, and the equality enforces both sides."
+    },
+    {
+      "requirement": "Minimize the sum of (i/2)*(x[a] + x[b] + x[c])^2 without excluding a feasible x through auxiliary bounds.",
+      "executable_code": "L0087: lb=scale * sum(_terms(lower, indices, coefficients)),\nL0088: ub=scale * sum(_terms(upper, indices, coefficients))\nL0090: form = quicksum(_terms(x, indices, coefficients))\nL0091: model.addCons(group == scale * form, name=f'groupdef_{i}')\nL0092: squares.append((0.5 * weight / (scale * scale)) * (group ** 2))\nL0094: set_nonlinear_objective(model, quicksum(squares), 'minimize')",
+      "reason": "L0029 gives a positive scale for every generated weight. With three unit coefficients, the linked value lies between 0.3*scale and 30*scale throughout the decision box. Substitution cancels the scale squared, leaving exactly (i/2)*form^2 for each of the n groups."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The profile range of 10 through 80000 comes from the specification. The supplied CVXQP3 SIF excerpt determines the mathematical data at each size, so the implementation needs neither sampled data nor inferred coefficients."
+  ],
+  "notes": "The scaled group variables add one continuous variable and one defining equality per objective group. Their unique values are determined by x, so the formulation preserves every feasible decision vector and its objective value.",
+  "source_alignment": "The modular indices, row count, coefficients, bounds, and half-weighted squares match the supplied CVXQP3.SIF excerpt. The supplied QPLIB summary confirms the benchmark dimensions of 10000 decisions and 7500 equalities. The QPLIB_8567 identifier comes from the task.",
+  "harness_checked_notes": [
+    "L0063 constructs the all-ones witness. Its balance activity is 1+2+3=6 in every row, and L0041 computes each group value as 3*scale.",
+    "This was a static semantic review. No solver run, runtime measurement, or QPS roundtrip was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "CVXQP3 minimizes the sum of n positively weighted squares of modular three-term linear forms over n real variables bounded between 0.1 and 10, subject to all 3*floor(n/4) modular three-term equalities.",
+    "checks": [
+      {
+        "requirement": "Generate the deterministic CVXQP3 dimensions and data.",
+        "executable_code": "L0005–L0007 declare n as the size parameter with default 10000. L0046–L0049 compute m = 3*(n//4), giving 7500 rows at the default and 6 rows at n = 10. L0050–L0064 construct the data from n and fixed constants. No field depends on the seed.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce the specified bounds on every continuous decision.",
+        "executable_code": "L0059–L0060 generate n lower bounds of 0.1 and n upper bounds of 10.0. L0069–L0074 use both entries at position j-1 for continuous variable x_j, for every j from 1 through n. L0098–L0099 return those n decisions in the same order.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce every modular equality with coefficients (1,2,3), counting repeated positions.",
+        "executable_code": "L0049 and L0056–L0058 generate (a,b,c) = (i,1+(4*i-1)%n,1+(5*i-1)%n) for every i from 1 through m, with right-hand side 6. L0032–L0033 pair each position with its coefficient and use j-1 for lookup. L0075–L0077 therefore impose x[a]+2*x[b]+3*x[c] = 6 on every generated row. For example, at n = 10000, row 2500 has indices (2500,10000,2500) and enforces 4*x[2500]+2*x[10000] = 6.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Preserve every feasible x when introducing scaled objective variables.",
+        "executable_code": "For generated weight i, L0027–L0029 compute a strictly positive power of two s. L0053–L0054 and L0081–L0091 impose g_i = s*(x[a]+x[b]+x[c]) for every objective triple. The bounds on g_i evaluate to 0.3*s and 30*s. Every bounded x gives a unique g_i within those bounds, including when indices coincide. The square is evaluated directly, with no binary inputs or logical linearization.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize exactly the n specified positive rank-one terms.",
+        "executable_code": "L0048 and L0053–L0055 generate (a,b,c) = (i,1+(2*i-1)%n,1+(3*i-1)%n) with three unit coefficients and weight i for every i from 1 through n. Substituting L0091 into L0092 gives (i/(2*s^2))*(s*(x[a]+x[b]+x[c]))^2 = (i/2)*(x[a]+x[b]+x[c])^2. L0094 minimizes the sum of all n contributions. In particular, group n has indices (n,n,n) and contributes (n/2)*(3*x[n])^2.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Retain the objective's dependence on the feasible decisions.",
+        "executable_code": "At n = 10000, x[9999] occurs in no equality generated by L0056. The first row index is at most 7500, the second is divisible by 4, and the third is divisible by 5. Starting from the feasible all-ones vector, lowering x[9999] to 0.5 preserves all bounds and equalities. It strictly lowers objective group 9999 and cannot increase any other group because all coefficients, weights and variable values are positive. L0063 stores the witness without fixing any decision in build_model.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

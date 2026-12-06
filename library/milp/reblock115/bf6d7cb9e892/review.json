@@ -1,0 +1,102 @@
+{
+  "semantic_checks": [
+    "The bounded binary formulation matches the paper’s extraction decisions, persistence, same-period precedence and NPV objective. One capacity-rounding error changes the equipment bounds for an admissible profile.",
+    "The generator reads both profile parameters at L0079–L0080. It uses a local seeded generator at L0081 and sorts benches, predecessor IDs and geological ranks before order affects the output. Model construction uses no randomness.",
+    "L0082–L0085 set ten 1.5-year periods and the specified horizontal resolution. L0096–L0115 construct the five-parent exposure relation and sample the density and geological score. L0117–L0144 implement the rank-based grades, ore cutoff, whole-tonne masses and end-period discounting.",
+    "The forward and inverse solution mappings use the same one-based variable names and the same block-by-period order at L0056–L0057 and L0176–L0183. Every binary decision is represented."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Every block starts unmined and has a binary status in every modeled period.",
+      "executable_code": "L0158 sets vtype='B', lb=0, ub=1. L0159 computes x[i][t] - (x[i][t - 1] if t else 0).",
+      "reason": "At index zero, the previous status is the literal zero. First-period extraction therefore equals the first status for both capacity and cash flow."
+    },
+    {
+      "requirement": "Extraction occurs at most once, and a block may remain unmined at the horizon.",
+      "executable_code": "L0161 iterates over range(1, data['num_periods']). L0162 imposes x[i][t - 1] <= x[i][t]. L0158 gives the last status the same binary bounds as every other status.",
+      "reason": "A status row can rise once. Its extraction differences sum to its final status. The all-zero schedule satisfies every row, and a surface block can first be mined in the last period because its individual loads fit the repeated capacities."
+    },
+    {
+      "requirement": "Each immediate predecessor must be mined by the end of the dependent block’s extraction period.",
+      "executable_code": "L0163–L0165 iterate over every stored parent and every period and impose x[i][t] <= x[parent - 1][t].",
+      "reason": "Subtracting one maps the parent ID to the correct array row. The inequality excludes an unexposed dependent block and permits joint extraction in one period."
+    },
+    {
+      "requirement": "Limit newly extracted rock and ore separately in every period.",
+      "executable_code": "L0166–L0170 multiply each nonzero data['block_tonnages'][i][a] by extracted[i][t] and bound their sum by data['period_capacities'][t][a].",
+      "reason": "The row indices and coefficients charge each block’s tonnage exactly once. The discrepancy is in the generated right-hand side at L0074."
+    },
+    {
+      "requirement": "Maximize the discounted cash flow of extraction.",
+      "executable_code": "L0171–L0172 sum data['discounted_cash_flows'][i][t] * extracted[i][t] over every block and period and specify 'maximize'.",
+      "reason": "An extracted block earns its signed cash flow in the transition period alone. A block left in place contributes zero."
+    }
+  ],
+  "counterexamples": [
+    "Take num_blocks = 115, seed = 0 and capacity_margin = 2^-54, an exactly representable positive value inside [0, 0.3]. Let P be the generated peak rock load. P is a positive integer at most 115 × 2,896 tonnes. Thus 0 < P × 2^-54 < 1, and recipe step 12 requires a capacity of P + 1. Python rounds 1 + 2^-54 to 1.0 before L0074 multiplies by P, so the generated rock capacity is P in every period. The result holds for every density draw at this profile."
+  ],
+  "assumptions": [
+    "The user permits synthetic instances and designates reblock115 as a size and structure reference. The specification supplies the three-bench geometry, five-cell exposure rule, density mixture, grade field, economics and bench-first equipment schedule.",
+    "The supplied excerpts establish the scheduling formulation and experimental horizon. The numerical assay and economic fits are documented synthetic choices."
+  ],
+  "notes": "The bench-first midpoint assignment at L0066–L0073 is nondecreasing in block order, so each predecessor is scheduled in the same or an earlier period. Peak-based sizing accommodates that schedule even in the rounding counterexample. The discrepancy concerns the specified additional headroom.",
+  "source_alignment": "The supplied Bley et al. Section 2 excerpt supports equations (1)–(6), including optional extraction and NPV maximization. Section 8 supports the shallow fixed-height pit, ten 18-month periods, two tonnage attributes and period-invariant capacities sufficient for full extraction. Variable fixing and clique and cover cuts are computational enhancements. The MIPLIB row count describes the reference pit’s predecessor graph.",
+  "harness_checked_notes": [
+    "L0072–L0075 construct a flat witness using the same variable names as L0158. Solver acceptance, incumbent timing and MPS roundtrip were not measured in this review.",
+    "{'where': 'L0074:     limits = [math.ceil(max(column) * (1 + margin)) for column in zip(*loads)]\\nL0075:     return [limits.copy() for _ in range(periods)], witness', 'wrong': 'The floating-point addition can discard a positive margin before the upward rounding. At margin 2^-54, the resulting limit equals the peak load.', 'required': 'Specification data recipe step 12 requires: “Multiply by 1 + capacity_margin and round upward to whole tonnes.” For the positive peak P in the counterexample, that ceiling is P + 1.', 'consequence': 'The generated period_capacities rock entry and the corresponding capacity constraint at L0170 are one tonne below the specified bound in each of the ten periods.'}"
+  ],
+  "issues": [],
+  "approved": true,
+  "downgraded_issues": [
+    {
+      "where": "L0074:     limits = [math.ceil(max(column) * (1 + margin)) for column in zip(*loads)]\nL0075:     return [limits.copy() for _ in range(periods)], witness",
+      "wrong": "The floating-point addition can discard a positive margin before the upward rounding. At margin 2^-54, the resulting limit equals the peak load.",
+      "required": "Specification data recipe step 12 requires: “Multiply by 1 + capacity_margin and round upward to whole tonnes.” For the positive peak P in the counterexample, that ceiling is P + 1.",
+      "consequence": "The generated period_capacities rock entry and the corresponding capacity constraint at L0170 are one tonne below the specified bound in each of the ten periods."
+    }
+  ],
+  "fidelity_review": {
+    "problem": "Choose which open-pit blocks to extract and in which periods to maximize discounted net cash flow, extracting each block at most once, removing its slope predecessors by the same period, and respecting each period’s rock and ore capacities.",
+    "checks": [
+      {
+        "requirement": "Each block starts unmined and can be extracted at most once, as in Bley et al., equations (3), (5), and (6).",
+        "executable_code": "L0182–L0188 create one binary status for every block and period. L0185 subtracts literal zero in the first period and the preceding status thereafter. For (previous, current) equal to (0,0), (0,1), or (1,1), the extraction expression is respectively 0, 1, or 0. L0188 excludes (1,0) at every adjacent pair. Thus each block contributes exactly once at its first 1, or never if its row stays zero.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Every immediate slope predecessor must be mined by the end of the dependent block’s extraction period, as in equation (4).",
+        "executable_code": "L0037–L0041 and L0050–L0057 place the cell directly above and its four horizontal neighbors in the overlying bench for every lower cell. L0127–L0131 retrieve all five IDs from that bench. L0186–L0191 impose dependent <= parent for every such ID in every period. Of the (dependent, parent) pairs, (0,0), (0,1), and (1,1) satisfy the row, while (1,0) violates it. Applying the rows along a path enforces every ancestor and permits same-period extraction.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "New extractions must respect both production capacities in every period, as in equation (2).",
+        "executable_code": "L0192–L0197 visit every period and both entries of its capacity vector. Each row sums the corresponding block tonnage times the extraction difference over every block with nonzero tonnage for that attribute. A previously mined block consumes zero current capacity. Omitting a zero coefficient leaves the sum unchanged. L0180–L0200 impose no terminal extraction quota, witness assignment, or additional scheduling bound.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Maximize each extracted block’s discounted net cash flow in its extraction period, as in equation (1).",
+        "executable_code": "L0159 and L0168–L0170 compute recovered-metal revenue less rock and ore costs, then discount that net value to each period end. L0198–L0199 maximize the sum of every block-period cash-flow coefficient times its extraction difference. Only the first 0-to-1 transition earns the coefficient. All multipliers of decision expressions are input constants, so no product linearization or big-M bound is involved.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "The generated Pit 1 blocks must occupy a regular three-dimensional grid with constant block height, flatter cells at coarser resolution, and geological block attributes for rock and ore.",
+        "executable_code": "L0044–L0062 construct three benches of distinct integer grid cells and fill the surface to reach the requested count. L0108–L0109 and L0136–L0139 give every cell width sqrt(23000/N) and height 5, so reducing N widens the cells at fixed height. L0121–L0125, L0132–L0139, and L0142–L0168 generate synthetic occupancy, density, and quarter grades. They aggregate occupied and qualifying equal-volume quarters into whole-block rock and ore tonnes and average qualifying grades for metal content. L0173–L0176 return the two attributes, their tonnages, and the geological inputs. The stencil, grades, density values, and economic coefficients are synthetic choices.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Divide 15 years into equal periods and give each attribute a period-invariant capacity sufficient for a feasible full-pit schedule.",
+        "executable_code": "L0106–L0107 produce ten periods of 1.5 years. L0081–L0093 assign each block to the period containing its weighted midpoint in cumulative block order. Generated rock tonnages are positive and total ore is positive, so these midpoints increase and their period indices lie from 0 through 9. L0118–L0140 order upper benches before lower benches, so every parent is assigned no later than its dependent. L0094–L0099 take each attribute’s peak assigned load, apply the nonnegative margin, round upward, and copy the resulting limits to every period. This constructs a feasible full extraction while leaving the optimizer free to choose another schedule.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "The objective must distinguish feasible schedules, and the generated data must be able to change the optimal extraction decision.",
+        "executable_code": "For N=20 and capacity_margin=0.3, L0044–L0062 produce a surface block at (-2,-1) with no parents or dependents. All ore and rock tonnages coincide at this size. With seed 5, L0142–L0169 give this block grade 0.30 and net value 54 × 0.30 − 20 = −3.80 per tonne, so every optimum leaves it unmined. With seed 0, its grade exceeds 0.55 and its net value is positive. It weighs 4,117 tonnes, the other blocks total 184,736 tonnes, and each period permits 36,501 tonnes of each attribute. Any schedule omitting it has at least 180,274 tonnes of aggregate spare capacity over ten periods, so it fits in at least one period and strictly increases the objective. Every optimum for seed 0 therefore extracts it.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

@@ -1,0 +1,181 @@
+{
+  "id": "b1c1s1/686fc0672d71",
+  "family_id": "b1c1s1",
+  "version": "686fc0672d71",
+  "collection": "milp",
+  "title": "Lot sizing",
+  "miplib_instance": "b1c1s1",
+  "description": "Generate new instances of the optimization problem behind MIPLIB instance b1c1s1 (Lot sizing). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+  "formulation_summary": "Plan production, inventories and tooling setups over 16 periods. Each finished product has a two-level assembly bill. Products compete for processing capacity and share tooling. The supplied structural definition determines the four variable families and seven row families. The bill of materials, tooling assignments and resource interpretation below are an inferred plant design. At the default size the formulation gives 3,872 variables, including 288 binaries, 3,904 rows and 11,408 nonzeros.",
+  "problem_class": "production",
+  "tags": [],
+  "created_utc": "2026-11-24T23:33:08.488972+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "686fc0672d717f7dc6f8c4fd23bde2354bfb10875edaa4da8b9a1ab430f0cc3e",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "demand_load",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Maximum share of each workstation's production time available to the planted order schedule after setup time. Higher values permit heavier order books.",
+      "default": 0.9,
+      "minimum": 0.6,
+      "maximum": 1.0,
+      "adjustable": true
+    },
+    {
+      "name": "product_pairs",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of pairs of finished-product variants manufactured by the plant. Each pair adds two finished goods, eight component items and two dedicated tools.",
+      "default": 8,
+      "minimum": 1,
+      "maximum": 64,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "demand_load": 0.9,
+      "product_pairs": 8
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "hard": 2
+    },
+    "diversity": "ok",
+    "fidelity": {
+      "structure_score": 1.0,
+      "label": "close"
+    },
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 3872,
+        "constraints": 3904,
+        "nonzeros": 11408,
+        "integer_variables": 288
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://miplib.zib.de/instance_details_b1c1s1.html",
+    "relation": "instance",
+    "title": "MIPLIB 2017 instance b1c1s1",
+    "authors": [],
+    "year": null
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "periods",
+      "rule": "Set the horizon to 16 periods. Array index k runs from 0 through periods \u2212 1 and represents period k + 1.",
+      "basis": "source",
+      "evidence": "\"Except the problems in SET2, which\nconsiders a horizon of 24 periods, all the instances have 16 p eriods.\" https://strathprints.strath.ac.uk/18806/6/strathprints018806.pdf"
+    },
+    {
+      "field": "resources[].bay, resources[].type",
+      "rule": "Convert product_pairs to an integer P and demand_load to a floating-point number L. Use N = 2P products and B = floor((P + 7)/8) bays. Visit bays b = 0 through B \u2212 1 in order. In each bay append receiving1, receiving2, fabrication and assembly, in that order. Their resource IDs are their list positions, 4b through 4b + 3. Create all four resources even in a partially filled bay.",
+      "basis": "parameter",
+      "evidence": "product_pairs determines the number of bays and therefore the length of resources. The four workstation types, their order and the grouping of up to eight pairs per bay are fixed generator conventions."
+    },
+    {
+      "field": "resources[].C",
+      "rule": "Assign per-period capacities of 120 to receiving1, 120 to receiving2, 7500 to fabrication and 400 to assembly. Repeat the same capacities in every bay.",
+      "basis": "fitted",
+      "evidence": "The original instance has 32 right-hand sides of 120, 16 of 7500 and 16 of 400. Over 16 periods these counts match two stations at 120 and one each at 7500 and 400. The station names and replication by bay are inferred."
+    },
+    {
+      "field": "tools[].bay, tools[].type, tools[].resource",
+      "rule": "First append one die for each product p in increasing order from 0 to N \u2212 1. Its tool ID is p and its bay is b = floor(p/16). After all dies, visit bays in increasing order and append fixture1 followed by fixture2. Their IDs are N + 2b and N + 2b + 1. Assign every tool in bay b to assembly resource 4b + 3.",
+      "basis": "parameter",
+      "evidence": "product_pairs determines N and the bay count. The list order in resources determines the assembly resource ID. The die and fixture layout is a fixed generator assumption."
+    },
+    {
+      "field": "tools[].f, tools[].b",
+      "rule": "For an even product ID, assign its die setup cost f = 50 and assembly setup time b = 2. For an odd product ID, compute c = floor(p/2) mod 4 and take the zero-indexed entry c from [10, 30, 500, 600] for f and [10, 20, 40, 0] for b. Assign fixture1 (f, b) = (800, 0) and fixture2 (f, b) = (1200, 0). All assignments are deterministic.",
+      "basis": "assumed",
+      "evidence": "The original objective includes 128 coefficients of 50 and has a maximum of 1200. Its mixed-binary rows contain coefficients of 2, 10, 20 and 40. These statistics inform the values but do not identify tool types, the odd-product cycle or the cost and time attached to each tool."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "After creating the tools, visit each zero-based tool ID g in list order, then each period index k in order. Insert the integer 1 under the literal key formed as u_<g>_<k+1>, with the indices written in decimal. This activates every tool in every period, including idle tools and tools with zero setup time. The demand calculation later uses these entries to reserve setup time.",
+      "basis": "parameter",
+      "evidence": "tools and periods determine all keys. The planted value is the fixed constant 1. The returned dictionary contains the setup part of the planted plan."
+    },
+    {
+      "field": "items[].product, items[].pair, items[].bay, items[].role, items[].parent",
+      "rule": "Visit roles in order F, I, A, B, C. Within each role visit products p = 0 through N \u2212 1. For role position j starting at zero, the item ID is jN + p. Store product p, pair q = floor(p/2), bay b = floor(q/8) and the current role. Let v = p mod 2 denote the variant. F has null parent. I and A have parent p, the corresponding F item. B and C have parent N + p, the corresponding I item. Each parent unit consumes one unit of each direct child in the same period.",
+      "basis": "parameter",
+      "evidence": "product_pairs determines N and the product indices. Role order determines the parent IDs. The parameter specification calls for two finished goods and eight component items per pair. The exact five-role tree and unit usage on every edge are generator assumptions."
+    },
+    {
+      "field": "items[].resource, items[].a, items[].tools",
+      "rule": "For each item begin with fabrication resource 4b + 2, processing time a = 1 and required tool list [p]. Let z = N + 2b be the first fixture ID. For F, switch to assembly resource 4b + 3 and require [p, z, z + 1]. For I, use a = 50 and [z] if v = 0, or a = 2 and [p] if v = 1. For A, change a to 0.5 only when v = 0 and q mod 8 < 6. For B, switch to receiving resource 4b + v only when P \u2212 8b = 1, meaning exactly one pair occupies that bay. For C, always use receiving resource 4b + v, set a = 0.2 for v = 0 or a = 1 for v = 1, and clear the required tool list. Within each role retain every starting value that its rule does not change.",
+      "basis": "assumed",
+      "evidence": "The original general-linear rows include 128 coefficients of 50, 128 of 0.2 and 96 of 0.5. The assignment of times, stations and tools to particular roles and variants, the six-pair condition and the one-pair routing exception are inferred."
+    },
+    {
+      "field": "items[].h",
+      "rule": "Use one Python random.Random stream initialized with seed for all draws in the generator. During the item traversal, whenever p mod 8 = 0, copy the current role's ordered list and shuffle the copy using that stream. Assign entry p mod 8 of the shuffled copy to h. The starting lists are F = [5, 5, 5, 5, 6.27, 6.27, 6.50, 6.50], I = [3, 3, 3, 3.25, 3.75, 4.25, 4.50, 4.75], A = [0.75, 0.95, 1.08, 1.20, 1.32, 1.50, 2.50, 3], B = [0.10, 0.20, 0.20, 0.25, 0.25, 0.25, 0.50, 0.50] and C = [0.02, 0.02, 0.02, 0.02, 0.05, 0.05, 0.05, 0.10]. Each block thus samples entries without replacement in uniform random order, preserving duplicate entries. A partial final block uses only the needed prefix of a full shuffle. The selected h applies in every period.",
+      "basis": "assumed",
+      "evidence": "The cost lists reflect original objective statistics, including 128 occurrences each of 5, 3 and 0.02, 96 of 0.05 and 64 of 0.10. The role-specific lists and the distribution used to assign them within blocks are synthetic."
+    },
+    {
+      "field": "peak_phase",
+      "rule": "After all holding-rate shuffles, visit the P pairs in increasing order and draw one uniform integer from {0, 1, 2, 3} per pair using randrange(4) on the same stream. Both variants of the pair use that phase. For k \u2265 1, the pair peaks when (k \u2212 1) mod 4 equals its phase, so phase zero first peaks in period two.",
+      "basis": "assumed",
+      "evidence": "The four-period cycle, uniform phase draw and shared phase for the two variants are synthetic demand assumptions."
+    },
+    {
+      "field": "base_orders",
+      "rule": "After all phase draws, visit products in increasing order. Start each product row with 0.0 at k = 0, consuming no draw. For k = 1 through periods \u2212 1 in increasing order, draw one floating-point value using the same stream's triangular distribution with lower endpoint 0, upper endpoint 25 and mode 0. Store the draw directly. Rounding, peak adjustments and capacity scaling occur only when computing demand.",
+      "basis": "assumed",
+      "evidence": "The opening zero, triangular law, endpoints and mode are synthetic choices. The publications do not specify this order-generation distribution."
+    },
+    {
+      "field": "demand",
+      "rule": "Initialize an N-by-periods array of integer zeros and leave k = 0 unchanged. Process each k from 1 through periods \u2212 1 separately. For each product p, round base_orders[p][k] to the nearest integer using Python's ties-to-even rule, add 4 if its pair peaks at k and 0 otherwise, then cap at 25 to obtain provisional lot Q[p]. Start station loads and setup reservations at zero. For every item i, add items[i].a \u00d7 Q[items[i].product] to the load of its assigned station. This provisions every role of a product at the same quantity. For every tool g, add tools[g].b times its feasibility_witness entry for k to the reservation of its assigned station. Initialize each bay's scale to L / 0.9, where L is the supplied demand_load and 0.9 is the fixed calibration divisor REFERENCE_ORDER_LOAD for every profile. Visit stations in list order. For each station r with positive load, compute available time as resources[r].C minus its setup reservation, then replace its bay's scale by the smaller of the current scale and L \u00d7 available time / station load. Skip stations with zero load. A bay with no positive station load keeps the initial scale. For each product, multiply Q[p] by the final scale of bay floor(p/16), truncate toward zero with int, cap again at 25 and store the resulting integer. There is no redraw or subsequent repair.",
+      "basis": "parameter",
+      "evidence": "demand_load supplies L. product_pairs, periods, peak_phase, base_orders, items, resources, tools and feasibility_witness determine all quantities. L0034 sets REFERENCE_ORDER_LOAD to 0.9 independently of the profile. L0115 uses it as the divisor, L0120 applies the residual-capacity bound and L0122 computes firm demand. The reference divisor, peak increment, caps, rounding and bay-level scaling are fixed generator assumptions. Once the inputs exist, this calculation consumes no randomness."
+    },
+    {
+      "field": "lot_limit",
+      "rule": "Return the integer constant 480. For a tooling-dependent item the model permits production up to 480 times its continuous authorization, which is bounded above by each required tool's binary activation.",
+      "basis": "fitted",
+      "evidence": "The original matrix contains 1024 coefficients of \u2212480 and has maximum absolute coefficient 480. The generated lot-limit row places \u2212480 on the authorization variable."
+    }
+  ],
+  "data_fidelity": {
+    "objective": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.0,
+      "decades": 0.0
+    },
+    "matrix": {
+      "zero": 0.0,
+      "integral": 0.0141,
+      "negative": 0.0,
+      "decades": 0.0
+    },
+    "rhs": {
+      "zero": 0.0061,
+      "integral": 0.0,
+      "negative": 0.0,
+      "decades": 0.1283
+    },
+    "upper_bounds": null
+  },
+  "level": {
+    "level": 3,
+    "reason": "No available source defines the problem behind b1c1s1: the submitters' report names the industrial application and its data sets but does not state the model. Instances copy the structure of the original, with its groups of variables and rows in the same proportions, and their objects follow that instance, since no source states the conditions they must meet."
+  }
+}

@@ -1,0 +1,143 @@
+{
+  "ready": true,
+  "family": "Single-type cost-optimal railway line planning",
+  "title": "Railway line planning with hourly frequency and train length",
+  "formulation_summary": "Use one binary decision per predefined route, positive hourly frequency and admissible coach count. A selected option supplies the same frequency and capacity on every link of its itinerary. Enumerating options makes both the frequency–coach product and the cost of an integer train fleet exact linear coefficients. Let E be the physical links, R the routes, F+ the positive allowed frequencies, C the inclusive coach interval, and R(e) the routes containing link e.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "r",
+        "f",
+        "c"
+      ],
+      "type": "binary",
+      "description": "One exactly when route r operates f trains per hour with c coaches on every train. Indices f and c are the actual frequency and coach count."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{r in R, f in F+, c in C} option_operating_cost[r][f-1][c-min_coaches] * x[r,f,c]"
+  },
+  "constraints": [
+    {
+      "name": "choice",
+      "indices": [
+        "r"
+      ],
+      "expression": "sum_{f in F+, c in C} x[r,f,c] <= 1",
+      "optional": false
+    },
+    {
+      "name": "minimumservice",
+      "indices": [
+        "e"
+      ],
+      "expression": "sum_{r in R(e), f in F+, c in C} f * x[r,f,c] >= min_link_frequency[e]",
+      "optional": false
+    },
+    {
+      "name": "maximumservice",
+      "indices": [
+        "e"
+      ],
+      "expression": "sum_{r in R(e), f in F+, c in C} f * x[r,f,c] <= max_link_frequency[e]",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "e"
+      ],
+      "expression": "sum_{r in R(e), f in F+, c in C} f*c * x[r,f,c] >= link_coach_demand[e]",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "representation": "Counts and limits are scalars. Indexed data are lists in zero-based entity order. Frequency and coach axes in option tables have offsets f-1 and c-min_coaches.",
+    "num_stations": "Number of stations.",
+    "num_links": "Number of undirected physical track links.",
+    "num_routes": "Number of predefined candidate itineraries.",
+    "stations": "Per station, [x coordinate in km, y coordinate in km, catchment residents, hub flag].",
+    "links": "Per link, the two endpoint station indices.",
+    "link_km": "Track length in km per link.",
+    "routes": "Per route, the ordered list of traversed link indices. Consecutive links form a simple station path.",
+    "allowed_frequencies": "Common integer frequencies in trains per hour, including zero.",
+    "min_coaches": "Minimum coaches per train in service.",
+    "max_coaches": "Maximum coaches per train in service.",
+    "seats_per_coach": "Seats per coach.",
+    "min_link_frequency": "Minimum trains per hour per physical link.",
+    "max_link_frequency": "Maximum trains per hour per physical link.",
+    "link_seat_demand": "Required seats per hour per link.",
+    "link_coach_demand": "Minimum whole coaches per hour per link.",
+    "option_seat_capacity": "Seats per hour supplied on each traversed link, indexed by frequency and coach count.",
+    "option_operating_cost": "Annual personnel and rolling-stock cost in common monetary units, indexed by route, frequency and coach count.",
+    "cost_scale": "Common conversion factor from base annual costs to instance monetary units.",
+    "feasibility_witness": "Flat map from every exact x_r_f_c variable name to its planted binary value.",
+    "solution_fields": {
+      "selected_option": "Binary table in the same route, frequency and coach order as option_operating_cost. Both solution mappings copy the corresponding binary entries, rounding solver values to the nearest integer on extraction."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "town_pairs",
+      "type": "integer",
+      "default": 32,
+      "minimum": 16,
+      "maximum": 256,
+      "role": "size",
+      "description": "Number of successive pairs of station towns along two regional rail corridors. Each pair adds two stations."
+    },
+    {
+      "name": "route_choices",
+      "type": "integer",
+      "default": 5,
+      "minimum": 2,
+      "maximum": 5,
+      "role": "difficulty",
+      "description": "Distinct through itineraries sampled per central link. Larger pools give more overlapping service alternatives."
+    },
+    {
+      "name": "peak_frequency",
+      "type": "integer",
+      "default": 3,
+      "minimum": 1,
+      "maximum": 3,
+      "role": "data",
+      "description": "Upper endpoint of the common route frequency interval, in trains per hour."
+    }
+  ],
+  "data_recipe": [
+    "1. Place town_pairs station pairs along a valley. Successive pair centers are independently 4–9 integer km apart. Place one station on each bank, with integer lateral distances of 2–4 km from the centerline. Connect consecutive stations on each bank. Connect the banks at both ends and every third interior pair. Mark these interchange stations as hubs. Draw catchments uniformly from 15000–55000 residents at hubs and 2000–15000 elsewhere. Round Euclidean link lengths upward to km. [assumed: parallel regional corridors, periodic junctions and larger interchange towns create shared trunks and local markets]",
+    "2. Include a one-link shuttle for each link. For each link enumerate simple all-stop paths of odd lengths 3 through 13 having that link exactly in the middle. Extend from its two endpoints without repeating a station. Canonicalize reversal, sort, and sample route_choices distinct paths uniformly without replacement. A unique middle link prevents duplicates across samples. The two banks and end crossings form a perimeter cycle. Each perimeter edge admits all six lengths along that cycle. Each interior crossing admits all six by extending equally far along both banks toward the farther end. Thus even the smallest network offers strictly more candidates than the sample. [assumed: operators consider through services and short turns along connected tracks]",
+    "3. Set allowed_frequencies to all integers from zero through peak_frequency. [source: \"Unless otherwise stated, we assume that F is an interval of (small) integers, including zero.\" https://depositonce.tu-berlin.de/bitstreams/64553167-c9ed-4d2c-95c4-218b849747b4/download]",
+    "4. Use coaches 1 through 7 and 80 seats per coach. At the default frequency limit the resulting positive frequency and coach-product coefficients range from 1 through 21, with small frequencies repeated across consists. [fitted: positive integral matrix entries, median 2, 95th percentile 6 and maximum 21 guide the option ranges. The seat unit is assumed because coach-scaled rows do not identify it]",
+    "5. Plant the shuttles first. For each link let P be mean endpoint catchment and q=min(peak_frequency,1+floor(P/18000)). Select its shuttle at q with seven coaches and set all other binaries to zero. Set the public service minimum to 2 if P>=35000 and q>=2, otherwise 1. Reserve q passenger slots per hour plus one spare slot if either endpoint is a hub. Set the service maximum to this slot count. [fitted: positive integral service bounds concentrated at 1 and low single digits. Catchment thresholds and spare-slot policy are inferred]",
+    "6. Set hourly seat demand to min(6*q*seats_per_coach,ceil(0.006*P)). This models local peak travel proportional to the population served, capped at the carrying capacity of six coaches on each baseline departure. Every witness shuttle has a spare coach and incurs a separate terminal turnaround. [fitted: low single-digit coach requirements are common among the supplied positive integral right-hand sides. The local peak trip rate is assumed]",
+    "7. Compute link_coach_demand[e]=ceil(link_seat_demand[e]/seats_per_coach) by integer ceiling division. [source: \"That is, we deﬁne Λe := ⌈Le/cap⌉, the number of coaches to be provided on link e.\" https://depositonce.tu-berlin.de/bitstreams/64553167-c9ed-4d2c-95c4-218b849747b4/download]",
+    "8. Compute option_seat_capacity[f-1][c-min_coaches]=seats_per_coach*f*c. [source: \"The hourly capacity of a line l of type t is obtained by taking the product of the hourly frequency f ∈ Ft, the number of carriages c ∈ Ct and the capacity of one carriage of type t\" https://cris.maastrichtuniversity.nl/ws/files/767378/guid-eecd5bb8-0208-451c-823f-636ac9b85150-ASSET1.0.pdf]",
+    "9. For an itinerary of d km and h links, use a round-trip cycle of M=2*(d+h-1+10) minutes: 60 km/h running speed, one minute per intermediate stop and ten minutes at each terminus. Operating f departures per direction per hour requires N=ceil(f*M/60) dedicated trainsets. Base annual cost is 6000*[N*(90+15*c)+2*d*f*(2.5+0.55*c)], combining hourly train and coach costs with train-km and coach-km costs. [assumed: symmetric operation, 6000 service hours per year and common positive personnel, capital and mileage rates implement the documented cost components]",
+    "10. Set cost_scale to 18648600 divided by the median base cost across the actual route options. Multiply every base cost by that same scale. This preserves fleet-rounding effects, repeated costs and every cost comparison. [fitted: positive objective coefficients with median 18648600 and repeated values]"
+  ],
+  "boundary_conditions": [
+    "This is a stationary representative service hour. There is no initial or terminal inventory. A train reverses at each terminus for cycle costing.",
+    "A route with no selected option is unused and supplies zero trains and seats. An operated route keeps the selected frequency and consist along its entire path and halts at every station.",
+    "Link requirements use one common directional service convention on the undirected track. Each selected route contributes f departures and f*c coaches once per traversed link. The round-trip cost accounts for both directions.",
+    "Capacity follows the train through each intermediate station. Passenger loads are supplied per link, so the decisions require no passenger-flow balance. Integral coach supply makes the rounded coach inequality exactly equivalent to the seat requirement."
+  ],
+  "assumptions": {
+    "source_supported": "The single-type model uses predefined itineraries, link frequency bounds, link loads, a common coach capacity and train and coach cost components. Goossens et al. describe binary route–frequency–consist triples. Their later multi-type experiments concern NS3600, NSNH and NSRandstad. Bussieck et al. report experiments on ic97, ic98, ir98 and ar98.",
+    "user_specified": "Generate the defined single-type problem with all four constraint families and the selected_option solution field. Use sp97ar for reference scale and structure.",
+    "synthetic_data": "Geography, catchments, route samples, service policies, seat capacity and operating rates are synthetic. The planted shuttle plan satisfies each service interval and supplies at least the generated seat demand on every link.",
+    "inferred_model": "The cost table uses dedicated round-trip fleets and annual service hours. Geography restricts generated itineraries to simple paths. At defaults there are 64 stations, 74 links, 444 routes, 9324 binaries and 666 rows."
+  },
+  "evidence_links": [
+    "https://depositonce.tu-berlin.de/bitstreams/64553167-c9ed-4d2c-95c4-218b849747b4/download",
+    "https://cris.maastrichtuniversity.nl/ws/files/767378/guid-eecd5bb8-0208-451c-823f-636ac9b85150-ASSET1.0.pdf",
+    "https://miplib.zib.de/instance_details_sp97ar.html"
+  ],
+  "limitations": [
+    "The retrieved material identifies sp97ar as railway line planning. Its exact 1997 geography, itinerary pool, tariffs and preprocessing were not recovered. Aggregate coefficient statistics cannot uniquely identify them.",
+    "The defaults give a constructively feasible instance within the requested reference scale. SCIP time to first incumbent has not been measured for this specification."
+  ]
+}

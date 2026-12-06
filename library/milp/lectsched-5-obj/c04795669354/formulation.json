@@ -1,0 +1,230 @@
+{
+  "generator_sha256": "c04795669354b926943636460815d859a8bade1749e2b814e8cbbc30e7c0241c",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T05:22:54+00:00",
+  "title": "University lecture scheduling with minimum course overlaps",
+  "summary": "Assign each lecture $\\ell\\in L$ to one period $t\\in T$ and one room $r\\in R$. Each course $c\\in C$ and each room can have at most one lecture per period. Minimize $\\sum_{(c,d)\\in E}\\sum_{t\\in T}z_{c,d,t}$, counting one overlap per period when both courses in a pair $(c,d)\\in E$ meet and share a student.",
+  "formulation_summary": "A binary model assigns each lecture to one period and records whether its course meets in that period. Each course can hold at most one lecture per period and uses exactly one room whenever it meets. Each room can host at most one course per period. For every pair of courses sharing a student, an indicator equals one exactly when both meet in the same period, and the objective minimizes the sum of these indicators.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{(c,d) in E} sum_{t in T} z[c,d,t]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "l",
+        "t"
+      ],
+      "type": "binary",
+      "description": "Equals one exactly when lecture l in L is scheduled in period t in T."
+    },
+    {
+      "name": "a",
+      "indices": [
+        "c",
+        "t"
+      ],
+      "type": "binary",
+      "description": "Equals one exactly when course c in C holds a lecture in period t in T."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "c",
+        "t",
+        "r"
+      ],
+      "type": "binary",
+      "description": "Equals one exactly when course c in C uses room r in R in period t in T."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "c",
+        "d",
+        "t"
+      ],
+      "type": "binary",
+      "description": "For each pair (c,d) in E and period t in T, equals one exactly when both courses meet in that period."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "assign",
+      "indices": [
+        "l"
+      ],
+      "expression": "sum_{t in T} x[l,t] = 1 for l in L",
+      "optional": false
+    },
+    {
+      "name": "meeting",
+      "indices": [
+        "c",
+        "t"
+      ],
+      "expression": "sum_{l in L_c} x[l,t] = a[c,t] for c in C, t in T",
+      "optional": false
+    },
+    {
+      "name": "placement",
+      "indices": [
+        "c",
+        "t"
+      ],
+      "expression": "sum_{r in R} y[c,t,r] = a[c,t] for c in C, t in T",
+      "optional": false
+    },
+    {
+      "name": "occupancy",
+      "indices": [
+        "t",
+        "r"
+      ],
+      "expression": "sum_{c in C} y[c,t,r] <= 1 for t in T, r in R",
+      "optional": false
+    },
+    {
+      "name": "overlap",
+      "indices": [
+        "c",
+        "d",
+        "t"
+      ],
+      "expression": "z[c,d,t] >= a[c,t] + a[d,t] - 1 for (c,d) in E, t in T",
+      "optional": false
+    },
+    {
+      "name": "first",
+      "indices": [
+        "c",
+        "d",
+        "t"
+      ],
+      "expression": "z[c,d,t] <= a[c,t] for (c,d) in E, t in T",
+      "optional": false
+    },
+    {
+      "name": "second",
+      "indices": [
+        "c",
+        "d",
+        "t"
+      ],
+      "expression": "z[c,d,t] <= a[d,t] for (c,d) in E, t in T",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set P to program_count, an integer from 1 to 32 with default 4. The synthetic campus has P programs numbered from 0 to P - 1. Each program p has seven courses with identifiers 7*p through 7*p + 6, giving the course set C = {0, ..., 7*P - 1}. The seed controls all random draws. 2. 2. Independently for each program, uniformly shuffle the weekly lecture counts [2, 3, 3, 3, 3, 4, 4] and assign them to its seven courses in catalog order. Number lectures consecutively from zero in course order. The list course_lectures gives the lecture set L_c for each course c, and lectures gives the full set L = {0, ..., 22*P - 1}. 3. 3. Fix period_count at 20, giving T = {0, ..., 19} across five days with four periods per day. For period t, the day is floor(t/4) and the slot is t modulo 4, both numbered from zero. Size the shared room pool by grouping consecutive lecture identifiers into blocks of 20, with one room per block including any partial block. Thus room_count = ceil(22*P/20) and R = {0, ..., room_count - 1}. The model makes every room and period available to every lecture. 4. 4. Create seven advising groups of six students per program, for 42*P students. In program p, all members of group g, for g from 0 to 6, take the four core courses with identifiers 7*p + ((g + j) modulo 7) for j from 0 to 3. 5. 5. Set v to visiting_students, an integer from 1 to 5 with default 3. If P exceeds one, each of the first v students in each group independently draws an elective with equal probability from the first two catalog courses of program (p + 1) modulo P. Every other student independently draws with equal probability from the three home courses outside the group's core. When P equals one, everyone draws a home elective. Each entry of student_courses lists the four core courses followed by the elective. 6. 6. At model construction, form E by taking all unordered pairs of distinct courses in each student's five-course list, writing each pair as (c,d) with c < d, and keeping it once across all students. Every pair in E has an objective coefficient of one in every period, regardless of how many students take both courses.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{(c,d) \\in E} \\sum_{t \\in T} z_{c,d,t}",
+    "variables": {
+      "x": {
+        "symbol": "x_{\\ell,t}",
+        "domain": "x_{\\ell,t} \\in \\{0,1\\}",
+        "forall": "\\ell \\in L,\\ t \\in T"
+      },
+      "a": {
+        "symbol": "a_{c,t}",
+        "domain": "a_{c,t} \\in \\{0,1\\}",
+        "forall": "c \\in C,\\ t \\in T"
+      },
+      "y": {
+        "symbol": "y_{c,t,r}",
+        "domain": "y_{c,t,r} \\in \\{0,1\\}",
+        "forall": "c \\in C,\\ t \\in T,\\ r \\in R"
+      },
+      "z": {
+        "symbol": "z_{c,d,t}",
+        "domain": "z_{c,d,t} \\in \\{0,1\\}",
+        "forall": "(c,d) \\in E,\\ t \\in T"
+      }
+    },
+    "constraints": {
+      "assign": {
+        "rows": [
+          "\\sum_{t \\in T} x_{\\ell,t} = 1"
+        ],
+        "forall": "\\ell \\in L",
+        "condition": ""
+      },
+      "meeting": {
+        "rows": [
+          "\\sum_{\\ell \\in L_{c}} x_{\\ell,t} = a_{c,t}"
+        ],
+        "forall": "c \\in C,\\ t \\in T",
+        "condition": ""
+      },
+      "placement": {
+        "rows": [
+          "\\sum_{r \\in R} y_{c,t,r} = a_{c,t}"
+        ],
+        "forall": "c \\in C,\\ t \\in T",
+        "condition": ""
+      },
+      "occupancy": {
+        "rows": [
+          "\\sum_{c \\in C} y_{c,t,r} \\le 1"
+        ],
+        "forall": "t \\in T,\\ r \\in R",
+        "condition": ""
+      },
+      "overlap": {
+        "rows": [
+          "z_{c,d,t} \\ge a_{c,t} + a_{d,t} - 1"
+        ],
+        "forall": "(c,d) \\in E,\\ t \\in T",
+        "condition": ""
+      },
+      "first": {
+        "rows": [
+          "z_{c,d,t} \\le a_{c,t}"
+        ],
+        "forall": "(c,d) \\in E,\\ t \\in T",
+        "condition": ""
+      },
+      "second": {
+        "rows": [
+          "z_{c,d,t} \\le a_{d,t}"
+        ],
+        "forall": "(c,d) \\in E,\\ t \\in T",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "E",
+        "meaning": "Pairs of distinct courses sharing a student, derived from student_courses and listed once with the smaller identifier first",
+        "field": ""
+      },
+      {
+        "symbol": "T",
+        "meaning": "Scheduling periods indexed from zero",
+        "field": "period_count"
+      },
+      {
+        "symbol": "L",
+        "meaning": "Set of all lectures",
+        "field": "lectures"
+      },
+      {
+        "symbol": "C",
+        "meaning": "Set of courses indexing the lecture lists",
+        "field": "course_lectures"
+      },
+      {
+        "symbol": "R",
+        "meaning": "Rooms indexed from zero",
+        "field": "room_count"
+      },
+      {
+        "symbol": "L_{c}",
+        "meaning": "Lectures belonging to course c",
+        "field": "course_lectures"
+      }
+    ]
+  }
+}

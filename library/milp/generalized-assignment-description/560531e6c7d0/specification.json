@@ -1,0 +1,115 @@
+{
+  "ready": true,
+  "family": "generalized_assignment",
+  "title": "Minimum-cost generalized assignment",
+  "formulation_summary": "Let I = {1,...,m} be the agents and J = {1,...,n} the jobs. For each pair, c[i,j] is the assignment cost and a[i,j] is the resource consumption. Agent i has capacity b[i]. The model has m*n binary variables, n assignment equalities and m capacity inequalities. The sole solution field is assignment, an agent-by-job binary matrix. Its entry at list position [i-1][j-1] maps directly to model variable x_i_j in both directions.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For every i in I and j in J, x[i,j] is 1 if agent i performs the entire job j and 0 otherwise."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i in I} sum_{j in J} c[i,j] * x[i,j]"
+  },
+  "constraints": [
+    {
+      "name": "assign",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_{i in I} x[i,j] = 1 for every j in J",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{j in J} a[i,j] * x[i,j] <= b[i] for every i in I",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_agents": "Integer count m of agents, labeled 1 through m.",
+    "num_jobs": "Integer count n of jobs, labeled 1 through n.",
+    "assignment_costs": "Agent-by-job list. Entry [i-1][j-1] is c[i,j], the total cost in cost units for agent i to perform job j.",
+    "resource_consumption": "Agent-by-job list. Entry [i-1][j-1] is a[i,j], the amount of agent i's resource consumed by job j, measured in minutes in the synthetic instances.",
+    "agent_capacities": "List by agent. Entry [i-1] is b[i], the resource available to agent i, in the same units as resource_consumption.",
+    "job_operations": "Synthetic job attributes. Entry [j-1] is a pair of integer operation counts for job j, ordered as preparation and finishing.",
+    "agent_minutes": "Synthetic agent attributes. Entry [i-1] gives agent i's minutes per operation, ordered as preparation and finishing.",
+    "agent_rates": "Synthetic agent attributes. Entry [i-1] is agent i's charge in cost units per minute of work.",
+    "feasibility_witness": "Flat dictionary containing every model variable name x_i_j with its 0 or 1 value in a feasible assignment. Names use one-based decimal agent and job labels."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_agents",
+      "type": "integer",
+      "default": 8,
+      "minimum": 2,
+      "maximum": 64,
+      "role": "size",
+      "description": "Number of agents available to perform jobs."
+    },
+    {
+      "name": "num_jobs",
+      "type": "integer",
+      "default": 40,
+      "minimum": 4,
+      "maximum": 320,
+      "role": "size",
+      "description": "Number of indivisible jobs requiring assignment."
+    },
+    {
+      "name": "reserve_percent",
+      "type": "integer",
+      "default": 10,
+      "minimum": 0,
+      "maximum": 50,
+      "role": "difficulty",
+      "description": "Percentage of extra capacity above each agent's baseline workload. Smaller values tighten the capacity inequalities."
+    }
+  ],
+  "data_recipe": [
+    "1. Create m agents with consecutive one-based labels. [parameter: num_agents]",
+    "2. Create n jobs with consecutive one-based labels. [parameter: num_jobs]",
+    "3. Before drawing processing attributes, give job j to agent 1 + ((j-1) mod m) in the feasibility witness. Store one selected entry per job and zero for every other pair. [assumed: a rotating assignment balances job counts and is independent of cost]",
+    "4. For each job, draw preparation and finishing counts independently and uniformly from the integers 1 through 12. Store both counts in job_operations. [assumed: batches require both operations in varying proportions]",
+    "5. For each agent, draw minutes per preparation operation and per finishing operation independently and uniformly from the integers 1 through 6. Draw its rate independently and uniformly from the integers 2 through 8. Store the draws in agent_minutes and agent_rates. [assumed: workstations differ in speed by operation and in their charge per occupied minute]",
+    "6. For each pair (i,j), set a[i,j] to the dot product of job j's operation counts and agent i's minutes per operation. Set c[i,j] to a[i,j] times agent i's rate. Store both full agent-by-job tables. [assumed: both operations occupy the selected workstation and are billed at its rate]",
+    "7. Compute L[i] by summing the stored a[i,j] over jobs selected for i in the witness. Use baseline B[i] = L[i] for an occupied agent. For an idle agent use B[i] = max_{j in J} a[i,j], so it can take any single job. [assumed: capacity planning covers the initial workload and gives an idle workstation a usable time budget]",
+    "8. Set b[i] = B[i] + floor(B[i] * reserve_percent / 100). For every allowed setting, the recorded assignment satisfies L[i] <= B[i] <= b[i]. [parameter: reserve_percent]"
+  ],
+  "boundary_conditions": [
+    "This is a static assignment. Each agent starts with its full capacity available. Its residual capacity after assignment is b[i] - sum_{j in J} a[i,j] * x[i,j] and may be positive.",
+    "Exactly one agent accounts for each whole job. Resource use is charged only to the selected agent. Each agent has its own budget, and an agent may be idle."
+  ],
+  "assumptions": {
+    "source_supported": [
+      "OR-Library specifies agent and job counts, agent-by-job costs and resource consumption, and a capacity per agent. It identifies gapa through gapd as minimization instances.",
+      "The default dimensions match the 8-agent, 40-job size listed for gap7. OR-Library reports gap7 objective values for maximization."
+    ],
+    "user_specified": [
+      "Assign every job exactly once, respect each agent's capacity and minimize total assignment cost. Synthetic data are permitted."
+    ],
+    "synthetic_data": [
+      "The workstation interpretation, operation counts, processing times, rates, rotating witness and capacity reserve are generation assumptions. The two operations determine one resource-consumption value per assignment and stay together with the job."
+    ],
+    "inferred_model": [
+      "The stated requirements give the complete formulation. The witness and workstation attributes are used only to construct instances. The five task-defined input fields suffice to build the MILP."
+    ]
+  },
+  "evidence_links": [
+    "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/gapinfo.html"
+  ],
+  "limitations": [
+    "The retrieved OR-Library page gives file layouts, benchmark dimensions and selected objective values. The supplied evidence contains no numerical instance tables or coefficient-generation distributions for fitting the synthetic data.",
+    "At the defaults the model has 320 binary variables and 48 constraints, with an explicit feasible incumbent available from the witness. SCIP time to find an incumbent independently has not been measured against the configured solve limit."
+  ]
+}

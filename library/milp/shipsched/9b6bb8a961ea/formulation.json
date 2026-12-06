@@ -1,0 +1,217 @@
+{
+  "generator_sha256": "9b6bb8a961eae4aecbb0db37013d62174eef758901adf06f63f3d33321f47c1a",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-25T19:29:41+00:00",
+  "title": "Ship scheduling on the Kiel Canal",
+  "summary": "Choose route entry and arrival times $d_{i,k}$, siding waits $w_{i,e}$ and passage orders $z_{e,i,j}$ to minimize total arrival delay $\\sum_{i \\in I}(d_{i,m_i}-r_i-D_i)$ relative to sailing directly from release. Ships sail at fixed speeds and must maintain clearance when following one another. Opposing ships may meet on a transit reach only if its passage class permits it.",
+  "formulation_summary": "The model chooses each ship\u2019s entrance time on every route portion, its target arrival time and its wait at each visited siding. A binary decision selects which ship passes first on each transit portion shared by a conflicting pair, and the selected clearance must hold at every shared position. Transit sailing times are fixed, siding capacity is unrestricted, and the objective minimizes total arrival delay relative to sailing directly from release at the ship\u2019s assigned speed.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i in I} (d[i,m_i] - r_i - D_i)"
+  },
+  "variables": [
+    {
+      "name": "d",
+      "indices": [
+        "i",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Event time in minutes from midnight for ship i, with L_ik <= d[i,k] <= U_ik. Events k = 0,...,m_i-1 mark entrance to successive route portions, starting at the actual origin. Event m_i marks arrival at the target."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "i",
+        "e"
+      ],
+      "type": "continuous",
+      "description": "Minutes ship i waits on visited siding e, with 0 <= w[i,e] <= H - r_i - D_i."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "e",
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "Passage order for conflict (e,i,j) in C, where i < j. One selects ship i first at every shared position on transit e. Zero selects ship j first."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "sail",
+      "indices": [
+        "i",
+        "k"
+      ],
+      "expression": "d[i,k+1] - d[i,k] = q_ik for each route portion (i,k) on a transit.",
+      "optional": false
+    },
+    {
+      "name": "dwell",
+      "indices": [
+        "i",
+        "k"
+      ],
+      "expression": "d[i,k+1] - d[i,k] = q_ik + w[i,e_ik] for each route portion (i,k) on a siding.",
+      "optional": false
+    },
+    {
+      "name": "forward",
+      "indices": [
+        "e",
+        "i",
+        "j"
+      ],
+      "expression": "d[j,l] - d[i,k] >= Delta_eij - M_eij * (1 - z[e,i,j]) for each (e,i,j) in C, with k and l the positions of e on the routes of i and j.",
+      "optional": false
+    },
+    {
+      "name": "reverse",
+      "indices": [
+        "e",
+        "i",
+        "j"
+      ],
+      "expression": "d[i,k] - d[j,l] >= Delta_eji - M_eji * z[e,i,j] for each (e,i,j) in C, with k and l the positions of e on the routes of i and j.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the seed for all random draws. The integer size parameter num_ships sets the retained ship count n, with default 28 and range 6 through 224. It also determines the parent fleet size and, at the cutoff of 35, the launch-time and local-trip distributions. The supplied specification attributes the unrestricted-siding formulation, twelve sidings and passage classes to the publication. The geometry, requests and timetable below are synthetic. 2. 2. Draw twelve independent siding widths uniformly from 0.8 to 1.6 km on a 98 km canal. Place the first and last centers half their respective widths from the canal ends. Space centers 0 through 5 evenly from the first center to km 49, and centers 5 through 11 evenly from km 49 to the last center. Independently shift each center except 0, 5 and 11 by a uniform offset from -0.5 to 0.5 km. Each siding extends half its width to either side of its center. 3. 3. Select three of the eleven gaps between sidings uniformly without replacement and bisect them. In each gap, draw the first transit\u2019s passage number uniformly from the integers 6, 7 and 8. In a bisected gap, draw the second transit\u2019s number uniformly from the other two. The ordered segment set has num_segments = 26, comprising twelve sidings with no passage number and fourteen transits. 4. 4. Create N = n + min(ceil(n/4), 232 - n) main trips. Assign ceil(N/2) to increasing canal coordinates and floor(N/2) to decreasing coordinates. For each trip, independently place its western endpoint at km 0 with probability 0.75 and otherwise uniformly from 0 to 24.5 km. Place its eastern endpoint at km 98 with probability 0.75 and otherwise uniformly from 73.5 to 98 km. Heading determines which endpoint is the origin. For every main or local ship, independently draw its traffic group uniformly from the integers 1 through 6. Assign speed v_i = 12 km/h to group 6 and 15 km/h to all other groups. Its pace is t_i = 60/v_i minutes per km. 5. 5. For n <= 35, draw a common base launch minute B uniformly from the integers 300 through 420. For n > 35, use B = 0. Within each heading, order ships by descending speed with uniformly shuffled ties. A ship of zero-based rank u launches from its heading\u2019s canal end at B + 4*u and enters its actual route at that time plus t_i times the distance from the end to its origin. Its release r_i is the entry time minus an independent uniform draw from 0 to 20 minutes, floored at zero. 6. 6. Compute each main ship\u2019s arrival at the near edge of siding 5 as its launch time plus t_i times the distance from its canal end to that edge. Set the first departure from the far edge to the latest such arrival across both headings plus five minutes per km of central siding width plus four minutes. In each heading, rank u departs the far edge four minutes times u after that first departure. Its trip finishes at this departure time plus t_i times the distance from the far edge to its target. These timetable entries and finishes determine which requests qualify for selection. 7. 7. Add two local trips in sequence, first from the western side toward increasing coordinates, then from the eastern side toward decreasing coordinates. Measure distances inward from the respective canal end. Draw each origin uniformly from 1 to 9 km. For n <= 35, draw its target distance independently and uniformly from 12 to 23 km. For n > 35, add a uniform journey length from 0.25 to 0.75 km to its origin distance. The first local trip enters four minutes after the latest main finish, and the second enters four minutes after the first local finish. Each local release equals its entry, and its finish equals entry plus sailing time. 8. 8. Let E be the latest main entry. Start a 120-minute window at max(B + 100, E - 120) plus a uniform draw from 0 to 10 minutes. Retain as candidates all trips entering at or before the window end and finishing at or after its start. Remove one candidate at a time, sampling in proportion to its current weight, until n remain. The weight starts at one, doubles if the ship\u2019s heading currently has a strict majority, and doubles independently if its journey is shorter than 75 km. Shuffle the retained requests and index them as I = {0,...,n-1}. 9. 9. For each segment e and ordered pair of retained ships i,j, compute the headway h_eij in minutes with i leading and j following. Set it to zero on sidings and for i = j. On transits, same-heading ships use a synthetic protected distance of 0.6 km for followers in groups 1 through 4, 1 km for group 5 and 0.8 km for group 6. Opposite-heading ships use 0.1 km if their group sum strictly exceeds the passage number, and zero otherwise. Multiply the distance by the follower\u2019s pace t_j. 10. 10. Clip each ship\u2019s origin-to-target interval to each segment and keep only positive-length portions, in travel order. For ship i, let m_i be the portion count. Portion k = 0,...,m_i-1 lies on segment e_ik, has directed entrance a_ik and exit b_ik, and takes q_ik = t_i * abs(b_ik - a_ik) minutes to sail. Let P_ik be the sum of sailing times before event k and D_i = P_i,m_i. Compute H = max_i r_i + (sum_{i in I} (m_i + 1)) * (max_{i,k} q_ik + max_{e,i,j} h_eij). Event bounds are L_ik = r_i + P_ik and U_ik = H - (D_i - P_ik). 11. 11. Form the conflict set C from transit visitors i < j with h_eij > 0 whose clipped closed portions overlap, including a shared point. Let k and l be their respective route positions on e. At each endpoint p of the overlap, evaluate f(p) = t_i * abs(p - a_ik) - t_j * abs(p - a_jl). Over these endpoints, set Delta_eij = h_eij + max f(p) and Delta_eji = h_eji - min f(p), retaining their signs. The passage-time difference is affine on the overlap, so the endpoints determine the clearance required throughout it. Compute M_eij = max(0, U_ik + Delta_eij - L_jl) and M_eji = max(0, U_jl + Delta_eji - L_ik).",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in I} \\left(d_{i,m_{i}} - r_{i} - D_{i}\\right)",
+    "variables": {
+      "d": {
+        "symbol": "d_{i,k}",
+        "domain": "L_{i,k} \\le d_{i,k} \\le U_{i,k}",
+        "forall": "i \\in I,\\ k \\in \\{0,\\ldots,m_{i}\\}"
+      },
+      "w": {
+        "symbol": "w_{i,e}",
+        "domain": "0 \\le w_{i,e} \\le H - r_{i} - D_{i}",
+        "forall": "i \\in I,\\ e \\in S_{i}"
+      },
+      "z": {
+        "symbol": "z_{e,i,j}",
+        "domain": "z_{e,i,j} \\in \\{0,1\\}",
+        "forall": "(e,i,j) \\in C"
+      }
+    },
+    "constraints": {
+      "sail": {
+        "rows": [
+          "d_{i,k+1} - d_{i,k} = q_{i,k}"
+        ],
+        "forall": "i \\in I,\\ k \\in K^{\\mathrm{tr}}_{i}",
+        "condition": ""
+      },
+      "dwell": {
+        "rows": [
+          "d_{i,k+1} - d_{i,k} = q_{i,k} + w_{i,e_{i,k}}"
+        ],
+        "forall": "i \\in I,\\ k \\in K^{\\mathrm{sid}}_{i}",
+        "condition": ""
+      },
+      "forward": {
+        "rows": [
+          "d_{j,p_{j,e}} - d_{i,p_{i,e}} \\ge \\Delta_{e,i,j} - M_{e,i,j}\\left(1-z_{e,i,j}\\right)"
+        ],
+        "forall": "(e,i,j) \\in C",
+        "condition": ""
+      },
+      "reverse": {
+        "rows": [
+          "d_{i,p_{i,e}} - d_{j,p_{j,e}} \\ge \\Delta_{e,j,i} - M_{e,j,i} z_{e,i,j}"
+        ],
+        "forall": "(e,i,j) \\in C",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Ship indices from zero through the retained ship count minus one",
+        "field": "num_ships"
+      },
+      {
+        "symbol": "m_{i}",
+        "meaning": "Number of positive-length portions on the ship\u2019s clipped route",
+        "field": ""
+      },
+      {
+        "symbol": "r_{i}",
+        "meaning": "Ship release time in minutes from midnight",
+        "field": "ships"
+      },
+      {
+        "symbol": "D_{i}",
+        "meaning": "Direct sailing time summed over the ship\u2019s route portions",
+        "field": ""
+      },
+      {
+        "symbol": "L_{i,k}",
+        "meaning": "Release time plus sailing time before the event",
+        "field": ""
+      },
+      {
+        "symbol": "U_{i,k}",
+        "meaning": "Time horizon minus sailing time remaining at the event",
+        "field": ""
+      },
+      {
+        "symbol": "H",
+        "meaning": "Latest release plus total event count times the sum of the longest portion sailing time and largest headway",
+        "field": ""
+      },
+      {
+        "symbol": "S_{i}",
+        "meaning": "Siding segments visited on the ship\u2019s clipped route",
+        "field": ""
+      },
+      {
+        "symbol": "C",
+        "meaning": "Transit and ship-pair triples in increasing ship-index order with positive forward headway and intersecting closed route portions",
+        "field": ""
+      },
+      {
+        "symbol": "q_{i,k}",
+        "meaning": "Portion sailing time from clipped length and ship pace",
+        "field": ""
+      },
+      {
+        "symbol": "K^{\\mathrm{tr}}_{i}",
+        "meaning": "Zero-based positions of transit portions on the ship\u2019s ordered route",
+        "field": ""
+      },
+      {
+        "symbol": "e_{i,k}",
+        "meaning": "Segment containing the route portion at the given position",
+        "field": ""
+      },
+      {
+        "symbol": "K^{\\mathrm{sid}}_{i}",
+        "meaning": "Zero-based positions of siding portions on the ship\u2019s ordered route",
+        "field": ""
+      },
+      {
+        "symbol": "p_{i,e}",
+        "meaning": "Zero-based position of the segment on the ship\u2019s ordered route",
+        "field": ""
+      },
+      {
+        "symbol": "\\Delta_{e,i,j}",
+        "meaning": "Ordered headway plus the maximum, over overlap endpoints, of sailing time from the leader\u2019s entrance minus sailing time from the follower\u2019s entrance",
+        "field": ""
+      },
+      {
+        "symbol": "M_{e,i,j}",
+        "meaning": "Positive part of the leader\u2019s upper entrance-time bound plus ordered clearance minus the follower\u2019s lower entrance-time bound",
+        "field": ""
+      }
+    ]
+  }
+}

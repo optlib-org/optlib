@@ -1,0 +1,89 @@
+{
+  "semantic_checks": [
+    "Node 0 is the depot. Customers run from 1 through n inclusive, and demand[i - 1] belongs to customer i. Every directed leg between distinct nodes has one binary variable. Each customer has one bounded continuous delivery label.",
+    "The feasible binary assignments represent exactly the capacity-feasible route collections. Every legal route collection admits its actual prefix delivery totals as labels.",
+    "The sole solution field is routes. L0188–L0198 decode each selected depot departure by following customer successors until node 0. L0202–L0209 encode every consecutive leg and both depot legs, including both directions of a singleton route."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Visit every customer exactly once.",
+      "executable_code": "L0168: nodes = range(n + 1)\nL0169: customers = range(1, n + 1)\nL0173: x = [[model.addVar(name=_arc(i, j), vtype='B', lb=0, ub=1) if i != j else None for j in nodes] for i in nodes]\nL0175: for i in customers:\nL0176:     model.addCons(pyscipopt.quicksum(x[j][i] for j in nodes if j != i) == 1, name=f'arrival_{i}')\nL0177:     model.addCons(pyscipopt.quicksum(x[i][j] for j in nodes if j != i) == 1, name=f'departure_{i}')",
+      "reason": "Each customer has exactly one selected predecessor and one selected successor. Excluding self-loops and ruling out customer-only cycles places every customer on exactly one depot route."
+    },
+    {
+      "requirement": "Start and end each route at the depot, with enough load for its deliveries and zero remaining load after its last delivery.",
+      "executable_code": "L0174: u = [None] + [model.addVar(name=f'u_{i}', vtype='C', lb=demand[i - 1], ub=limit) for i in customers]\nL0178:     for j in customers:\nL0179:         if i != j:\nL0180:             model.addCons(u[j] >= u[i] + demand[j - 1] - limit * (1 - x[i][j]), name=f'capacity_{i}_{j}')",
+      "reason": "Summing L0176 and L0177 over customers gives equal depot departures and returns. Summing L0180 around a selected customer-only cycle would give zero at least the sum of its positive demands. Thus each route leaves and returns to node 0. At the first customer, L0174 counts at least its own demand. At the last, L0180 and L0174 bound the full route demand by Q. Loading that total at departure and subtracting each delivery leaves zero at return. The terminal label may have slack because it represents a bound on cumulative deliveries."
+    },
+    {
+      "requirement": "Enforce the common route capacity and permit any feasible route count at or above Kmin.",
+      "executable_code": "L0171: limit = data['vehicle_capacity']\nL0180:             model.addCons(u[j] >= u[i] + demand[j - 1] - limit * (1 - x[i][j]), name=f'capacity_{i}_{j}')",
+      "reason": "A selected customer leg increases the label by at least the destination demand. On an unused leg, the right-hand side is at most the destination demand because u[i] is at most Q, so the row follows from the lower bound at j. Every feasible route partition packs the demands into Q-capacity bins and therefore uses at least Kmin routes. Conversely, prefix totals satisfy every row for any legal partition, including one with additional routes."
+    },
+    {
+      "requirement": "Minimize the sum of individually rounded travel distances over all route legs.",
+      "executable_code": "L0131:             cost = math.floor(math.hypot(x - a, y - b) + 0.5)\nL0132:             costs[i][j] = cost\nL0133:             costs[j][i] = cost\nL0181:     model.setObjective(pyscipopt.quicksum(costs[i][j] * x[i][j] for i in nodes for j in nodes if i != j), 'minimize')",
+      "reason": "Each pair receives a symmetric integer cost before optimization. The objective includes every selected directed leg once. A singleton route costs twice its rounded depot distance."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic X-style instances. Customer counts in groups of ten, quadrant-axis tie handling, the small-demand count selection and feasibility-preserving demand coupling are documented synthetic choices.",
+    "The specification supplies the directed-arc formulation and cumulative-delivery labels. The source supplies the routing requirements and distance objective."
+  ],
+  "notes": "The generator attributes affect the optimization through the realized demands, vehicle capacity and travel costs. The target route size sets capacity at L0155 and imposes no fleet-size equality.",
+  "source_alignment": "The supplied Uchoa et al. excerpts define depot-return routes, exact customer coverage, route capacity and minimum total distance on PDF page 2. Sections 3.3.1 and 3.3.2 establish rounded leg costs and a variable route count. Table 11 illustrates the distinction for X-n101-k25, with Kmin equal to 25 and an optimal solution using 26 routes. The implementation preserves both conventions.",
+  "harness_checked_notes": [
+    "L0141–L0142 construct the singleton-route witness through the same encoder used for route solutions. This was a static semantic review. Harness execution and SCIP incumbent timing were unverified."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The X-instance capacitated vehicle routing problem minimizes total rounded Euclidean travel distance over a variable number of depot-to-depot routes that visit each customer exactly once and carry at most Q units of demand per route.",
+    "checks": [
+      {
+        "requirement": "Visit every customer exactly once using legs between distinct locations.",
+        "executable_code": "L0167–L0177 create a binary variable for every ordered pair of distinct nodes. For each customer i from 1 through n, one equality selects exactly one incoming arc and another selects exactly one outgoing arc. Both sums include the depot.",
+        "verdict": "Pass. Every customer has exactly one predecessor and one successor, and every possible leg is available."
+      },
+      {
+        "requirement": "Enforce route capacity and exclude cycles disconnected from the depot.",
+        "executable_code": "L0174 bounds each u[i] between demand[i-1] and Q. L0178–L0180 cover every ordered pair of distinct customers. When x[i][j] = 1, the row requires u[j] >= u[i] + demand[j-1]. When x[i][j] = 0, its right-hand side is at most demand[j-1], which the lower bound on u[j] already enforces. Summing active rows around a customer-only cycle would require zero to be at least the sum of its positive demands. Along a depot-started route, the last customer's u is at least the route's total demand and at most Q. Conversely, setting u to cumulative delivered demand satisfies every row for any capacity-feasible route collection.",
+        "verdict": "Pass. The load bounds and both cases of the arc implication give an exact formulation in the route variables."
+      },
+      {
+        "requirement": "Allow the route count to vary, with the minimum bin-packing count as a lower bound.",
+        "executable_code": "L0175–L0180 impose degree equalities only at customers. Summing their incoming and outgoing counts cancels all customer-to-customer arcs, so depot departures equal depot returns. With customer-only cycles excluded, each departure starts one route that returns to the depot. Each route is a capacity-Q bin, so any feasible collection uses at least Kmin routes. L0188–L0198 recover one ordered customer sequence per selected depot departure.",
+        "verdict": "Pass. Kmin follows from capacity, and every feasible collection using additional routes is representable."
+      },
+      {
+        "requirement": "Minimize the sum of individually rounded Euclidean leg costs, including both depot legs.",
+        "executable_code": "L0127–L0133 leave the diagonal zero and assign floor(hypot(dx,dy) + 0.5) to both directions of each distinct pair. L0181 minimizes the sum of cost[i][j] times x[i][j] over every distinct ordered pair, including arcs entering and leaving node 0. For example, with an eccentric depot and unit-demand customers at (1,0) and (2,0), separate singleton routes cost 6 and a combined route costs 4, holding all other routes fixed.",
+        "verdict": "Pass. Each selected leg contributes its specified cost once, and route choices can change the objective."
+      },
+      {
+        "requirement": "Generate distinct grid locations with the stated depot and customer positioning rules.",
+        "executable_code": "L0036–L0045 and L0068 encode the inclusive 0–1000 grid and place the depot uniformly, at (500,500), or at (0,0). L0047–L0056 draw 3 through 8 distinct vacant seeds uniformly and sum exp(-distance/40) over those seeds at each point. L0058–L0064 divide independent unit exponential draws by those weights, mask occupied points, and select the earliest clocks. Each remaining point therefore has next-selection probability equal to its weight divided by the total remaining weight. The seed count is included in the clustered total. L0065–L0067 fill the remaining positions uniformly without replacement. L0007 and L0138 make n even and at least 20, so even the half-clustered case has room for all eight seeds.",
+        "verdict": "Pass. The sampling expressions implement the specified spatial probabilities, customer counts, and distinctness."
+      },
+      {
+        "requirement": "Generate positive demands with the specified per-customer distributions and SL composition.",
+        "executable_code": "L0095–L0096 return ones for U. L0073–L0085 assign the named inclusive intervals, using 51–100 in quadrants I and III and 1–50 in II and IV, with coordinate 500 assigned to the upper side of each axis. For SL, L0077–L0083 choose an eligible count within 70%–95% and a uniform subset of that size for the small interval. L0098–L0102 give each row equal multiplicity for every integer in its interval. The conditional rewrites at L0088–L0090 and L0103–L0122 preserve that property: copying duplicates a balanced row, complementation permutes its interval, and adding 50 maps 1–50 onto 51–100. L0123 selects a uniform column.",
+        "verdict": "Pass. Each customer's demand is uniform on its assigned interval. The shared column can correlate customers, and SL count eligibility depends on r. The definition specifies per-customer distributions and a percentage range, without specifying independence or a distribution over eligible counts."
+      },
+      {
+        "requirement": "Assign batch categories in permutation blocks and target route sizes in cyclic quintile order.",
+        "executable_code": "L0028–L0032 concatenate fresh permutations in blocks of the category count. L0139 and L0143–L0146 use the one-based batch rank to select from the three depot, three customer, and seven demand categories in their respective plans. L0147–L0150 sort 100 triangular draws with minimum 3, mode 6, and maximum 25 into five groups of 20, shuffle within each group, and select group (rank-1) mod 5 and position floor((rank-1)/5).",
+        "verdict": "Pass. For a common batch seed, each complete category block is a permutation and each of the 100 sampled route-size values is assigned once in the required quintile order."
+      },
+      {
+        "requirement": "Derive common vehicle capacity from the selected target route size and the realized demands.",
+        "executable_code": "L0153–L0157 generate the coordinates and final demand vector, then store vehicle_capacity = ceil(r * sum(demands) / n) alongside those demands and r. L0170–L0174 use that same capacity for every customer load bound.",
+        "verdict": "Pass. The stored and modeled capacity is the specified ceiling of target route size times realized mean demand."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

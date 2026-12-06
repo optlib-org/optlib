@@ -1,0 +1,90 @@
+{
+  "semantic_checks": [
+    "L0073–L0076 use a seed-local generator and read all three profile parameters. Town count determines the network, route_choices determines the sample per middle link, and peak_frequency determines the frequency interval and caps the planted shuttle frequency. Model construction uses no randomness.",
+    "L0080–L0092 generate the specified spacing, bank offsets, hub crossings and hub-dependent catchments. L0103–L0107 build undirected adjacency and round Euclidean link lengths upward.",
+    "L0042–L0056 extend both ends of a path by one link at a time, excluding visited stations and coincident new endpoints. Starting at one link and stopping at 13 yields lengths 3, 5, 7, 9, 11 and 13. Fixing the middle link's orientation generates each path once up to reversal. L0115–L0117 retain every shuttle and sample through routes without replacement from the sorted candidates.",
+    "For mean endpoint population P, population_sum equals 2P. Thus L0109–L0113 implement the specified frequency thresholds, hub spare slot and seat demand exactly, including ceiling 0.006P before applying the demand cap.",
+    "L0094–L0096 and L0146–L0159 enumerate each positive frequency and every coach count from 1 through 7, inclusive. All decisions are bounded binaries. L0184–L0200 map them in both directions using the same route, frequency and coach order.",
+    "L0059–L0065 and L0120–L0123 charge one minute per intermediate stop and ten minutes per terminus. Integer ceiling division gives the required fleet. The mileage term 600*d*f*(50+11*c) equals 6000*2*d*f*(2.5+0.55*c). L0124–L0127 and L0139 apply the specified positive median-based scale to every option.",
+    "Initial condition: the representative hour has no initial inventory or train-position decision. Final condition: it has no terminal inventory or train-position decision. L0157–L0163 create only route-option decisions. Both terminal turnarounds enter the cycle cost at L0060–L0062. No time-indexed state, passenger-flow balance or big-M bound is required."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "A route may be unused or operate at exactly one frequency and coach count.",
+      "executable_code": "L0159: x = model.addVar(name=_name(r, f, c), vtype='B', lb=0, ub=1)\nL0160: options.append(x)\nL0165: model.addCons(pyscipopt.quicksum(options) <= 1, name=f'choice_{r}')",
+      "reason": "The sum covers every option for the current route. All zeros give zero service, capacity and cost. Two selected options violate the row."
+    },
+    {
+      "requirement": "Every traversed link receives the route's selected frequency and satisfies both hourly service bounds.",
+      "executable_code": "L0161: service.append(f * x)\nL0166: route_service.append(pyscipopt.quicksum(service))\nL0168–L0169: for e in path:\n            covering[e].append(r)\nL0172: service = [route_service[r] for r in routes]\nL0175: trains = pyscipopt.quicksum(service)\nL0176: model.addCons(trains >= data['min_link_frequency'][e], name=f'minimumservice_{e}')\nL0177: model.addCons(trains <= data['max_link_frequency'][e], name=f'maximumservice_{e}')",
+      "reason": "Each link sums the same route-level expression once per incident itinerary. Paths are simple, and the shuttle on every link makes both service rows nonempty."
+    },
+    {
+      "requirement": "Every link receives enough whole coaches per hour to carry its seat demand.",
+      "executable_code": "L0137: 'link_seat_demand': demand, 'link_coach_demand': [(d + seats - 1) // seats for d in demand],\nL0162: capacity.append((f * c) * x)\nL0167: route_capacity.append(pyscipopt.quicksum(capacity))\nL0173: capacity = [route_capacity[r] for r in routes]\nL0179: model.addCons(pyscipopt.quicksum(capacity) >= data['link_coach_demand'][e], name=f'capacity_{e}')",
+      "reason": "With 80 seats per coach and integral coach supply K, 80K >= d is equivalent to K >= ceil(d/80). The shuttle ensures a capacity row for every generated link."
+    },
+    {
+      "requirement": "Minimize total annual operating cost across selected options.",
+      "executable_code": "L0163: objective.append(data['option_operating_cost'][r][f - 1][c - first] * x)\nL0180: model.setObjective(pyscipopt.quicksum(objective), 'minimize')",
+      "reason": "The frequency and coach offsets select the matching cost coefficient. A through service incurs its whole-route cost once, regardless of how many link requirements it satisfies."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies a stationary, single-type, all-stop problem with predefined routes, four constraint families and selected_option as the sole solution field.",
+    "The two-bank geography, town populations, sampled route pool, shuttle service policy, demand thresholds, seven-coach limit and 80-seat coaches are synthetic instance choices.",
+    "The per-direction service convention, dedicated round-trip fleets, running and turnaround times, annual service hours, cost rates and common scale are documented assumptions or calibration choices."
+  ],
+  "notes": "Using coach units in the capacity rows preserves the seat requirement on every generated instance. Conversely, any feasible line plan maps directly to one binary per operated route, reproducing its link totals and objective.",
+  "source_alignment": "Bussieck, Lindner and Lübbecke, section 2 and equation (1), support predefined itineraries, hourly link frequency bounds, common coach capacity, rounded coach demand and cost minimization. Goossens, van Hoesel and Kroon, section 2.5, support binary line–frequency–carriage triples and additive capacity from passing lines. The retrieved MIPLIB page identifies sp97ar as railway line planning and supplies reference dimensions. The excerpts do not establish its original geography or tariffs.",
+  "harness_checked_notes": [
+    "L0128–L0131 assign every option binary. On each link the planted shuttle provides q trains within the generated bounds and 7q coaches against demand capped at 6q coaches.",
+    "The default loop counts yield 64 stations, 74 links, 444 routes, 9,324 binaries and 666 rows. This review inspected the supplied code. Harness execution and SCIP time to first incumbent were not verified."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Single-type railway line planning minimizes total operating cost by choosing at most one frequency and coach count per predefined route while meeting lower and upper train-frequency bounds and minimum seat demand on every physical link.",
+    "checks": [
+      {
+        "requirement": "Each physical link joins two stations, and each candidate itinerary is a path through those links.",
+        "executable_code": "L0080–L0092 connect successive stations on each bank and connect opposite banks at hubs. L0103–L0105 record each link in both endpoints’ adjacency lists. Starting from one link, L0038–L0056 extend both ends to distinct, previously unvisited stations. Reversing the link sequence preserves the same undirected path. L0115–L0117 include every one-link shuttle and sample additional paths for the predefined route pool. The length and sampling limits apply to this input pool. The model processes every route in it at L0153.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate the frequency interval, hourly option capacities and rounded link coach demands according to the three stated rules.",
+        "executable_code": "L0076 and L0094 generate every integer from zero through the input peak frequency. L0095–L0096 set 80 seats per coach and enumerate coach counts 1 through 7. For each link demand d, L0137 computes (d + 79) // 80, exactly ceil(d / 80). For every positive frequency f and coach count c, L0138 stores 80*f*c seats per hour.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent each route as unused or operated at exactly one allowed positive frequency and coach count.",
+        "executable_code": "L0146–L0148 and L0153–L0167 create a binary x for every route and every allowed positive (f,c) pair, then impose sum(x) <= 1 separately for each route. With all options zero, route service and capacity are zero. With one option selected, they equal f trains and f*c coaches per hour. Each unselected option contributes zero, and selecting any two violates the route row. The product f*c is a coefficient computed from the loop indices. There is no auxiliary product variable or big-M bound. L0184–L0200 map the same complete option grid to and from the solution field.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce both train-frequency bounds on every physical link.",
+        "executable_code": "L0149 allocates one list per link. L0161, L0166 and L0168–L0169 associate each route’s sum of f*x with every link on its path, once per link because the generated paths are simple. L0171–L0177 sum those contributions and impose both min_link_frequency[e] <= trains and trains <= max_link_frequency[e]. Every link has its own shuttle from L0115, so the service guard is true for every generated link.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Supply the required seats per hour on every link.",
+        "executable_code": "L0162, L0167 and L0171–L0179 sum f*c*x over every option whose route traverses the link. The shuttle ensures the capacity guard is true on every link. If the sum is K, the row requires K >= ceil(d / 80) by L0137. Since K is integral, this holds exactly when 80*K >= d, including when d is a multiple of 80.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the sum of operating costs of the selected options.",
+        "executable_code": "L0120–L0123 sum each path’s link distances and count its intermediate stops. L0059–L0065 compute a fixed cost from the rounded-up trainset requirement and a mileage cost from distance and frequency. Both include a train component and a component proportional to coach count. These numerical rates and cycle times are synthetic assumptions. L0124–L0127 and L0139 apply one positive monetary scale to all options. L0163 and L0180 minimize exactly the sum of the resulting option_operating_cost[r][f-1][c-first] times x, charging each selected option once across its whole route.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Check that costs distinguish feasible plans and that one fixed plan cannot always be optimal.",
+        "executable_code": "L0109–L0113 ensure that operating each shuttle at its generated q with six coaches meets both frequency bounds and all demand. Seven coaches on the same shuttles is also feasible and costs strictly more by L0059–L0065. Optimal choices also depend on demand. At peak frequency 1, permitted population draws of 15,000 per hub station and 2,000 elsewhere give demand at most 90 seats per link. Every feasible plan serves each link at least once, so reducing any consist above two coaches to two preserves feasibility and lowers cost. With 55,000 residents at each endpoint of a hub crossing, the same formulas give demand of 330 seats and a maximum of two trains there. Two trains with at most two coaches each supply only 320 seats, so every feasible plan for that case needs a larger consist.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

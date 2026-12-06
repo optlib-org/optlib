@@ -1,0 +1,103 @@
+{
+  "generator_sha256": "db418e63061096c7e073bde2e5078893c0144bb1ae1813162cec09523fb681e4",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T07:04:52+00:00",
+  "title": "Integer least squares for satellite carrier phase ambiguities",
+  "summary": "For each double-differenced carrier phase ambiguity $i \\in I$, choose a signed integer cycle count $a_{i}$ between $\\underline{a}_{i}$ and $\\bar{a}_{i}$. Minimize the sum of squared standardized residuals $\\sum_{i \\in I} y_{i}^{2}$, where the triangular covariance factor links the residuals to deviations from the real-valued estimates through $\\sum_{j \\in I,\\, j \\ge i} C_{i,j} y_{j} = a_{i} - h_{i}$.",
+  "formulation_summary": "The model chooses one signed integer cycle count and one continuous standardized residual per ambiguity. Upper triangular equations map the residuals to the differences between the counts and their real-valued estimates. Minimizing the sum of squared residuals gives the squared Mahalanobis distance defined by the covariance. The integer bounds come from a conditional-rounding radius, and the residual bounds follow from the triangular equations.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i in I} y_i^2"
+  },
+  "variables": [
+    {
+      "name": "a",
+      "indices": [
+        "i"
+      ],
+      "type": "integer",
+      "description": "Signed cycle count for ambiguity i in I, with lower_i <= a_i <= upper_i."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Standardized residual for ambiguity i in I, with -M_i <= y_i <= M_i."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "whiten",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{j in I, j >= i} C_ij * y_j = a_i - h_i for each i in I",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. The integer parameter case selects covariance experiment 1 through 8 and defaults to 8. For Cases 1 through 7, the dimension N is the integer parameter n, which ranges from 5 to 40 and defaults to 5. Case 8 fixes N = 20 for every n. The integer parameter k ranges from 5 to 20, defaults to 20, and sets the spectral endpoints only in Case 8. The ambiguity index set is I = {1, ..., N}. 2. 2. Initialize the random generator with seed. First draw the synthetic real-valued estimates h_i independently as 100 times a standard normal draw, in cycles. Subsequent draws construct the covariance. Wherever an open-unit uniform draw is used below, draw an integer m uniformly from 0 through 2^52 - 1 and use u = (m + 0.5) / 2^52, independently for each entry. 3. 3. In Cases 1 through 4, construct a unit lower triangular matrix L with independent standard normal entries below the diagonal, drawn row by row. Form Q = L^T * diag(d) * L. In Case 1, each d_i is an open-unit uniform draw. In Case 2, d_i = 1 / (N - i + 1). In Case 3, d_i = 1 / i. In Case 4, d_i = 200 for i <= 3 and d_i = 0.1 otherwise. 4. 4. In Cases 5, 6 and 8, draw an N by N matrix of independent standard normals and take the orthogonal factor U from its QR factorization. Form Q = U * diag(d) * U^T. In Case 5, each d_i is an independent open-unit uniform draw. In Case 6, set s = N / 4. In Case 8, set s = k / 2. For both endpoint constructions, set d_1 = 2^(-s) and d_N = 2^s. For each interior entry, set d_i = d_1 + (d_N - d_1) * u_i using an independent open-unit uniform draw. Sampling on the linear scale is an inferred distributional choice. 5. 5. In Case 7, draw an N by N matrix A of independent standard normals and form the column Gram matrix Q = A^T * A. 6. 6. In every case, accumulate the covariance product in long-double arithmetic, convert to binary64, and mirror the upper triangle to store a symmetric Q in cycles squared. Compute the upper triangular factor C for Q = C * C^T by fraction-free reverse elimination on the exactly scaled integer representation of the stored entries. Pivot signs are exact and factor entries are floating point. If a pivot is nonpositive, let g be the largest stored diagonal entry and eps the machine epsilon for long-double arithmetic. Add (N + 1) * (ulp(g) + 4 * N * eps * g) to each diagonal entry, advance each result to the next larger binary64 value, and factor the adjusted Q. Here ulp(g) is the binary64 spacing at g. 7. 7. To derive the model bounds, work backward from N to 1. Set t_i = h_i + sum_{j > i} C_ij * v_j, round t_i to the nearest integer b_i with half-integer ties toward zero, and compute v_i = (b_i - h_i - sum_{j > i} C_ij * v_j) / C_ii. Let up and down denote the next binary64 value toward positive and negative infinity, respectively. Set R = up(||v||_2), w_i = up(up(sqrt(Q_ii)) * R), lower_i = floor(down(h_i - w_i)), and upper_i = ceil(up(h_i + w_i)). 8. 8. Derive the residual bounds backward from N to 1. Set H_i = up(max(|lower_i - h_i|, |upper_i - h_i|)) and M_i = up(up(H_i + sum_{j > i} up(|C_ij| * M_j)) / C_ii). These limits bound each standardized residual over the integer search box.",
+  "changes": [
+    "Open-unit uniform draws use a discrete grid of 2^52 equally likely midpoints. Cases 6 and 8 scale these draws to the specified spectral interval.",
+    "The generator accumulates covariance products in long-double arithmetic and mirrors the binary64 upper triangle. If storage roundoff produces a nonpositive pivot, it increases the diagonal before refactoring.",
+    "The code computes the planned upper triangular covariance factor by fraction-free reverse elimination with exact pivot-sign checks."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in I} y_{i}^{2}",
+    "variables": {
+      "a": {
+        "symbol": "a_{i}",
+        "domain": "a_{i} \\in \\mathbb{Z},\\quad \\underline{a}_{i} \\le a_{i} \\le \\bar{a}_{i}",
+        "forall": "i \\in I"
+      },
+      "y": {
+        "symbol": "y_{i}",
+        "domain": "-M_{i} \\le y_{i} \\le M_{i}",
+        "forall": "i \\in I"
+      }
+    },
+    "constraints": {
+      "whiten": {
+        "rows": [
+          "\\sum_{\\substack{j \\in I \\\\ j \\ge i}} C_{i,j} y_{j} = a_{i} - h_{i}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Ambiguity indices from one through the instance dimension",
+        "field": "n"
+      },
+      {
+        "symbol": "\\underline{a}_{i}",
+        "meaning": "Lower cycle count bound from the estimate, marginal variance, and conditional-rounding radius",
+        "field": ""
+      },
+      {
+        "symbol": "\\bar{a}_{i}",
+        "meaning": "Upper cycle count bound from the estimate, marginal variance, and conditional-rounding radius",
+        "field": ""
+      },
+      {
+        "symbol": "M_{i}",
+        "meaning": "Residual magnitude bound derived recursively from the count bounds, estimates, and triangular factor",
+        "field": ""
+      },
+      {
+        "symbol": "C_{i,j}",
+        "meaning": "Entry of the upper triangular factor whose product with its transpose equals the covariance matrix",
+        "field": ""
+      },
+      {
+        "symbol": "h_{i}",
+        "meaning": "Real-valued ambiguity estimate in cycles",
+        "field": "real_vector"
+      }
+    ]
+  }
+}

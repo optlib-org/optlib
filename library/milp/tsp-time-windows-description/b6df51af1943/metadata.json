@@ -1,0 +1,121 @@
+{
+  "id": "tsp-time-windows-description/b6df51af1943",
+  "family_id": "tsp-time-windows-description",
+  "version": "b6df51af1943",
+  "collection": "milp",
+  "title": "Traveling salesman with time windows",
+  "miplib_instance": null,
+  "description": "Asymmetric traveling salesman problem with time windows: a single vehicle leaves a depot, visits every customer exactly once within the customer's time window (waiting is allowed) and returns, minimizing total travel time.",
+  "formulation_summary": "Let C={1,...,n} be the customers, V={0}\u222aC the physical stops, and A={(i,j) in V\u00d7V : i\u2260j} the directed legs. Write c[i,j] for travel_times[i][j]. One incoming and one outgoing leg at every stop, together with increasing customer ranks, form a single depot tour even when some legs take zero time. Separate clocks for departure and return allow time to advance around the tour. The objective charges each selected leg once.",
+  "problem_class": "transportation",
+  "tags": [],
+  "created_utc": "2026-11-25T19:55:38.066714+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "b6df51af194371bfcb397bf508c5a7476e6179e28fbcd8512084ab9ad79670b0",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "num_customers",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of delivery addresses served by one vehicle.",
+      "default": 16,
+      "minimum": 1,
+      "maximum": 240,
+      "adjustable": true
+    },
+    {
+      "name": "window_margin",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Minutes of appointment flexibility on each side of a planned visit. Increasing this value widens the windows for a fixed seed and customer count.",
+      "default": 24,
+      "minimum": 0,
+      "maximum": 120,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "num_customers": 16,
+      "window_margin": 24
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "medium": 2
+    },
+    "diversity": "ok",
+    "fidelity": null,
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 306,
+        "constraints": 546,
+        "nonzeros": 2060,
+        "integer_variables": 272
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "http://iridia.ulb.ac.be/IridiaTrSeries/link/IridiaTr2013-011.pdf",
+    "relation": "problem_class",
+    "title": "The Travelling Salesman Problem with Time Windows: Adapting Algorithms from Travel-time to Makespan Optimization",
+    "authors": [
+      "Manuel L\u00f3pez-Ib\u00e1\u00f1ez",
+      "Christian Blum",
+      "Jeffrey W. Ohlmann",
+      "Barrett W. Thomas"
+    ],
+    "year": 2013
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "num_customers",
+      "rule": "Convert the profile parameter num_customers to an integer n and return n. Customer IDs run from 1 through n, and the depot has ID 0.",
+      "basis": "parameter",
+      "evidence": "The returned count is the integer conversion of num_customers."
+    },
+    {
+      "field": "locations",
+      "rule": "Before drawing locations, initialize one pseudorandom generator with seed, uniformly shuffle the ascending customer IDs 1 through n, and place depot 0 at both ends of that permutation to form the planted tour. Build four coordinate pools centered, in order, at (6,6), (18,6), (18,18), and (6,18). For each center (a,b), enumerate integer x from a\u22124 through a+4 and, within each x, integer y from b\u22124 through b+4, both inclusive. Set locations[0] to [12,12]. In ascending customer ID order, assign customer i to zero-based pool (i\u22121) mod 4. Draw an index uniformly from 0 through the pool's current length minus one, remove the coordinate at that index, and append it as locations[i].",
+      "basis": "assumed",
+      "evidence": "The generator chooses the depot coordinates, cluster centers, pool geometry, cyclic assignment by ID, and uniform sampling without replacement. The problem statement allows synthetic locations and supplies no original coordinates or spatial sampling rule."
+    },
+    {
+      "field": "service_minutes",
+      "rule": "After all location draws, set service_minutes[0] to 0. Using the same random generator, draw one discrete uniform integer from {2,3,4,5,6} minutes for each customer in ascending ID order and store it at that customer's index.",
+      "basis": "assumed",
+      "evidence": "The depot duration and customer service-time distribution are synthetic choices. The source describes how to include service time in an arc cost but gives no rule for drawing service durations."
+    },
+    {
+      "field": "travel_times",
+      "rule": "For each origin i in stop ID order, compute shortest driving times over all integer grid points (x,y) with 0 \u2264 x,y < 25. At the current point, an eastward step costs E = 1 minute if y is even and 3 otherwise. A westward step costs 4\u2212E. A northward step costs N = 1 minute if x is even and 3 otherwise. A southward step costs 4\u2212N. Initialize all distances to infinity except the origin at 0. Use a minimum heap ordered by (minutes,x,y), discard a popped entry if its minutes differ from the current distance, and consider east, west, north, then south. Update and enqueue a neighbor only if it lies inside the grid and the new distance is strictly smaller. For each destination j, set travel_times[i][j] to 0 if i = j, and otherwise to service_minutes[i] plus the computed distance to locations[j].",
+      "basis": "assumed",
+      "evidence": "The generator assumes the 25-by-25 grid, parity-dependent directional costs, shortest-path driving times, and zero diagonal. The source supports adding service time at the origin to the driving time for an off-diagonal entry. \"This distance typically represents the travel time between nodes\ni\nand\nj\n, plus the service time at node\ni\n, if one\n    is given in the original instance.\" https://lopez-ibanez.eu/tsptw-instances"
+    },
+    {
+      "field": "customer_windows",
+      "rule": "Use the planted tour drawn before locations. Initialize every planned visit time to 0. Starting at depot 0, for each successive customer j with predecessor i, set planned[j] = planned[i] + travel_times[i][j], with no waiting. For the last customer k, compute R = planned[k] + travel_times[k][0], then set shift_end = 60 \u00d7 floor((R+59)/60). Using the same random generator, sample floor(n/3) distinct customer IDs uniformly without replacement from the ascending IDs 1 through n. In ascending ID order, give each sampled customer the base interval [0,shift_end]. For each remaining customer i, compute C = 60 \u00d7 floor((planned[i]+30)/60), rounding to the nearest whole hour with half-hour ties rounded up, and use [C\u221260,C+60]. For either base interval [a,b], store [max(0,a\u2212int(window_margin)), b+int(window_margin)] at customer_windows[i\u22121]. Both endpoints are inclusive.",
+      "basis": "assumed",
+      "evidence": "The problem statement supplies window_margin as a flexibility parameter. The shuffled reference tour, no-wait schedule, full-shift sample size and distribution, hourly rounding, two-hour base intervals, and clipping at zero are generator choices. Together they place each planted visit inside its customer's window."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "After assembling the other fields, use the same planted tour. Initialize the successor of every stop to 0, then assign successor[i] = j for each consecutive tour pair (i,j), including the final return to 0. For every ordered pair of distinct IDs i,j from 0 through n, emit the key x_i_j with integer value 1 if successor[i] = j and 0 otherwise. The dictionary contains only off-diagonal arc indicators. Its selected arcs specify the tour used to construct customer_windows.",
+      "basis": "assumed",
+      "evidence": "The indicators are deterministic given num_customers and the planted permutation. Their values depend on the generator's uniform shuffle, for which the problem statement specifies no source distribution."
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 2,
+    "reason": "Customers have random locations in four clusters and random service durations, and every pair of stops has a leg in each direction. A leg's time is the service at its origin plus the shortest drive on a directional street grid, and a shuffled tour gives the schedule around which customer time windows are set."
+  }
+}

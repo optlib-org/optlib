@@ -1,0 +1,168 @@
+{
+  "id": "eil33-2/b8f26c9d6529",
+  "family_id": "eil33-2",
+  "version": "b8f26c9d6529",
+  "collection": "milp",
+  "title": "Set partitioning approximation of a capacitated vehicle routing problem",
+  "miplib_instance": "eil33-2",
+  "description": "Generate new instances of the optimization problem behind MIPLIB instance eil33-2 (Set partitioning approximation of a capacitated vehicle routing problem). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+  "formulation_summary": "Let C = {1,...,n} be the customers and R = {0,...,num_routes−1} the supplied route pool. For route r, let V(r) be its interior customer stops and c[r] its total travel cost. Select whole routes whose customer sets partition C. Capacity and depot return are established when each route is built. The only coupling between route decisions is exact customer coverage.",
+  "problem_class": "transportation",
+  "tags": [],
+  "created_utc": "2026-11-24T01:18:51.085934+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "b8f26c9d6529c8b0a2b0bae26e018069b350a74ea2e8dba4026b5d680a808016",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "num_customers",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of customer locations served from the common depot.",
+      "default": 40,
+      "minimum": 8,
+      "maximum": 256,
+      "adjustable": true
+    },
+    {
+      "name": "routes_per_customer",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Number of extra route alternatives sampled for each anchor customer, up to the number available in its generation neighborhood. Larger values expand the choice of overlapping routes.",
+      "default": 12,
+      "minimum": 4,
+      "maximum": 144,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "num_customers": 32,
+      "routes_per_customer": 128
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "hard": 2
+    },
+    "diversity": "ok",
+    "fidelity": {
+      "structure_score": 0.9837,
+      "label": "close"
+    },
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 4236,
+        "constraints": 32,
+        "nonzeros": 37277,
+        "integer_variables": 4236
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://arxiv.org/pdf/1606.01935",
+    "relation": "problem_class",
+    "title": "A generalized formulation for vehicle routing problems",
+    "authors": [
+      "Pedro Munari",
+      "Twan Dollevoet",
+      "Remy Spliet"
+    ],
+    "year": 2017
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "num_customers",
+      "rule": "Read num_customers from the profile, convert it to an integer n, and return n. The depot is excluded from this count.",
+      "basis": "parameter",
+      "evidence": "The sole input is the profile parameter num_customers."
+    },
+    {
+      "field": "nodes",
+      "rule": "Return the integers 0 through n in increasing order. Node 0 is the common depot. The remaining entries, 1 through n, give the customer iteration order and their indices in the coordinate, demand, and cost arrays.",
+      "basis": "parameter",
+      "evidence": "The sequence is determined by num_customers."
+    },
+    {
+      "field": "coordinates",
+      "rule": "Initialize the depot at [0.0, 0.0]. For each customer in nodes order, choose a center (cx, cy) uniformly from the ordered list [(1, 0), (0, 1), (−1, 0), (0, −1)]. Draw U and then V independently and uniformly on [0, 1). Set radius = 0.45√U and angle = 2πV. Append [cx + radius cos(angle), cy + radius sin(angle)]. This samples uniformly by area within the chosen disk. Draw that customer's demand before choosing the next customer's center.",
+      "basis": "assumed",
+      "evidence": "The depot position, four center locations, equal center probabilities, disk radius, and within-disk distribution are synthetic choices in generate_data."
+    },
+    {
+      "field": "node_demands",
+      "rule": "Initialize the depot demand to 0. Immediately after drawing each customer's coordinates, draw its demand uniformly from the integers 4 through 8 inclusive and append it at that customer's node index. Use these demands unchanged in route generation.",
+      "basis": "assumed",
+      "evidence": "The CVRP source specifies positive customer demands and zero depot demand. The discrete uniform law and its bounds are generator assumptions."
+    },
+    {
+      "field": "vehicle_capacity",
+      "rule": "Set the common capacity Q to 72 before the customer draws. A sampled tour anchored at customer a has a remaining load budget of Q − node_demands[a] for all its other stops. Each planted singleton fits because its sole demand is at most 8.",
+      "basis": "assumed",
+      "evidence": "The CVRP source specifies a common capacity Q. The numerical value 72 is a fixed generator assumption."
+    },
+    {
+      "field": "candidate_routes",
+      "rule": "Start the pool with [0, i, 0] for every customer i in increasing order. These are the planted routes. After all coordinate and demand draws, compute the unscaled Euclidean distance d(i,j) for every pair of coordinate entries. Prepare three empty batches shared across anchors. Process anchors a in customer order. Exclude a from its own neighbors, sort the other customers by increasing (d(a,j), j), and keep the first 16 or all available if fewer. Write m for the number kept, K = min(12, num_customers − 1) − 1, and B = Q − node_demands[a]. Count feasible subsets of these neighbors before sampling. For suffix position p, subset size k from 0 through K, and budget b from 0 through B, W(p,k,b) counts k-element subsets of the suffix with total demand at most b. Initialize the empty suffix with W(m,0,b) = 1 and all other counts zero. Work backwards through the neighbors. Copy the count for skipping the current neighbor from the next suffix. When k ≥ 1 and its demand w ≤ b, add W(p+1,k−1,b−w) for including it. Form consecutive rank blocks of size W(0,k,B) for k = 5 through K in ascending order, and let T be their sum. For this anchor, sample ranks into the first, second, and extra batches in that order, requesting 4, 4, and the integer value of routes_per_customer, respectively. For each request q, start with a fresh empty set of used ranks. For u from T − min(T,q) through T−1, draw an integer uniformly from 0 through u inclusive. Use u if the draw is already in the set, otherwise use the draw. Record and decode the chosen rank immediately. This gives a uniform subset without replacement within each batch, allows repeats across batches, and makes no draw when T = 0. To decode a rank, subtract whole cardinality-block sizes until the residual rank falls in a block. Set the needed count to that block's k and the remaining budget to B. Scan the neighbors in their sorted order. For each neighbor, let s be the next suffix's count for meeting the current needed count and budget while skipping this neighbor. Skip it if the residual rank is below s. Otherwise subtract s from the rank, include the neighbor, subtract its demand from the budget, and decrease the needed count by one. Stop when the needed count is zero. Construct the tour from [0, a, 0]. Insert the decoded neighbors in increasing customer-ID order. For each insertion, examine every gap after the anchor up to and including the gap before the final depot. Choose the gap (i,j) minimizing d(i,node) + d(node,j) − d(i,j), using the earliest gap on a tie. Append the tour to its batch. After processing every anchor, initialize each node price to d(0,i) + d(i,0). Let L(r) be the sum of unscaled distances along consecutive tour entries and score(r) = L(r) − the sum of current prices over its customer stops. Score the entire first batch once, then process it in increasing score order, preserving generation order on ties. Start with an empty occupied-customer set. Append a tour only if its precomputed score is strictly negative and all its stops are disjoint from the occupied set. Mark those stops occupied. Using their prices before this update, compute one factor L(r) divided by their price sum and multiply each of their prices by that factor. Initialize a set of seen ordered tours from the planted and accepted tours. With the resulting prices, filter the second batch to strictly negative scores. Process these survivors in generation order, followed by every extra-batch tour in generation order without a score filter. In both passes append a tour only on its first occurrence as an exact ordered sequence, recording it as seen. Different visit orders can survive for the same customer set. Return the pool in append order. A shortage of feasible subsets or a rejected tour triggers no replacement. The planted singleton prefix always supplies an exact cover.",
+      "basis": "assumed",
+      "evidence": "The historical source documents a finite pool and its provenance. The executable generator constructs a synthetic pool using the stated neighborhood, subset sampler, insertion order, price updates, and filters. The historical description is \"They are the set of routes I obtained after running a “few” rounds of a branch-and-price approach to solving the initial linear programming relaxation, with some extra routes just thrown in\" https://coral.ise.lehigh.edu/data-sets/set-partitioning-data/"
+    },
+    {
+      "field": "num_routes",
+      "rule": "Return the length of the final candidate_routes list. Count every planted singleton and each additional ordered tour retained after the first-batch score and overlap checks, second-batch score filter, and ordered-tour duplicate checks.",
+      "basis": "assumed",
+      "evidence": "The count is derived from the synthetic candidate_routes pool. At fixed num_customers and routes_per_customer, the sampled and retained tours can vary with seed."
+    },
+    {
+      "field": "arc_costs",
+      "rule": "For every ordered node pair (i,j), use the previously computed unscaled Euclidean distance d(i,j) between coordinates[i] and coordinates[j]. For each tour in the final candidate_routes list, sum d over consecutive entries including the departure and return legs. Sort these raw lengths in ascending order. With R = num_routes and zero-based indexing, compute M as the arithmetic mean of the lengths at indices ⌊(R−1)/2⌋ and ⌊R/2⌋. Set scale = 266.417/M and return arc_costs[i][j] = scale × d(i,j) for every matrix entry, including the zero diagonal. The same factor applies in both directions. The planted singleton tours and positive depot-to-customer distances ensure that M is positive.",
+      "basis": "fitted",
+      "evidence": "The supplied original-instance objective-magnitude median is 266.417, and all original objective coefficients are positive. The generator uses that statistic as its target median retained-tour cost, up to floating-point arithmetic. Euclidean distance and the use of one median-matching multiplier are generator assumptions. The source supports pair coverage with \"Set E contains the arcs (i,j ) for each pair of nodes i,j ∈N (we assume a complete graph).\" https://arxiv.org/pdf/1606.01935"
+    },
+    {
+      "field": "route_costs",
+      "rule": "In candidate_routes order, for each stored sequence (v₀, …, vₗ) return the sum of arc_costs[vₜ][vₜ₊₁] for t from 0 through l−1. Each traversal contributes once, including departure from the depot and return to it. The code sums the scaled matrix entries directly with no explicit rounding.",
+      "basis": "parameter",
+      "evidence": "The complete coefficient is computed deterministically from candidate_routes and arc_costs. The source quotation establishes the use of arc costs. The consecutive-pair summation and absence of explicit rounding follow from the executable _length function."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Enumerate the entire final candidate_routes list from index r = 0. Create one key named x_ followed by the decimal index r. Assign 1 if the stored route has exactly three entries including both depot endpoints, and 0 otherwise. This selects every planted [0, i, 0] and assigns zero to every sampled tour, since each sampled tour has an anchor and at least five additional customers. Each customer is covered exactly once by the selected routes.",
+      "basis": "assumed",
+      "evidence": "The singleton cover is a generator design choice. num_customers fixes the selected prefix. The synthetic candidate_routes pool determines the full key set and the number of zero entries. The witness is computed from that pool without another draw."
+    }
+  ],
+  "data_fidelity": {
+    "objective": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.0,
+      "decades": 0.0172
+    },
+    "matrix": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.0,
+      "decades": 0.0
+    },
+    "rhs": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.0,
+      "decades": 0.0
+    },
+    "upper_bounds": null
+  },
+  "level": {
+    "level": 1,
+    "reason": "Customers lie at random in four clusters around a depot, with random demands from 4 to 8. The route pool holds a depot round trip for each customer and tours built from sampled nearby customers whose combined demand fits the vehicle, with stops ordered by cheapest insertion. A tour costs the sum of its Euclidean leg lengths, scaled so that the median tour cost is 266.417."
+  },
+  "withdrawn": "SCIP solves the default instances at the root node, without branching. Withdrawn on 2026-12-06 under the triviality criteria of library/triviality.json, until a new version replaces it."
+}

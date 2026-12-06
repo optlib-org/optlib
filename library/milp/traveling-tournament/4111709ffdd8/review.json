@@ -1,0 +1,105 @@
+{
+  "semantic_checks": [
+    "Every integer-feasible model assignment gives a double round robin with the required streak and opponent limits. Conversely, any qualifying tournament determines one feasible assignment by selecting its hosted games and the unique leg between each pair of consecutive occupied venues.",
+    "L0125–L0126 declare both decision families with vtype='B', lb=0, ub=1. All constraints and objective terms are linear. The travel links use equalities and require no big-M bound.",
+    "L0099 gives an even team count. L0108–L0114 produce integer metrics. The regional layout has distinct east-coordinate intervals, and ceiling preserves the triangle inequality. The circular and constant layouts use cycle distance and unit distance between distinct venues, respectively.",
+    "L0052–L0067 export and reconstruct exactly hosted_game and travel_leg using the same index generators as the variable declarations. Stays and both boundary transitions survive the round trip."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use exactly R = 2(n−1) slots and schedule every team once per slot.",
+      "executable_code": "L0026–L0028 exclude self-games and enumerate slots 1 through R. L0121–L0122 set `last = 2 * (n - 1)` and `slots = range(1, last + 1)`. L0136–L0139 sum hosted and visiting appearances and impose `home[i, s] + away == 1`.",
+      "reason": "Each selected fixture counts once for each participating team. The equality prevents both idle teams and double bookings in every slot."
+    },
+    {
+      "requirement": "Each distinct pair meets once at each team's home.",
+      "executable_code": "L0128–L0131 iterate over every team and every distinct opponent and impose `quicksum(x[i, j, s] for s in slots) == 1`.",
+      "reason": "The equality applies separately to each host order. L0148–L0150 place the visitor at the selected host's venue."
+    },
+    {
+      "requirement": "Limit both home stands and road trips to three games.",
+      "executable_code": "L0140–L0143 use `for s in range(1, last - 2):`, sum `home[i, a]` over `range(s, s + 4)`, and impose `count <= 3` and `count >= 1`.",
+      "reason": "Every four-slot window, including the final one starting at R−3, contains at least one home game and at least one away game. Windows crossing midseason are included."
+    },
+    {
+      "requirement": "Prevent consecutive meetings with the same opponent.",
+      "executable_code": "L0132–L0135 use `if i < j:`, `for s in range(1, last):`, and `quicksum(x[i, j, a] + x[j, i, a] for a in (s, s + 1))` with `meetings <= 1`.",
+      "reason": "Every unordered pair is checked in both host orders over all adjacent slot pairs, through slots R−1 and R. The endpoints do not wrap around."
+    },
+    {
+      "requirement": "Start at home and arrive at the first game's venue.",
+      "executable_code": "L0035–L0038 set `origins = [i] if t == 0 else venues`. L0146–L0147 return `int(venue == i)` at stage 0. L0154–L0158 equate outgoing and incoming leg sums to occupancy at stages t and t+1.",
+      "reason": "At transition 0, exactly one leg leaves home. Its destination must be the venue occupied in slot 1, including a home-to-home stay for an opening home game."
+    },
+    {
+      "requirement": "Occupy the host's venue in every game and travel directly between successive venues.",
+      "executable_code": "L0148–L0150 return `home[i, stage]` at team i's venue and `x[venue, i, stage]` elsewhere. L0155 imposes `outgoing == occupancy(i, t, u)`. L0158 imposes `incoming == occupancy(i, t + 1, v)`.",
+      "reason": "Participation makes exactly one venue occupied per team per slot. Nonnegative leg variables and both equalities force the unique leg from the occupied origin to the occupied destination, including direct travel between road games."
+    },
+    {
+      "requirement": "Return home from the last game's venue.",
+      "executable_code": "L0035 includes transition R via `range(last + 1)`. L0037 sets `destinations = [i] if t == last else venues`. L0146–L0147 set occupancy at stage R+1 to `int(venue == i)`. L0155 and L0158 enforce the departure and arrival equalities at t=R.",
+      "reason": "A final away game forces the leg from its host to team i's home. A final home game forces a stay. The terminal venue and leg are fully determined."
+    },
+    {
+      "requirement": "Minimize total distance traveled by all teams.",
+      "executable_code": "L0123 reads `distance = data['venue_distances']`. L0159 calls `model.setObjective(quicksum(distance[u][v] * leg for (i, t, u, v), leg in y.items()), 'minimize')`.",
+      "reason": "Each selected leg contributes its origin-to-destination distance exactly once, including departure and return. Stays contribute the diagonal value zero."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task fixes the source's streak parameter at three and permits synthetic distances. The regional coordinates, layout probabilities and constant-distance scale are documented synthetic choices.",
+    "Venue occupancy is derived from fixtures. The circle-method orientation and second-half order construct a witness. The optimization constraints allow every schedule satisfying the stated rules."
+  ],
+  "notes": "The model reads the distance matrix directly. Layout and coordinates describe how the instance's distances were obtained. This was a static semantic audit of the supplied executable code.",
+  "source_alignment": "Westphal and Noparlik, pp. 348–350, support the metric input, double round robin, streak and repeater limits, and direct road-trip cost including the return home. Table 2 identifies TTP(3). The extra returns on p. 353 are assumptions for an upper-bound calculation. The retrieved Trick landing page identifies the benchmark repository.",
+  "harness_checked_notes": [
+    "No harness or solver run was performed for this review. Witness validation, runtime, model size and time to an incumbent remain unverified here."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Easton–Nemhauser–Trick traveling tournament problem minimizes total home-to-home travel over a double round robin in which every team plays once per slot, hosts and visits every opponent once, plays at most three consecutive home or away games, and faces different opponents in successive slots.",
+    "checks": [
+      {
+        "requirement": "Generate an even team count and a symmetric integer metric on the home venues.",
+        "executable_code": "L0006–L0008 and L0098–L0104 give n = 4 + 2p for p from 0 through 8, with default n = 6. L0105–L0115 construct an n by n matrix. The circular formula gives the shorter of the two cycle paths. The constant formula gives one between distinct venues and zero on the diagonal. The regional formula takes the ceiling of Euclidean distance between random coordinates. The east-coordinate intervals are disjoint, so distinct venues have positive distance. Taking ceilings preserves the triangle inequality because ceil(a + b) ≤ ceil(a) + ceil(b). All three constructions are symmetric integer metrics.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Schedule exactly one game per team in each of the 2(n−1) slots, and schedule each ordered fixture exactly once.",
+        "executable_code": "L0023–L0028 and L0119–L0125 create a binary game variable for every distinct host and visitor in every slot from 1 through R = 2(n−1). L0128–L0131 sum each ordered pair's variables over all R slots and set the sum to one. L0136–L0139 sum all games hosted by a team and all games it visits in a slot and set their combined sum to one. Thus each chosen game accounts for both participants, and each team plays exactly once.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Forbid consecutive meetings between the same opponents.",
+        "executable_code": "L0132–L0135 visit every unordered pair once and every adjacent slot pair from (1, 2) through (R−1, R). Each row sums both hosting directions in both slots and allows at most one of those four game variables to equal one.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Limit every home stand and road trip to three games.",
+        "executable_code": "L0136–L0143 make the home count in each slot zero or one through the participation equality. For every team and every start s from 1 through R−3, the four-slot sum from s through s+3 must lie between one and three. Four home games give four and four away games give zero, so both are excluded. Every longer run contains such a window.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Place each team at the host venue of its game and at its own venue before and after the tournament.",
+        "executable_code": "L0145–L0150 set occupancy at stages 0 and R+1 to one exactly at the team's own venue. In a game slot, occupancy at home equals the sum of games the team hosts, and occupancy at another venue v equals the variable for v hosting that team. By L0136–L0139, exactly one venue is occupied. L0031–L0045 cover transitions 0 through R, restricting only the initial origin and final destination to the team's home. The origin and destination ranges include stays.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Force each travel-leg indicator to equal the conjunction of its origin and destination occupancies.",
+        "executable_code": "L0126 and L0152–L0158 make the leg variables binary and set their row and column sums to the origin and destination occupancies. For occupancies (0,0) or (0,1), the zero origin row forces the leg to zero. For (1,0), the zero destination column forces it to zero. For (1,1), every other destination column sums to zero, so the origin row can reach its required sum of one only by selecting this leg. The same argument covers consecutive road games, stays, departure, and return.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize total scheduled travel while allowing the schedule to vary.",
+        "executable_code": "L0159 minimizes the sum of distance[u][v] times the selected leg over every team and transition. The occupancy equalities select exactly one leg per team per transition, so each departure, direct inter-game movement, and return is charged once. L0118–L0159 do not use the generated witness to fix any game. On the generated four-team circular matrix, the schedule constructed by L0070–L0095 has team travel totals of 6, 6, 6, and 8, totaling 26. Exchanging team labels 0 and 1 throughout that schedule preserves every scheduling constraint and raises the total to 28 on the same matrix.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

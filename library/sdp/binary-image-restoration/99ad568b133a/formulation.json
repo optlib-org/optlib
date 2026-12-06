@@ -1,0 +1,82 @@
+{
+  "generator_sha256": "99ad568b133a6cf73db68610e662184be7c3ace77905f2e536661fe49821e6d3",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-03T02:53:04+00:00",
+  "title": "Semidefinite relaxation of binary image restoration",
+  "summary": "The model chooses relaxed pixel labels $X_{0,i}$ and relaxed label products $X_{i,j}$ to restore a binary image. It minimizes the relaxed squared error against noisy grey values $g_i$ plus a disagreement penalty $\\lambda(1-X_{i,j})$ for each horizontal or vertical neighbour pair $(i,j)\\in E$. The entries must form a positive semidefinite matrix with $X_{k,k}=1$ for every $k\\in V$.",
+  "formulation_summary": "One symmetric positive semidefinite matrix contains a reference node and every pixel. Entries between the reference node and a pixel represent relaxed signed labels, and entries between two pixels represent relaxed label products. The objective balances squared error against a smoothness penalty on horizontal and vertical neighbours, counting each pair once. Every diagonal entry equals one, and the matrix rank is unrestricted.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i in P} (1 + g_i^2 - 2 * g_i * X[0,i]) + lambda * sum_{(i,j) in E} (1 - X[i,j])"
+  },
+  "variables": [
+    {
+      "name": "X",
+      "indices": [
+        "k",
+        "l"
+      ],
+      "type": "continuous",
+      "description": "A symmetric positive semidefinite matrix of order n+1 with k and l in V. Node 0 is the reference node. X[0,i] represents the relaxed signed label of pixel i, and X[i,j] represents the relaxed product of two pixel labels, including pairs that share no edge."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "diag",
+      "indices": [
+        "k"
+      ],
+      "expression": "X[k,k] = 1 for every k in V",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Select the scene using image_kind, which defaults to arrow_bar. The user-supplied reference height h, width w and smoothness weight lambda are (93, 98, 3.0) for arrow_bar, (78, 104, 2.0) for iceland and (63, 63, 1.5) for checkerboard. The generator stores lambda as smoothness_weight and uses it on every grid edge. 2. 2. Let B be pixel_budget, an integer from 64 through 10000 with default 1024. To approximate the reference aspect ratio, set height H = floor(sqrt(B * h / w) + 0.5) and width W = floor(B / H). There are n = H * W pixels. Number them from the top left by i = 1 + r * W + c for zero-based row r and column c. Define P = {1,...,n} and V = {0,...,n}. The default scene and budget give 31 rows, 33 columns, 1023 pixels and a matrix of order 1024. 3. 3. For arrow_bar, use normalized pixel centres u = (c + 0.5) / W and v = (r + 0.5) / H, with v increasing downward. The synthetic shaft occupies 0.10 <= u <= 0.55 and |v - 0.38| <= 0.07. The head occupies 0.55 <= u <= 0.90 and |v - 0.38| <= 0.60 * (0.90 - u). The separate bar occupies 0.18 <= u <= 0.82 and 0.72 <= v <= 0.84. Assign the user-specified 8-bit level 220 inside the union and 0 elsewhere. 4. 4. For iceland, approximate the island by the union of three filled, axis-aligned ellipses in the same normalized coordinates. Their centres and horizontal and vertical radii are (0.54, 0.55) with (0.36, 0.26), (0.28, 0.34) with (0.14, 0.14), and (0.21, 0.52) with (0.15, 0.035). Assign level 255 inside the union, including its boundary, and 0 elsewhere. 5. 5. For checkerboard, use the user-specified eight-pixel tile width and height at every resolution. Assign level 0 where floor(r / 8) + floor(c / 8) is even and 255 where it is odd. This synthetic choice of levels starts the upper-left tile dark and crops tiles at the image boundary. 6. 6. Set the baseline corruption fraction p to 0.70 for arrow_bar and 0.20 for iceland, using the user-reported estimates. The synthetic checkerboard also uses 0.20. Multiply p by noise_multiplier, which ranges from 0.5 through 1.4 and defaults to 1.0. Using the decimal value of the multiplier, round n * p * noise_multiplier to the nearest integer, with exact halves rounded up. Use the seed to select that many distinct pixels uniformly without replacement. 7. 7. Process selected pixels in increasing index order. For arrow_bar, independently draw each replacement level uniformly from the integers 35 through 255 inclusive, even if it equals the original level. For iceland and checkerboard, flip each selected level a to 255 - a. All other pixels keep their clean levels. Convert each resulting level a to g_i = 2 * a / 255 - 1 and store it in noisy_grey_values at row r and column c. Each g_i lies in [-1,1], contributes g_i^2 to the objective constant and gives X[0,i] coefficient -2 * g_i. 8. 8. Build E, stored as grid_edges, by visiting pixels in row-major order and adding the right neighbour first and the lower neighbour second whenever each exists. This yields H * (W - 1) + (H - 1) * W distinct edges. Each edge contributes lambda to the objective constant and coefficient -lambda to its matrix entry, giving the full constant n + sum_{i in P} g_i^2 + lambda * |E|.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in P} \\left(1 + g_{i}^{2} - 2 g_{i} X_{0,i}\\right) + \\lambda \\sum_{(i,j) \\in E} \\left(1 - X_{i,j}\\right)",
+    "variables": {
+      "X": {
+        "symbol": "X_{k,l}",
+        "domain": "X \\succeq 0",
+        "forall": "k \\in V,\\ l \\in V"
+      }
+    },
+    "constraints": {
+      "diag": {
+        "rows": [
+          "X_{k,k} = 1"
+        ],
+        "forall": "k \\in V",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "P",
+        "meaning": "Pixel indices derived from height and width, numbered from one in row-major order",
+        "field": ""
+      },
+      {
+        "symbol": "g_{i}",
+        "meaning": "Noisy grey value of pixel i on the signed scale",
+        "field": "noisy_grey_values"
+      },
+      {
+        "symbol": "\\lambda",
+        "meaning": "Smoothness weight per grid edge",
+        "field": "smoothness_weight"
+      },
+      {
+        "symbol": "E",
+        "meaning": "Horizontal and vertical pixel neighbour pairs, each counted once",
+        "field": "grid_edges"
+      },
+      {
+        "symbol": "V",
+        "meaning": "Node indices formed by adding reference node zero to the pixel indices",
+        "field": ""
+      }
+    ]
+  }
+}

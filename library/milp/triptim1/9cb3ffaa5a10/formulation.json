@@ -1,0 +1,195 @@
+{
+  "generator_sha256": "9cb3ffaa5a10defe8586414a84ee1d82ff6e45b4fa65c5cf9d00928ce6392248",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T03:13:27+00:00",
+  "title": "Minimum fleet trip timetabling",
+  "summary": "Choose each trip\u2019s departure minute $t_{d,i}$ within its assigned period and the initial vehicle count $y_{d}$ at each terminus to minimize the total fleet $\\sum_{d\\in D} y_{d}$. Consecutive departures in each direction must be between $L$ and $U$ minutes apart, including across periods. Each departure requires an available vehicle, which can serve the opposite direction after $r_{d}$ minutes of travel and turnaround.",
+  "formulation_summary": "Binary indicators select a minute within the assigned hour for each departure, and integer counts give the initial fleet at each terminus. The objective minimizes the sum of those counts. Headway bounds apply to every consecutive pair of departures in the same direction. At each minute, cumulative departures from a terminus may use only its initial vehicles and vehicles that have completed a trip and turnaround there.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{d in D} fleet[d]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "d",
+        "i",
+        "k"
+      ],
+      "type": "binary",
+      "description": "For direction d in D, trip i in I and offset k in K(i), equals one if the trip departs at minute p(i) * T + k, and zero otherwise."
+    },
+    {
+      "name": "fleet",
+      "indices": [
+        "d"
+      ],
+      "type": "integer",
+      "description": "Number of vehicles initially available at the origin of direction d in D, between 0 and m inclusive."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "departure",
+      "indices": [
+        "d",
+        "i"
+      ],
+      "expression": "sum_{k in K(i)} x[d,i,k] = 1 for d in D and i in I.",
+      "optional": false
+    },
+    {
+      "name": "mingap",
+      "indices": [
+        "d",
+        "i"
+      ],
+      "expression": "t[d,i+1] - t[d,i] >= L for d in D and i = 1,...,m-1.",
+      "optional": false
+    },
+    {
+      "name": "maxgap",
+      "indices": [
+        "d",
+        "i"
+      ],
+      "expression": "t[d,i+1] - t[d,i] <= U for d in D and i = 1,...,m-1.",
+      "optional": false
+    },
+    {
+      "name": "availability",
+      "indices": [
+        "d",
+        "s"
+      ],
+      "expression": "C(d,s) <= fleet[d] + C(1-d,s-r[1-d]) for d in D and s in S.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the line and service pattern from the cited example family. Set stations to A and B and index directions by D = {0, 1}, with 0 from A to B and 1 from B to A. Set T = period_minutes = 60 and f = trips_per_period = 3 departures per direction per hour. The nominal spacing is T / f = 20 minutes. 2. 2. Set N = num_periods, an integer parameter from 1 through 192 with default 24. The hours are numbered 0 through N-1, and the availability rows cover every minute in S = {0,...,N*T-1}. Each direction has m = N*f trips indexed by I = {1,...,m}. Trip i belongs to hour p(i) = floor((i-1)/f) and has position j(i) = (i-1) mod f within that hour, starting at zero. 3. 3. Using the seed, draw c uniformly from the integers 1 through 10. Set r[0] = r[1] = T-c in running_times_minutes. Both directions share the same time from departure until the vehicle is ready at its destination, including turnaround. The example family supplies the values 50 through 59 minutes, and equal sampling probabilities are a generator assumption. 4. 4. Set h = headway_slack, an integer parameter from 0 through 20 with default 12. Set L = min_headway_minutes = 20-h. With the same seeded random generator, draw U = max_headway_minutes uniformly from the integers 20+h through 20+2*h inclusive. These synthetic limits apply to both directions throughout the horizon, including gaps between hours. 5. 5. For each trip i, form K(i) from all integer offsets between j(i)*L and T-1-(f-1-j(i))*L inclusive. These endpoints reserve enough minutes for the other departures in that hour to meet the minimum gap. The headway rows use the departure-minute expression t[d,i] = p(i)*T + sum_{k in K(i)} k * x[d,i,k]. 6. 6. For the availability rows, define the cumulative departure expression C(d,v) = 0 when v < 0. For v in S, set q = floor(v/T) and C(d,v) = q*f + sum_{i in I with p(i)=q} sum_{k in K(i) with k<=v-q*T} x[d,i,k]. The constant counts trips in completed hours. Evaluating the opposite direction's count at s-r[1-d] makes a vehicle available in the exact minute it completes turnaround and allows it to wait for a later departure.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{d \\in D} y_{d}",
+    "variables": {
+      "x": {
+        "symbol": "x_{d,i,k}",
+        "domain": "x_{d,i,k} \\in \\{0,1\\}",
+        "forall": "d \\in D,\\ i \\in I,\\ k \\in K_{i}"
+      },
+      "fleet": {
+        "symbol": "y_{d}",
+        "domain": "y_{d} \\in \\mathbb{Z},\\quad 0 \\le y_{d} \\le m",
+        "forall": "d \\in D"
+      }
+    },
+    "constraints": {
+      "departure": {
+        "rows": [
+          "\\sum_{k \\in K_{i}} x_{d,i,k} = 1"
+        ],
+        "forall": "d \\in D,\\ i \\in I",
+        "condition": "where $j_{i} = (i-1) \\bmod f$ and $K_{i} = \\{k \\in \\mathbb{Z} \\mid j_{i} L \\le k \\le T-1-(f-1-j_{i})L\\}$"
+      },
+      "mingap": {
+        "rows": [
+          "t_{d,i+1} - t_{d,i} \\ge L"
+        ],
+        "forall": "d \\in D,\\ i \\in I \\text{ with } i < m",
+        "condition": "where the departure minute of each trip $i \\in I$ is $t_{d,i} = p_{i} T + \\sum_{k \\in K_{i}} k x_{d,i,k}$, with $p_{i} = \\left\\lfloor (i-1)/f \\right\\rfloor$"
+      },
+      "maxgap": {
+        "rows": [
+          "t_{d,i+1} - t_{d,i} \\le U"
+        ],
+        "forall": "d \\in D,\\ i \\in I \\text{ with } i < m",
+        "condition": ""
+      },
+      "availability": {
+        "rows": [
+          "C_{d,s} \\le y_{d} + C_{1-d,s-r_{1-d}}"
+        ],
+        "forall": "d \\in D,\\ s \\in S",
+        "condition": "where $C_{d,v} = 0$ for $v < 0$. For $v \\in S$, let $q_{v} = \\left\\lfloor v/T \\right\\rfloor$. Then $C_{d,v} = q_{v} f + \\sum_{i \\in I \\text{ with } p_{i} = q_{v}} \\sum_{k \\in K_{i} \\text{ with } k \\le v-q_{v} T} x_{d,i,k}$."
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "D",
+        "meaning": "Directions indexed by 0 and 1",
+        "field": "directions"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Trip indices from one through the trip count per direction",
+        "field": ""
+      },
+      {
+        "symbol": "K_{i}",
+        "meaning": "Minute offsets allowed by trip position, period length, trips per period and minimum headway",
+        "field": ""
+      },
+      {
+        "symbol": "m",
+        "meaning": "Trips per direction, computed as periods times trips per period",
+        "field": ""
+      },
+      {
+        "symbol": "j_{i}",
+        "meaning": "Zero-based position within the period, derived from trip index and trips per period",
+        "field": ""
+      },
+      {
+        "symbol": "f",
+        "meaning": "Trips per direction per period",
+        "field": "trips_per_period"
+      },
+      {
+        "symbol": "L",
+        "meaning": "Minimum headway in minutes",
+        "field": "min_headway_minutes"
+      },
+      {
+        "symbol": "T",
+        "meaning": "Period length in minutes",
+        "field": "period_minutes"
+      },
+      {
+        "symbol": "t_{d,i}",
+        "meaning": "Departure minute computed from the assigned period and selected offset",
+        "field": ""
+      },
+      {
+        "symbol": "p_{i}",
+        "meaning": "Zero-based period index derived from trip index and trips per period",
+        "field": ""
+      },
+      {
+        "symbol": "U",
+        "meaning": "Maximum headway in minutes",
+        "field": "max_headway_minutes"
+      },
+      {
+        "symbol": "C_{d,v}",
+        "meaning": "Departures through minute v, computed from completed periods and selected offsets",
+        "field": ""
+      },
+      {
+        "symbol": "r_{d}",
+        "meaning": "Minutes from departure until vehicle availability at the destination, including turnaround",
+        "field": "running_times_minutes"
+      },
+      {
+        "symbol": "S",
+        "meaning": "Horizon minutes from zero through the number of periods times the period length minus one",
+        "field": ""
+      },
+      {
+        "symbol": "q_{v}",
+        "meaning": "Zero-based period index derived from the minute and period length",
+        "field": ""
+      }
+    ]
+  }
+}

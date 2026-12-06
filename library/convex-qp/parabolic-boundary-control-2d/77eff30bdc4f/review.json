@@ -1,0 +1,91 @@
+{
+  "semantic_checks": [
+    "The implementation represents every state and control as a bounded continuous decision. The heat and Robin equations are linear, and the minimized objective has a diagonal positive semidefinite Hessian.",
+    "At fixed n and m, L0033–L0047 produce seed-independent grid spacings, targets, initial values, bounds and regularization. The final time enters the model through dt=t/m.",
+    "L0108–L0109 and L0117–L0118 map both solution fields in both directions. They preserve every state, including intermediate corners, and map control u[k,i] to boundary_control[k-1][i-1].",
+    "An algebraic check at n=2, m=1 exercises all four boundary orientations and the last heat step. With u[1,1]=1 and zero initial state, terminal values of 30/195 at the center, 76/195 at the top, 11/195 at the bottom and 24/195 at each side midpoint satisfy both formulations. The sole control contributes 0.000125 to the objective."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Every state, including each initial and terminal corner, lies in [0,0.8]. Every positive-time noncorner top control lies in [0,2].",
+      "executable_code": "L0065–L0070 use `nodes, inner = range(n + 1), range(1, n)` and `steps = range(1, m + 1)`. States use `vtype='C', lb=data['state_lower_bound'], ub=data['sa']` for every `k in range(m + 1)`. Controls use `vtype='C', lb=data['control_lower_bound'], ub=data['ua']` for `i in inner` and `k in steps`.",
+      "reason": "L0047 supplies the four numerical bounds. These ranges include every required decision and create the first control at level 1."
+    },
+    {
+      "requirement": "The initial state is zero at every node.",
+      "executable_code": "L0046 constructs `'ic': [[0.0 for j in nodes] for i in nodes]`. Under `for i in nodes:` and `for j in nodes:`, L0074 executes `model.addCons(y[0][i][j] == data['ic'][i][j], name=f'initial_{i}_{j}')`.",
+      "reason": "Both spatial loops include 0 and n, so the equality fixes interior, edge and corner states."
+    },
+    {
+      "requirement": "Every interior node obeys the Crank–Nicolson heat balance through the terminal step.",
+      "executable_code": "L0053–L0054 sum the four axial neighbors and subtract `4 * level[i][j]`. L0076 sets `heat_factor = dt / (2 * dx * dx)`. L0077–L0083 use `for k in range(m):`, `current, following = y[k], y[k+1]`, both inner spatial loops and `increment == heat_factor * (_stencil(current, i, j) + _stencil(following, i, j))`.",
+      "reason": "Dividing the row by positive dt gives the specified average of the two discrete Laplacians. At k=m−1 the row explicitly includes y[m]."
+    },
+    {
+      "requirement": "At levels 1 through m, the top Robin condition equals the applied control. The bottom, left and right Robin conditions equal zero at every noncorner edge node.",
+      "executable_code": "L0058 returns `boundary + (3 * boundary - 4 * first_inward + second_inward) / (2 * spacing)`. Under `for k in steps:` and the inner spatial loops, L0089–L0093 impose `_robin(row[n], row[n-1], row[n-2], dy) == u[k-1][i-1]`, `_robin(row[0], row[1], row[2], dy) == 0`, `_robin(level[0][j], level[1][j], level[2][j], dx) == 0` and `_robin(level[n][j], level[n-1][j], level[n-2][j], dx) == 0`.",
+      "reason": "Each call orders the nodes from the boundary inward and uses the spacing normal to that edge. At k=m the top equation links the terminal edge state to the last control."
+    },
+    {
+      "requirement": "Track every terminal state with trapezoidal spatial weights and penalize every control with half weight at the last level.",
+      "executable_code": "L0095 sets `weights = [0.5 if i in (0, n) else 1.0 for i in nodes]`. L0096–L0098 sum `weights[i] * weights[j] * (y[m][i][j] - data['yt'][i][j]) ** 2` over all nodes and `(0.5 if k == m else 1.0) * u[k-1][i-1] ** 2` over all controls. L0099–L0100 use `objective = (dx * dy / 2) * tracking + (data['a'] * dt * dx / 2) * energy` and `set_nonlinear_objective(model, objective, 'minimize')`.",
+      "reason": "The tracking coefficients are dx·dy/2, dx·dy/4 and dx·dy/8 at interior, edge and corner nodes, respectively. The squares retain the target-dependent constant. The terminal target is a penalty. Positive-time corners remain independently bounded, and the four terminal corners each enter the objective."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification defines n=16 as the default spatial resolution and m=0 as the profile convention selecting m=n. All physical inputs follow the documented deterministic rules. No synthetic physical data or additional boundary conditions are assumed."
+  ],
+  "notes": "The terminal corner (n,n) illustrates the distinction between feasibility and optimality. With all other decisions zero, setting that corner to 0.75 satisfies every equality and bound and removes its tracking error. The source equations and the implementation both permit this assignment.",
+  "source_alignment": "The supplied twod.mod and twod_0.mod excerpts support the implemented control indices, stencil, boundary equations, bounds and quadrature. Where the SIF excerpt differs in its control index range and objective entries, the implementation follows the AMPL equations identified by the problem definition.",
+  "harness_checked_notes": [
+    "L0041–L0042 assign zero to every named application decision in the feasibility witness. Substitution gives zero on both sides of all initial, heat and Robin equalities.",
+    "This review used the supplied executable code and algebraic checks. Solver runtime, QPS roundtrip and measured model size were not independently tested."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "TWOD minimizes terminal tracking error plus control energy for a bounded heat-equation state on the unit square, with zero initial state, Crank–Nicolson interior equations, bounded Robin control on the top edge, and homogeneous Robin conditions on the other three edges.",
+    "checks": [
+      {
+        "requirement": "Generate the prescribed deterministic grid, target, initial state, and constants.",
+        "executable_code": "L0005–L0008 declare n and m as size parameters. The schema default for m is 0, which L0034–L0036 replace with n. A direct call to generate_data expects both profile keys. L0037–L0047 set dx=dy=1/n, t=1, dt=1/m, and yt[i][j]=0.5*(i*dx)*(j*dy)+0.25 for every i,j from 0 through n. Every initial value is zero, a=0.001, and the control and state limits are [0,2] and [0,0.8]. No generated value depends on seed.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent every continuous state and control with its prescribed bounds and solution indices.",
+        "executable_code": "L0063–L0070 create (m+1)(n+1)^2 continuous states bounded by [0,0.8] and m(n−1) continuous controls bounded by [0,2]. The control at level k and top-edge index i occupies u[k−1][i−1]. L0104–L0119 use that same correspondence in both solution conversions.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Fix the entire initial state to zero.",
+        "executable_code": "L0072–L0074 equate y[0][i][j] to the corresponding zero from L0046 for every i,j in 0 through n, including all four corners.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the Crank–Nicolson heat equation at every interior node and time step.",
+        "executable_code": "L0052–L0054 sum the four axial neighbors and subtract four times the center. For every k=0 through m−1 and i,j=1 through n−1, L0076–L0083 equate y[k+1][i][j]−y[k][i][j] to dt/(2*dx²) times the sum of those stencils at levels k and k+1. Dividing by the positive dt gives the prescribed average of the two discrete Laplacians.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply controlled Robin conditions on the top edge and homogeneous Robin conditions on the bottom, left, and right edges.",
+        "executable_code": "L0057–L0058 compute b+(3b−4p+q)/(2h). At each k=1 through m, L0085–L0093 use second-axis indices (n,n−1,n−2) on top and (0,1,2) on the bottom, with h=dy. The top expression equals u[k−1][i−1] and the bottom expression equals zero. The left and right rows use first-axis indices (0,1,2) and (n,n−1,n−2), respectively, with h=dx and right-hand side zero. Each loop covers exactly the noncorner edge indices. All stencil indices are valid even at n=2.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the terminal squared tracking error and control energy with the specified quadrature weights.",
+        "executable_code": "L0095–L0097 sum squared target errors over every terminal node. Each endpoint coordinate contributes a factor of 1/2, so the multiplier in L0099 gives dx*dy/2 for an interior node, dx*dy/4 for a noncorner edge node, and dx*dy/8 for a corner. L0098–L0100 include every squared control with weight 0.001*dt*dx/2 for k<m and 0.001*dt*dx/4 for k=m, then minimize the sum. At m=1 only the terminal control weight applies.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve a nonconstant objective without artificial restrictions or logical approximations.",
+        "executable_code": "Starting from all zeros, change only y[m][0][0] to its target 0.25. This respects L0067–L0068 and leaves every equality in L0072–L0093 satisfied because the terminal corner occurs in none of those rows. It lowers the objective by (dx*dy/8)*(0.25)^2. The squares in L0096–L0100 are direct quadratic terms. There are no binary inputs, linearized products, or big-M bounds to check.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

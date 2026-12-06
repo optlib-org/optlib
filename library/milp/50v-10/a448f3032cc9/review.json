@@ -1,0 +1,92 @@
+{
+  "semantic_checks": [
+    "Each physical edge has one bounded integer count per available cable type and two bounded continuous flows. Traffic may split, and a source may forward traffic received from another site.",
+    "Both directions consume capacity on the same physical edge. The objective minimizes installation cost across all edges and cable types.",
+    "For m edges, n nodes and q types, the loops produce mq integer variables, 2m continuous variables, n+m rows and m(q+6) constraint nonzeros. Each edge contributes q+2 coefficients to its capacity row and four to its endpoint balances.",
+    "Both solution mappings preserve catalog order and each feasible directional flow value, including simultaneous positive flows in opposite directions."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Cable counts and directional flows have the specified domains and finite upper bounds.",
+      "executable_code": "L0163 `total = sum(data['source_demands'])`; L0165 `bounds = [max(1, (total + c - 1) // c) for c in capacities]`; L0166 `flow_bound = sum(c * b for c, b in zip(capacities, bounds))`. L0172–L0175 create counts with `vtype='I', lb=0, ub=b` and both flows with `vtype='C', lb=0, ub=flow_bound`.",
+      "reason": "For the generated integer demands and positive integer capacities, the count bound is exactly max(1, ceil(D/c)). The flow bound equals the largest capacity installable on one edge under those count bounds."
+    },
+    {
+      "requirement": "Initial installed capacity is zero. Both directions draw on purchased capacity.",
+      "executable_code": "L0178 `installed = quicksum(c * x for c, x in zip(capacities, counts))`\nL0179 `model.addCons(forward + reverse <= installed, name=f'capacity_{e}')`",
+      "reason": "The right-hand side consists entirely of purchased bandwidth. Zero counts force both nonnegative flows to zero. Opposing flows add to the capacity requirement even when their net flow is zero."
+    },
+    {
+      "requirement": "Each source exports its local demand net of inflow, each transit site has zero net export, and the sink receives total demand net of outflow.",
+      "executable_code": "L0094–L0096 initialize `demand = [0] * data['num_nodes']` and assign `demand[v] = amount` for each source. L0167–L0168 set `supply = _local_demands(data)` and `supply[data['sink_node']] = -total`. L0176–L0177 add `balance[u].extend([forward, -reverse])` and `balance[v].extend([reverse, -forward])`. L0182–L0184 impose `quicksum(terms) == supply[v]` for every nonempty row.",
+      "reason": "Direction 0 leaves u and enters v. Direction 1 has the opposite signs. Every generated site has an incident edge because L0062–L0070 require connectivity and n is at least eight. The row guard therefore retains every balance, including the sink's. This is a single static operating condition with no terminal state."
+    },
+    {
+      "requirement": "Minimize length-weighted installation cost. Empty source sets admit an optimum of zero.",
+      "executable_code": "L0180 `length = data['edge_lengths'][e]`\nL0181 `objective.extend(length * cost * x for cost, x in zip(costs, counts))`\nL0185 `model.setObjective(quicksum(objective), 'minimize')`",
+      "reason": "Every cable copy incurs its type's unit cost times its edge's length. With no sources, all balance right-hand sides are zero, so zero counts and flows are feasible. Nonnegative objective coefficients establish optimality."
+    },
+    {
+      "requirement": "Cable variable names use actual catalog IDs, solution rows use catalog positions, and flow entries retain their direction.",
+      "executable_code": "L0152–L0153 select capacity and cost by `t - 1`. L0172–L0173 pair `name=f'x_{e}_{t}'` with `for t, b in zip(types, bounds)`. L0190–L0202 extract counts in catalog order and flows in `range(2)`. L0208–L0211 assign `values[f'x_{e}_{t}'] = solution['cables_installed'][e][j]` and `values[f'f_{e}_{r}'] = solution['traffic_flow'][e][r]`.",
+      "reason": "For the reduced catalog, position 1 represents type 3 in both mappings and carries capacity 24 and unit cost 1.03. Each feasible nonnegative flow is returned in its original slot."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification selects splittable, single-sink routing on the supplied physical links, with zero preinstalled capacity.",
+    "Site positions, target degrees, links, sink, source membership and demands are synthetic. The square-size rule outside the published sizes is a documented extension.",
+    "The finite cable-count bounds preserve an optimum. Removing flow cycles leaves each edge carrying at most total demand D. If a type exceeds its bound on an edge, reducing its count to ceil(D/c) still covers that load with that type alone. Arbitrarily overbuilt installations fall outside the specified bounded solution domain."
+  ],
+  "notes": "Coordinates and target degrees determine the physical network during generation. The optimization uses the resulting edges and lengths. The flow extraction tolerance at L0198–L0200 affects only negative numerical residuals outside the mathematical flow domain.",
+  "source_alignment": "Salman, Ravi and Hooker §2 supports aggregating traffic destined for one sink, and §4.1 describes the geometric networks and demand draws. Their computational study uses both catalog selections. Berger et al. Table 1 supplies the capacities and costs at L0147–L0148. Berger's own routing variant requires one path per demand, while the supplied specification expressly selects splittable flow. The retrieved MIPLIB entry establishes the dimensions of 50v-10 and its network-loading classification. Its variable mix is a structural reference.",
+  "harness_checked_notes": [
+    "L0113–L0123 construct the witness by routing each subtree's demand toward its parent and installing enough type-1 cables on that edge. Each subtree load is at most total demand.",
+    "L0130–L0132 retry rejected networks on the same seeded stream, as prescribed by the final data recipe. The loop has no fixed attempt limit. Runtime, per-seed witness checks and time to a SCIP incumbent were not measured in this review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Single-sink network loading minimizes the cost of installing integer cable counts on undirected edges so that all source demands reach one sink simultaneously, with flow conserved at every node and both directions of each edge sharing its installed capacity.",
+    "checks": [
+      {
+        "requirement": "Enforce the required net flow at every node.",
+        "executable_code": "L0093-L0097 and L0163-L0169 assign each source its demand, each transit node zero, and the sink minus total demand. For every edge (u, v), L0171-L0177 add forward minus reverse at u and reverse minus forward at v. L0182-L0184 equate each node's sum to its assigned value. Every node has incident terms because L0062-L0070 require connectivity and L0008 sets the minimum size to eight.",
+        "verdict": "Pass. Every node has the required net outflow, including net outflow equal to minus total demand at the sink."
+      },
+      {
+        "requirement": "Share installed cable capacity across both directions of every physical edge.",
+        "executable_code": "L0171-L0179 iterate over every generated edge, create one nonnegative integer count per selected type and two nonnegative continuous flows, and constrain the sum of those flows to be at most the sum of capacity times count on that edge. Each capacity is a data constant. L0154 stores the witness, while L0158-L0186 build the model over the entire edge list.",
+        "verdict": "Pass. The capacity row covers every edge and every available type. Traffic can split across routes. There is no binary product or logical linearization requiring a case check."
+      },
+      {
+        "requirement": "Check the derived count and flow bounds against the generated data.",
+        "executable_code": "For total demand D and each positive catalog capacity c, L0163-L0166 and L0172-L0175 cap the count at b = max(1, ceil(D/c)) and each directional flow at the sum of c times b over types. Removing circulations preserves node balances and leaves at most D units on any edge. If a count exceeds b, reducing it to b still supplies at least D capacity from that type alone and strictly reduces cost because generated edge lengths and cable costs are positive. Within the count bounds, the shared-capacity row already implies the directional flow bound. The argument also holds for D = 0, when zero installation is optimal.",
+        "verdict": "Pass under the stated dominated-solution exception. The bounds can exclude wasteful installations, but every excluded installation has a strictly cheaper feasible replacement and every optimal solution fits the bounds."
+      },
+      {
+        "requirement": "Minimize total installation cost and retain a data-dependent optimization problem.",
+        "executable_code": "For each edge and selected type, L0180-L0181 append edge length times unit cost times installed count. L0185 minimizes the sum. To see that costs can differ on the same instance, the tree routing in L0100-L0123 uses only the first cable type. Adding one cable of a second available type preserves feasibility, fits its bound of at least one, and strictly increases cost. All-zero installation is optimal for an empty source set and infeasible for a positive source demand.",
+        "verdict": "Pass. The objective charges exactly for installed cables, varies over feasible installations, and has no fixed optimum across all generated instances."
+      },
+      {
+        "requirement": "Generate the connected undirected graph and draw target degrees using the specified probabilities.",
+        "executable_code": "L0036-L0039 draw two uniform coordinates per node and target degrees 1 through 6 with weights 1, 1, 2, 2, 2, 2. L0042-L0057 consider neighbors within distance 15 in increasing distance order and record each new link at both endpoints. L0059-L0074 apply the edge-count and connectivity tests, emit each accepted link once, and compute its Euclidean length. L0128-L0133 retry rejected draws. The side-length formula gives 30, 40, and 50 for the published sizes 20, 30, and 40 and extends the synthetic construction to other sizes.",
+        "verdict": "Pass. The target draw has the specified probabilities, and the returned graph satisfies the length, density, and connectivity conditions."
+      },
+      {
+        "requirement": "Generate the sink, sources, and demands according to the selected variants.",
+        "executable_code": "L0077-L0090 compute the maximum weighted shortest-path distance from a candidate node. L0134-L0142 choose a node minimizing that maximum in the center variant or draw uniformly from all node IDs in the random variant. L0143 makes a separate probability-0.5 draw for every nonsink node. L0144-L0145 draw one integer per selected source uniformly from 1 through 30 or 1 through 60.",
+        "verdict": "Pass. Both sink variants, independent source selection, and both demand ranges match the definition, including the possible empty source set."
+      },
+      {
+        "requirement": "Use the specified Berger cable catalog and preserve type, capacity, and cost alignment.",
+        "executable_code": "L0146-L0153 select IDs 1 through 9 or IDs 1, 3, 5, and 7, and retrieve both attributes at index t minus one for each selected ID t. The capacity array is [6, 12, 24, 36, 48, 72, 96, 144, 216] and the cost array is [0.55, 0.73, 1.03, 1.39, 1.67, 2.31, 3.03, 4.37, 6.33]. L0172-L0181 use the selected arrays in that same order.",
+        "verdict": "Pass. Both selections preserve the specified capacity and cost of every type, including strictly decreasing cost per unit of capacity."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

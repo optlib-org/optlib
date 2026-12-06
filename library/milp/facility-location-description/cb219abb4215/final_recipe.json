@@ -1,0 +1,196 @@
+{
+  "problem": {
+    "title": "Capacitated facility location",
+    "description": "Capacitated facility location: open facilities with fixed opening costs and capacities and assign every customer's demand to open facilities at minimum opening plus transportation cost. Each customer is served by exactly one facility.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Single-source capacitated facility location",
+    "title": "Capacitated facility location with whole-customer assignments",
+    "formulation_summary": "Let I = {1,...,n_customers} and J = {1,...,n_facilities}. Each customer i chooses one open facility j to supply its entire demand d[i]. Facility j has capacity s[j] and fixed opening cost f[j]. The pair cost c[i,j] covers the entire assignment and enters the objective once. The MILP implements equations (1)–(6) of Guastaroba and Speranza.",
+    "variables": [
+      {
+        "name": "y",
+        "indices": [
+          "j"
+        ],
+        "type": "binary",
+        "description": "Equals 1 exactly when facility j is open. An open facility may be unused and still incurs its fixed cost."
+      },
+      {
+        "name": "x",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "binary",
+        "description": "Equals 1 exactly when facility j is assigned to supply customer i, including when d[i] is zero."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_{j in J} f[j] y[j] + sum_{i in I, j in J} c[i,j] x[i,j]"
+    },
+    "constraints": [
+      {
+        "name": "assignment",
+        "indices": [
+          "i"
+        ],
+        "expression": "sum_{j in J} x[i,j] = 1",
+        "optional": false
+      },
+      {
+        "name": "capacity",
+        "indices": [
+          "j"
+        ],
+        "expression": "sum_{i in I} d[i] x[i,j] <= s[j] y[j]",
+        "optional": false
+      },
+      {
+        "name": "link",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "expression": "x[i,j] <= y[j]",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "indexing": "Customer and facility IDs start at 1. Each ID k occupies JSON list position k-1. Customer–facility matrices have customer rows and facility columns. Variable and row names use the IDs.",
+      "DATA_FIELDS": {
+        "n_customers": "Number of customers, defining customer IDs 1 through n_customers.",
+        "n_facilities": "Number of candidate sites, defining facility IDs 1 through n_facilities.",
+        "customer_demands": "d[i], nonnegative units of goods required, in customer order.",
+        "facility_capacities": "s[j], positive units of goods available when open, in facility order.",
+        "opening_costs": "f[j], monetary units paid once per open facility, in facility order.",
+        "assignment_costs": "c[i,j], nonnegative monetary units for supplying the entire customer demand, in customer–facility order.",
+        "customer_locations": "Customer delivery coordinates [east, north] in kilometers, in customer order.",
+        "facility_locations": "Candidate warehouse coordinates [east, north] in kilometers, in facility order."
+      },
+      "SOLUTION_FIELDS": {
+        "facility_open": "Binary list in facility order. Entry j gives y[j], including the status of unused sites.",
+        "customer_assignment": "Binary matrix in customer–facility order. Entry (i,j) gives x[i,j]."
+      },
+      "solution_mapping": "Decode both binary families directly to their corresponding fields, rounding integral solver values to the nearest integer. Encode both fields entry for entry using names y_j and x_i_j. Preserve all opening decisions.",
+      "feasibility_witness": "Flat dictionary of numeric values for every y_j and x_i_j, using the same one-based IDs as the model."
+    },
+    "parameter_schema": [
+      {
+        "name": "n_customers",
+        "type": "integer",
+        "default": 50,
+        "minimum": 1,
+        "maximum": 400,
+        "role": "size",
+        "description": "Number of customer delivery locations. The default matches the OR1 group in Table 1."
+      },
+      {
+        "name": "n_facilities",
+        "type": "integer",
+        "default": 16,
+        "minimum": 1,
+        "maximum": 128,
+        "role": "size",
+        "description": "Number of candidate warehouses. The default matches the OR1 group in Table 1."
+      },
+      {
+        "name": "reserve_percent",
+        "type": "integer",
+        "default": 25,
+        "minimum": 0,
+        "maximum": 100,
+        "role": "difficulty",
+        "description": "Percentage of additional capacity above each site's baseline. Increasing it weakly relaxes capacity at fixed seed and sizes."
+      }
+    ],
+    "data_recipe": [
+      "1. Create n_customers customers and n_facilities candidate warehouses. [parameter: n_customers, n_facilities]",
+      "2. Plant an assignment before sizing warehouses. Draw the first customer's facility uniformly from J. Assign successive customers to successive facility IDs cyclically and open every site in the witness. The witness records the first draw and every resulting assignment. [assumed: a balanced rotation provides an unsplit reference load independent of transportation costs]",
+      "3. Place T = min(4,n_customers,n_facilities) towns at the first T centers in the ordered list (20,20), (50,20), (20,50), (50,50) kilometers. Put customer i in town 1+((i-1) mod T) and facility j in town 1+(floor((j-1)T/n_facilities)). Sample each customer coordinate independently and uniformly from the integers within 10 km of its town-center coordinate. Use 12 km for warehouses. Store the resulting locations. [assumed: neighboring retail catchments and peripheral warehouse sites produce clustered demand and competing service locations]",
+      "4. Draw each customer's goods requirement independently and uniformly from the integers 0 through 30, and store it as d[i]. [assumed: one planning period includes both inactive delivery accounts and customers with positive orders]",
+      "5. Let D = sum_i d[i] and let L[j] be the demand assigned to j by the witness. Set B[j] = max(1,ceil(D/n_facilities),L[j]) and s[j] = B[j] + ceil(B[j] reserve_percent/100). Thus every site has positive capacity, s[j] >= L[j], and sum_j s[j] >= D, including when D = 0. [assumed: warehouses are sized for at least an average service territory and their reference customer load, with configurable reserve]",
+      "6. Set f[j] = 80 + 8 B[j] + 2 max(0,12-h[j]), where h[j] is the Euclidean distance in kilometers from warehouse j to its town center. Round to the nearest monetary unit, with half units rounded upward. [assumed: opening a warehouse incurs a base charge, a charge for its baseline handling capacity, and a central-location premium]",
+      "7. For every customer–facility pair, calculate its Euclidean distance in kilometers. Set c[i,j] to d[i] times this distance at one monetary unit per goods-unit-kilometer, rounded to the nearest monetary unit with half units rounded upward. Retain every pair. [assumed: a common distance-based freight tariff converts locations and order sizes into whole-order transportation costs]"
+    ],
+    "boundary_conditions": [
+      "The problem covers one static planning period. Opening and assignment decisions apply throughout that period. There are no initial or terminal inventory states.",
+      "The quantity delivered to i from j is d[i] x[i,j]. Summing over j gives d[i], so total facility load equals total demand. Unused capacity is permitted.",
+      "A zero-demand customer still receives exactly one assignment to an open facility. A closed facility serves nobody. An open facility with zero assigned load pays f[j]."
+    ],
+    "assumptions": {
+      "source_supported": "Guastaroba and Speranza specify binary openings and assignments, whole-order costs, and all three row families. Section 4.2 retains the linking rows in the OR-Library LPs and in every restricted binary model, including TBED1. The omission for the TBED1 full LP applies specifically to that relaxation.",
+      "user_specified": "Serve each customer wholly from one open facility, respect capacity, and minimize opening plus transportation cost. Synthetic inputs are permitted.",
+      "synthetic_data": "The default dimensions follow OR1. Town geography, demand draws, reference loads, reserve capacity, warehouse charges, and freight tariffs are synthetic. The planted assignment certifies feasibility and has no role in the objective.",
+      "inferred_model": "No additional optimization assumptions are needed. The warehouse interpretation and cost formulas concern instance generation only. The MILP accepts the supplied whole-order cost for each pair, including a nonzero cost for a zero-demand customer if present in input data."
+    },
+    "evidence_links": [
+      "https://www.math.wm.edu/~rrkinc/homework/NLT/CFLPejor2014.pdf"
+    ],
+    "limitations": [
+      "The retrieved excerpts identify OR1 dimensions but do not provide its numerical input arrays or a field-by-field generation rule. Generated instances reproduce those dimensions with synthetic data.",
+      "The default model has 816 binary variables and 866 rows. The recipe provides a complete feasible witness for every supported profile and seed. SCIP time to first incumbent under the harness limit has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "n_customers",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of customer delivery locations. The default matches the OR1 group in Table 1.",
+      "default": 50,
+      "minimum": 1,
+      "maximum": 400,
+      "adjustable": true
+    },
+    {
+      "name": "n_facilities",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of candidate warehouses. The default matches the OR1 group in Table 1.",
+      "default": 16,
+      "minimum": 1,
+      "maximum": 128,
+      "adjustable": true
+    },
+    {
+      "name": "reserve_percent",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Percentage of additional capacity above each site's baseline. Increasing it weakly relaxes capacity at fixed seed and sizes.",
+      "default": 25,
+      "minimum": 0,
+      "maximum": 100,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "cb219abb4215ef93a914652a8f79cbd76ef278ee1465ec14b3354f112cd82444",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/facility-location-description/cb219abb4215/config.json --generator library/milp/facility-location-description/cb219abb4215/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

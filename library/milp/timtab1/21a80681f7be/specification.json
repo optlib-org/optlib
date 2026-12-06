@@ -1,0 +1,104 @@
+{
+  "ready": true,
+  "family": "Periodic event scheduling with a fundamental-cycle tension formulation",
+  "title": "Periodic railway timetabling with passenger connections, vehicle turnovers and track separation",
+  "formulation_summary": "Build the original event graph from a fixed directed line plan. Contract fixed-duration activities while retaining their time offsets and objective contributions. On the contracted multigraph, choose activity durations whose signed sums around fundamental cycles are consistent with one repeating timetable. This is the formulation used for timtab1 in Section 3 of the benchmark report. Its 56 contracted nodes and 226 arcs give 171 independent cycle equations.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "a"
+      ],
+      "type": "continuous",
+      "description": "Physical duration in minutes of original activity a with positive span, bounded inclusively by lower_bounds[a] and upper_bounds[a]. Fixed activities have known duration and need no variable."
+    },
+    {
+      "name": "p",
+      "indices": [
+        "k"
+      ],
+      "type": "integer",
+      "description": "Signed number of periods around fundamental cycle k, indexed by its chord's original activity ID. Let b_a=x_a−h_a. Its bounds are the ceiling of the minimum signed cycle sum of b divided by T and the floor of the maximum divided by T, taking extrema over activity bounds independently. Retain fixed winding numbers."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "Σ_{a: u_a>l_a} c_a x_a + Σ_{a: u_a=l_a} c_a l_a"
+  },
+  "constraints": [
+    {
+      "name": "periodicity",
+      "indices": [
+        "k"
+      ],
+      "expression": "Σ_{a in C_k} γ_ka (x_a−h_a) = T p_k. Within each weak component of fixed arcs assign offsets δ_e modulo T by signed traversal from its smallest event ID, so δ_j−δ_i ≡ l_a (mod T) on every fixed arc i→j. Contract each such component, including singleton events. For each remaining arc set h_a=δ_j−δ_i. Build a spanning forest by increasing (span, activity ID). Traverse each chord forward and its forest return path, with γ=+1 forward and −1 backward. Include parallel arcs and one-edge cycles at contracted self-loops.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "indexing": "Dense lists use zero-based IDs. Times and durations are in minutes. The original event and activity IDs survive contraction in data and solutions.",
+    "period": "Common repeat time T of every directed line.",
+    "stations": "Station records indexed by station ID, including station role and platform walking time.",
+    "tracks": "Physical links indexed by track ID, with endpoint station IDs, single- or double-track status, fixed traversal minutes and signaling headway.",
+    "lines": "Directed services indexed by line ID, with ordered station and track IDs, train type, vehicle-minute value, passenger load at stops, and designated synchronization partner and location where applicable.",
+    "events": "Records indexed by event ID identifying line, stop position, station, arrival or departure, and synthetic reference phase. Reference phases support data construction only.",
+    "activities": "Records indexed by activity ID with tail event, head event and kind. Change records include passenger volume. Safety records identify the physical stretch and movements protected.",
+    "lower_bounds": "Inclusive minimum periodic duration by activity ID.",
+    "upper_bounds": "Inclusive maximum periodic duration by activity ID.",
+    "cost_coefficients": "Passenger and vehicle waiting cost per minute by activity ID.",
+    "change_activities": "Original activity IDs of passenger transfers.",
+    "turnover_activities": "Original activity IDs of eligible vehicle continuations.",
+    "safety_arcs": "Original activity IDs enforcing same-direction separation or opposing single-track clearance.",
+    "feasibility_witness": "Flat map from each p_k variable name to its integral planted winding number.",
+    "solution_fields": {
+      "event_times": "One real phase in [0,T) per original event. Decode by integrating x_a−h_a along the contracted forest from phase zero at each root, adding event offsets and reducing modulo T.",
+      "activity_durations": "One real duration per original activity, including fixed activities. To encode a timetable use d_a=l_a+((event_times[j]−event_times[i]−l_a) mod T), set x_a=d_a on positive-span arcs, and compute p_k from its signed cycle sum."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "line_pairs",
+      "type": "integer",
+      "default": 11,
+      "minimum": 2,
+      "maximum": 132,
+      "role": "size",
+      "description": "Number of bidirectional services, each contributing two directed lines."
+    },
+    {
+      "name": "connection_margin",
+      "type": "integer",
+      "default": 12,
+      "minimum": 0,
+      "maximum": 59,
+      "role": "difficulty",
+      "description": "Additional minutes allowed above the reference wait on designated time-sensitive connections. Smaller margins tighten those intervals."
+    }
+  ],
+  "data_recipe": [
+    "1. Create n bidirectional services and group neighboring services in twos, leaving the last alone when n is odd. Each group has its own approach tracks to a common interchange H. [parameter: line_pairs]",
+    "2. Set T=60 minutes. [source: \"Unless stated otherwise, we assume a period time of T = 60 minutes.\" https://depositonce.tu-berlin.de/bitstreams/c616b6de-1dc6-4bf3-8c3b-ba9a8f2de60d/download]",
+    "3. Route each service from its group's west terminal over a single track to K, via a service-specific town P to H, over five consecutive group tracks to F, then via a service-specific town Q to an east terminal. In the first ceil(3g/5) of g complete groups, sisters share the east terminal, otherwise they have distinct east terminals. Give each group a common train type. Routes use separate platforms at H across groups. [assumed: branching corridors permit cross-line turnovers and transfers without unlimited traffic on one track]",
+    "4. Draw integer link times of 3–8 minutes, using equal times on corresponding sister branches. Generate an origin departure, an arrival and departure per interior stop, and a terminal arrival. Plant runs at link times, minor dwells at 1–2 minutes and P,H dwells at 2–4 minutes. Use the same dwell template within each group and direction. Draw each group's west departure phase in 0–59. Set the reverse phase by placing its K departure 15 minutes later than that west departure. Shift each sister's entire timetable by 30 minutes in each direction. Propagate by signed addition modulo 60. [assumed: equal-speed services and staggered single-track entries give a feasible periodic operating plan for every draw]",
+    "5. Add every run and interior stop. Fix runs and minor dwells. At P and H use a 2-minute dwell minimum and a span drawn from 2, 3 or 4 minutes, giving 44 extensible stops at n=11. Add an exact [30,30] departure interval for each sister pair in each direction at entry to the shared five-track service, giving ten synchronized pairs at n=11. [fitted: narrow positive spans frequently equal 2, 3 or 4; Table 1 reports 44 extensible stops and ten synchronized pairs]",
+    "6. Form eligible passenger connections from distinct services' arrivals and departures at H. Sample distinct ordered connections without replacement, up to min(5n, eligible count). Include every final-arrival to initial-departure continuation at the same terminal with matching train type. At n=11 these rules give 55 changes and 38 turnovers, including 16 cross-line continuations. [source: \"Change activities 55 143\" and \"Turnover activities 38 44\" https://depositonce.tu-berlin.de/bitstreams/2ecba7b9-bc99-4543-8283-281a62344934/download]",
+    "7. Use station walking minima of 3–6 minutes for transfers and a 5-minute preparation minimum for turnovers. For either minimum l, compute the reference duration w=l+((π_j−π_i−l) mod 60). Use upper bound l+59, except for every third connection in activity-ID order, which receives min(l+59,w+connection_margin). [assumed: designated passenger connections have a maximum effective wait while ordinary connections may use the next departure]",
+    "8. Use a three-minute signaling headway. For each unordered same-direction train pair sharing a maximal stretch with identical fixed intermediate timings, add one entry-departure arc [3,57]. The five-track section thus needs one safety arc per pair and direction. [source: \"However, our preprocessing method only creates one single safety arc in this case.\" https://depositonce.tu-berlin.de/bitstreams/2ecba7b9-bc99-4543-8283-281a62344934/download]",
+    "9. On the single track add an arc from the eastbound exit to the westbound entry for every opposing pair, with bounds [0,60−r_e−r_w] for fixed traversal times r_e,r_w. This interval leaves sufficient room for both occupations, including at wraparound. [source: \"Again, if there are several lines that have to be scheduled on a single track, one constraint for every unordered pair of opposite directions is needed.\" https://depositonce.tu-berlin.de/bitstreams/c616b6de-1dc6-4bf3-8c3b-ba9a8f2de60d/download]",
+    "10. Assign train types vehicle-minute values of 1000 or 1001. For a turnover divide the incoming vehicle value by its number of eligible departures. Draw passenger volumes for connections and through loads for stops from 227–1001, with half the draws selected from 250, 500, 520, 650 and 1001 and the rest uniform integers. Charge connection volume on changes, through load plus vehicle value on stops, and zero on running, separation and synchronization. [fitted: positive costs range from 227 to 2002, mostly integral, with recurring 500, 520, 1000 and 1001; cost attribution and continuation sharing are inferred]",
+    "11. Compute every planted duration from its original endpoints and lower bound. Apply the same contraction, forest and signs as the model to obtain the witness. Signed phase differences telescope on each cycle, so division by 60 gives an integer. [assumed: the reference timetable supplies a feasible witness without optimizing waiting costs]"
+  ],
+  "boundary_conditions": "Event e recurs at π_e+mT for every integer m. The first and last stops of a trip are linked to other trips only through supplied activities. There is no terminal zero-time condition. Cycle equations conserve phase modulo T, and every span is strictly below T, making each feasible duration the unique representative prescribed by its lower bound. The model has no binary indicators or passenger-flow decisions.",
+  "assumptions": {
+    "source_supported": "Fixed line plan, periodic activity intervals, linear waiting costs, compatible cross-line continuations, safety on shared tracks, fixed-arc contraction and integer cycle windings follow the retrieved reports.",
+    "user_specified": "Generate new railway instances, retain all original application fields, expose event times and durations, and permit documented synthetic data.",
+    "synthetic_data": "The corridor layout, track times, passenger loads, fleet values and reference timetable describe generated railways.",
+    "inferred_model": "Continuation cost sharing and connection priorities are synthetic operating policies. A deterministic minimum-span forest replaces the weighted UV tree heuristic reported for timtab1; either fundamental basis imposes the same timetable consistency."
+  },
+  "evidence_links": [
+    "https://depositonce.tu-berlin.de/bitstreams/2ecba7b9-bc99-4543-8283-281a62344934/download",
+    "https://depositonce.tu-berlin.de/bitstreams/c616b6de-1dc6-4bf3-8c3b-ba9a8f2de60d/download",
+    "https://miplib.zib.de/instance_details_timtab1.html"
+  ],
+  "limitations": "The retrieved evidence gives aggregate counts and the benchmark formulation. The original line-by-line geography, demand records, fleet cost allocation and perturbations were not recovered. Safety counts follow generated track sharing. Default SCIP incumbent time has not been measured."
+}

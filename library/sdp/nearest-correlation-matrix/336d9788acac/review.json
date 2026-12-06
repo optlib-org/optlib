@@ -1,0 +1,80 @@
+{
+  "semantic_checks": [
+    "X is symmetric positive semidefinite with every diagonal entry fixed to 1, including the last. Each 2 by 2 principal minor then implies |X[i,j]| ≤ 1. The model permits singular correlation matrices.",
+    "For t > 0, write R = A − X and let Z be the lower-right block of S. The Schur complement gives Z ⪰ RWR/t. Combining this with tr(WZ) ≤ t gives ‖W^(1/2) R W^(1/2)‖_F² ≤ t². Conversely, choosing Z = RWR/t realizes every point satisfying the norm bound. Minimizing t therefore returns the weighted distance itself.",
+    "At t = 0, the cap equalities set the upper-left block of S to zero. Positive semidefiniteness forces its cross block R to vanish, so X = A. When A is a correlation matrix, S = 0 realizes this endpoint.",
+    "The initial observation is on first_day and the final observation is on days − 1. L0042 and L0047–L0048 set the two possible start days, and range(start, days) at L0061–L0062 includes both endpoints of each stock's history. The optimization is static, so there are no initial or terminal decision states, flows, indicators, integrality requirements, or big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use each pair's shared observation days and positive definite confidence weights.",
+      "executable_code": "L0025–L0033 center and normalize observed[i][-days:], set target[i][i] = 1.0, and write target[i][j] = target[j][i] = float(gram[p, q]). L0073 calls _fill_correlations(target, observed, range(n), short_days). L0075–L0076 select stocks with first_day equal to zero and call _fill_correlations(target, observed, established, days). L0057 initializes W to zero and L0070 sets weight[i][i] = len(returns) / days.",
+      "reason": "Every pair shares the short window. Both stocks must be established to share the full window, and only those pairs receive full-window correlations. All histories have positive length, so every diagonal weight is strictly positive."
+    },
+    {
+      "requirement": "Enforce positive semidefiniteness and both sides of every unit-diagonal equality.",
+      "executable_code": "L0118 declares 'matrices': [{'name': 'X', 'size': n}, {'name': 'S', 'size': 2 * n}]. Under L0099 `for i in range(n):`, L0100 executes `rows.append(_equality(f'unit_{i}', [[['X', i, i], 1.0]], 1.0))`. L0083 sets both 'lower' and 'upper' to value.",
+      "reason": "The matrix declarations impose the two PSD domains. The equality rows fix X[i,i] to 1 for all indices from 0 through n − 1, giving tr(X) = n."
+    },
+    {
+      "requirement": "Set the upper-left block of S to tW⁻¹.",
+      "executable_code": "L0090–L0095 compute diagonal reciprocals or the symmetrized dense inverse. L0101 iterates `for j in range(i, n):`. L0106–L0109 initialize `terms = [[['S', i, j], 1.0]]`, append `['t', -coefficient]` for a nonzero coefficient, and emit `_equality(f'cap_{i}_{j}', terms, 0.0)` for every entry.",
+      "reason": "Each independent upper-left entry equals t times its inverse-weight entry. A zero coefficient still produces an equality fixing the corresponding S entry to zero."
+    },
+    {
+      "requirement": "Link every cross-block entry to its target residual.",
+      "executable_code": "L0113–L0115 use `for j in range(n):`, `terms = [[['S', i, n + j], 1.0], [['X', min(i, j), max(i, j)], 1.0]]`, and `rows.append(_equality(f'res_{i}_{j}', terms, float(target[i][j])))` inside L0099.",
+      "reason": "All n² ordered pairs are covered. For i ≠ j the two cross-block positions are distinct and both link to the same symmetric X entry. The diagonal residuals also use the supplied A[i,i], which preserves the formulation for arbitrary symmetric targets."
+    },
+    {
+      "requirement": "Impose tr(WZ) ≤ t and minimize nonnegative t.",
+      "executable_code": "L0098 sets `budget = [['t', -1.0]]`. L0110–L0112 use `factor = 1.0 if i == j else 2.0` and append `[['S', n + i, n + j], factor * weight[i][j]]` for each nonzero upper-triangular weight. L0116 sets the budget upper bound to 0.0. L0117 and L0119–L0120 specify minimization, t bounds [0, ∞), objective coefficient 1.0, and constant 0.0.",
+      "reason": "Doubling each distinct off-diagonal product counts both terms in the symmetric trace. The budget sign, scalar bound, and objective direction implement the norm epigraph."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user requests synthetic factor-model returns with missing observations and diagonal confidence weights. The two listing cohorts, sector assignments, Gaussian variance shares, history lengths, and observation-fraction weights are documented synthetic choices.",
+    "The order-2n Schur lift is the specification's exact formulation choice. Higham supplies the underlying weighted distance and correlation constraints."
+  ],
+  "notes": "The stock histories determine A and W during generation. Those matrices and the stock count supply all inputs needed by the optimization. The published finance spectrum motivates the synthetic parameters and imposes no rank constraint on X.",
+  "source_alignment": "The implementation matches Higham's equations (1.1)–(1.2) and the pairwise-complete finance construction in the supplied PDF excerpts on pages 3–4. Section 3.3 presents an unweighted norm epigraph. The specified lift extends that epigraph to the congruence-weighted norm, including dense positive definite W.",
+  "harness_checked_notes": [
+    "This review inspected the executable expressions. Solver runs, SDPA roundtrip, reproducibility, runtime, and numerical residuals were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Higham’s nearest correlation matrix problem minimizes the weighted Frobenius distance from a symmetric target A over all symmetric positive semidefinite matrices X with unit diagonal.",
+    "checks": [
+      {
+        "requirement": "Each finance target entry must use all days observed by both stocks.",
+        "executable_code": "L0039–L0048 and L0058–L0069 give each stock either the full history or its final short_days observations. L0025–L0033 center and normalize each stock on the selected days, then copy each pair’s dot product into both symmetric entries. This dot product is the Pearson sample correlation. L0073 applies it to every pair on the short history. L0075–L0076 overwrite every full-history pair using all days. Thus two established stocks use their full overlap, and every pair containing a late-starting stock uses its exact shared suffix. L0063–L0067 ensure two returns in that suffix differ, so both history lengths have nonzero sample variance. The diagonal is one and the off-diagonal entries lie in [−1, 1].",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "The synthetic finance instance must supply a symmetric positive definite confidence matrix W in the same stock order as A.",
+        "executable_code": "L0050–L0062 construct synthetic returns from market, sector and stock-specific terms. L0057 and L0070 form a diagonal W whose ith entry is the observed fraction for stock i, either 1 or short_days/days. Both values are strictly positive. The factor variances, staggered starts and observed-fraction weights are synthetic design choices. The pairwise-complete correlation rule is source-supported.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "X must range over every symmetric positive semidefinite matrix with unit diagonal.",
+        "executable_code": "L0118 declares X as an order-n semidefinite matrix variable. For every i from 0 through n−1, L0099–L0100 give X[i,i] coefficient 1 and L0082–L0083 set both bounds to 1. L0113–L0115 use the same upper-triangular X entry for (i,j) and (j,i). This leaves all n(n−1)/2 distinct off-diagonal entries free subject to positive semidefiniteness.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "The auxiliary constraints must represent the full weighted-distance epigraph for every feasible X.",
+        "executable_code": "Write R = A−X and B for the lower-right n-by-n block of S. L0090–L0095 compute the needed entries of W⁻¹. L0101–L0109 fix every upper-triangular entry of the upper-left block to t(W⁻¹)[i,j], including zeros. L0113–L0115 fix all n² upper-right entries to R[i,j]. Together with L0118, this imposes [[tW⁻¹, R], [Rᵀ, B]] positive semidefinite. L0098, L0110–L0112 and L0116 impose tr(WB) ≤ t, counting each diagonal term once and each symmetric off-diagonal term twice. For t > 0, the Schur complement requires B − RᵀWR/t to be positive semidefinite. Hence tr(WB) ≥ ||W^(1/2) R W^(1/2)||_F²/t, with equality attained by B = RᵀWR/t. For t = 0, block positive semidefiniteness forces R = 0, and B = 0 is feasible whenever R = 0. These cases give exactly t ≥ ||W^(1/2) R W^(1/2)||_F. There are no binary logical terms or product linearizations.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the weighted Frobenius distance itself.",
+        "executable_code": "L0117–L0120 minimize t with coefficient 1, zero constant and no upper bound. For each feasible X the least attainable t is exactly its weighted Frobenius distance from A, including zero when X = A. Every correlation matrix therefore has a feasible lift, and minimizing t selects exactly the nearest ones. The squared distance is strictly convex in X because W is positive definite, so the distance varies over the feasible set.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

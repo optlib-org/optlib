@@ -1,0 +1,86 @@
+{
+  "semantic_checks": [
+    "The feasible signed coefficients are exactly the L1 ball. Every feasible split satisfies Σ|u_j − v_j| ≤ Σ(u_j + v_j) ≤ t. Conversely, every β in the ball has a feasible split with u_j = max(β_j, 0) and v_j = max(−β_j, 0).",
+    "The objective is the full residual sum of squares, including yᵀy. Its Hessian in the coefficient parts is 2[X, −X]ᵀ[X, −X], which is positive semidefinite even when X is rank deficient.",
+    "All observations contribute through the matrix products. One coefficient pair per predictor applies to every observation. JSON position j maps consistently to model suffix j+1.",
+    "The regression is static. It has no initial or terminal state, flow balance, indicator, or big-M condition. Its two budget endpoints are accounted for below."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Both parts of every fitted coefficient are continuous and lie in [0, t].",
+      "executable_code": "L0080: t = data['l1_bound']\nL0087: u = [model.addVar(name=f'u_{j+1}', vtype='C', lb=0.0, ub=t) for j in range(p)]\nL0088: v = [model.addVar(name=f'v_{j+1}', vtype='C', lb=0.0, ub=t) for j in range(p)]",
+      "reason": "Both loops cover all p predictors. The individual upper bounds follow from nonnegativity and the shared budget, so they preserve every feasible split."
+    },
+    {
+      "requirement": "A single budget covers both parts of every predictor. At t = 0 the fit must be zero and its objective must equal yᵀy.",
+      "executable_code": "L0089: model.addCons(quicksum(u[j] + v[j] for j in range(p)) <= t, name='budget')\nL0091: d = [u[j] - v[j] for j in range(p)]\nL0096: objective = float(y @ y) + linear + diagonal + cross",
+      "reason": "At zero budget, L0087–L0088 fix every part to zero. All terms involving d vanish, leaving the squared norm of the response."
+    },
+    {
+      "requirement": "At bound_fraction = 1 the reference least-squares fit is feasible.",
+      "executable_code": "L0063: rcond = max(n, p) * np.finfo(float).eps\nL0064: least_squares = np.linalg.lstsq(X, y, rcond=rcond)[0]\nL0070: 'l1_bound': fraction * float(np.abs(least_squares).sum()),",
+      "reason": "At fraction one, the positive and negative parts of the reference vector consume exactly the budget in L0089 and attain its least-squares residual, up to numerical precision."
+    },
+    {
+      "requirement": "Minimize the unscaled squared residual on the supplied coordinates with intercept fixed at zero.",
+      "executable_code": "L0083: gram = X.T @ X\nL0084: corr = X.T @ y\nL0092: linear = quicksum(float(-2.0 * corr[j]) * d[j] for j in range(p))\nL0093: diagonal = quicksum(float(gram[j, j]) * d[j] * d[j] for j in range(p))\nL0094–L0095: cross = quicksum(float(2.0 * gram[j, k]) * d[j] * d[k]\n                     for j in range(p) for k in range(j))\nL0096: objective = float(y @ y) + linear + diagonal + cross\nL0097: set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "The loop k < j counts each distinct predictor pair once with factor two. Together the terms equal (y − Xd)ᵀ(y − Xd) for every split, with fitted response Xd."
+    },
+    {
+      "requirement": "Use centered unit-length predictor columns and a centered response.",
+      "executable_code": "L0048–L0053: constant = np.ptp(X, axis=0) == 0.0\n    X -= X.mean(axis=0)\n    X[:, constant] = 0.0\n    X[0, constant] = 1.0\n    X[1, constant] = -1.0\n    X /= np.linalg.norm(X, axis=0)\nL0060–L0061: y = X @ slopes + sigma * noise\n    y -= y.mean()",
+      "reason": "Centering and normalization act columnwise. A constant column receives a zero-sum contrast before normalization. The response is centered after adding noise."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task permits synthetic correlated Gaussian predictors, sparse generating slopes, Gaussian response noise, and a budget proportional to the least-squares L1 norm.",
+    "The specification chooses ceil(p/10) nonzero slopes with random signs and magnitude sqrt(n/s). It also chooses minimum-Euclidean-norm least squares with an explicit numerical rank cutoff, which defines the reference budget when coefficients are nonunique."
+  ],
+  "notes": "Overlapping positive and negative parts are valid when their total fits the budget. L0102–L0106 export both parts and their difference, and L0111–L0113 restore each supplied part in predictor order. The generating slopes and noise describe the simulated observations. The fitted objective uses the resulting X and y.",
+  "source_alignment": "Efron et al. give the L1 ball in equation (5.27) on page 29 and describe minimization of the residual criterion on pages 31–32 of the retrieved excerpts. The model implements one supplied bound, as specified. The centering and unit-length requirements come from the supplied problem definition.",
+  "harness_checked_notes": [
+    "L0039 constructs a zero witness for all 2p coefficient parts using their one-based model names. Its budget use is zero for every generated nonnegative t.",
+    "This was a static semantic review. Solver runtime, instance size, QPS roundtrip, and numerical harness results were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The constrained lasso chooses signed coefficients β to minimize the residual sum of squares ‖y − Xβ‖₂² subject to ∑ⱼ |βⱼ| ≤ t.",
+    "checks": [
+      {
+        "requirement": "Generate Gaussian predictors with the requested correlation structure and supply mean-zero, unit-length columns to the fit.",
+        "executable_code": "L0042–L0046 start each row with a standard normal draw and compute each subsequent entry as ρ times its predecessor plus an independent normal innovation scaled by √(1−ρ²). Each raw entry has variance one, and entries h positions apart have covariance ρʰ. L0048–L0053 subtract each column mean and divide by its Euclidean norm. The constant-column branch uses (1, −1, 0, …) before normalization, which also gives mean zero and unit length. L0068 returns the standardized matrix.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Generate a centered response from a sparse linear signal and Gaussian noise, and compute t on the scale of the supplied design.",
+        "executable_code": "L0055–L0058 select ⌈p/10⌉ distinct predictors and assign them random signed slopes of magnitude √(n/s), leaving the other slopes zero. The support size and magnitude are synthetic choices. L0059–L0061 form X times those slopes plus σ times standard normal noise, then subtract the response mean. L0063–L0070 fit least squares to that same X and y and return the chosen fraction of the fitted coefficient vector’s ℓ₁ norm. The fraction ranges from zero to one at L0012.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Represent exactly the signed coefficient vectors in the ℓ₁ ball, including at t = 0.",
+        "executable_code": "L0087–L0091 create two nonnegative continuous parts per predictor, sum both parts over every j in range(p) in one budget row, and set d[j] = u[j] − v[j]. Every feasible pair satisfies ∑ⱼ |d[j]| ≤ ∑ⱼ (u[j] + v[j]) ≤ t. Conversely, every feasible β is represented by u[j] = max(β[j], 0) and v[j] = max(−β[j], 0). Nonnegativity and the budget already imply each individual upper bound t. At t = 0 all parts are zero.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the total squared residual over every observation, with each predictor interaction counted at its correct weight.",
+        "executable_code": "L0081–L0084 compute G = XᵀX and c = Xᵀy using all observations. L0092–L0096 add yᵀy, −2∑ⱼ cⱼdⱼ, ∑ⱼ Gⱼⱼdⱼ², and 2∑ₖ<ⱼ Gⱼₖdⱼdₖ. The inner range(j) visits every unordered pair once. Since G is symmetric, the expression equals (y − Xd)ᵀ(y − Xd), and L0097 requests minimization. The products are direct products of continuous expressions and require no binary linearization.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Allow the fitted solution and objective value to depend on the generated data.",
+        "executable_code": "For the permitted choice p = 2, σ = 0, and bound_fraction = 1, L0055–L0061 give one active slope and a nonzero centered response along its unit-length column. The least-squares vector from L0064 is feasible by L0070 and achieves zero residual, while the zero vector has residual sum of squares yᵀy > 0. Reversing the generating slope sign reverses the response and the fitted direction.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Return the coefficient parts and their signed difference in predictor order.",
+        "executable_code": "L0102–L0106 read u and v for indices 1 through p and return both vectors with their elementwise difference. L0111–L0113 map each pair of reported parts back to the corresponding model variables.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

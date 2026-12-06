@@ -1,0 +1,173 @@
+{
+  "generator_sha256": "ca0e0593fb0313abd43a35d4a0da2456f13aaed19b3c7608ce709aedce9584b7",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-25T18:57:02+00:00",
+  "title": "Peg solitaire with fixed starting and finishing positions",
+  "summary": "Choose one jump per turn using $x_{j,t}$ so that the hole occupancies $p_{h,t}$ go from the starting pattern $s_{h}$ to the required finishing pattern $f_{h}$ in $T$ turns. Each jump moves a peg from $a_{j}$ over an adjacent peg at $b_{j}$ into the next empty hole $c_{j}$ in the same row or column, removing the jumped peg. The objective is constant at $0$, so any feasible sequence is optimal.",
+  "formulation_summary": "Binary variables record which holes contain pegs at each state and which directed jump is played on each turn. The model fixes both endpoint configurations and selects one jump per turn. A legality constraint requires two occupied holes followed by an empty landing hole, and a balance equation updates each hole after the jump. The objective is constant at zero.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "0"
+  },
+  "variables": [
+    {
+      "name": "p",
+      "indices": [
+        "h",
+        "t"
+      ],
+      "type": "binary",
+      "description": "For h in H and t from 0 through T, equals 1 if hole h contains a peg after t jumps and 0 if it is empty."
+    },
+    {
+      "name": "x",
+      "indices": [
+        "j",
+        "t"
+      ],
+      "type": "binary",
+      "description": "For j in J and t from 0 through T-1, equals 1 if jump j takes the board from state t to state t+1 and 0 otherwise."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "start",
+      "indices": [
+        "h"
+      ],
+      "expression": "p[h,0] = start_occupancy[h] for each h in H.",
+      "optional": false
+    },
+    {
+      "name": "finish",
+      "indices": [
+        "h"
+      ],
+      "expression": "p[h,T] = finish_occupancy[h] for each h in H.",
+      "optional": false
+    },
+    {
+      "name": "turn",
+      "indices": [
+        "t"
+      ],
+      "expression": "sum_{j in J} x[j,t] = 1 for each turn t when J is nonempty. Empty if T = 0 or J is empty.",
+      "optional": true
+    },
+    {
+      "name": "legal",
+      "indices": [
+        "j",
+        "t"
+      ],
+      "expression": "p[a_j,t] + p[b_j,t] - p[c_j,t] - 3 * x[j,t] >= -1 for each j in J and each turn t. Empty if T = 0 or J is empty.",
+      "optional": true
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "h",
+        "t"
+      ],
+      "expression": "p[h,t+1] - p[h,t] = sum_{j in J with c_j = h} x[j,t] - sum_{j in J with a_j = h} x[j,t] - sum_{j in J with b_j = h} x[j,t] for each h in H and each turn t. Empty sums equal zero. The family is empty if T = 0.",
+      "optional": true
+    }
+  ],
+  "data_recipe": "1. 1. Use the supplied seed for all random choices. The integer parameter arm_length gives the arm extension r, from 0 to 16 with default 2. The integer parameter jump_budget gives the maximum selected passage length B, from 1 to 35 with default 8. 2. 2. Construct holes from integer coordinates (column, row) between -(r+1) and r+1 inclusive on each axis. Keep a coordinate if either absolute coordinate is at most 1 or both absolute coordinates equal 2. Order holes by increasing row and then column. Let H contain their zero-based indices. The synthetic size rule gives 9 holes at r = 0 and 12*r + 13 otherwise. At the default it gives the French board with centered row widths 3, 5, 7, 7, 7, 5, 3. 3. 3. Build jump_triples by visiting each departure hole in board order and testing east, south, west and north in that order, with row increasing southward. Include a directed jump when the holes one and two grid spacings away both exist. Let J contain the zero-based jump indices and let (a_j, b_j, c_j) be the departure, jumped-over and landing hole indices of jump j. There are 12 directed jumps at r = 0 and 32*r + 28 otherwise, including 92 at the default. These triples determine the legality and balance coefficients. A jump removes one peg from each of its first two holes and adds one at its landing. 4. 4. Generate six synthetic games. For each game, choose one vacancy uniformly from the sorted list of distinct landing holes and fill every other hole. At each turn, list all jumps with occupancies (1, 1, 0) in jump order. If any legal jumps share at least one hole with the preceding jump, use that subset with probability 3/4 and the full legal list with probability 1/4. Otherwise use the full legal list. Choose uniformly from the selected list and change the three occupancies to (0, 0, 1). Stop when no legal jump remains or the game has played |H| - 2 jumps. 5. 5. For a game of L jumps, score every consecutive passage of length min(B, L). Rank passages first by greater length, then by the greater of the resulting scores on two successive criteria. The first score is the smaller of the number of legal jumps at the passage start and the number of legal undos at its finish. A legal undo has occupancies (0, 0, 1) on its directed triple. For the second score, at each turn count the other legal jumps before play that share a hole with the chosen jump, and the other legal undos after play that share a hole with its undo. Sum the smaller of these two counts over the passage. Keep the first passage in game order and then starting-turn order on an exact tie. 6. 6. Take start_occupancy and finish_occupancy from the first and last states of the highest-ranked passage. Each is a zero-or-one value for every hole. Compute T = max(0, sum_{h in H} start_occupancy[h] - sum_{h in H} finish_occupancy[h]). Each generated jump removes one peg, so T equals the selected passage length. The model uses states 0 through T and turns 0 through T-1.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "0",
+    "variables": {
+      "p": {
+        "symbol": "p_{h,t}",
+        "domain": "p_{h,t} \\in \\{0,1\\}",
+        "forall": "h \\in H,\\ t \\in \\{0,\\ldots,T\\}"
+      },
+      "x": {
+        "symbol": "x_{j,t}",
+        "domain": "x_{j,t} \\in \\{0,1\\}",
+        "forall": "j \\in J,\\ t \\in \\{0,\\ldots,T-1\\}"
+      }
+    },
+    "constraints": {
+      "start": {
+        "rows": [
+          "p_{h,0} = s_{h}"
+        ],
+        "forall": "h \\in H",
+        "condition": ""
+      },
+      "finish": {
+        "rows": [
+          "p_{h,T} = f_{h}"
+        ],
+        "forall": "h \\in H",
+        "condition": ""
+      },
+      "turn": {
+        "rows": [
+          "\\sum_{j \\in J} x_{j,t} = 1"
+        ],
+        "forall": "t \\in \\{0,\\ldots,T-1\\}",
+        "condition": "when $T > 0$ and $J \\ne \\varnothing$"
+      },
+      "legal": {
+        "rows": [
+          "p_{a_{j},t} + p_{b_{j},t} - p_{c_{j},t} - 3x_{j,t} \\ge -1"
+        ],
+        "forall": "j \\in J,\\ t \\in \\{0,\\ldots,T-1\\}",
+        "condition": "when $T > 0$ and $J \\ne \\varnothing$"
+      },
+      "balance": {
+        "rows": [
+          "p_{h,t+1} - p_{h,t} = \\sum_{j \\in J \\,\\text{ with } c_{j} = h} x_{j,t} - \\sum_{j \\in J \\,\\text{ with } a_{j} = h} x_{j,t} - \\sum_{j \\in J \\,\\text{ with } b_{j} = h} x_{j,t}"
+        ],
+        "forall": "h \\in H,\\ t \\in \\{0,\\ldots,T-1\\}",
+        "condition": "when $T > 0$"
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "H",
+        "meaning": "Set of hole indices",
+        "field": "holes"
+      },
+      {
+        "symbol": "T",
+        "meaning": "Number of turns, computed as the maximum of zero and the starting peg count minus the finishing peg count",
+        "field": ""
+      },
+      {
+        "symbol": "J",
+        "meaning": "Set of directed jump indices",
+        "field": "jump_triples"
+      },
+      {
+        "symbol": "s_{h}",
+        "meaning": "Starting occupancy of hole h",
+        "field": "start_occupancy"
+      },
+      {
+        "symbol": "f_{h}",
+        "meaning": "Finishing occupancy of hole h",
+        "field": "finish_occupancy"
+      },
+      {
+        "symbol": "a_{j}",
+        "meaning": "Departure hole of jump j",
+        "field": "jump_triples"
+      },
+      {
+        "symbol": "b_{j}",
+        "meaning": "Hole jumped over by jump j",
+        "field": "jump_triples"
+      },
+      {
+        "symbol": "c_{j}",
+        "meaning": "Landing hole of jump j",
+        "field": "jump_triples"
+      }
+    ]
+  }
+}

@@ -1,0 +1,140 @@
+{
+  "id": "generalized-assignment-description/560531e6c7d0",
+  "family_id": "generalized-assignment-description",
+  "version": "560531e6c7d0",
+  "collection": "milp",
+  "title": "Generalized assignment",
+  "miplib_instance": null,
+  "description": "Generalized assignment: assign every job to exactly one agent at minimum total assignment cost; each agent has a capacity, and each job consumes an agent-dependent amount of that capacity.",
+  "formulation_summary": "Let I = {1,...,m} be the agents and J = {1,...,n} the jobs. For each pair, c[i,j] is the assignment cost and a[i,j] is the resource consumption. Agent i has capacity b[i]. The model has m*n binary variables, n assignment equalities and m capacity inequalities. The sole solution field is assignment, an agent-by-job binary matrix. Its entry at list position [i-1][j-1] maps directly to model variable x_i_j in both directions.",
+  "problem_class": "covering",
+  "tags": [],
+  "created_utc": "2026-11-25T17:31:51.055257+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "560531e6c7d0dc965eddd9817bc13566410de86d5b4e407accf0a11d0b2abda2",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "num_agents",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of agents available to perform jobs.",
+      "default": 8,
+      "minimum": 2,
+      "maximum": 64,
+      "adjustable": true
+    },
+    {
+      "name": "num_jobs",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of indivisible jobs requiring assignment.",
+      "default": 40,
+      "minimum": 4,
+      "maximum": 320,
+      "adjustable": true
+    },
+    {
+      "name": "reserve_percent",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Percentage of extra capacity above each agent's baseline workload. Smaller values tighten the capacity inequalities.",
+      "default": 10,
+      "minimum": 0,
+      "maximum": 50,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "num_agents": 8,
+      "num_jobs": 40,
+      "reserve_percent": 10
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "trivial": 1,
+      "easy": 1
+    },
+    "diversity": "ok",
+    "fidelity": null,
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 320,
+        "constraints": 48,
+        "nonzeros": 640,
+        "integer_variables": 320
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": null,
+    "relation": "task",
+    "title": "Generalized assignment",
+    "authors": [],
+    "year": null
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": [
+        "num_agents",
+        "num_jobs"
+      ],
+      "rule": "Convert the profile parameters num_agents and num_jobs to integers, in that order, and return them as the corresponding counts m and n. Next convert reserve_percent to an integer r for the capacity calculation, then initialize a single Python random.Random generator with seed. All draws below use that generator in sequence.",
+      "basis": "parameter",
+      "evidence": "num_agents determines m and num_jobs determines n. Both returned counts come directly from their named parameters."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Before any draws, visit each zero-based agent i in increasing order and, within each agent, each zero-based job j in increasing order. Create a dictionary entry named x_{i+1}_{j+1} using the decimal values of the two one-based labels. Set its value to 1 if i = j mod m and to 0 otherwise. This plants exactly one agent per job. The generator later uses these entries to compute agent_capacities.",
+      "basis": "parameter",
+      "evidence": "num_agents supplies the agent count and modulus m. num_jobs supplies the job count n. The round-robin choice is a generator assumption and requires no draw."
+    },
+    {
+      "field": "job_operations",
+      "rule": "For each job j in increasing order, draw its preparation count and then its finishing count. Each is a separate discrete uniform integer draw from 1 through 12 inclusive. Store the pair in that order. Complete all job pairs before drawing any agent data.",
+      "basis": "assumed",
+      "evidence": "The two operation types, their count range and their sampling distribution are synthetic choices. The generalized-assignment source specifies resource consumption only at the agent-job level."
+    },
+    {
+      "field": [
+        "agent_minutes",
+        "agent_rates"
+      ],
+      "rule": "For each agent i in increasing order, first draw preparation minutes per operation, then finishing minutes per operation, each as a separate discrete uniform integer from 1 through 6 inclusive. Store the two draws in that order as agent_minutes[i]. Immediately draw a discrete uniform integer from 2 through 8 inclusive and store it as agent_rates[i], in cost units per minute. Finish all three draws for the current agent before advancing.",
+      "basis": "assumed",
+      "evidence": "The per-operation timings, per-minute charge, units, ranges and sampling distributions are synthetic choices. No original instance or stated generation rule supplies them."
+    },
+    {
+      "field": "resource_consumption",
+      "rule": "After all draws, process one agent i at a time. First build its complete consumption row in job order. If job_operations[j] = [p, f] and agent_minutes[i] = [u, v], set resource_consumption[i][j] = p \u00d7 u + f \u00d7 v minutes.",
+      "basis": "parameter",
+      "evidence": "num_agents and num_jobs determine the matrix dimensions. job_operations and agent_minutes determine every entry without another draw. Adding the two operation times is a synthetic modeling assumption."
+    },
+    {
+      "field": "assignment_costs",
+      "rule": "Immediately after building agent i's consumption row, build its cost row in the same job order. Set assignment_costs[i][j] = resource_consumption[i][j] \u00d7 agent_rates[i] for every job j.",
+      "basis": "parameter",
+      "evidence": "resource_consumption and agent_rates determine every cost without another draw. Charging the same per-minute rate across all jobs for an agent is a synthetic modeling assumption."
+    },
+    {
+      "field": "agent_capacities",
+      "rule": "After building agent i's cost row, sum resource_consumption[i][j] \u00d7 feasibility_witness[x_{i+1}_{j+1}] over all jobs j to obtain its planted load L. If L > 0, set baseline B = L. Otherwise, set B to the maximum consumption in this agent's row over all jobs. Set agent_capacities[i] = B + floor(B \u00d7 r / 100), where r is the integer conversion of reserve_percent. Apply this reserve after choosing the baseline, including for an agent with no planted jobs. Then advance to the next agent.",
+      "basis": "parameter",
+      "evidence": "resource_consumption and feasibility_witness determine the load and fallback baseline. reserve_percent determines the whole-minute reserve. The planted-load baseline, maximum-row fallback and downward rounding are generator assumptions."
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 2,
+    "reason": "Every agent can take every job, and each pair's time and cost follow from random job operation counts, agent times per operation and agent rates per minute. Each agent's capacity is its round-robin workload plus a reserve, or its longest job plus the reserve when the round robin gives it no jobs."
+  }
+}

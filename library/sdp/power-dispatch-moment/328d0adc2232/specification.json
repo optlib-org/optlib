@@ -1,0 +1,87 @@
+{
+  "ready": true,
+  "family": "Order-2 Lasserre moment relaxation of polynomial economic dispatch",
+  "title": "Four-period quartic dispatch for the biggs SDP benchmark",
+  "formulation_summary": "Three generating units supply four consecutive periods. Index output by i(t,g) = 3(t−1)+g for t = 1,…,4 and g = 1,2,3. The SDP minimizes linear and fourth-moment generation costs using one shared moment sequence for all 12 outputs. It has one 91×91 moment block and 47 separate 13×13 localizing blocks.",
+  "variables": {
+    "moments": "Let B_d be the nonnegative integer exponent vectors of length 12 and total degree at most d. For each α in B_4 of positive degree, introduce one unrestricted real scalar y_α. There are C(16,4)−1 = 1819 such scalars. The constant moment y_0 has value 1. The first moment y_{e_i} corresponds to output i, where e_i is its unit exponent vector.",
+    "matrices": "Use a symmetric PSD variable M indexed by B_2 and one symmetric PSD variable per affine slack indexed by B_1. Order each basis by total degree and then by its nondecreasing list of coordinate indices. Identify moments by the full exponent vector across all blocks."
+  },
+  "objective": {
+    "sense": "minimize",
+    "expression": "Σ_{t=1}^4 Σ_{g=1}^3 (linear_costs[g] y_{e_i} + quartic_costs[g] y_{4e_i}), with i = i(t,g). The objective constant is zero."
+  },
+  "constraints": {
+    "normalization": "Fix y_0 by equal lower and upper bounds of 1. Equivalently, substitute 1 for every occurrence of y_0, including M[0,0].",
+    "moment_matrix": "For α,β in B_2, impose M[α,β] = y_{α+β}. Require M ⪰ 0.",
+    "output_slacks": "For every (t,g), form x_i − output_lower_bounds[t,g] and output_upper_bounds[t,g] − x_i. These give 24 slacks.",
+    "ramp_slacks": "For t = 2,3,4 and each g, set Δ = x_{i(t,g)} − x_{i(t−1,g)}. Form Δ − ramp_lower_bounds[g] and ramp_upper_bounds[g] − Δ. These give 18 slacks. In particular, the last transition for unit 2 gives x_11 − x_8 ≤ 7.",
+    "period_demand_slacks": "For each t, form Σ_g x_{i(t,g)} − period_demands[t]. These give four slacks.",
+    "unit_one_slack": "Form x_1 + x_4 + x_7 + x_10 − unit_one_total_minimum. This gives one slack coupling all four periods.",
+    "localizing_matrices": "For each of the 47 slacks s(x) = b + Σ_i a_i x_i, require a distinct block S ⪰ 0 with S[α,β] = b y_{α+β} + Σ_i a_i y_{α+β+e_i} for α,β in B_1. Emit one equality per upper-triangular entry of each block, including M. Each equality refers to the matrix entry once with coefficient 1. The 48 blocks give 4186 + 47·91 = 8463 entry equalities."
+  },
+  "data_schema": {
+    "num_units": "Integer count of generating units, fixed at 3.",
+    "num_periods": "Integer count of consecutive dispatch periods, fixed at 4.",
+    "linear_costs": "List in unit order, in cost units per output unit.",
+    "quartic_costs": "List in unit order, in cost units per fourth power of output.",
+    "output_lower_bounds": "Minimum output in output units, indexed by period then unit.",
+    "output_upper_bounds": "Maximum output in output units, indexed by period then unit.",
+    "ramp_lower_bounds": "Minimum signed change in output units per consecutive transition, indexed by unit.",
+    "ramp_upper_bounds": "Maximum signed change in output units per consecutive transition, indexed by unit.",
+    "period_demands": "Minimum combined output in output units, indexed by period.",
+    "unit_one_total_minimum": "Scalar minimum cumulative output of unit 1 in summed period-output units."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_units",
+      "type": "integer",
+      "default": 3,
+      "minimum": 3,
+      "maximum": 3,
+      "role": "size",
+      "description": "Generating-unit count fixed by the biggs problem definition."
+    },
+    {
+      "name": "num_periods",
+      "type": "integer",
+      "default": 4,
+      "minimum": 4,
+      "maximum": 4,
+      "role": "size",
+      "description": "Dispatch-period count fixed by the biggs problem definition."
+    }
+  ],
+  "data_recipe": [
+    "1. Create the generating units in their given order. [parameter: num_units]",
+    "2. Create the consecutive periods in chronological order. Within each period, list outputs in unit order. [parameter: num_periods]",
+    "3. Assign linear costs 2.3, 1.7 and 2.2 and quartic costs 0.0001, 0.0001 and 0.00015 in unit order for every period. The task changes the powers in the HS118 objective while retaining its coefficients. [source: \"Here it is cut to 4 periods, the squares become fourth powers\" user-supplied TASK]",
+    "4. Set all lower bounds after period 1 to zero. In period 1 set unit 2's lower bound to 43 and unit 3's to 3. [source: \"let l[2] := 43;\\nlet l[3] :=  3;\\nlet {j in 4..15} l[j] := 0;\" https://vanderbei.princeton.edu/ampl/nlmodels/cute/hs118.mod]",
+    "5. Set the period-1 lower bound for unit 1 to zero. [source: \"x1's lower bound is 0\" user-supplied TASK]",
+    "6. Assign upper bounds of 21, 57 and 16 in period 1 and 90, 120 and 60 in each subsequent period, in unit order. [source: \"let u[1] := 21;\\nlet u[2] := 57;\\nlet u[3] := 16;\\nlet {k in 1..4} u[3*k+1] :=  90;\\nlet {k in 1..4} u[3*k+2] := 120;\\nlet {k in 1..4} u[3*k+3] :=  60;\" https://vanderbei.princeton.edu/ampl/nlmodels/cute/hs118.mod]",
+    "7. Assign signed ramp windows [−7,6], [−7,7] and [−7,6] in unit order on each modeled transition. [source: \"ramp windows [-7,6]/[-7,7]/[-7,6]\" user-supplied TASK]",
+    "8. Assign demand floors of 60, 50, 70 and 85 in chronological order. [source: \"subject to constr4: x[1] + x[2] + x[3] >= 60;\\nsubject to constr5: x[4] + x[5] + x[6] >= 50;\\nsubject to constr6: x[7] + x[8] + x[9] >= 70;\\nsubject to constr7: x[10] + x[11] + x[12] >= 85;\" https://vanderbei.princeton.edu/ampl/nlmodels/cute/hs118.mod]",
+    "9. Set unit 1's cumulative floor to 76. All primitive data are now fixed for every seed. [source: \"the fifth demand becomes x1+x4+x7+x10 >= 76.\" user-supplied TASK]"
+  ],
+  "boundary_conditions": {
+    "initial": "Period 1 uses its specified output bounds and demand floor. The first ramp connects periods 1 and 2. There is no prescribed pre-horizon output.",
+    "final": "Period 4 uses its output bounds, incoming ramp windows and demand floor. Its unit-1 output counts toward the cumulative floor. Final outputs are free within these constraints, with no terminal target or wraparound ramp.",
+    "conservation": "Generation may exceed the demand floor in any period. The model specifies no exact supply-demand balance or inter-period inventory conservation law.",
+    "indicators": "There are no indicator variables. Every output coordinate represents continuous generation."
+  },
+  "assumptions": {
+    "source_supported": "Mittelmann's retrieved README excerpt identifies biggs as a GloptiPoly polynomial minimization benchmark. The executable HS118 model supplies the parent problem's costs, bounds, signed ramps and demand floors. The GloptiPoly paper describes the relaxation-order convention.",
+    "user_specified": "The task fixes the four-period specialization, quartic powers, revised first lower bound, cumulative floor, corrected unit-2 ramp and order-2 block structure. Its deterministic problem definition fixes both size parameters.",
+    "synthetic_data": "None. All primitive inputs are specified.",
+    "inferred_model": "Only the monomial ordering is an implementation choice. Feasibility follows directly from the data. Holding every unit at its period-1 upper bound throughout gives zero ramp changes, total output 94 each period and unit-1 cumulative output 84. The corresponding point moments satisfy every PSD constraint."
+  },
+  "evidence_links": [
+    "https://plato.asu.edu/ftp/sdp/00README",
+    "https://vanderbei.princeton.edu/ampl/nlmodels/cute/hs118.mod",
+    "https://optimization-online.org/wp-content/uploads/2002/02/447.pdf"
+  ],
+  "limitations": [
+    "The retrieved README excerpts identify biggs but do not show its polynomial listing. The benchmark-specific modifications come from the supplied problem definition. The compressed SDPA instance was not among the retrieved evidence.",
+    "The explicit three-unit, four-period definition precludes smaller or eightfold-larger profiles for this instance. Solver runtime is unmeasured."
+  ]
+}

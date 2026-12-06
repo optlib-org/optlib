@@ -1,0 +1,86 @@
+{
+  "semantic_checks": [
+    "Every feasible model point projects to a nonnegative x satisfying all m input inequalities. Conversely, every feasible problem vector satisfies the coordinate upper bounds and extends uniquely to the two linked factor values.",
+    "The objective at each feasible x is exactly (c₁ᵀx + d₁)(c₂ᵀx + d₂), including d₁d₂, with minimization as required.",
+    "L0056–L0060 give the two positive coefficient vectors opposite strict orderings on their first two coordinates. They are linearly independent, so the Hessian c₁c₂ᵀ + c₂c₁ᵀ has rank two with one positive and one negative eigenvalue.",
+    "All decision coordinates and factor values are continuous. L0074 and L0078–L0082 preserve coordinate order and reconstruct both factors from the sole solution field x.",
+    "The problem has no initial condition, terminal condition, flow balance, indicator, or big-M implication."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Impose every row of Ax ≤ b over all n coordinates.",
+      "executable_code": "L0101–L0103: `for s, row in enumerate(matrix):` then `lhs = quicksum(a * v for a, v in zip(row, x))` and `model.addCons(lhs <= bounds[s], name=f'capacity_{s + 1}')`.",
+      "reason": "L0044–L0050 create m rows of length n. L0097–L0100 create one x per entry of the positive row, so the zip includes every coordinate, and each row uses its own right-hand side."
+    },
+    {
+      "requirement": "The feasible polytope must be nonempty and full-dimensional in x.",
+      "executable_code": "L0034: `return (index + 0.5) / 16777216`. L0051–L0052: `mu = [_midpoint(rng) for s in range(m)]` and `b_s = [math.fsum(row) + 2 * mu[s] for s, row in enumerate(asi)]`.",
+      "reason": "At the all-ones vector, every input row has strictly positive slack 2μ_s and every coordinate exceeds zero. An open neighborhood of that point satisfies the input inequalities and lower bounds."
+    },
+    {
+      "requirement": "Use nonnegative continuous coordinates with valid finite upper bounds.",
+      "executable_code": "L0048–L0049: `positive = s == positive_row or rng.randrange(2 * (m - 1)) < m - 2` and `row.append(magnitude if positive else -magnitude)`. L0094: `r = polytope['positive_row'] - 1`. L0098: `model.addVar(name=f'x_{i + 1}', vtype='C', lb=polytope['lower_bound'], ub=_up(budget / a))`.",
+      "reason": "L0064 stores zero as the lower bound and the selected row with a one-based label. Every entry of that row is positive. Consequently A_ri x_i ≤ A_r x ≤ b_r for each coordinate. L0086 rounds the implied upper bound outward."
+    },
+    {
+      "requirement": "Both factors must be strictly positive, bounded, and equal to their specified affine functions.",
+      "executable_code": "L0106–L0107: `for j, coeff in enumerate(data['c_j']):` and `offset = data['d_j'][j]`. L0108–L0111: `ratio = _up(max(c / a for c, a in zip(coeff, positive)))`, `upper = _up(offset + _up(budget * ratio))`, `factor = model.addVar(name=f'y_{j + 1}', vtype='C', lb=offset, ub=upper)`, and `model.addCons(factor == offset + quicksum(c * v for c, v in zip(coeff, x)), name=f'link_{j + 1}')`.",
+      "reason": "The equality pairs each coefficient vector with its own offset. Positive midpoint draws and x ≥ 0 imply y_j ≥ d_j > 0. With R_j = max_i(c_ji/A_ri), nonnegativity gives c_jᵀx ≤ R_j A_r x ≤ R_j b_r. The outward-rounded upper bound therefore preserves every feasible x."
+    },
+    {
+      "requirement": "Minimize the product with both exponents equal to one.",
+      "executable_code": "L0112: `y.append(factor)`. L0113: `set_nonlinear_objective(model, y[0] * y[1], 'minimize')`.",
+      "reason": "The two equality-linked factors enter the product once each. Substitution recovers the required objective pointwise."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task fixes two unit exponents and requests uniform marginal draws. The numerical instances are synthetic.",
+    "The specification documents the midpoint grid, the distinguished positive row, and the coupling of four factor coefficients. These choices guarantee boundedness, strict positivity, and rank two on generated instances."
+  ],
+  "notes": "The affine_factors records point to the same c_j and d_j entries that L0106–L0111 use directly. Likewise, μ is already incorporated into b_s at L0052. Both representations preserve the specified model.",
+  "source_alignment": "Zhang’s GLMP definition on page 2 requires a bounded, nonempty, full-dimensional domain and strictly positive factors. P3 on page 22 supplies the affine-product objective, Ax ≤ b, and x ≥ 0. The implementation specializes these equations to the task’s two unit exponents. Scott and Jefferson’s page 393 describes the affine-product primal and cites Konno and Kuno’s two-factor work.",
+  "harness_checked_notes": [
+    "This was a static semantic review. No harness or solver run was performed, so QPS round-trip, incumbent validation, and solve time remain unmeasured here."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The two-factor linear multiplicative program globally minimizes (c₁ᵀx + d₁)(c₂ᵀx + d₂) over the nonempty, bounded, full-dimensional polytope defined by Ax ≤ b and x ≥ 0, with both factors strictly positive throughout.",
+    "checks": [
+      {
+        "requirement": "Generate each matrix entry uniformly on [−1, 1].",
+        "executable_code": "L0029–L0034 and L0042–L0050 draw each magnitude uniformly on a midpoint grid in (0, 1). For any fixed row and coordinate, the probability of a positive sign is 1/m + ((m−1)/m)((m−2)/(2(m−1))) = 1/2. The magnitude has the same distribution for either sign, so each entry is uniform on the symmetric grid. Selecting one positive row makes the signs dependent. The stated rule specifies each entry’s distribution and gives no independence requirement.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate each row bound by Zhang’s P3 rule and obtain a nonempty, full-dimensional, bounded polytope.",
+        "executable_code": "L0051–L0052 draw one uniform midpoint μ_s per row and set b_s to the sum of that row plus 2μ_s. At the all-ones vector, every row has strictly positive slack 2μ_s and every coordinate is positive, so the polytope contains an open neighborhood of that vector. The row selected at L0042 has strictly positive coefficients by L0047–L0049, so its inequality bounds every nonnegative coordinate.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate two affine factors with the user-specified uniform coefficient and offset distributions and strictly positive minima.",
+        "executable_code": "L0054–L0061 generate two length-n vectors and two offsets. For each of the first two coordinates of either vector, the fair bit selects each half of the midpoint grid with probability 1/2, and L0033 samples uniformly within that half. The remaining coordinates and both offsets use the full grid. The half choices introduce dependence while preserving each entry’s uniform distribution. Every coefficient and offset is strictly positive, so c_jᵀx + d_j ≥ d_j > 0 throughout the polytope.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Impose every input inequality on all n nonnegative continuous coordinates and preserve every feasible x.",
+        "executable_code": "L0091–L0103 create one continuous x_i per entry of the selected length-n row, with lower bound zero from L0064. For every one of the m matrix rows, the code sums all n products A_si x_i and imposes the corresponding upper bound b_s. For the selected positive row r, nonnegativity gives A_ri x_i ≤ Σ_k A_rk x_k ≤ b_r, so the upward-rounded coordinate bound b_r/A_ri excludes no feasible x.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Link each factor exactly to its affine expression using valid bounds.",
+        "executable_code": "L0105–L0112 impose y_j = d_j + Σ_i c_ji x_i for both factors. With R_j = max_i(c_ji/A_ri), every feasible x satisfies Σ_i c_ji x_i ≤ R_j Σ_i A_ri x_i ≤ R_j b_r. The upward-rounded upper bound at L0108–L0110 therefore contains every feasible factor value. Each feasible x has exactly one pair of linked values.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Globally minimize the product with both exponents equal to one, without forcing a constant objective or a data-independent optimum.",
+        "executable_code": "L0113 passes y[0] * y[1] to the nonlinear objective helper with minimization sense. Substitution of the two equalities gives exactly the requested product, with no binary inputs or logical linearizations. L0057–L0058 give the two coefficient vectors opposite strict orderings in their first two coordinates, so they are linearly independent and the quadratic Hessian has rank two. The product varies in the feasible neighborhood of the all-ones vector. For m = n = 2, the unselected row is entirely negative and its bound can have either sign depending on μ_s. A positive bound makes zero feasible and uniquely optimal, while a negative bound makes zero infeasible.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

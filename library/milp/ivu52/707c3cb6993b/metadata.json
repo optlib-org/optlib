@@ -1,0 +1,197 @@
+{
+  "id": "ivu52/707c3cb6993b",
+  "family_id": "ivu52",
+  "version": "707c3cb6993b",
+  "collection": "milp",
+  "title": "Set partitioning for duty scheduling in public transportation",
+  "miplib_instance": "ivu52",
+  "description": "Generate new instances of the optimization problem behind MIPLIB instance ivu52 (Set partitioning for duty scheduling in public transportation). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+  "formulation_summary": "Use the fixed-schedule model (Dsp y) on a generated pool of legal duties. The computational procedure in ZR-04-14 fixes the deadheads before its final duty-scheduling phase. Let I(r) contain each candidate duty whose parts visit task r. Construct I(r) from the ordered task lists. Each passenger-service task requires one driver. Each deadhead task requires exactly its parent movement's fixed usage indicator.",
+  "problem_class": "transportation",
+  "tags": [],
+  "created_utc": "2026-11-24T02:14:29.424497+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "707c3cb6993bb0744d2674a441f8da0e2485a2f3757d0d06b9e23c376493f3b0",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "duties_per_task",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Number of ordinary legal candidates sampled per anchor task when available. Increasing the quota expands driver choices. Duties sampled at several anchors appear once.",
+      "default": 48,
+      "minimum": 4,
+      "maximum": 64,
+      "adjustable": true
+    },
+    {
+      "name": "vehicle_blocks",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of buses performing distinct scheduled blocks. Each adds 16 passenger trips, two scheduled garage movements and one alternative garage movement.",
+      "default": 80,
+      "minimum": 8,
+      "maximum": 640,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "duties_per_task": 48,
+      "vehicle_blocks": 80
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "hard": 2
+    },
+    "diversity": "ok",
+    "fidelity": {
+      "structure_score": 0.8188,
+      "label": "similar"
+    },
+    "crosscheck": "inconclusive",
+    "dimensions": [
+      {
+        "variables": 74480,
+        "constraints": 1520,
+        "nonzeros": 616226,
+        "integer_variables": 74480
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://opus4.kobv.de/opus4-zib/files/789/ZR-04-14.pdf",
+    "relation": "cited",
+    "title": "A Bundle Method for Integrated Multi-Depot Vehicle and Duty Scheduling in Public Transit",
+    "authors": [
+      "Ralf Bornd\u00f6rfer",
+      "Andreas L\u00f6bel",
+      "Steffen Weider"
+    ],
+    "year": 2004
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "timetabled_trips",
+      "rule": "Use one random stream initialized with seed. Convert vehicle_blocks and duties_per_task to integers. Let B be the converted vehicle_blocks and D = floor((B + 11)/12). Process blocks b = 0 through B \u2212 1 in order. Set the hub h = 5(b mod D). First draw garage side g uniformly from {0, 1}, then draw route phase p uniformly from {0, 1}. For cycles c = 0 through 7, set the outer station o = h + 1 + ((p + c) mod 2) and the time bank t = 360 + 60c minutes from midnight. Append h to o with offset 0, then o to h with offset 30. For each trip, first draw an integer jitter uniformly from 0 through 4 and set departure = t + offset + jitter. Then draw an integer duration uniformly from 16 through 23 and set arrival = departure + duration. Store block b, origin, destination, departure and arrival. Trip IDs are zero-based append positions. Generate the same block's deadheads before drawing the next block's garage side.",
+      "basis": "assumed",
+      "evidence": "The district layout, station numbering, alternating route, eight hourly cycles, offsets and uniform draws specify a synthetic timetable. The sources give no such timetable or sampling distributions."
+    },
+    {
+      "field": "deadhead_trips",
+      "rule": "For each block, use its hub h and previously drawn garage side g. Set the scheduled garage G = h + 3 + g and the other garage H = h + 4 \u2212 g. Take F from the departure of the block's first appended passenger trip and L from the arrival of its last appended passenger trip. Append three deadheads in order, taking a fresh uniform integer draw from 10 through 15 minutes for each duration. The first goes from G to h over [F \u2212 d\u2081, F], the second from h to G over [L, L + d\u2082], and the third from H to h over [F \u2212 d\u2083, F]. Store the same five fields as for a passenger trip. Deadhead IDs are zero-based positions in their own list.",
+      "basis": "assumed",
+      "evidence": "The two garage locations, the alternative inbound movement, the timing at passenger-trip boundaries and the uniform duration law are synthetic choices."
+    },
+    {
+      "field": "scheduled_deadheads",
+      "rule": "Immediately after appending each block's three deadheads, append the indicators [1, 1, 0] in the same order. The fixed vehicle schedule uses the first inbound and the outbound movement. The alternative inbound movement receives a zero coverage requirement.",
+      "basis": "parameter",
+      "evidence": "vehicle_blocks determines the number of repetitions. The order and roles of the three entries in deadhead_trips determine the corresponding indicators, with no further draw."
+    },
+    {
+      "field": "tasks \u2014 definition of a driving task",
+      "rule": "A driving task is an indivisible unit of work bounded by relief points on a vehicle block.",
+      "basis": "source",
+      "evidence": "\"are the duty elements or tasks They correspond to indivisible units \nof work that arise from cutting vehicle blocks at relief points.\" https://www.zib.de/groetschel/pubnew/paper/groetschelborndoerferloebel2003.pdf"
+    },
+    {
+      "field": "tasks \u2014 relief-point placement and records",
+      "rule": "Treat the two endpoints of every generated movement as relief points and make the entire movement one task. Traverse all timetabled_trips first, then all deadhead_trips, including each alternative with scheduled_deadheads equal to 0. Set kind to 'timetabled' or 'deadhead' respectively and parent_id to the zero-based index within that trip list. Copy origin and destination, set start = departure and finish = arrival, and assign the next zero-based task ID. This yields 16 passenger tasks and three deadhead tasks per block.",
+      "basis": "assumed",
+      "evidence": "The publication defines tasks through relief points. The generator chooses every synthetic movement boundary as a relief point and includes unused alternative movements in the task universe."
+    },
+    {
+      "field": "duty_types \u2014 type order, work rules and tariff rates",
+      "rule": "Create the types in the order tripper, straight, split, with IDs 0, 1, 2. In that order, part_count is (1, 1, 2), min_tasks is (1, 2, 2), max_tasks is (1, 12, 12) and max_part_tasks is (1, 10, 10). Every type has max_part_span = 300, max_continue_gap = 20, max_driving = 480 and max_elapsed = 600 minutes. The inclusive break bounds (min_break, max_break) are (0, 0), (0, 0) and (30, 120) minutes respectively. In type order, part_rate is (0, 0.0028, 0.0028) per minute, break_rate is (0, 0, 0.001) per minute and split_premium is (0, 0, 1.25) per duty. All are constants.",
+      "basis": "assumed",
+      "evidence": "The publication discusses duty types and resource limits. The generator supplies the exact type records, limits, rates and premiums, including all three zero tariff additions for trippers."
+    },
+    {
+      "field": "duty_types.fixed_cost",
+      "rule": "Set the tripper fixed cost to 8 and both ordinary fixed costs to 1.581. The tripper value passes through to its full cost. The ordinary value is a base to which the generator adds payment for time and any applicable premium.",
+      "basis": "fitted",
+      "evidence": "The supplied ivu52 objective has minimum 1.581 and maximum 8.0, with 2,110 coefficients equal to 8.0. These values anchor the synthetic tariffs. The statistics do not identify the original duty types or establish a tariff decomposition."
+    },
+    {
+      "field": "links \u2014 task compatibility principle",
+      "rule": "A directed task-to-task link represents a driver being able to perform the head task immediately after the tail task.",
+      "basis": "source",
+      "evidence": "\"Two tasks u and \nv are joined by an arc or link if the same driver can conduct v immediately \nafter u.\" https://www.zib.de/groetschel/pubnew/paper/groetschelborndoerferloebel2003.pdf"
+    },
+    {
+      "field": "links \u2014 station test, time windows and terminal arcs",
+      "rule": "Index every task by origin station, preserving task order within each station. Use source 0, node r + 1 for task r, and sink S = len(tasks) + 1. First append [0, S]. For each task r in ID order, append [0, r + 1] and [r + 1, S]. Then inspect each task s whose origin equals r's destination. Set gap = start(s) \u2212 finish(r). Append [r + 1, s + 1] exactly when 0 \u2264 gap \u2264 max_continue_gap or min_break \u2264 gap \u2264 max_break, taking all limits from the split type. Thus the accepted windows are [0, 20] and [30, 120] minutes, endpoints included. Each accepted task arc also records (s, gap) in r's forward list and (r, gap) in s's backward list for duty generation. Block identity and scheduled_deadheads do not filter the arcs.",
+      "basis": "assumed",
+      "evidence": "The generator implements driver compatibility with exact station equality and two numerical gap windows. Its network construction also fixes the node numbering, terminal arcs and arc order."
+    },
+    {
+      "field": "duties and duty_costs \u2014 singleton tripper construction",
+      "rule": "Before generating ordinary duties, visit every task r in ID order and retain one tripper with the single part [r] and type_id 0. Include a tripper for the alternative deadhead too. This supplies a high-cost singleton column for each task. The numerical cost comes from the tariff and cost calculation below.",
+      "basis": "source",
+      "evidence": "\"Any MLP contains a tripper duty of (high) cost  LE1+  for each task i,\" https://www.zib.de/groetschel/pubnew/paper/groetschelborndoerferloebel2003.pdf"
+    },
+    {
+      "field": "duties \u2014 ordinary candidate generation, ordering and quota",
+      "rule": "After the singleton pass, visit each task r in ID order as an anchor. Search forward from r if start(r) < 600 minutes and backward if start(r) \u2265 600. Draw one preferred length uniformly from the integers 7 through 10 for this anchor. Start with path [r], cut = 0 and driving = finish(r) \u2212 start(r). Use the split type's limits throughout the search. At a path of n tasks, emit its pieces before exploring children if preferred \u2264 n \u2264 10. Consider extensions only if n < max_tasks. For each neighbor s of the current endpoint in the search direction, add s's duration to driving. Reject the extension if the sum exceeds max_driving or if the chronological span from anchor to s exceeds max_elapsed. For gap > max_continue_gap, reject if a cut already exists, otherwise set the new cut to n so that s starts a second piece in traversal order. Such a gap already passed the network's break-window test. For a continuation, preserve the cut and reject if n \u2212 cut + 1 exceeds max_part_tasks or the chronological span from path[cut] to s exceeds max_part_span. For each surviving extension, draw an exponential priority with rate 1/(1 + gap). Sort children by ascending (priority, neighbor ID, new cut, new driving). Visit their candidate streams round-robin in that initial order, taking one candidate from a stream before moving it to the back and dropping a stream when exhausted. After the children, emit the current path if n \u2265 min_tasks and it was not emitted early. At emission, split the path at its cut if present. In backward searches, reverse the piece order and the tasks within each piece to restore chronology. Consume at most the first duties_per_task emitted candidates for each anchor, or all if fewer exist. Submit each to retention with type_id equal to its number of pieces, 1 for straight and 2 for split. The quota is applied before global deduplication. A duplicate consumes its place, and an exhausted pool is not refilled.",
+      "basis": "assumed",
+      "evidence": "The direction threshold, preferred-length draw, branch filters, exponential ordering, stream traversal and per-anchor truncation define the synthetic ordinary-duty pool. The publications give no such sampling law."
+    },
+    {
+      "field": "parts_of_work",
+      "rule": "Whenever a singleton or ordinary candidate reaches retention, process its pieces in chronological order before checking for a duplicate duty. Key each piece by its ordered task IDs written in decimal and joined by commas. On its first occurrence, append that task-ID list to parts_of_work and assign its zero-based append position as part ID. On later occurrences, reuse the existing ID. The singleton pass therefore creates [r] with part ID r for every task before any ordinary candidate is processed.",
+      "basis": "parameter",
+      "evidence": "tasks, the ordered pieces from singleton and ordinary generation, and duties_per_task determine the pieces presented to retention. Part indexing adds no draw."
+    },
+    {
+      "field": "compatible_parts and duties \u2014 retained records",
+      "rule": "Replace each candidate's pieces with their ordered part IDs. Key the resulting sequence by its decimal IDs joined by commas. If that key has already been retained, return immediately, leaving the existing duty, sequence, cost and witness entry in place. Otherwise mark the key seen and use the current number of duties as the new duty ID j. Store the ordered IDs in compatible_parts[j] and as duties[j].part_ids. Store the candidate's type_id in duties[j].type_id. The duplicate key contains only the ordered part IDs. compatible_parts thus lists precisely the sequences represented by retained duties.",
+      "basis": "parameter",
+      "evidence": "parts_of_work, the ordered candidate stream and its type IDs determine both lists by first occurrence. duties_per_task limits that stream before retention."
+    },
+    {
+      "field": "duty_costs \u2014 amount for each retained duty",
+      "rule": "For each newly retained duty j, look up the tariff at its type_id. For each chronological piece p, compute finish(last task of p) \u2212 start(first task of p), including internal waits. Sum these spans to get paid. Compute elapsed from the first task's start in the first piece to the last task's finish in the last piece. Append round(fixed_cost + part_rate \u00d7 paid + break_rate \u00d7 (elapsed \u2212 paid) + split_premium, 4), using Python's round on the computed value. The difference elapsed \u2212 paid is zero for one piece and is the between-piece break for two pieces. Every tripper consequently costs exactly 8.",
+      "basis": "parameter",
+      "evidence": "tasks supplies the timestamps, duties and parts_of_work supply the ordered pieces, and duty_types supplies each tariff term. The fitted tripper fixed cost and assumed zero tripper rates and premium determine its final amount."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Plant the selection during the singleton pass. For a timetabled task pass selected = 1. For a deadhead task pass selected = scheduled_deadheads[parent_id]. Pass selected = 0 for every ordinary candidate. On first retention of duty j, write that value under the string formed by 'x_' followed by the decimal duty ID. A later duplicate leaves the entry untouched. Selecting these singletons covers each passenger task once and each deadhead task exactly as many times as its fixed indicator requires. The alternative deadheads and all ordinary duties consequently have witness selection zero. No repair, resampling or solver call is needed to construct the witness.",
+      "basis": "parameter",
+      "evidence": "tasks.kind, tasks.parent_id, scheduled_deadheads and the retained duty IDs determine every witness entry. The model uses the same indicators as the right-hand sides of its deadhead coverage equalities."
+    }
+  ],
+  "data_fidelity": {
+    "objective": {
+      "zero": 0.0,
+      "integral": 0.0061,
+      "negative": 0.0,
+      "decades": 0.119
+    },
+    "matrix": {
+      "zero": 0.0,
+      "integral": 0.094,
+      "negative": 0.2621,
+      "decades": 0.1606
+    },
+    "rhs": {
+      "zero": 0.0502,
+      "integral": 0.0,
+      "negative": 0.0,
+      "decades": 0.0
+    },
+    "upper_bounds": null
+  },
+  "level": {
+    "level": 1,
+    "reason": "The generator builds a bus timetable with random garage and route choices, departure offsets and trip durations, and turns each passenger trip and garage movement into a driving task. Every task has a single-task duty, longer duties are sampled by matching stations and times under the work and break limits, and a duty's cost follows from its type, time on duty and breaks."
+  }
+}

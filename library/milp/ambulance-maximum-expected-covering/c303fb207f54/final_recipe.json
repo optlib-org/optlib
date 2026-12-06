@@ -1,0 +1,283 @@
+{
+  "problem": {
+    "title": "Maximum expected covering location of ambulances (Daskin's MEXCLP)",
+    "description": "Locate at most r ambulances (EMS units) at candidate stations, at most c_j at station j, to maximize the expected demand covered when every unit is busy a fraction p of the time: the k-th unit covering a demand node adds the probability (1 - p) p^(k-1) that a unit is available for a call there. Erkut, Ingolfsson and Erdoğan (Ambulance location for maximum survival, Naval Research Logistics 55, 2008, Appendix A) state Daskin's linear integer program: maximize sum_i d_i sum_{k=1}^{r} (1 - p) p^(k-1) y_ik subject to sum_k y_ik <= sum_j a_ij z_j for every demand node i, sum_j z_j <= r, y_ik binary (node i covered by at least k units) and z_j integer in {0, ..., c_j} (units at station j), where d_i is the demand of node i and a_ij = 1 when a unit at candidate location j reaches node i within the coverage time standard, t_ji + t_d <= t_c (travel time plus pre-travel delay). Data: Their computations use data from the Edmonton EMS system: 180 demand nodes, 16 candidate station locations and the demand of Priority 1 (urgent) calls; the paper cites response time standards such as reaching urgent calls within 8 or 9 minutes. Synthetic stand-in: demand nodes over a city region with call rates from a skewed distribution (dense center, sparse suburbs), candidate stations at a subset of nodes, travel times from road-like distances and a speed, a coverage standard of 8 to 10 minutes including a pre-travel delay of 1 to 2 minutes, a busy fraction p from 0.1 to 0.5, station capacities c_j of 2 to 4 and r ambulances; hundreds to thousands of demand nodes and tens to hundreds of candidate stations.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://repository.bilkent.edu.tr/bitstreams/222f95a8-1b06-4498-87cc-cd0fbaad25b1/download"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Maximum expected covering location problem (MEXCLP)",
+    "title": "Maximum expected covering location of ambulances",
+    "formulation_summary": "Place ambulances at candidate stations to maximize expected Priority 1 calls covered per year. Let h_i be the number of deployed ambulances within the response standard at node i. With independent busy states of probability p, the probability of at least one available covering ambulance is 1−p^{h_i}. Appendix A represents this exactly at optimum by giving successive coverage levels decreasing marginal weights. Section 6, Table 1 confirms m·r binary variables, n integer variables and m+1 linear constraints for the Edmonton benchmark.",
+    "variables": [
+      {
+        "name": "z",
+        "indices": [
+          "j"
+        ],
+        "type": "integer",
+        "description": "Number of ambulances deployed at station j, with 0 ≤ z_j ≤ c_j."
+      },
+      {
+        "name": "y",
+        "indices": [
+          "i",
+          "k"
+        ],
+        "type": "binary",
+        "description": "One when demand node i receives credit for coverage level k, for k=1,…,r. The row limits the total credits. For positive demand, the decreasing objective weights select precisely levels 1 through h_i at optimum."
+      }
+    ],
+    "objective": {
+      "sense": "maximize",
+      "expression": "Σ_{i=1}^m Σ_{k=1}^r d_i (1−p) p^{k−1} y_{ik}"
+    },
+    "constraints": [
+      {
+        "name": "cover",
+        "indices": [
+          "i"
+        ],
+        "expression": "Σ_{k=1}^r y_{ik} ≤ Σ_{j: t_{ji}+t_d ≤ t_c} z_j for every i=1,…,m. An empty station sum is zero.",
+        "optional": false
+      },
+      {
+        "name": "fleet",
+        "indices": [],
+        "expression": "Σ_{j=1}^n z_j ≤ r",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "indexing": "Node IDs i, station IDs j and credit levels k start at 1. Dense JSON lists store ID u at position u−1. Explicit IDs in pairs, station references and model names retain their one-based values.",
+      "fields": {
+        "num_demand_nodes": "Number m of demand nodes.",
+        "num_candidate_stations": "Number n of candidate stations.",
+        "fleet_limit": "Maximum r whole ambulances available citywide.",
+        "station_capacities": "List of station bay counts c_j in station order, measured in whole ambulances.",
+        "demand_rates": "List of Priority 1 demand rates d_i in node order, measured in expected calls per year.",
+        "busy_fraction": "Dimensionless probability p that an individual ambulance is busy when a call arrives, common to all units.",
+        "travel_times": "Dense n by m list of deterministic driving times t_{ji} in minutes, with station rows and demand-node columns.",
+        "pretravel_delay": "Common deterministic delay t_d in minutes between receipt of a call and start of travel.",
+        "coverage_time_standard": "Maximum qualifying elapsed response time t_c in minutes.",
+        "coverage_pairs": "Sparse list of all qualifying [i,j] node and station ID pairs, ordered by i then j.",
+        "node_coordinates": "List of [east,north] coordinates in kilometres, in demand-node order.",
+        "catchment_population": "Number of residents represented by each demand node, in node order.",
+        "station_nodes": "Demand-node ID at which each candidate station is located, in station order.",
+        "feasibility_witness": "Flat dictionary assigning zero to every z_j and y_i_k, with numeric IDs substituted in each name."
+      },
+      "solution_fields": {
+        "units_at_station": "Dense list of whole ambulance counts z_j in station order.",
+        "coverage_level": "Dense m by r binary list of credited y_{ik}, with demand-node rows and columns in increasing level order."
+      },
+      "solution_mapping": "Read and write both solution fields entry for entry using names z_j and y_i_k. Preserve the supplied credit pattern in both directions, including for feasible solutions below optimum."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_candidate_stations",
+        "type": "integer",
+        "default": 16,
+        "minimum": 2,
+        "maximum": 160,
+        "role": "size",
+        "description": "Number of station districts. The city grows by one candidate station and about 11 demand nodes per district."
+      },
+      {
+        "name": "fleet_limit",
+        "type": "integer",
+        "default": 12,
+        "minimum": 1,
+        "maximum": 32,
+        "role": "difficulty",
+        "description": "Available whole ambulances. Smaller values tighten the deployment budget. The budget may exceed the number of station bays."
+      },
+      {
+        "name": "busy_fraction",
+        "type": "number",
+        "default": 0.3,
+        "minimum": 0.1,
+        "maximum": 0.6,
+        "role": "data",
+        "description": "Common busy probability. Values through 0.5 cover the requested synthetic scenarios, and 0.6 includes the documented Edmonton experiment endpoint."
+      },
+      {
+        "name": "coverage_time_standard",
+        "type": "number",
+        "default": 9,
+        "minimum": 8,
+        "maximum": 10,
+        "role": "difficulty",
+        "description": "Total response allowance in minutes. A shorter allowance reduces the set of qualifying stations."
+      },
+      {
+        "name": "pretravel_delay",
+        "type": "number",
+        "default": 1.5,
+        "minimum": 1,
+        "maximum": 2,
+        "role": "data",
+        "description": "Common pretravel delay in minutes, included once per response."
+      }
+    ],
+    "data_recipe": [
+      "1. Read n from num_candidate_stations and set m=floor(180n/16). Use one-based IDs and store dense lists in ID order. [Source: the supplied Edmonton benchmark description gives 180 demand nodes and 16 candidate stations. Assumed: scale that ratio for other sizes.]",
+      "2. Use T=ceil(n/16) urban centers on a row-major grid with ceil(sqrt(T)) columns, starting at [6,6] km with 11 km spacing. Divide n station districts evenly among centers, assigning the remainder to the first centers. For a center with q districts, use length scale a=sqrt(q/16) and q equal angular sectors. Draw the first sector midpoint uniformly over a full turn and number subsequent sectors in increasing angular order. [Assumed: developed area scales with district count, and depots serve districts around a residential core.]",
+      "3. Use demand node j as the host of station j. Draw its unscaled radius uniformly from 4.2 to 4.6 km and its angle within ±0.22 sector widths of the midpoint. For each remaining node, select a sector uniformly and sample uniformly by area within its core of radius 1.35 km with probability 0.88, or within its annulus from 1.35 to 5.1 km otherwise. Scale all radial distances by a and store the coordinates in kilometres. Draw each station capacity independently and uniformly from the integers 2 through 4. [User: stations occupy demand nodes, the center is dense, and stations have 2–4 bays. Assumed: most residential catchments occupy the core, with municipal depots on its approaches.]",
+      "4. For unscaled radius v in kilometres, set w=1+0.8 exp(−v²/8). With an independent uniform U on [0,1), assign floor(650+1100wU²) residents and store 0.012 times this population as annual expected Priority 1 calls. [User: heterogeneous urgent-call demand and a denser center. Assumed: a radial population gradient and a common annual incidence.]",
+      "5. Divide the city into axis-aligned square traffic zones of side 0.18 km with grid origin [0,0]. Use street distance D=max(dx,dy)+(sqrt(2)−1)min(dx,dy) for absolute coordinate differences in kilometres. On first encountering a destination zone in node order, sample its inbound arterial approaches. Draw a first entrance bearing uniformly over a full turn and a cross-street bearing at a uniform offset of 1.00–2.14 radians from it. Include the first bearing, its return direction with an independent uniform bend of ±0.45 radians, and the cross-street bearing. With probability 0.70 also include the cross-street return direction with an independent bend from the same range. For each bearing draw an entrance distance L uniformly from 3.70–4.45 km and an arterial speed uniformly from 52–60 km/h. Place the entrance at that bearing and distance from the zone center. Use arterial driving length 1.08L. For every station and destination, take the minimum travel time over a direct street trip at 24 km/h and all routes through the destination zone’s entrances. Each such route uses street distance from station to entrance at 32 km/h, the arterial to the zone center at its sampled speed, and street distance to the node at 24 km/h. Convert each leg to minutes. Store the resulting deterministic times in station-row, node-column order. [User: road-like driving times. Assumed: local streets, faster connectors, and shared inbound avenues with bends and directional access. The lengths and speeds are synthetic.]",
+      "6. Read the total response allowance and common pre-travel delay in minutes directly from coverage_time_standard and pretravel_delay. [Parameter: coverage_time_standard, pretravel_delay.]",
+      "7. In ascending node order and then station order, store every pair [i,j] whose stored driving time from j to i plus the common pre-travel delay is at most the response allowance. [Source: the supplied coverage definition includes arrivals exactly at the standard.]",
+      "8. Read the common busy probability directly from busy_fraction. [Source: the supplied Edmonton experiment description gives the range 0.1–0.6 and the MEXCLP objective assumes independent busy states. Parameter: busy_fraction.]",
+      "9. Read the maximum number of deployable ambulances directly from fleet_limit. [Parameter: fleet_limit.]",
+      "10. Assign zero to every station count and every coverage credit in the feasibility witness. Each coverage row has zero on both sides, total deployment is within the fleet limit, and each station count is within its bay bounds. [Source: the supplied fleet and coverage requirements are upper bounds. Assumed: use the empty deployment as the witness.]"
+    ],
+    "boundary_conditions": [
+      "This is a static allocation with no initial or terminal state. Undeployed ambulances number r−Σ_j z_j and may remain unused.",
+      "A unit counts toward h_i at every node its station covers. The fleet budget counts that unit once. Coverage represents availability for an arriving call.",
+      "A response exactly at t_c qualifies. When h_i=0 all credits are zero. When d_i=0 the feasible credits at that node have zero objective contribution."
+    ],
+    "assumptions": {
+      "source_supported": "Appendix A gives the fleet and coverage-credit inequalities and the expected-coverage objective. The documented computational model uses one common busy probability, deterministic threshold coverage and multiple units per station.",
+      "user_specified": "Use Priority 1 demand, candidate stations at a subset of demand nodes, road-like travel times, 2–4 bays, an 8–10 minute standard and a 1–2 minute delay. Synthetic city data are permitted.",
+      "synthetic_data": "District geometry, site selection, population and incidence, speed, capacity distribution, fleet default and proportional scaling of the Edmonton dimensions are generation choices.",
+      "inferred_model": "No additional MILP families are needed. The annual planning period fixes the units of synthetic demand. Credited levels can be read directly because their marginal weights telescope to d_i(1−p^{h_i}) when levels 1 through h_i are selected."
+    },
+    "evidence_links": [
+      "https://repository.bilkent.edu.tr/bitstreams/222f95a8-1b06-4498-87cc-cd0fbaad25b1/download"
+    ],
+    "limitations": [
+      "The retrieved material supplies benchmark dimensions and model evidence. The generated coordinates, demands, capacities and times describe a synthetic city. They do not reproduce individual Edmonton records.",
+      "The default has 2,160 binary variables, 16 station-count variables and 181 rows. The explicit witness establishes feasibility. SCIP incumbent timing has not been measured for this specification."
+    ],
+    "amendments": [
+      {
+        "attempt": 1,
+        "reason": "trivial",
+        "data_recipe": [
+          "1. Read n from num_candidate_stations and set m=floor(180n/16). [source: the supplied Edmonton benchmark description reports 180 demand nodes and 16 candidate stations; assumed: scale their ratio for other sizes]",
+          "2. Arrange n square districts of side s=2.25 km in row-major order with C=ceil(sqrt(n)) columns. Let D_b be the Euclidean distance in kilometres from district center b to the mean of the occupied district centers. Set sigma=0.30Cs and w_b=1+0.8 exp(-D_b²/(2 sigma²)). [assumed: a compact urban service area with a higher residential density in its core]",
+          "3. In district order, draw one demand node uniformly from the central square of side s/2 of each district. Give these nodes IDs 1 through n and use node j as the host of station j. For each remaining node, select a district with probability proportional to w_b and draw a point uniformly across that district. Draw each station capacity independently and uniformly from the integers 2 through 4. [user: candidate stations occupy demand nodes and have 2–4 bays; assumed: central siting within districts and weighted residential sampling]",
+          "4. For every node in district b, draw an independent uniform U on [0,1) and assign floor(650+1100 w_b U²) residents. Multiply population by 0.012 to obtain expected Priority 1 calls per year. [user: heterogeneous urgent-call demand with a denser center; assumed: right-skewed catchment populations and a common annual incidence]",
+          "5. Divide each district into a 3 by 3 grid of traffic zones. Use rectilinear station-to-node distance in kilometres and assign zero time for zero distance. For positive-distance trips within a zone, draw its effective local-street speed uniformly from 18–28 km/h. For each distinct unordered pair of zones used by a trip, independently select a local-street or arterial approach with equal probability and draw its effective speed uniformly from 18–28 or 42–56 km/h, respectively. Reuse each zone-pair speed in both directions and for all trips between those zones. Store 60 times distance divided by speed as the deterministic travel time in minutes. [user: road-like travel times; assumed: synthetic origin–destination estimates capture shared street conditions and arterial access]",
+          "6. Take the total response allowance and pretravel delay in minutes directly from coverage_time_standard and pretravel_delay. [parameter: coverage_time_standard, pretravel_delay]",
+          "7. In ascending node order and then station order, record every one-based pair [i,j] whose stored travel time plus pretravel delay is at most the response allowance. [source: the supplied problem definition includes equality in the coverage threshold]",
+          "8. Take the common independent-unit busy probability directly from busy_fraction. [source: the supplied Edmonton experiment description gives the range 0.1–0.6; parameter: busy_fraction]",
+          "9. Take the maximum number of deployable ambulances directly from fleet_limit. [parameter: fleet_limit]",
+          "10. Record zero for every station count and every coverage credit in the feasibility witness. Substitution gives 0 ≤ 0 in each coverage row, 0 ≤ r in the fleet row, and a station count within every bay limit. [source: the supplied MEXCLP constraints are upper bounds; assumed: use the empty deployment as the witness]"
+        ]
+      },
+      {
+        "attempt": 2,
+        "reason": "trivial",
+        "data_recipe": [
+          "1. Read n from num_candidate_stations and set m=floor(180n/16). Use one-based station and node IDs, with each dense list in ID order. [source: the supplied Edmonton description reports 180 demand nodes and 16 candidate stations for the benchmark. Assumed: scale their ratio for other sizes.]",
+          "2. Use T=ceil(n/16) urban centers on a row-major grid with ceil(sqrt(T)) columns, starting at [5.5,5.5] km and spaced 10.5 km apart. Divide the n station districts among the centers as evenly as possible, giving one extra district to each of the first n mod T centers. For a center with q districts, set its length scale to a=sqrt(q/16). Divide it into q equal angular sectors with a common orientation sampled uniformly over a full turn. Number sectors in center order and then angular order. [assumed: a larger service region contains several urban centers, and developed area scales with district count.]",
+          "3. Put station j at demand node j in sector j. Draw its radius uniformly from 4.2a to 4.8a km and its angular offset from the sector midpoint uniformly within ±0.30 sector widths. For each remaining demand node, choose a sector uniformly and draw the angle uniformly across it. With probability 0.80 use an outer radius R of 2.0a km, otherwise use 5.1a km. Draw the node's radius as R sqrt(U) for an independent uniform U on [0,1), which samples uniformly by area within the selected sector portion. Store all coordinates. Draw each station's bay count independently and uniformly from the integers 2 through 4. [user: candidate stations occupy demand nodes, demand is concentrated in the center, and stations have 2–4 bays. Assumed: candidate depots occupy an arterial belt around a residential core with outlying neighborhoods.]",
+          "4. For each node, let v be its radial distance from its own center in kilometres divided by that center's length scale a. Set w=1+0.8 exp(−v²/8). Draw an independent uniform U on [0,1) and assign floor(650+1100wU²) residents. Multiply the stored population by 0.012 to obtain expected Priority 1 calls per year. [user: skewed urgent-call demand with a denser center. Assumed: radial density gradient, heterogeneous catchment populations and common annual incidence.]",
+          "5. Divide the region into square traffic zones of side 0.35 km aligned with the coordinate axes. For absolute coordinate differences dx and dy in kilometres, use driving distance max(dx,dy)+(sqrt(2)−1)min(dx,dy), the shortest distance along axial and diagonal streets. Assign zero minutes to a zero-distance trip. For positive-distance trips, sample one effective speed per unordered pair of endpoint zones and reuse it for every trip with those zones. Within a zone, draw a local speed uniformly from 18–28 km/h. Between distinct zones, draw an arterial speed uniformly from 42–56 km/h with probability 0.35 and a local speed uniformly from 18–28 km/h otherwise. Draw independently for distinct unordered zone pairs. Store 60 times driving distance divided by effective speed in station-row, demand-node-column order. [user: deterministic road-like travel times. Assumed: diagonal avenues, local streets and block-level variation in access to arterial approaches.]",
+          "6. Read the total response allowance and the common pre-travel delay in minutes directly from coverage_time_standard and pretravel_delay. [parameter: coverage_time_standard, pretravel_delay.]",
+          "7. In ascending node order and then station order, record every one-based pair [i,j] whose stored driving time from j to i plus the pre-travel delay is at most the response allowance. [source: the supplied problem definition includes responses exactly at the standard.]",
+          "8. Read the common independent-unit busy probability directly from busy_fraction. [source: the supplied Edmonton experiment description gives a range of 0.1–0.6. Parameter: busy_fraction.]",
+          "9. Read the maximum number of deployable ambulances directly from fleet_limit. [parameter: fleet_limit.]",
+          "10. Record zero for every station count and every coverage credit in the feasibility witness. Every coverage row then has zero on both sides, every station count is within its bay bounds, and the total deployment of zero is within the fleet limit. [source: the supplied MEXCLP fleet and coverage requirements are upper bounds. Assumed: use the empty deployment as the witness.]"
+        ]
+      },
+      {
+        "attempt": 3,
+        "reason": "trivial",
+        "data_recipe": [
+          "1. Read n from num_candidate_stations and set m=floor(180n/16). Use one-based IDs and store dense lists in ID order. [Source: the supplied Edmonton benchmark description gives 180 demand nodes and 16 candidate stations. Assumed: scale that ratio for other sizes.]",
+          "2. Use T=ceil(n/16) urban centers on a row-major grid with ceil(sqrt(T)) columns, starting at [6,6] km with 11 km spacing. Divide n station districts evenly among centers, assigning the remainder to the first centers. For a center with q districts, use length scale a=sqrt(q/16) and q equal angular sectors. Draw the first sector midpoint uniformly over a full turn and number subsequent sectors in increasing angular order. [Assumed: developed area scales with district count, and depots serve districts around a residential core.]",
+          "3. Use demand node j as the host of station j. Draw its unscaled radius uniformly from 4.2 to 4.6 km and its angle within ±0.22 sector widths of the midpoint. For each remaining node, select a sector uniformly and sample uniformly by area within its core of radius 1.35 km with probability 0.88, or within its annulus from 1.35 to 5.1 km otherwise. Scale all radial distances by a and store the coordinates in kilometres. Draw each station capacity independently and uniformly from the integers 2 through 4. [User: stations occupy demand nodes, the center is dense, and stations have 2–4 bays. Assumed: most residential catchments occupy the core, with municipal depots on its approaches.]",
+          "4. For unscaled radius v in kilometres, set w=1+0.8 exp(−v²/8). With an independent uniform U on [0,1), assign floor(650+1100wU²) residents and store 0.012 times this population as annual expected Priority 1 calls. [User: heterogeneous urgent-call demand and a denser center. Assumed: a radial population gradient and a common annual incidence.]",
+          "5. Divide the city into axis-aligned square traffic zones of side 0.18 km with grid origin [0,0]. Use street distance D=max(dx,dy)+(sqrt(2)−1)min(dx,dy) for absolute coordinate differences in kilometres. On first encountering a destination zone in node order, sample its inbound arterial approaches. Draw a first entrance bearing uniformly over a full turn and a cross-street bearing at a uniform offset of 1.00–2.14 radians from it. Include the first bearing, its return direction with an independent uniform bend of ±0.45 radians, and the cross-street bearing. With probability 0.70 also include the cross-street return direction with an independent bend from the same range. For each bearing draw an entrance distance L uniformly from 3.70–4.45 km and an arterial speed uniformly from 52–60 km/h. Place the entrance at that bearing and distance from the zone center. Use arterial driving length 1.08L. For every station and destination, take the minimum travel time over a direct street trip at 24 km/h and all routes through the destination zone’s entrances. Each such route uses street distance from station to entrance at 32 km/h, the arterial to the zone center at its sampled speed, and street distance to the node at 24 km/h. Convert each leg to minutes. Store the resulting deterministic times in station-row, node-column order. [User: road-like driving times. Assumed: local streets, faster connectors, and shared inbound avenues with bends and directional access. The lengths and speeds are synthetic.]",
+          "6. Read the total response allowance and common pre-travel delay in minutes directly from coverage_time_standard and pretravel_delay. [Parameter: coverage_time_standard, pretravel_delay.]",
+          "7. In ascending node order and then station order, store every pair [i,j] whose stored driving time from j to i plus the common pre-travel delay is at most the response allowance. [Source: the supplied coverage definition includes arrivals exactly at the standard.]",
+          "8. Read the common busy probability directly from busy_fraction. [Source: the supplied Edmonton experiment description gives the range 0.1–0.6 and the MEXCLP objective assumes independent busy states. Parameter: busy_fraction.]",
+          "9. Read the maximum number of deployable ambulances directly from fleet_limit. [Parameter: fleet_limit.]",
+          "10. Assign zero to every station count and every coverage credit in the feasibility witness. Each coverage row has zero on both sides, total deployment is within the fleet limit, and each station count is within its bay bounds. [Source: the supplied fleet and coverage requirements are upper bounds. Assumed: use the empty deployment as the witness.]"
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "busy_fraction",
+      "type": "number",
+      "role": "data",
+      "description": "Common busy probability. Values through 0.5 cover the requested synthetic scenarios, and 0.6 includes the documented Edmonton experiment endpoint.",
+      "default": 0.3,
+      "minimum": 0.1,
+      "maximum": 0.6,
+      "adjustable": true
+    },
+    {
+      "name": "coverage_time_standard",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Total response allowance in minutes. A shorter allowance reduces the set of qualifying stations.",
+      "default": 9.0,
+      "minimum": 8.0,
+      "maximum": 10.0,
+      "adjustable": true
+    },
+    {
+      "name": "fleet_limit",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Available whole ambulances. Smaller values tighten the deployment budget. The budget may exceed the number of station bays.",
+      "default": 12,
+      "minimum": 1,
+      "maximum": 32,
+      "adjustable": true
+    },
+    {
+      "name": "num_candidate_stations",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of station districts. The city grows by one candidate station and about 11 demand nodes per district.",
+      "default": 16,
+      "minimum": 2,
+      "maximum": 160,
+      "adjustable": true
+    },
+    {
+      "name": "pretravel_delay",
+      "type": "number",
+      "role": "data",
+      "description": "Common pretravel delay in minutes, included once per response.",
+      "default": 1.5,
+      "minimum": 1.0,
+      "maximum": 2.0,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "c303fb207f5402b9c69668bab790cf820df24c92b6ae84385915b67ec86ad990",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/ambulance-maximum-expected-covering/c303fb207f54/config.json --generator library/milp/ambulance-maximum-expected-covering/c303fb207f54/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

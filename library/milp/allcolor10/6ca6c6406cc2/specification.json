@@ -1,0 +1,242 @@
+{
+  "ready": true,
+  "family": "Retail prepack optimization with shared box configurations",
+  "title": "Prepack optimization for AllColor T-shirt stores",
+  "formulation_summary": "Design up to 14 shared box configurations and decide how many whole boxes of each configuration each store receives. The same box contents apply at every store. Index configurations by b, products by i, stores by s, and capacity positions by k. Write C[k] for capacity, r[i,s] for demand, d[i,s] for the overstock limit, and Y=max_k C[k]. A valid shipment bound is H[s]=min(max_i(r[i,s]+d[i,s]), floor(sum_i(r[i,s]+d[i,s])/min_k C[k])). Every shipped box contains at least one product, and total deliveries cannot exceed total demand plus permitted excess. Use bit positions l=0,...,m-1, where m=max(1,ceil(log2(1+max_s H[s]))). The binary expansion linearizes the shipment-content product exactly. With ten stores and three bits, the model has 14,872 variables and 34,008 rows plus one parity row per odd-demand store.",
+  "variables": [
+    {
+      "name": "t",
+      "indices": [
+        "b",
+        "k"
+      ],
+      "type": "binary",
+      "description": "One exactly when configuration b selects capacity C[k]."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "b",
+        "i"
+      ],
+      "type": "integer",
+      "description": "Units of product i in one box of configuration b, from 0 to Y."
+    },
+    {
+      "name": "x",
+      "indices": [
+        "b",
+        "s"
+      ],
+      "type": "continuous",
+      "description": "Whole boxes of configuration b shipped to store s, from 0 to H[s]. The expansion implies integrality."
+    },
+    {
+      "name": "v",
+      "indices": [
+        "b",
+        "s",
+        "l"
+      ],
+      "type": "binary",
+      "description": "One exactly when bit l is set in the shipment count."
+    },
+    {
+      "name": "q",
+      "indices": [
+        "b",
+        "i",
+        "s"
+      ],
+      "type": "integer",
+      "description": "Units of product i delivered to s through configuration b, from 0 to r[i,s]+d[i,s]."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "b",
+        "i",
+        "s",
+        "l"
+      ],
+      "type": "integer",
+      "description": "Units of i per box contributed by shipment bit l before weighting, from 0 to Y. Equals y[b,i] when the bit is one and zero otherwise."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "type": "continuous",
+      "description": "Understock in items, from 0 to r[i,s]+d[i,s]. The upper bound follows from balance and nonnegative shipments."
+    },
+    {
+      "name": "o",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "type": "continuous",
+      "description": "Overstock in items, from 0 to d[i,s]."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i,s}(understock_penalty*u[i,s] + overstock_penalty*o[i,s])"
+  },
+  "constraints": [
+    {
+      "name": "select",
+      "indices": [
+        "b"
+      ],
+      "expression": "sum_k t[b,k] = 1",
+      "optional": false
+    },
+    {
+      "name": "fill",
+      "indices": [
+        "b"
+      ],
+      "expression": "sum_i y[b,i] = sum_k C[k]*t[b,k]",
+      "optional": false
+    },
+    {
+      "name": "expand",
+      "indices": [
+        "b",
+        "s"
+      ],
+      "expression": "x[b,s] = sum_l 2^l*v[b,s,l]",
+      "optional": false
+    },
+    {
+      "name": "gate",
+      "indices": [
+        "b",
+        "i",
+        "s",
+        "l"
+      ],
+      "expression": "w[b,i,s,l] <= Y*v[b,s,l]",
+      "optional": false
+    },
+    {
+      "name": "content",
+      "indices": [
+        "b",
+        "i",
+        "s",
+        "l"
+      ],
+      "expression": "w[b,i,s,l] <= y[b,i]",
+      "optional": false
+    },
+    {
+      "name": "activate",
+      "indices": [
+        "b",
+        "i",
+        "s",
+        "l"
+      ],
+      "expression": "w[b,i,s,l] >= y[b,i] - Y*(1-v[b,s,l])",
+      "optional": false
+    },
+    {
+      "name": "delivery",
+      "indices": [
+        "b",
+        "i",
+        "s"
+      ],
+      "expression": "q[b,i,s] = sum_l 2^l*w[b,i,s,l]",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "expression": "sum_b q[b,i,s] + u[i,s] - o[i,s] = r[i,s]",
+      "optional": false
+    },
+    {
+      "name": "parity",
+      "indices": [
+        "s"
+      ],
+      "expression": "sum_i(u[i,s]+o[i,s]) >= 1 for stores with odd total demand when every capacity is even. Empty if no store qualifies.",
+      "optional": true
+    }
+  ],
+  "data_schema": {
+    "num_stores": "Number of selected stores.",
+    "stores": "Ordered list of distinct selected parent-store identifiers. Position defines s.",
+    "num_sizes": "Number of ordered T-shirt sizes.",
+    "shirt_colors": "Ordered color names.",
+    "num_product_types": "Number of size-color combinations.",
+    "product_types": "Ordered [size identifier, color name] pairs, size first and color varying fastest. Position defines i.",
+    "max_configurations": "Number of configuration slots shared across all stores.",
+    "bin_capacities": "Distinct available capacities C[k], in items per box, in ascending order.",
+    "demand": "Integer items requested, indexed [product][selected store].",
+    "overstock_limit": "Maximum excess items, indexed [product][selected store].",
+    "understock_penalty": "Cost per missing item.",
+    "overstock_penalty": "Cost per excess item.",
+    "parent_stores": "Ordered synthetic chain records containing store identifier, relative volume, preferred color, size-center shift, and product-indexed demand perturbations and resulting item requests.",
+    "feasibility_witness": "Flat map from exact indexed model variable names to values for the zero-shipment feasible solution.",
+    "solution_fields": {
+      "capacity_selected": "t values indexed [configuration][capacity position].",
+      "box_contents": "y values indexed [configuration][product].",
+      "boxes_shipped": "Whole x values indexed [configuration][store].",
+      "understock": "u values indexed [product][store].",
+      "overstock": "o values indexed [product][store]."
+    },
+    "solution_mapping": "Read the five decision arrays directly. For the reverse map, recover v from whole shipment counts, set w=v*y and q=x*y, and copy all five decision arrays. Use zero-based positions and join each family name and its indices with underscores. solution_fields and solution_mapping describe the interface."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_stores",
+      "type": "integer",
+      "default": 10,
+      "minimum": 1,
+      "maximum": 80,
+      "role": "size",
+      "description": "Number of retail stores served together by the shared configurations."
+    }
+  ],
+  "data_recipe": [
+    "1. Read the number of stores to serve. [parameter: num_stores]",
+    "2. Form all 24 products from six ordered sizes and the colors black, blue, red and green. Use ordinal size identifiers 1 through 6. [source: \"T-shirts available in six different sizes and four different colors (black, blue, red, and green).\" http://www.dei.unipd.it/~salvagni/pdf/prepack.pdf]",
+    "3. Provide capacities 4, 6, 8 and 10 items. [source: \"The available box capacities are 4, 6, 8, and 10.\" http://www.dei.unipd.it/~salvagni/pdf/prepack.pdf]",
+    "4. Use 14 configuration slots throughout the profile range, retaining the budget used for both standard AllColor instances in Table 1. [source: \"AllColor10 14 202 49 89 293\" http://www.dei.unipd.it/~salvagni/pdf/prepack.pdf]",
+    "5. Set the common overstock cost to 1 and understock cost to 10. [source: \"the overstock and understock penalties are β = 1 and α = 10, respectively.\" http://www.dei.unipd.it/~salvagni/pdf/prepack.pdf]",
+    "6. Give each product a single excess allowance of zero or one item and repeat it at every store. [source: \"each item has a fixed overstock limit (0 or 1) for all stores but no understock limits\" http://www.dei.unipd.it/~salvagni/pdf/prepack.pdf]",
+    "7. Select four of the 24 products uniformly without replacement to receive allowance one. [fitted: 40 upper bounds of one and 200 fixed zeros across ten stores, consistent with four and twenty products respectively]",
+    "8. Create max(58,num_stores) parent stores with stable integer identifiers. Independently draw each store's volume uniformly on [0.8,1.2], preferred color uniformly among the four, and size-center shift uniformly from {-1,0,1}. For each store-product pair draw a uniform [0.75,1.25] perturbation. Rank requests across the chain by volume times perturbation times (1.3 for the preferred color, otherwise 1) divided by (1+0.35*abs(size-3.5-shift)). Break ties by store and product position. [assumed: a synthetic counterpart to the 58-store chain, extended for larger profiles; shared size curves, local color preferences and store volume induce related demand baskets]",
+    "9. Convert ascending request ranks to integer demand by assigning rank midpoint quantiles to the empirical demand distribution. Use relative frequencies 37,81,44,47,22,8,1 for item counts zero through six. [fitted: reference RHS frequencies after accounting for capacity selections and six parity rows; the single residual upper-tail observation is assigned six as an inference]",
+    "10. Sample the requested stores uniformly without replacement from the parent chain. Retain their identifiers and demand columns in draw order and keep every product. [source: \"we randomly selected NS stores and considered a sub-instance induced by the selected stores and the original 24 products\" http://www.dei.unipd.it/~salvagni/pdf/prepack.pdf]",
+    "11. Construct the witness by selecting capacity four and filling each slot with four units of product b modulo 24. Set every shipment, bit, gated quantity, delivery and excess to zero, and every shortfall to demand. Balance then holds, and every odd-demand store has at least one unit of shortfall. Record all variable values. [assumed: a demand-independent feasible starting allocation with no efficient assortment planted]"
+  ],
+  "boundary_conditions": [
+    "This is one warehouse allocation decision. There are no initial inventories, time transitions or terminal stock targets.",
+    "Every slot has one completely filled design, including unused slots. Slots may repeat designs or ship zero boxes. Unlimited supplies of all available bin types permit any shipment count consistent with store limits.",
+    "Conservation holds per product and store. Positive penalties make optimal understock and overstock the positive parts of demand minus delivery and delivery minus demand, respectively."
+  ],
+  "assumptions": {
+    "source_supported": "Paper equations (1)–(18) give shared designs, productwise balance, shipment-bit linearization and the even-capacity parity inequality. Sections 4.1–4.4 establish the AllColor data rules, budget and store-subsetting procedure.",
+    "user_specified": "Generate new instances, allow synthetic inputs, and use allcolor10 as the reference for size and structure.",
+    "synthetic_data": "Store attributes, size identifiers, demand ranks and the identities of the four products allowing excess are synthetic.",
+    "inferred_model": "Use finite implied bounds and Y equal to the largest capacity. Declare q and w integer, which follows from their defining products. The paper reports declaring x and q continuous in its implementation. Configuration contents are endogenous decisions."
+  },
+  "evidence_links": [
+    "http://www.dei.unipd.it/~salvagni/pdf/prepack.pdf",
+    "https://miplib.zib.de/instance_details_allcolor10.html"
+  ],
+  "limitations": [
+    "The demand histogram fit does not recover the original store baskets or identify which products allowed excess.",
+    "The default has an explicit feasible incumbent by construction. SCIP time to discover an incumbent independently has not been measured."
+  ]
+}

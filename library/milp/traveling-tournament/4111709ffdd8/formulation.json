@@ -1,0 +1,199 @@
+{
+  "generator_sha256": "4111709ffdd86aed553e4b6b7078e02151e1e236ddaf47f47fcc2b8836768167",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-03T21:04:03+00:00",
+  "title": "Traveling tournament problem",
+  "summary": "Choose the slot $s$ in which each team $i$ hosts each opponent $j$ once, setting $x_{i,j,s}=1$ for that game. Each team plays once per slot, with no immediate rematches and at most three consecutive home games or three consecutive away games. Minimize total travel distance across all teams, counting direct trips between consecutive away games and requiring each team to start and finish at home.",
+  "formulation_summary": "Binary fixture variables select the host and slot for each game in a double round robin. Four-slot windows require each team to play at least once at home and once away, and two-slot windows prevent immediate rematches. Each team's fixtures determine its venue in every slot, and binary travel variables connect successive venues, starting and ending at home. The objective minimizes the sum of all teams' travel distances, including direct trips between road games.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i in T} sum_{t=0}^R sum_{u in V(i,t)} sum_{v in V(i,t+1)} d[u,v] * y[i,t,u,v]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j",
+        "s"
+      ],
+      "type": "binary",
+      "description": "For distinct teams i and j in T and game slot s in S, equals one if i hosts j in slot s and zero otherwise."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "i",
+        "t",
+        "u",
+        "v"
+      ],
+      "type": "binary",
+      "description": "For team i in T, transition 0 <= t <= R, origin u in V(i,t) and destination v in V(i,t+1), equals one if the team goes from u to v on that transition and zero otherwise. Equal endpoints represent a stay."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "fixture",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "sum_{s in S} x[i,j,s] = 1 for all distinct i,j in T.",
+      "optional": false
+    },
+    {
+      "name": "participation",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "expression": "sum_{j in T, j != i} (x[i,j,s] + x[j,i,s]) = 1 for i in T and s in S.",
+      "optional": false
+    },
+    {
+      "name": "homelimit",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "expression": "sum_{a=s}^{s+3} H(i,a) <= 3 for i in T and 1 <= s <= R-3.",
+      "optional": false
+    },
+    {
+      "name": "roadlimit",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "expression": "sum_{a=s}^{s+3} H(i,a) >= 1 for i in T and 1 <= s <= R-3.",
+      "optional": false
+    },
+    {
+      "name": "spacing",
+      "indices": [
+        "i",
+        "j",
+        "s"
+      ],
+      "expression": "sum_{a=s}^{s+1} (x[i,j,a] + x[j,i,a]) <= 1 for i,j in T with i < j and 1 <= s < R.",
+      "optional": false
+    },
+    {
+      "name": "departure",
+      "indices": [
+        "i",
+        "t",
+        "u"
+      ],
+      "expression": "sum_{v in V(i,t+1)} y[i,t,u,v] = P(i,t,u) for i in T, 0 <= t <= R and u in V(i,t).",
+      "optional": false
+    },
+    {
+      "name": "arrival",
+      "indices": [
+        "i",
+        "t",
+        "v"
+      ],
+      "expression": "sum_{u in V(i,t)} y[i,t,u,v] = P(i,t+1,v) for i in T, 0 <= t <= R and v in V(i,t+1).",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set num_teams to n = 4 + 2 * expansion_pairs. The integer size parameter expansion_pairs ranges from 0 to 8 and defaults to 1, giving six teams. Teams and venues share the index set T = {0,...,n-1}, with team i based at venue i. There are R = 2(n-1) game slots in S = {1,...,R}. 2. 2. For six, eight or ten teams, use the supplied seed to select layout as regional_km with probability 1/2, circular_steps with probability 1/4 or constant_units with probability 1/4. For every other supported size, select circular_steps. 3. 3. For regional_km, set b_i = 400 * floor(i/2) + 100 * (i mod 2). In team order, draw east coordinate E_i uniformly from the integers b_i through b_i+70 and north coordinate N_i independently and uniformly from the integers 0 through 120, using the same seeded random stream. Store the pairs in city_coordinates. For every u,v in T, set d[u,v] = ceil(sqrt((E_u-E_v)^2 + (N_u-N_v)^2)) kilometers. 4. 4. For circular_steps, set d[u,v] = min(|u-v|, n-|u-v|), measured in unit edges around the cycle. For constant_units, set d[u,v] = 1 for distinct venues and d[u,u] = 0. In both layouts city_coordinates is empty. Every layout supplies a symmetric n by n matrix venue_distances with entries d[u,v], the objective coefficients for travel from u to v. 5. 5. Transition t connects stages t and t+1 for t from 0 through R. The allowed venue set V(i,s) is T at each game slot and {i} at stages 0 and R+1. The formulation uses the home-game expression H(i,s) = sum_{j in T, j != i} x[i,j,s]. At a game slot, the occupancy expression P(i,s,u) equals H(i,s) if u = i and x[u,i,s] otherwise. At either boundary stage, P(i,s,u) equals one if u = i and zero otherwise.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in T}\\sum_{t=0}^{R}\\sum_{u \\in V_{i,t}}\\sum_{v \\in V_{i,t+1}} d_{u,v} y_{i,t,u,v}",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,j,s}",
+        "domain": "x_{i,j,s} \\in \\{0,1\\}",
+        "forall": "i,j \\in T,\\ i \\ne j,\\ s \\in S"
+      },
+      "y": {
+        "symbol": "y_{i,t,u,v}",
+        "domain": "y_{i,t,u,v} \\in \\{0,1\\}",
+        "forall": "i \\in T,\\ t \\in \\{0,\\ldots,R\\},\\ u \\in V_{i,t},\\ v \\in V_{i,t+1}"
+      }
+    },
+    "constraints": {
+      "fixture": {
+        "rows": [
+          "\\sum_{s \\in S} x_{i,j,s} = 1"
+        ],
+        "forall": "i,j \\in T,\\ i \\ne j",
+        "condition": ""
+      },
+      "participation": {
+        "rows": [
+          "\\sum_{j \\in T \\setminus \\{i\\}} \\left(x_{i,j,s} + x_{j,i,s}\\right) = 1"
+        ],
+        "forall": "i \\in T,\\ s \\in S",
+        "condition": ""
+      },
+      "homelimit": {
+        "rows": [
+          "\\sum_{a=s}^{s+3}\\sum_{j \\in T \\setminus \\{i\\}} x_{i,j,a} \\le 3"
+        ],
+        "forall": "i \\in T,\\ s \\in S \\text{ with } s \\le R-3",
+        "condition": ""
+      },
+      "roadlimit": {
+        "rows": [
+          "\\sum_{a=s}^{s+3}\\sum_{j \\in T \\setminus \\{i\\}} x_{i,j,a} \\ge 1"
+        ],
+        "forall": "i \\in T,\\ s \\in S \\text{ with } s \\le R-3",
+        "condition": ""
+      },
+      "spacing": {
+        "rows": [
+          "\\sum_{a=s}^{s+1} \\left(x_{i,j,a} + x_{j,i,a}\\right) \\le 1"
+        ],
+        "forall": "i,j \\in T \\text{ with } i<j,\\ s \\in S \\text{ with } s<R",
+        "condition": ""
+      },
+      "departure": {
+        "rows": [
+          "\\sum_{v \\in V_{i,t+1}} y_{i,t,u,v} = \\begin{cases} 1 & t=0 \\\\ \\displaystyle\\sum_{j \\in T \\setminus \\{i\\}} x_{i,j,t} & t \\in S,\\ u=i \\\\ x_{u,i,t} & t \\in S,\\ u \\ne i \\end{cases}"
+        ],
+        "forall": "i \\in T,\\ t \\in \\{0,\\ldots,R\\},\\ u \\in V_{i,t}",
+        "condition": ""
+      },
+      "arrival": {
+        "rows": [
+          "\\sum_{u \\in V_{i,t}} y_{i,t,u,v} = \\begin{cases} \\displaystyle\\sum_{j \\in T \\setminus \\{i\\}} x_{i,j,t+1} & t+1 \\in S,\\ v=i \\\\ x_{v,i,t+1} & t+1 \\in S,\\ v \\ne i \\\\ 1 & t=R \\end{cases}"
+        ],
+        "forall": "i \\in T,\\ t \\in \\{0,\\ldots,R\\},\\ v \\in V_{i,t+1}",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "T",
+        "meaning": "Team and venue indices from 0 through num_teams minus 1. Each team's index is its home venue.",
+        "field": ""
+      },
+      {
+        "symbol": "R",
+        "meaning": "Number of game slots, twice the number of opponents per team.",
+        "field": ""
+      },
+      {
+        "symbol": "V_{i,t}",
+        "meaning": "Allowed venues for team i at stage t. This is the full team set in stages 1 through R and the singleton containing i at stages 0 and R+1.",
+        "field": ""
+      },
+      {
+        "symbol": "d_{u,v}",
+        "meaning": "Travel distance from venue u to venue v.",
+        "field": "venue_distances"
+      },
+      {
+        "symbol": "S",
+        "meaning": "Game slot indices from 1 through R.",
+        "field": ""
+      }
+    ]
+  }
+}

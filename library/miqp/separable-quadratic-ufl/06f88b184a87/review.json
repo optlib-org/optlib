@@ -1,0 +1,78 @@
+{
+  "semantic_checks": [
+    "The implementation matches the specified feasible set and objective. Each customer can split one unit of demand among open facilities. Each facility can serve any number of customers, including zero.",
+    "L0075–L0087 cover every facility and customer, including the last of each. Model names use one-based IDs, and coefficient arrays use the corresponding zero-based positions.",
+    "L0096–L0112 map both solution fields in facility and customer order. An open facility with zero shipments retains its opening decision in both directions.",
+    "Every shipment coefficient is at least 2 by L0058–L0061. The objective Hessian is diagonal, with entries 2*c_ij for shipments and zero for openings, so it is positive semidefinite.",
+    "Initial conditions do not apply. Terminal conditions do not apply. The problem is static, and L0075–L0087 index decisions and constraints only by facility and customer."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each facility has a binary opening decision, and each shipment is continuous and nonnegative.",
+      "executable_code": "L0078: y = [model.addVar(name=f'y_{i+1}', vtype='B', lb=0, ub=1) for i in facilities]\nL0079: x = [[model.addVar(name=f'x_{i+1}_{j+1}', vtype='C', lb=0, ub=None)\nL0080:       for j in customers] for i in facilities]",
+      "reason": "The declarations enforce the required domains and allow fractional shipments on every pair."
+    },
+    {
+      "requirement": "Each customer receives exactly one unit in total.",
+      "executable_code": "L0043: opened = int(i == 1)\nL0046: witness[f'x_{i}_{j}'] = opened\nL0048: demands = [witness[f'x_1_{j}'] for j in range(1, n + 1)]\nL0082: for j in customers:\nL0083:     model.addCons(quicksum(x[i][j] for i in facilities) == data['customer_demands'][j],\nL0084:                   name=f'demand_{j+1}')",
+      "reason": "Every generated demand equals one. Each equality sums the full facility column for its customer, enforcing both the lower and upper demand limits."
+    },
+    {
+      "requirement": "Each shipment satisfies x_ij <= y_i, and facility supply is uncapacitated.",
+      "executable_code": "L0085: for i in facilities:\nL0086:     for j in customers:\nL0087:         model.addCons(x[i][j] <= y[i], name=f'link_{i+1}_{j+1}')",
+      "reason": "Together with the variable bounds, each link forces zero shipment from a closed facility and permits any fraction through one from an open facility. The bound applies separately to each customer, so one facility can supply every customer in full."
+    },
+    {
+      "requirement": "Minimize one fixed charge per open facility plus the sum of individually squared shipment costs.",
+      "executable_code": "L0089: fixed = quicksum(data['opening_costs'][i] * y[i] for i in facilities)\nL0090: shipping = quicksum(data['quadratic_shipping_costs'][i][j] * x[i][j] * x[i][j]\nL0091:                     for i in facilities for j in customers)\nL0092: set_nonlinear_objective(model, fixed + shipping, 'minimize')",
+      "reason": "Each opening appears once. Each facility–customer coefficient multiplies the square of its own shipment. For example, splitting one customer's demand equally between facilities a and b contributes (c_aj + c_bj)/4 in shipping cost."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic costs. The four town centers, triangular location draws, distance-dependent opening premium and rectilinear shipping tariff are documented synthetic data choices.",
+    "The problem definition specifies all decision domains, constraints and objective terms. No additional model assumption is needed."
+  ],
+  "notes": "The stored locations determine the cost arrays in L0054–L0061. Using those arrays directly in the objective accounts for geography without imposing a service radius or restricting eligible pairs.",
+  "source_alignment": "Section 4.1 of the supplied Günlük–Linderoth chapter excerpt states the unit-demand equalities, individual opening links, variable domains and pairwise squared objective implemented here. The supplied MINLPLib and QPLIB listings corroborate the benchmark dimensions and convex minimization structure. The reported objective value of 263.89916130 belongs to the archived instance. The supplied excerpts do not establish its original cost-generation recipe.",
+  "harness_checked_notes": [
+    "At 40 facilities and 80 customers, the loops give 40 binary openings, 3,200 continuous shipments, 80 demand equalities and 3,200 opening links in the original formulation.",
+    "L0041–L0048 construct a witness that opens facility 1 alone and supplies every customer from it. Substitution gives one in each customer column and satisfies every opening link.",
+    "This review used static inspection. No solver run, QPS roundtrip or default solve-time measurement was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Choose which uncapacitated facilities to open and split each customer's unit demand among open facilities to minimize fixed opening costs plus separable quadratic shipping costs.",
+    "checks": [
+      {
+        "requirement": "Generate one unit of demand per customer, one opening cost per facility, and a nonnegative shipping coefficient for every facility–customer pair.",
+        "executable_code": "L0039–L0048 set x_1_j in the witness to 1 for every j and copy those values into the demand vector. L0030–L0035 and L0049–L0061 generate seeded coordinates, then compute each opening cost as 6 + 8/(1 + radius/8) and each shipping coefficient as 2 plus the Manhattan distance between the pair. The nested construction returns an m-by-n matrix with every coefficient at least 2. The coordinate and cost formulas are synthetic assumptions permitted by the task.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent binary facility openings and continuous shipment fractions, and satisfy each customer's demand exactly.",
+        "executable_code": "L0075–L0080 create m binary opening variables and m*n nonnegative continuous shipment variables. L0082–L0084 iterate over every customer j and equate the sum of x[i][j] over all m facilities to that customer's generated demand of 1. Each equality permits fractional splits. L0096–L0112 preserve the facility-first, customer-second indexing in both solution conversions.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Allow shipments only from open facilities, without imposing a facility capacity.",
+        "executable_code": "L0085–L0087 add x[i][j] <= y[i] for every pair. When y[i] = 0, this row and the lower bound at L0079 force x[i][j] = 0. When y[i] = 1, they permit every value in [0, 1], subject to the customer's balance. An open facility can supply the full unit to every customer simultaneously. L0075–L0093 use the complete index ranges and leave the opening and shipment choices free of the generation witness.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize one fixed charge per open facility plus the sum of the individually squared shipment costs.",
+        "executable_code": "L0089 contributes zero for a closed facility and f_i once for an open facility. L0090–L0091 multiply each x[i][j] by itself and by its own c_ij before summing over every pair. L0092 minimizes the sum of these expressions through the nonlinear-objective helper. Its epigraph variable can equal that exact sum for every feasible shipment plan, and minimization selects that value. The objective varies even with shipments held fixed because opening an unused facility adds its positive fixed cost. For two open facilities serving a customer, the minimum-cost fraction from the first is c_2j/(c_1j + c_2j), so the split responds to the generated costs.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Recover the benchmark dimensions at the default sizes.",
+        "executable_code": "L0007–L0010 declare defaults of 40 facilities and 80 customers. L0078–L0087 therefore produce 40 binary openings and 3,200 continuous fractions, with 80 demand equalities and 3,200 linking inequalities. This gives exactly 3,240 problem decisions and 3,280 linear constraints. L0092 also introduces one solver-side objective variable and one quadratic epigraph constraint through the helper, preserving the feasible opening and shipment plans and their minimum cost.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

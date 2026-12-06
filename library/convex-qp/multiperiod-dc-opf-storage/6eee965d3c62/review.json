@@ -1,0 +1,105 @@
+{
+  "semantic_checks": [
+    "The model is a deterministic, fixed-commitment convex QP. All decision variables are continuous (L0245–L0247). The balance, flow, ramp and energy rows are linear. The quadratic objective is a sum of nonnegatively weighted squares of generator outputs and dispatch changes (L0104, L0161, L0170, L0277, L0299–L0300).",
+    "The period loop covers indices 0 through T−1. Initial dispatch and energy enter the first period, and the final period receives the same physical constraints as every earlier period. Only final stored energy earns the terminal credit.",
+    "The generated networks have finite branch ratings and positive flow coefficients. With one angle fixed per component, the flow equations bound every other angle through a path to its reference bus.",
+    "The solution mappings expose exactly the eight specified physical decisions with period-first indexing. The inverse mapping reconstructs the positive and negative parts of each modeled dispatch change (L0057–L0073, L0080–L0097)."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Balance active power at each bus in each period, including shunt demand and oriented branch flows.",
+      "executable_code": "L0273–L0275, L0278–L0279, L0283–L0286 and L0290–L0291 collect shed[b], p[g], w[r], -f[l] at the from-bus, f[l] at the to-bus, and dis[s] - ch[s], then equate their sum to data['bus_load'][t][b] + data['bus_shunt_demand'][b].",
+      "reason": "Positive flow withdraws power at the sending bus and supplies it at the receiving bus. Each MW shed reduces the generation needed to serve demand by one MW."
+    },
+    {
+      "requirement": "Enforce the shifted DC flow equation, symmetric branch ratings and one reference angle per component.",
+      "executable_code": "L0281 computes `difference = theta[a] - theta[b] - data['branch_phase_shift'][l]`. L0282 enforces `f[l] == data['branch_flow_coefficient'][l] * difference`. L0257–L0258 and L0269 set the flow bounds. L0225–L0242, L0255–L0256 and L0268 select and fix the reference angles.",
+      "reason": "The coefficient multiplies the entire shifted difference. A finite rating gives bounds of opposite sign, and a null rating leaves both bounds open. Ascending traversal fixes the lowest-index bus in each component to zero in every period."
+    },
+    {
+      "requirement": "Apply the conventional generation, renewable dispatch and curtailment bounds.",
+      "executable_code": "L0265 passes `data['generator_min_output'][t]` and `data['generator_max_output'][t]` to `_row`. L0266–L0267 pass zero lower bounds and `data['renewable_availability'][t]` or `data['curtailable_load'][t]` as upper bounds. L0246 applies `lb=lo, ub=hi`.",
+      "reason": "Each bound applies to its own unit or bus in the current period. For wind, L0187–L0190 and L0197–L0199 put the mean of the two forecasts into the availability array that actually bounds dispatch."
+    },
+    {
+      "requirement": "Limit and price each generator transition, including entry from supplied initial dispatch.",
+      "executable_code": "L0259 sets `prior_p = data['initial_generator_output']`. Under `if prior_p:` at L0293, L0294–L0298 bound up and down by their respective hourly rates times h and enforce `up[g] - down[g] == change`, where `change = output - prior_p[g]`. L0301 advances `prior_p` to p.",
+      "reason": "A supplied initial vector anchors period zero, including when all its entries are zero. An empty vector skips only that transition. L0264 and L0301 link successive dispatches through the final period without a wraparound ramp. Removing any common positive amount from up and down preserves dispatch and weakly reduces cost at the generated prices."
+    },
+    {
+      "requirement": "Bound battery power and end-of-period energy, and conserve energy from the specified initial state through the final period.",
+      "executable_code": "L0260 sets `prior_e = data['initial_energy']`. L0270–L0272 apply separate charge, discharge and energy bounds. L0287 computes efficiency-adjusted charging minus discharging. L0288 computes `loss = (prior_e[s] + e[s]) * (data['storage_loss_rate'][t][s] / 2)`. L0289 enforces `e[s] - prior_e[s] == h * (transfer - loss)`. L0301 advances `prior_e` to e.",
+      "reason": "Each period starts from the preceding ending energy, with the first start fixed by input. The final energy obeys both the final conservation row and its final-period bounds. Holding the predecessor and battery powers fixed uniquely determines that energy because its coefficient after rearrangement is 1 + h × loss_rate / 2, which is positive."
+    },
+    {
+      "requirement": "Minimize generation, curtailment, ramp and initial energy costs less the recoverable terminal energy credit.",
+      "executable_code": "L0277 and L0292 multiply hourly generation and curtailment costs by h. L0299–L0300 add squared dispatch change and directional charges per transition. After the loop, L0302–L0304 use `recoverable = data['discharge_efficiency'][-1][s] * final_energy` and append `data['initial_energy_price'][s] * data['initial_energy'][s] - data['terminal_energy_price'][s] * recoverable`. L0305 sets the summed objective to `'minimize'`.",
+      "reason": "The initial acquisition cost is constant. The terminal credit uses the last ending state and last discharge efficiency exactly once. The stated problem leaves the terminal quantity to the optimization within its physical constraints."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task supplies the tutorial equipment layout, capacities, ratings and prices. The specification permits synthetic hourly profiles, district expansion, reactances, fuel costs and battery attributes.",
+    "The problem definition selects average-energy standing losses, separate continuous charging and discharging decisions, and a single price on recoverable terminal energy. The specification interprets the third generator's $10/MW ramp price as bidirectional and adds a separate quadratic wear cost."
+  ],
+  "notes": "Zero-priced ramp allowances can have multiple feasible representations of the same dispatch. L0093–L0095 select the canonical representation, which attains the specified directional charge for every feasible dispatch.",
+  "source_alignment": "The supplied MOST excerpts support DC network modeling and curtailable demand (pp. 16–17, 28), adjacent-period ramps and quadratic wear (pp. 21–22, 32), deterministic storage conservation and residual valuation (pp. 22–24), and the transition from initial dispatch (p. 115). The exact storage equation, terminal multiplier and wind-mean rule were checked against the supplied problem definition. The retrieved excerpts identify Table 7-1 and Figure 7-2 but do not reproduce their numerical contents.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Witness acceptance, solver runtime, QPS round-trip and numerical objective agreement were not independently executed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The deterministic multi-period DC optimal power flow problem minimizes generation, curtailment, ramping and net storage-energy costs while enforcing nodal power balance, DC branch flows and ratings, dispatch limits, generator ramp limits and storage energy conservation in every period.",
+    "checks": [
+      {
+        "requirement": "Build the network, generating units, loads and storage units from their physical attributes.",
+        "executable_code": "L0125–L0143 create three oriented branches per district and add every interdistrict tie to the branch arrays. For one district, L0101–L0112 and L0145–L0181 give generator capacities of 200, 200 and 500 MW at the first, first and second buses, branch ratings of 300, 240 and 300 MW, a 100 MW nominal wind unit at the second bus, a 450 MW peak load profile at the third bus eligible for curtailment at $1000/MWh, and an 80 MW, 200 MWh battery there. The three generators share a cost curve and the third has a $10/MW charge in each ramp direction. For multiple districts, the code scales capacities, adds solar in alternating districts and generates unit-specific ramp fractions, storage durations and efficiencies within the stated synthetic ranges.",
+        "verdict": "Pass. The tutorial topology and equipment relationships are preserved, and the larger instances use the same physical entities with synthetic profiles and parameters."
+      },
+      {
+        "requirement": "Use the mean forecast as deterministic wind availability.",
+        "executable_code": "L0178–L0199 visit every period and renewable unit. For wind, L0186–L0190 form two forecasts at the center minus and plus 0.1 times nominal capacity, store their arithmetic mean in available_wind and copy that same value into renewable_availability. The center ranges from 0.25 to 0.75 of nominal capacity. Solar availability follows a separate nonnegative daylight profile.",
+        "verdict": "Pass. The wind generation rule holds for each generated forecast pair."
+      },
+      {
+        "requirement": "Bound conventional output, renewable output and curtailed load in every period.",
+        "executable_code": "L0167–L0181 and L0183–L0199 supply one bound per corresponding unit or bus. L0245–L0247 and L0264–L0267 create continuous outputs between the period-specific generator minimum and maximum, renewable outputs between zero and availability, and shedding between zero and the eligible portion of each bus's demand.",
+        "verdict": "Pass. All three bound families cover their full index sets."
+      },
+      {
+        "requirement": "Use one angle reference per connected component and enforce the signed DC flow law and both rating limits on every branch.",
+        "executable_code": "L0224–L0242 traverse the undirected branch endpoints and select the first bus encountered in each component. L0255–L0258 and L0268–L0269 fix those angles at zero, leave other angles free and bound signed flow between the negative and positive ratings. L0280–L0284 iterate over every edge in every period and impose f = coefficient × (from-angle − to-angle − phase shift).",
+        "verdict": "Pass. The coefficient multiplies the full shifted angle difference, including on interdistrict ties."
+      },
+      {
+        "requirement": "Balance active power at every bus in every period.",
+        "executable_code": "L0273–L0291 start each bus sum with its curtailed load, add each attached conventional and renewable output, subtract each outgoing flow, add each incoming flow and add discharge minus charge for each attached battery. One equality per bus sets that sum to demand plus fixed shunt consumption.",
+        "verdict": "Pass. Rearranging gives generation plus net storage discharge equal to served demand plus shunt consumption plus net exports."
+      },
+      {
+        "requirement": "Enforce storage power and energy bounds and conserve energy with conversion efficiencies and average-energy standing loss.",
+        "executable_code": "L0260, L0264 and L0270–L0272 bound each charge and discharge independently from zero to its respective limit and each ending energy between its minimum and maximum. L0285–L0289 impose E_end − E_start = h × (eta_in × charge − discharge / eta_out − loss_rate × (E_start + E_end) / 2). L0260 supplies initial energy for the first row, and L0301 carries each ending energy into the next row. Generated discharge efficiencies lie between 0.85 and 0.95.",
+        "verdict": "Pass. Every storage unit has the required conservation equation in every period, including the first and last."
+      },
+      {
+        "requirement": "Limit each generator transition and charge for squared dispatch change and its upward and downward parts.",
+        "executable_code": "L0160 supplies an initial output for every generator. L0259 and L0293–L0301 use that output for the first transition and the preceding dispatch thereafter. For change d, the rows impose up − down = d, with 0 ≤ up ≤ h × ramp_up_rate and 0 ≤ down ≤ h × ramp_down_rate. Thus exactly the changes between −h × ramp_down_rate and h × ramp_up_rate are possible. For d > 0 the pair (d, 0) is feasible, for d < 0 the pair (0, −d) is feasible, and for d = 0 the pair (0, 0) is feasible. Every other feasible pair adds the same nonnegative amount to both entries. L0299–L0300 charge wear × d² plus the two directional prices times their entries. L0147 and L0170 make both prices nonnegative.",
+        "verdict": "Pass. The least cost for each dispatch change is exactly its specified ramp cost. Excess auxiliary values can be removed without changing dispatch or increasing cost, including when both prices are zero."
+      },
+      {
+        "requirement": "Minimize hourly generation and curtailment costs plus transition costs and the specified initial and terminal energy valuations.",
+        "executable_code": "L0274–L0277 add h × (a × p² + b × p + c) for every generator-period. L0290–L0292 add h × curtailment_price × shed for every bus-period. L0299–L0300 add the transition terms once per generator-transition. After the last period, L0302–L0305 add initial_energy_price × initial_energy and subtract terminal_energy_price × final discharge efficiency × final stored energy for each battery, then minimize the sum.",
+        "verdict": "Pass. The duration factors, signs and terminal efficiency agree with the definition. The decision-dependent products are continuous squares with nonnegative coefficients. There are no binary products or logical terms."
+      },
+      {
+        "requirement": "Retain genuine scheduling choices with a nonconstant objective.",
+        "executable_code": "L0159–L0161 place two generators with identical strictly convex costs at the same bus. L0211–L0215 assign them equal interior outputs in the constructed schedule. Moving a sufficiently small positive amount from one to the other in every period preserves bus injections, branch flows and output bounds. Their initial ramp limits have slack, and all subsequent dispatch changes stay the same. The sum of their squared outputs strictly increases. L0116–L0118 and L0178–L0181 also make the demand entering the balance equations depend on the generated district data.",
+        "verdict": "Pass. Two feasible physical schedules on the same generated instance have different costs, and the optimization responds to instance data."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

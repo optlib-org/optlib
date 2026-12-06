@@ -1,0 +1,76 @@
+{
+  "semantic_checks": [
+    "Every valid route assignment is representable. L0145–L0149 create one binary per proposal of each multi-route car. L0167–L0171 map the selected entries to those binaries, and L0161–L0164 recover them and restore [1] for each single-route car.",
+    "Every minimizer selects exactly one route per car on the generated instances. Removing an extra selection strictly reduces the positive assignment penalty and can only reduce segment loads. For an unassigned car, let P be its number of private segments. Adding its current route raises congestion by at most P + 23 because its private segments are empty and at most 11 other cars can occupy its direct crossing. The penalty falls by at least 3P + 7 because all three proposals contain the P private segments, the direct crossing has one segment, and each alternative crossing has at least three. Since P is at least 10, the change strictly improves the objective.",
+    "L0126–L0128 expand each square with its constant, diagonal terms, and twice each unordered cross-product. L0152–L0155 minimize the complete objective. On a valid assignment the penalty vanishes, leaving exactly the sum of squared segment loads.",
+    "The district size bounds the generated demand on a direct crossing. No segment capacity, big-M bound, indicator, or inter-period state is required."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Bounded binary route choices with exactly one selection per car at a minimum, encoded entirely in the objective.",
+      "executable_code": "L0146 `bit = model.addVar(name=f'q_{i}_{j}', vtype='B', lb=0, ub=1)`; L0150 `penalties.append(_squared_sum(bits, -1))`; L0154 `objective = congestion + weight * quicksum(penalties)`",
+      "reason": "The per-car contribution is zero for one selection and equals the specified weight times the squared selection-count error otherwise. L0131–L0156 add no assignment rows. L0155 submits the objective once with sense 'minimize'."
+    },
+    {
+      "requirement": "Count each car-route pair once per distinct segment and compute lambda before substituting single-route selections.",
+      "executable_code": "L0138 `distinct = [sorted(set(route)) for route in routes]`; L0139 `weight = max(weight, sum(map(len, distinct)))`; L0148–L0149 `for s in segments:` / `users[s].append(bit)`",
+      "reason": "Deduplication occurs within each proposal. Two proposals sharing a segment each count toward their car's appearance total. The maximum includes single-route cars because L0139 executes before L0140. Parallel streets have distinct segment IDs and separate loads."
+    },
+    {
+      "requirement": "A single-route car stays on its route and contributes to congestion wherever it travels.",
+      "executable_code": "L0140–L0143 `if len(routes) == 1:` / `for s in distinct[0]:` / `fixed[s] += 1` / `continue`; L0152–L0153 `congestion = quicksum(_squared_sum(bits, count)` / `for count, bits in zip(fixed, users) if count or bits)`",
+      "reason": "For fixed load f, L0128 retains f squared and adds 2f times each free bit using that segment. The aggregation includes segments carrying only fixed traffic. L0162 restores the sole selection to 1."
+    },
+    {
+      "requirement": "One departure at the source, one arrival at the destination, and balanced traversal at each intermediate node.",
+      "executable_code": "L0081 `return [street(a, b) for a, b in zip(nodes, nodes[1:])]`; L0105 `sources[i] = pickup[0]`; L0106 `destinations[i] = arrival[-1]`; L0111 `paths = [prefix + crossing + suffix for crossing in crossings[d]]`",
+      "reason": "L0083–L0094 construct each crossing from the district's city junction to its airport junction. L0103–L0108 attach the private chains at those junctions. Selecting a complete proposal therefore fixes both endpoints and supplies one entering and one leaving segment at every internal node. The single static interval has no initial queue or terminal occupancy condition."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user authorizes synthetic streets, endpoints, and shortest-path current routes. The directed district strip and private chains are synthetic instance data.",
+    "The specification interprets a car's appearances as the sum of distinct segment counts across its proposals. It also chooses the sum of three pairwise Jaccard distances to rank alternative pairs. L0045–L0058 implement that ranking with exact integer scores and seeded tie selection."
+  ],
+  "notes": "L0111 enumerates all source-to-destination paths on this constructed graph. An arterial exit into a neighboring district can lead only to that district's private arrival chains. It cannot reach the specified destination. The exact-one bound above applies to the declared synthetic construction.",
+  "source_alignment": "The objective matches Equations 2–4 and the single-route substitution in the supplied Neukart et al. excerpts, pp. 4–5. The ten-car threshold on p. 7 is an experimental reporting metric and does not enter the objective. The paper and T-Drive excerpts document the Beijing data provenance. The implementation identifies its generated network as an authorized substitute.",
+  "harness_checked_notes": [
+    "L0114–L0116 assign 1 to proposal zero and 0 to every other proposal for each free car, using the variable names from L0146.",
+    "This was a static semantic review. Solver runtime, witness acceptance, and QPS round-trip behavior were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Assign each car exactly one of up to three proposed routes, retaining every single-route car, to minimize the sum of squared segment occupancies through an unconstrained binary quadratic objective.",
+    "checks": [
+      {
+        "requirement": "Generate a synthetic street graph with shared corridors and connected, simple routes between each car's endpoints.",
+        "executable_code": "L0069–L0094 assign a fresh ID to each directed segment, including parallel streets, and build a direct crossing per district plus two entrances to each neighboring arterial. L0096–L0112 distribute cars across districts and attach each car's private pickup and arrival chains. A path to that car's destination must use both private chains. Between them it can take the direct crossing or one of four arterial crossings. Exiting at another airport cannot lead back to the destination. Thus L0111 constructs all five simple paths for the endpoint pair.",
+        "verdict": "Pass. The district strip and node-based endpoints implement the permitted synthetic stand-in, and the path list is exhaustive on that graph."
+      },
+      {
+        "requirement": "Use a shortest current route and select two simple alternatives by Jaccard dissimilarity to that route and each other.",
+        "executable_code": "L0038–L0042 put a minimum-segment path first. L0044–L0058 evaluate every unordered pair of alternatives. For each comparison, the symmetric-difference size divided by the union size is the Jaccard distance. Multiplication by the same positive denominator preserves the ranking. The code maximizes the sum of the three pairwise distances and randomly selects among maximizers.",
+        "verdict": "Pass. The sum is the generator's inferred way to combine the three comparisons. Every candidate pair is considered."
+      },
+      {
+        "requirement": "Count each selected car-route pair once per segment, including fixed-route cars, and square the resulting load.",
+        "executable_code": "L0137–L0149 deduplicate segment IDs within each route. A sole route increments the fixed count on every segment it uses. Each other route contributes its binary once to every segment it uses. For fixed count f and incident bits q, L0126–L0128 compute f² + 2fΣq + Σq² + 2Σ(a·b) over all unordered pairs. A pair contributes 2 for inputs (1,1) and 0 for (1,0), (0,1), and (0,0). Each diagonal q² equals q on both binary values. L0152–L0153 therefore sum the squared loads, skipping only segments whose load is identically zero.",
+        "verdict": "Pass. Fixed occupancy contributes the required constant and linear terms. All products are direct binary products with no linking variables."
+      },
+      {
+        "requirement": "Use the prescribed appearance-count penalty and ensure every minimum assigns exactly one route per car.",
+        "executable_code": "L0138–L0139 take the maximum, over cars, of the sum of distinct segment counts across that car's proposals. L0150 and L0154 charge λ(t−1)² for t selected routes, giving penalties λ, 0, λ, and 4λ at t = 0, 1, 2, and 3. Removing an excess selection strictly lowers the penalty and cannot raise congestion. For an omitted car, let k be its number of private segments. L0103–L0108 give 10 ≤ k ≤ 18. Its direct crossing has length 1 and both alternative crossings have length at least 3, so λ ≥ 3k+7. By L0019, L0064–L0065, and L0101–L0102, at most 11 other cars can occupy its direct segment. Assigning the omitted car its current route raises congestion by at most k + (12²−11²) = k+23, strictly less than 3k+7 throughout the generated range.",
+        "verdict": "Pass. Both omission and multiple selection admit a strict improvement, so every QUBO minimum has exactly one route per car."
+      },
+      {
+        "requirement": "Use only route decisions and objective penalties, and minimize the stated quadratic form.",
+        "executable_code": "L0140–L0146 substitute single-route selections and create one binary for each remaining proposal. L0152–L0155 add congestion and weighted assignment penalties and pass the result to set_nonlinear_objective for minimization. L0159–L0171 restore sole selections as 1 and map all free selections to their car-route bits. The objective varies even among valid assignments. For example, with 12 cars in one district all taking the direct crossing, moving one to an unused alternative saves 12²−11² = 23 on the direct segment and adds only 3 to 5 on the alternative crossing. Its private segment loads stay the same.",
+        "verdict": "Pass. The objective carrier is the one authorized by the QP contract. The model adds no traffic constraints or unrelated objective terms."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

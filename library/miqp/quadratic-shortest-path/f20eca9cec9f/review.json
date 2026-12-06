@@ -1,0 +1,77 @@
+{
+  "semantic_checks": [
+    "Every feasible binary assignment selects exactly one directed source-to-target path. Every arc advances row + column by one. Summing the balance rows through any level before the target gives exactly one selected arc crossing to the next level. Conservation joins those arcs into a path of exactly 2(n−1) arcs.",
+    "Conversely, selecting the arcs of any directed source-to-target path satisfies every balance row and every variable bound.",
+    "The objective minimizes the linear cost of each selected arc plus the full charge for each stored pair of selected arcs, including nonconsecutive arcs. A positive pair charge w gives a two-variable principal Hessian block with zero diagonal and off-diagonal entries w. Its eigenvalues are +w and −w, so the quadratic form is indefinite.",
+    "Both solution mappings preserve arc order. L0095 reads x_e into selected_arcs[e], and L0099 maps that entry back to the same variable."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "One binary selection with unit capacity for every arc ID.",
+      "executable_code": "L0077–L0078: x = [model.addVar(name=f'x_{e}', vtype='B', lb=0, ub=1)\n         for e in range(len(data['arcs']))]",
+      "reason": "The index covers every stored arc exactly once. The binary domain and explicit bounds restrict each selection to zero or one."
+    },
+    {
+      "requirement": "Enforce outgoing minus incoming flow at every node, including both terminals.",
+      "executable_code": "L0042: outgoing[tail].append(e)\nL0081: incoming[head].append(e)\nL0082–L0086: for v, outgoing in enumerate(data['grid_graph']):\n        terms = [x[e] for e in outgoing] + [-x[e] for e in incoming[v]]\n        supply = int(v == data['source_node']) - int(v == data['target_node'])\n        if terms:\n            model.addCons(quicksum(terms) == supply, name=f'balance_{v}')",
+      "reason": "L0039 allocates an outgoing list for every node, and L0064 returns those lists as grid_graph. Each arc contributes +1 at its tail and −1 at its head. Every node of every supported grid has an incident arc, so the guard retains all rows. At each intermediate node the right-hand side is zero."
+    },
+    {
+      "requirement": "Initially exactly one arc leaves the source. Finally exactly one arc enters the target.",
+      "executable_code": "L0034–L0037: if c + 1 < n:\n            arcs.append([v, v + 1])\n        if r + 1 < n:\n            arcs.append([v, v + n])\nL0067–L0068: 'source_node': 0,\n        'target_node': len(nodes) - 1,\nL0084: supply = int(v == data['source_node']) - int(v == data['target_node'])\nL0086: model.addCons(quicksum(terms) == supply, name=f'balance_{v}')",
+      "reason": "Only rightward and downward arcs exist. At node 0 the equality therefore sets total departures to 1. At the final node it sets negative total arrivals to −1. The target has its own explicit row."
+    },
+    {
+      "requirement": "Charge each used arc and each jointly used stored pair once, and minimize their sum.",
+      "executable_code": "L0058–L0060: [e, f, rng.randint(1, 10)]\n        for rank, (e, f) in enumerate(combinations(range(m), 2))\n        if rank not in omitted\nL0088–L0090: linear = quicksum(cost * x[e] for e, cost in enumerate(data['linear_costs']))\n    quadratic = quicksum(cost * x[e] * x[f] for e, f, cost in data['quadratic_costs'])\n    set_nonlinear_objective(model, linear + quadratic, 'minimize')",
+      "reason": "Each retained record has unique indices e < f. Its product is one exactly when both arcs are selected, regardless of their distance along the path. Omitted pairs contribute zero."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification documents rightward and downward orientation, opposite-corner terminals, and right-before-down arc ordering as choices for the synthetic grid.",
+    "The interacting pairs are a uniform subset of fixed size. The specification extrapolates the archived pair density of 21,692 out of 24,090 across grid sizes. Pair identities and sampled costs are synthetic."
+  ],
+  "notes": "Sampling omitted pair ranks at L0051–L0054 is equivalent to sampling the retained subset uniformly at its specified size. The retrieved MINLPLib excerpt gives matching primal and dual bounds of 813 for the archived instance. The synthetic instances have their own objective values.",
+  "source_alignment": "The implementation follows the problem definition’s signed unit-flow balances. Its binary decisions and minimization objective agree with Rostami et al., Section 2. Its uniform integer costs from 1 through 10 and single full charge per unordered pair agree with Section 5 and the specified cost convention.",
+  "harness_checked_notes": [
+    "At the default budget, the code implies 121 nodes, 220 binary arc decisions, 440 signed balance coefficients and 21,692 distinct quadratic terms, matching the retrieved benchmark counts.",
+    "L0041–L0045 assigns every arc variable a witness value, selecting the top row followed by the right boundary. This path satisfies the source, intermediate and target rows.",
+    "This was a static semantic review. Harness execution, QPS roundtrip and default solve time were unverified."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The quadratic shortest path problem selects a directed source-to-target path using binary arc decisions and unit-flow balance at every grid node, minimizing selected arc costs plus the charge for each stored pair of selected arcs.",
+    "checks": [
+      {
+        "requirement": "Generate a square directed grid with the benchmark dimensions at the default size.",
+        "executable_code": "L0008–L0010 and L0029–L0037 set n to the integer square root of the node budget, enumerate all n² coordinates in row-major order, and add one rightward and one downward arc wherever the respective neighbor exists. L0041–L0042 index every arc by its tail. L0063–L0068 return the graph with endpoints 0 and n²−1. The default budget of 121 gives n = 11 and 2n(n−1) = 220 arcs.",
+        "verdict": "Pass. The generated grid has the required structure and dimensions. Rightward and downward orientation with opposite-corner endpoints is the synthetic grid convention."
+      },
+      {
+        "requirement": "Generate uniform integer costs from 1 through 10 for arcs and stored interaction records, with absent pairs contributing zero.",
+        "executable_code": "L0047–L0054 compute the retained pair count by scaling the benchmark fraction 21692/24090. Each iteration inserts one new omitted rank: if the draw is already present, the code inserts last, which exceeds every previously inserted rank. L0056 draws one randint(1, 10) per arc. L0057–L0061 visit every unordered pair of distinct arc IDs once and draw randint(1, 10) for each retained pair. At the default size this yields 21,692 records among 24,090 possible pairs.",
+        "verdict": "Pass. Both cost draws have the required inclusive uniform distribution. The locations of the nonzero pairs are synthetic, and extending the benchmark density to other sizes is an inferred generation choice."
+      },
+      {
+        "requirement": "Represent exactly one directed source-to-target path and enforce the balance equation at every node.",
+        "executable_code": "L0077–L0078 create one binary variable per arc. L0079–L0086 collect every incoming arc and impose outgoing minus incoming equal to 1 at the source, −1 at the target, and 0 elsewhere. Every generated node has an incident arc, so the terms guard retains all n² rows, including all 121 default rows. Each arc increases row + column by one. Summing balances through any layer before the target gives exactly one selected arc crossing to the next layer. Conservation joins those arcs into a single path. Conversely, every directed path between the two corners satisfies every row.",
+        "verdict": "Pass. The binary feasible selections are exactly the directed source-to-target paths. The witness constructed at L0040–L0045 places no restriction on the model."
+      },
+      {
+        "requirement": "Minimize each selected arc's linear cost and charge each stored pair once when both arcs are selected, including nonconsecutive arcs.",
+        "executable_code": "L0088 sums cost * x[e] over every linear cost. L0089 sums cost * x[e] * x[f] over every stored record without testing adjacency. For binary inputs (0,0), (0,1), (1,0), and (1,1), the product term contributes 0, 0, 0, and the full stored cost, respectively. L0090 passes the sum to set_nonlinear_objective with sense 'minimize'.",
+        "verdict": "Pass. Direct multiplication implements all four selection cases. The unique pair records prevent double charging, and the arc-specific random costs allow different paths to have different values."
+      },
+      {
+        "requirement": "Expose the path as one binary selection per arc in input order.",
+        "executable_code": "L0094–L0095 read x_0 through x_(m−1) in arc order and round each solver value to an integer. L0098–L0099 map each selection back to the variable with the same index.",
+        "verdict": "Pass. Both mappings preserve the selected arc set and its order."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

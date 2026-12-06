@@ -1,0 +1,75 @@
+{
+  "semantic_checks": [
+    "Each item has exactly one legal integer start. Its stored width determines the consecutive columns it occupies, and its stored height determines the load added to each.",
+    "For any placement, summing the column loads gives exactly the sum of width times height over all items. Each selected start contributes its item's height to exactly its width in column rows.",
+    "For fixed starts, the least feasible makespan is the peak column load. The model also represents every larger reported makespan and preserves its objective value through both solution mappings."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign every item exactly one start from 0 through W minus its width, inclusive.",
+      "executable_code": "L0054–L0056: for j, (width, height) in enumerate(dimensions):\n        row = [model.addVar(name=f'x_{j}_{p}', vtype='B', lb=0, ub=1)\n               for p in range(W - width + 1)]\nL0058: model.addCons(pyscipopt.quicksum(row) == 1, name=f'assignment_{j}')",
+      "reason": "The range includes both legal endpoints. Binary integrality and equality to one force a unique start for every item."
+    },
+    {
+      "requirement": "Count one slice of the given height in every covered column, including the first and last strip columns.",
+      "executable_code": "L0059–L0066: for q in range(W):\n        terms = []\n        for j, (width, height) in enumerate(dimensions):\n            first = max(0, q - width + 1)\n            last = min(q, W - width)\n            terms.extend(height * x[j][p] for p in range(first, last + 1))\n        if terms:\n            model.addCons(pyscipopt.quicksum(terms) <= z, name=f'capacity_{q}')",
+      "reason": "The inclusive bounds select exactly the legal starts satisfying p <= q < p + width. At q = 0 only start 0 contributes for each item. At q = W − 1 only start W − width contributes. Every generated item has a legal start covering each q, so every column receives its capacity row. Each load starts at zero because its sum contains only slice contributions. Columns have independent loads and there is no terminal state."
+    },
+    {
+      "requirement": "Minimize a nonnegative makespan that bounds every column load.",
+      "executable_code": "L0052: z = model.addVar(name='z', vtype='C', lb=0, ub=None)\nL0066: model.addCons(pyscipopt.quicksum(terms) <= z, name=f'capacity_{q}')\nL0067: model.setObjective(z, 'minimize')",
+      "reason": "Every column supplies a lower bound on z. Their maximum is attainable for the given starts and is at most the sum of item heights. The objective therefore has a finite minimum while allowing spare height in feasible solutions."
+    },
+    {
+      "requirement": "Encode and decode the specified start_column and makespan decisions.",
+      "executable_code": "L0073–L0075: starts = [next(p for p in range(W - width + 1) if values[f'x_{j}_{p}'] > 0.5)\n              for j, (width, height) in enumerate(data['item_dimensions'])]\n    return {'start_column': starts, 'makespan': float(values['z'])}\nL0080: values = {'z': solution['makespan']}\nL0082–L0084: start = solution['start_column'][j]\n        for p in range(W - width + 1):\n            values[f'x_{j}_{p}'] = int(p == start)",
+      "reason": "Decoding selects the unique active binary. Encoding sets every legal start binary and carries the reported makespan directly into z."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic dimensions. The width mixture and fitted height frequencies are documented generation choices. The retrieved excerpts do not establish the original item-level sampling law.",
+    "The specification chooses a continuous makespan. Integer heights give an integral peak for each placement while allowing fractional spare height."
+  ],
+  "notes": "Iterating over item_dimensions covers exactly num_items items on generated data. L0036–L0042 append one dimension pair per iteration of range(n) and store n as num_items.",
+  "source_alignment": "The MIPLIB excerpt identifies bppc8-02 as the bar relaxation. Côté, Dell’Amico and Iori describe contiguous unit-width slices in the master on PDF page 2 and the occupied columns from p through p + wj − 1 on page 12. The survey on page 18 assigns vertical-coordinate feasibility to the slave. The code implements the requested master through horizontal starts and independent column-load bounds.",
+  "harness_checked_notes": [
+    "L0031 and L0043–L0044 construct the all-left witness. Column 0 receives every item's height, so the supplied sum of heights is its exact peak. L0080–L0085 assign z and every start binary.",
+    "This was a static semantic review. No solver runtime, incumbent timing, or MPS roundtrip was measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The bin packing problem with contiguity assigns each fixed-orientation item of width w to w consecutive strip columns, adds its height to each occupied column, and minimizes the largest column load while allowing slices to stack independently.",
+    "checks": [
+      {
+        "requirement": "Generate the requested number of items with valid widths and positive slice heights.",
+        "executable_code": "L0029–L0042 append exactly n pairs [width, height] and return them with n and W. Each width is drawn from either [ceil(W/5), floor(2W/5)] or [ceil(3W/5), floor(4W/5)]. Both intervals are nonempty and within [1, W] for every declared W from 4 through 192. L0023–L0024 and L0034–L0040 select a positive height from 25 through 97 using the listed weights. The width bands and height weights are synthetic choices permitted by the task.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Choose exactly one legal start for every item.",
+        "executable_code": "L0054–L0058 create one binary for each integer p from 0 through W − width, inclusive, and require their sum to equal 1 for each item. Every legal start has a corresponding binary, and selecting it places the final slice at p + width − 1 ≤ W − 1.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Count one slice of the item's given height in each occupied column and bound every column load by the makespan.",
+        "executable_code": "L0059–L0066 visit every q from 0 through W − 1. For item j of width w, the inner range contains exactly the legal starts satisfying q − w + 1 ≤ p ≤ q, equivalently p ≤ q < p + w. A selected covering start contributes height, an unselected covering start contributes zero, and a start outside the interval contributes zero for either binary value. Height is input data, so the multiplication needs no auxiliary variable. For every q, the legal start min(q, W − w) covers q, so the terms list is nonempty and the row is built. The row bounds the total by z and leaves the slices free to stack independently in each column.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the maximum column load without imposing a height ceiling or a fixed optimal placement.",
+        "executable_code": "L0052 gives z a lower bound of zero and no explicit upper bound. L0066–L0067 bound each load by z and minimize z alone, so for any placement its best z is exactly its peak load. As a check on nonconstancy, L0032–L0041 can generate three width-1 items on a width-4 strip. Starting all three at 0 yields the sum of their heights, while three distinct starts yield only the largest height. No fixed start vector is optimal across all generated dimensions even at that size. Three width-3 items can also be generated, for which every legal start is 0 or 1, whereas the width-1 instance requires three distinct starts to attain the minimum when the three heights are equal.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent the specified start columns and makespan in both directions.",
+        "executable_code": "L0078–L0085 copy the makespan to z and set each start binary to 1 exactly when p equals the supplied start. L0071–L0075 recover the unique selected index in each feasible binary row and return z as the makespan. L0031 and L0043–L0044 use all-zero starts only to construct a witness. L0050–L0067 build the model from W and the dimensions, leaving every legal start available.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

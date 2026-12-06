@@ -1,0 +1,106 @@
+{
+  "ready": true,
+  "family": "Parallel-machine makespan minimization with contiguity",
+  "title": "Bin packing with contiguity for the bppc8-02 bar relaxation",
+  "formulation_summary": "Choose one starting column for each fixed-orientation rectangle. An item of width w and height h contributes h to each of w consecutive columns. Minimize the largest column load. MIPLIB identifies bppc8-02 with model (12)–(15) of Côté, Dell’Amico and Iori. Their computational procedure also tests tentative heights and attempts vertical reconstruction when solving the full strip-packing problem. The benchmark requested here optimizes the bar relaxation itself, in which slices in different columns may have independent vertical positions.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "j",
+        "p"
+      ],
+      "type": "binary",
+      "description": "For item j and every integer p in P(j) = {0, ..., W − w[j]}, x[j,p] equals 1 exactly when the item's leftmost slice occupies column p."
+    },
+    {
+      "name": "z",
+      "indices": [],
+      "type": "continuous",
+      "description": "Nonnegative makespan in height units. The objective has a finite minimum. Leaving z without an explicit upper bound also represents feasible solutions reporting a makespan above their actual peak load."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "z"
+  },
+  "constraints": [
+    {
+      "name": "assignment",
+      "indices": [
+        "j"
+      ],
+      "expression": "Σ_{p ∈ P(j)} x[j,p] = 1 for each j = 0, ..., num_items − 1.",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "q"
+      ],
+      "expression": "Σ_j h[j] Σ_{p ∈ P(j): p ≤ q < p + w[j]} x[j,p] ≤ z for each q = 0, ..., W − 1.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "DATA_FIELDS": {
+      "num_items": "Number of rectangular items, equal to the length of item_dimensions.",
+      "strip_width": "Fixed strip width W in unit-width columns, numbered from 0 at the left to W − 1 at the right.",
+      "item_dimensions": "item_dimensions[j] is the ordered list [width, height] for item j in length units. Width is its number of consecutive slices. Height is the load of each slice."
+    },
+    "SOLUTION_FIELDS": {
+      "start_column": "Integer list indexed by item j giving the column occupied by its leftmost slice.",
+      "makespan": "Nonnegative scalar in height units bounding every column load."
+    },
+    "solution_mapping": "Decode start_column[j] as the unique p with x[j,p] above 0.5 and makespan as the value of z. Encode by setting x_j_p to 1 exactly at the reported start and to 0 at every other legal start. Set z to the reported makespan so that even a solution with spare height retains its objective value.",
+    "feasibility_witness": "Flat mapping from every exact variable name x_j_p and the name z to its numeric witness value."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_items",
+      "type": "integer",
+      "default": 20,
+      "minimum": 3,
+      "maximum": 160,
+      "role": "size",
+      "description": "Number of fixed-orientation rectangles in the cutting order."
+    },
+    {
+      "name": "strip_width",
+      "type": "integer",
+      "default": 24,
+      "minimum": 4,
+      "maximum": 192,
+      "role": "size",
+      "description": "Number of adjacent unit-width columns in the stock strip."
+    }
+  ],
+  "data_recipe": [
+    "1. Create an order of num_items individually indexed rectangles. Reserve starting column 0 for each item in the feasibility witness. [parameter: num_items]",
+    "2. Create a strip of W = strip_width adjacent unit columns. [parameter: strip_width]",
+    "3. Draw each item's integer width independently. With equal probability draw uniformly from ceil(W/5) through floor(2W/5), or from ceil(3W/5) through floor(4W/5), inclusive. Both ranges are nonempty throughout the profile. This gives a cutting order with narrow and wide pieces. Two wide pieces must share a column, while some narrow pieces can fit beside a wide one. [assumed: the retrieved excerpts identify the benchmark classes but give no verified width distribution for this instance]",
+    "4. Independently draw each item's integer height from this discrete synthetic fit. Height-to-weight pairs are 25→60, 43→95, 52→120, 58→135, 61→300, 65→150, 68→220, 69→359, 71→363, 72→500, 78→368, 80→100, 81→250, 84→150, 86→310, 88→333 and 97→173. Divide each weight by 3986. Store the realized width and height together. [fitted: removing 401 unit magnitudes from 4387 entries leaves 3986 magnitude observations. The fit preserves the reported counts for 69, 71, 72, 78 and 88, the maximum 97, and the overall quartiles 61, 71 and 81 when unit entries are included. Unreported support points and weights are interpolated assumptions]",
+    "5. Derive the slices of item j from its stored dimensions. At any legal start p, slice k occupies column p+k and retains height h[j], for k = 0, ..., w[j]−1. These relations determine every start variable and every load contribution directly from the rectangles. [source: \"Our method is based on a Benders’ decomposition, in which in the master we cut items into unit-width slices and pack them contiguously in the strip, and in the slave we attempt to reconstruct the rectangular items by ﬁxing the vertical positions of their unit-width slices.\" https://smp.uq.edu.au/files/1954/combinatorial-benders-project.pdf]",
+    "6. Complete the witness with x_j_0 = 1, all other legal x_j_p = 0, and z = Σ_j h[j]. Every item fits at its reserved start. Column 0 receives every item's height, and each other column receives a subset, so the witness makespan is its exact peak. [assumed: a common left edge provides a deterministic feasible placement for every generated order]"
+  ],
+  "boundary_conditions": [
+    "The strip has left boundary 0 and right boundary W. A start at W − w[j] occupies column W − 1 as its last column. There is no wraparound or rotation.",
+    "Before placement every column has zero load. For any complete placement with column loads L[q], conservation gives Σ_q L[q] = Σ_j w[j]h[j]. The last column obeys the same load inequality as the first.",
+    "There is no time index or terminal state. Each column can stack its own slices from height zero. The least feasible makespan for a placement is max_q L[q], which is at most Σ_j h[j]."
+  ],
+  "assumptions": {
+    "source_supported": "MIPLIB identifies the submitted instance as the contiguity relaxation and cites model (12)–(15). The paper describes contiguous unit-width slices in the master and vertical reconstruction in the slave. The survey confirms that the master returns horizontal coordinates.",
+    "user_specified": "Represent every integer start that keeps the item inside the strip. Preserve fixed orientation, consecutive occupancy, the column-load bound, and the specified start_column and makespan solution fields. Synthetic dimensions are permitted.",
+    "synthetic_data": "The profile sizes, narrow/wide mixture, independence of width and height, and interpolated height frequencies define new cutting orders. Matrix frequencies count repeated appearances of heights, so the height distribution is an approximation to an item-level distribution.",
+    "inferred_model": "Use one continuous makespan variable. Integral heights make the minimum makespan integral for any fixed placement. At the default sizes the width ranges imply 121–401 variables and exactly 44 constraints for every seed."
+  },
+  "evidence_links": [
+    "https://miplib.zib.de/instance_details_bppc8-02.html",
+    "https://smp.uq.edu.au/files/1954/combinatorial-benders-project.pdf",
+    "https://arxiv.org/pdf/2004.12619"
+  ],
+  "limitations": [
+    "The retrieved excerpts and aggregate MPS statistics do not identify the original item list, the complete class-specific sampling law, or the correspondence between every exported variable and a physical decision.",
+    "Default model size and witness feasibility follow algebraically. Solver time to an incumbent has not been measured."
+  ]
+}

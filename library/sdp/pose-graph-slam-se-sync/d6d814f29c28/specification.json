@@ -1,0 +1,114 @@
+{
+  "ready": true,
+  "family": "SE(3) pose-graph synchronization, SE-Sync semidefinite relaxation",
+  "title": "Semidefinite relaxation of pose-graph SLAM on a cubical lattice",
+  "formulation_summary": "Generate a connected graph of noisy relative robot poses and solve Problem 7 of Rosen et al. The SDP minimizes tr(QZ) over a single positive semidefinite rotation Gram matrix with one identity block per pose. Eliminating the unknown translations leaves a term in Q that couples measurements around graph cycles. The cube experiments use this same objective through a low-rank solver. The requested SDP exposes the full matrix Z.",
+  "variables": {
+    "matrices": [
+      {
+        "name": "Z",
+        "size": "3n",
+        "meaning": "Symmetric rotation Gram matrix. Its 3-by-3 block Z_ij represents the relaxed value of R_iᵀR_j."
+      }
+    ],
+    "scalars": [],
+    "solution_fields": {
+      "rotation_gram_matrix": "The full dimensionless matrix Z in traversal order, with three consecutive body-coordinate indices per pose."
+    }
+  },
+  "objective": {
+    "sense": "minimize",
+    "constant": 0.0,
+    "expression": "tr(QZ), where Q = L_rot + TᵀΩ^(1/2)ΠΩ^(1/2)T.",
+    "rotation_term": "Start L_rot at zero. For each stored edge e=(i,j), add κ_e I₃ to each of blocks (i,i) and (j,j), −κ_e R̃_e to block (i,j), and −κ_e R̃_eᵀ to block (j,i).",
+    "translation_term": "In column e of A, place −1 at tail i and +1 at head j. Set Ω=diag(τ_e). Row e of T has −t̃_eᵀ in tail block i and zeros elsewhere. Π projects orthogonally onto ker(AΩ^(1/2)). For assembly, remove the last row of A to get A_r, accumulate H=A_rΩA_rᵀ, B=A_rΩT and D=TᵀΩT from the edge list, and solve HY=B. Then Q=L_rot+D−BᵀY. Connectivity and positive precisions make H positive definite. On a tree the translation term is exactly zero.",
+    "encoding": "Use the symmetric part of the assembled Q to remove floating-point asymmetry. Emit each nonzero upper-triangle entry once, with coefficient Q_aa on Z_aa and 2Q_ab on Z_ab for a<b."
+  },
+  "constraints": [
+    "Z ≽ 0 as one matrix variable of order 3n.",
+    "For each pose i=1,…,n and local coordinates 0≤a≤b<3, define g(i,a)=3(i−1)+a. Row id_i_a_b fixes Z[g(i,a),g(i,b)] to 1.0 if a=b and 0.0 otherwise, with equal lower and upper sides. These six rows per pose impose Z_ii=I₃."
+  ],
+  "data_schema": {
+    "dimension": "Spatial dimension d=3, dimensionless.",
+    "pose_count": "Number n=s³ of pose vertices, numbered 1 through n in traversal order.",
+    "measurement_count": "Number m of observed relative transforms, equal to the length of measurement_edges.",
+    "measurement_edges": "Integer list [m,2]. Each row gives the 1-based tail and head pose IDs of one observation. All measurement arrays use this row order.",
+    "relative_rotations": "Dimensionless list [m,3,3]. Entry [e][a][b] is row a, column b of the observed rotation mapping head coordinates into tail coordinates.",
+    "relative_translations": "List [m,3] in meters. Row e is the observed displacement from tail to head, expressed in the tail frame.",
+    "rotation_concentrations": "Dimensionless list [m] of positive isotropic Langevin concentrations κ_e in measurement order.",
+    "translation_precisions": "List [m] of positive isotropic Gaussian precisions τ_e in inverse square meters, in measurement order.",
+    "latent_positions": "List [n,3] of simulated world positions in meters. Row i−1 holds the position of pose i.",
+    "latent_rotations": "Dimensionless list [n,3,3] of simulated body-to-world rotations. Column b of matrix i−1 is body axis b of pose i in world coordinates."
+  },
+  "parameter_schema": [
+    {
+      "name": "s",
+      "type": "integer",
+      "default": 6,
+      "minimum": 3,
+      "maximum": 7,
+      "role": "size",
+      "description": "Poses per lattice side. The default gives 216 poses, a matrix of order 648 and 1,296 scalar equalities."
+    },
+    {
+      "name": "p_LC",
+      "type": "number",
+      "default": 0.1,
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "role": "difficulty",
+      "description": "Probability that an eligible nonsequential pair supplies a loop closure. Increasing it adds expected cycle coupling."
+    },
+    {
+      "name": "kappa",
+      "type": "number",
+      "default": 16.67,
+      "minimum": 0.5,
+      "maximum": 64.0,
+      "role": "difficulty",
+      "description": "Common rotation concentration. Lower values yield more dispersed rotation measurements."
+    },
+    {
+      "name": "tau",
+      "type": "number",
+      "default": 75.0,
+      "minimum": 1.0,
+      "maximum": 300.0,
+      "role": "difficulty",
+      "description": "Common translation precision in inverse square meters. Translation noise has RMS length √(3/τ) meters."
+    }
+  ],
+  "data_recipe": [
+    "1. Build the 3D lattice with s sites per axis. Visit every site once by axis-aligned unit steps, giving n=s³. [source: \"this scenario simulates a robot traveling along a rectilinear path through a regular cubical lattice with a side length of s poses\" https://arxiv.org/pdf/1612.07386]",
+    "2. Use one-meter spacing and start at the origin. Snake along x through successive y rows of the bottom layer. In each successive z layer, reverse the preceding layer's planar visit order so the layers meet by one vertical step. Store all positions. [assumed: a reproducible traversal and physical scale are needed to compute relative displacements]",
+    "3. Set body axis x to the outgoing unit step, retaining the incoming heading at the last pose. Choose world z as reference up, or world y for a vertical heading. Set body y to normalized up × heading and body z to heading × body y. Store these right-handed frames before sampling observations. [assumed: path-aligned attitudes give the robot a defined local sensor frame at every site]",
+    "4. Define nearby pairs as sites sharing a lattice edge. Enumerate each unordered pair once using positive-axis neighbors. Orient observations from earlier to later traversal ID. [assumed: immediate spatial adjacency gives a definite sensing neighborhood and traversal order gives a consistent base frame]",
+    "5. Include every consecutive pair. For each remaining nearby pair, independently draw one Bernoulli(p_LC) observation indicator. Store included pairs and count them. The odometric path guarantees connectivity for every draw. [source: \"An odometric measurement is available between each pair of sequential poses, and measurements between nearby nonsequential poses are available with probability pLC\" https://arxiv.org/pdf/1612.07386]",
+    "6. Assign every stored edge rotation concentration kappa. [parameter: kappa]",
+    "7. Assign every stored edge translation precision tau. [parameter: tau]",
+    "8. On e=(i,j), compute t̄_e=R_iᵀ(t_j−t_i) and R̄_e=R_iᵀR_j. Independently draw ε_e∼N(0,I₃/τ_e) and E_e∼Langevin(I₃,κ_e), independently across edges. Store t̃_e=t̄_e+ε_e and R̃_e=R̄_e E_e. [source: \"˜tij = ¯tij +tϵ ij, t ϵ ij∼N ( 0,τ−1 ij Id ) , ˜Rij = ¯RijRϵ ij, R ϵ ij∼ Langevin (Id,κij)\" https://arxiv.org/pdf/1612.07386]",
+    "9. To realize the Langevin draw without rejection, draw a uniform spherical axis using uniform azimuth and uniform axial coordinate on [−1,1]. Independently invert the normalized angle CDF on [0,π] with density proportional to sin²(θ/2) exp(−4κ_e sin²(θ/2)). Use bounded numerical quadrature and fixed-count bisection, then form E_e by Rodrigues' formula. The density follows from the Haar angle factor and tr(E_e)=1+2cos θ. [assumed: numerical inverse-CDF sampling implements the specified SO(3) law with bounded work]"
+  ],
+  "boundary_conditions": {
+    "initial_state": "The simulation starts at the lattice origin. Absolute position and orientation remain free in estimation because the observations are relative.",
+    "final_state": "The last pose is the final lattice site in traversal order. Its position and orientation have no prescribed terminal value in the SDP.",
+    "conservation": "Every incidence column sums to zero. Projected weighted edge residuals u satisfy AΩ^(1/2)u=0, the node balance defining the weighted cycle space.",
+    "indicators": "A loop-closure draw of one means the observation exists. Zero omits that pair. These indicators determine input data and introduce no decision variables.",
+    "reverse_observation": "If needed, the reverse transform is (−R̃_eᵀt̃_e,R̃_eᵀ) with the same two weights. The stored observation contributes once.",
+    "feasibility": "The latent rotation Gram matrix is feasible for every realization. Z=I_(3n) also gives a strictly feasible point. The SDP imposes no rank or determinant restriction."
+  },
+  "assumptions": {
+    "source_supported": "Equations (10), (14), (22)–(24) and (33) give the measurement law, coupled objective and feasible set. Section 5.1 supplies the cube trajectory, odometry and probabilistic nearby loop closures.",
+    "user_specified": "Generate 3D cube instances with sides 3 through 7. The task supplies the benchmark noise and loop-closure defaults and permits synthetic data.",
+    "synthetic_data": "Each seed produces one measurement graph and its observed transforms on the specified latent trajectory.",
+    "inferred_model": "Meter spacing, precise traversal, body frames, nearest-neighbor radius, independent loop-closure draws, edge orientation, noise parameter ranges and numerical sampling method are explicit construction choices."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/1612.07386"
+  ],
+  "limitations": [
+    "The requested side range takes precedence over the generic eightfold parameter-growth target and excludes the paper's reported side-10 baseline. The supported range spans 27 to 343 poses.",
+    "The side-6 default targets a nontrivial interior-point solve. Its runtime has not been measured.",
+    "The generated instances represent the synthetic cube experiment. The named real-world SLAM datasets are separate benchmarks."
+  ]
+}

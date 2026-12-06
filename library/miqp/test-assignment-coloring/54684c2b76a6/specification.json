@@ -1,0 +1,115 @@
+{
+  "ready": true,
+  "family": "Cardinality-constrained quadratic vertex coloring",
+  "title": "Test assignment to classroom desks",
+  "formulation_summary": "Each desk selects one option, including the empty option. A single attendance equality fixes the number of occupied desks. Two students may receive the same variant at neighboring desks and incur the corresponding penalty. At the default 79 desks and three real variants, the formulation has 316 binary variables, 80 linear equalities and 395 linear-row nonzeros, matching QPLIB_3931.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "d",
+        "v"
+      ],
+      "type": "binary",
+      "description": "For desk d = 1,...,D and option v = 0,...,k, x[d,v] equals 1 exactly when desk d receives option v. Option 0 leaves the desk empty. Each positive option seats one student with that exam variant."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum over edges e = (i,j), i < j, of w[e] * sum over a = 1,...,k and b = 1,...,k of S[a,b] * x[i,a] * x[j,b]. Here w is proximity_weights and S is variant_similarities. Each undirected edge appears once. Its contribution is zero if either desk is empty."
+  },
+  "constraints": [
+    {
+      "name": "choice",
+      "indices": [
+        "d"
+      ],
+      "expression": "sum over v = 0,...,k of x[d,v] = 1 for each desk d = 1,...,D",
+      "optional": false
+    },
+    {
+      "name": "attendance",
+      "indices": [],
+      "expression": "sum over d = 1,...,D of x[d,0] = D - N",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_desks": "Integer D counting available desks. Desk identifiers run from 1 through D.",
+    "num_variants": "Integer k counting real exam variants. Real variant identifiers run from 1 through k.",
+    "num_students": "Integer N counting attending students, inclusive from 0 through D.",
+    "desk_positions": "Length-D list. Entry d-1 gives the [column, row] coordinates of desk d in grid-spacing units.",
+    "desk_edges": "List of nearby desk pairs. Entry e is [i,j] with 1 <= i < j <= D. Pairs are unique and ordered lexicographically.",
+    "proximity_weights": "Length-|desk_edges| list. Entry e is the positive, dimensionless proximity score for desk_edges[e].",
+    "variant_questions": "Synthetic exam content. Entry v-1 lists the three distinct integer question identifiers printed on real variant v. Equal identifiers denote the same question.",
+    "variant_similarities": "Symmetric k-by-k list of positive, dimensionless scores. Entry [a-1][b-1] measures the similarity of real variants a and b, including self-similarity.",
+    "feasibility_witness": "Flat dictionary giving a binary value for every variable named x_d_v, including every empty-option indicator.",
+    "solution_fields": {
+      "desk_option": "The sole solution field is a D-by-(k+1) binary array. Entry [d-1][v] equals x[d,v]. Both solution mappings copy these indicators directly between array entries and their corresponding variable names."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "num_desks",
+      "type": "integer",
+      "default": 79,
+      "minimum": 4,
+      "maximum": 632,
+      "role": "size",
+      "description": "Number of desks in the classroom."
+    },
+    {
+      "name": "num_variants",
+      "type": "integer",
+      "default": 3,
+      "minimum": 1,
+      "maximum": 24,
+      "role": "size",
+      "description": "Number of real exam variants available to the instructor."
+    },
+    {
+      "name": "attendance_fraction",
+      "type": "number",
+      "default": 1.0,
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "role": "difficulty",
+      "description": "Fraction of desks required for students, rounded to the nearest whole desk with ties upward. Full attendance leaves only variant assignments to choose."
+    }
+  ],
+  "data_recipe": [
+    "1. Set D to num_desks. [parameter: num_desks]",
+    "2. Set k to num_variants. [parameter: num_variants]",
+    "3. Set N = floor(D * attendance_fraction + 0.5). [parameter: attendance_fraction]",
+    "4. Construct a feasible seating first. Use the supplied seed to choose N distinct desks uniformly without replacement. Give each chosen desk a uniformly selected real variant and each remaining desk option 0. Store the full one-hot assignment as feasibility_witness. Its D row sums are one and its empty column sums to D-N. [assumed: arbitrary legal seating supplies a witness without optimizing the exam penalty]",
+    "5. Allocate B = max(1, floor(13D/79 + 0.5)) desks to a side section and M = D-B to the main section. Separate them by a wide aisle. [fitted: the reference Hessian has blocks of 39 and 198 interacting variables, corresponding to 13 and 66 desks at three real variants per desk]",
+    "6. Fill the main section in rows of width ceil(sqrt(M)) and the side section in rows of width min(13,B), with the last row holding the remainder. Number desks by section, row and column. Within each section use unit column spacing and row spacing 1.8. Insert a half-unit aisle after every fourth column. Independently offset each row horizontally by either 0 or 0.5 with equal probability. Translate the side section so its leftmost desk lies three units beyond the rightmost main desk. Store all resulting positions. [assumed: rows, aisles and staggered benches represent classroom geometry while allowing adjacent rows to interact]",
+    "7. Define nearby as squared Euclidean distance at most 4.24. Coordinates are multiples of one tenth, so the inclusive test can compare squared distances in tenths against 424 exactly. [assumed: this cutoff includes horizontal neighbors, desks two unit positions apart and desks offset by one column in the next row]",
+    "8. Generate desk_edges by taking every pair of distinct desks meeting that proximity test, once in increasing identifier order. [source: \"an undirected graph, where vertices correspond to desks and edges connect desks which are close-by\" https://leeds-faculty.colorado.edu/glover/TS%20-%20vignettes%20-%20coloring%20&%20exam%20scheduling%20Duives_Lodi_Malaguti.pdf]",
+    "9. Calibrate a decreasing distance score by linear interpolation through distance-score knots (1,1), (1.5,0.85), (1.8,0.8), (2,0.5) and (sqrt(4.24),0.3). All generated edge lengths lie within the knot range. The distances are synthetic. [fitted: with self-similarity normalized to one, repeated benchmark coefficient blocks exhibit proximity factors 1, 0.85, 0.8, 0.5 and 0.3]",
+    "10. For each edge in stored order, evaluate the distance score at its endpoints' separation to obtain proximity_weights. [source: \"A positive weight, associated with each edge, represents the proximity of the vertices at the endpoints, the weight is increasing with the proximity\" https://leeds-faculty.colorado.edu/glover/TS%20-%20vignettes%20-%20coloring%20&%20exam%20scheduling%20Duives_Lodi_Malaguti.pdf]",
+    "11. Give every variant three questions: one common to the exam, one initially private middle question and one private final question. Within each consecutive group of three variants, give the third variant the first variant's middle question in place of its own. Use distinct identifiers for all questions except these explicit reuses. Store the resulting question lists. [assumed: a common core and selective question reuse give a content-based explanation for the benchmark's two distinct off-diagonal similarity levels]",
+    "12. Define the score for two variants sharing h questions as floor(100h/3)/100. The default has self-similarity 1, similarity 0.66 for variants 1 and 3, and 0.33 for the other distinct pairs. [fitted: these three scores reproduce the repeated three-variant coefficient ratios in the MINLPLib objective]",
+    "13. Fill variant_similarities for every pair of real variants by counting their shared question identifiers and applying this score, including the diagonal. Every pair shares the common question. [source: \"for every pair of colors, a positive weight deﬁnes the similarity of the corresponding variants\" https://leeds-faculty.colorado.edu/glover/TS%20-%20vignettes%20-%20coloring%20&%20exam%20scheduling%20Duives_Lodi_Malaguti.pdf]"
+  ],
+  "boundary_conditions": [
+    "This is a single exam with no initial or terminal state. Attendance is conserved across both seating sections together. Exactly N desks hold one student each and exactly D-N desks are empty.",
+    "At N = 0 every desk selects option 0 and the objective is zero. At N = D every desk selects a real variant. A real variant may be used any number of times, including zero."
+  ],
+  "assumptions": {
+    "source_supported": "The Bologna experiments used four classrooms with 20 to 79 desks. The reported objective multiplies desk proximity by variant similarity. QPLIB_3931 has 237 interacting binaries and 2,241 distinct bilinear terms, consistent with 249 undirected edges times nine ordered real-variant pairs per edge.",
+    "user_specified": "Use one binary per desk and option, one equality per desk and one attendance equality. Return desk_option as the solution. Synthetic inputs are permitted.",
+    "synthetic_data": "Desk coordinates, question contents, the initial feasible seating and attendance chosen through the profile are generated inputs. Full attendance is the selected default.",
+    "inferred_model": "The two seating sections interpret the benchmark's block sizes. The distance cutoff, interpolation knots in distance units and shared-question construction specify how to generate new instances. The QP itself uses the supplied edge weights and similarity matrix directly."
+  },
+  "evidence_links": [
+    "https://www.minlplib.org/color_lab3_3x0.html",
+    "https://qplib.zib.de/QPLIB_3931.html",
+    "https://leeds-faculty.colorado.edu/glover/TS%20-%20vignettes%20-%20coloring%20&%20exam%20scheduling%20Duives_Lodi_Malaguti.pdf",
+    "https://research.utwente.nl/en/publications/2eb62275-3cbd-4d64-b2dd-c50cd17e41cd"
+  ],
+  "limitations": [
+    "The retrieved excerpts establish benchmark dimensions and coefficient patterns. The original desk coordinates, physical distance calibration, question contents and attendance right-hand side were not recovered.",
+    "The synthetic layouts can have a different edge count and optimum from QPLIB_3931. Its reported objective value of 79.93 applies to the published instance. Solver runtime at the proposed defaults remains unmeasured."
+  ]
+}

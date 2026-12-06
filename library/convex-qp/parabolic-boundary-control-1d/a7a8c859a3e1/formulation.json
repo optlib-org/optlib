@@ -1,0 +1,151 @@
+{
+  "generator_sha256": "a7a8c859a3e1fbb30127a28704451afcc2787395c18f1226ba78e533f9e78828",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-26T14:38:32+00:00",
+  "title": "Boundary control of the one-dimensional heat equation",
+  "summary": "Choose the right-end control $u_{i}$ to minimize the weighted sum of squared deviations of terminal temperatures $y_{m,j}$ from targets $g_{j}$ plus a quadratic control penalty weighted by $a$. Temperatures $y_{i,j}$ follow the discretized heat equation from $b_{j}=0$, with an insulated left end and a Robin boundary condition at the right end, where $-1\\le u_{i}\\le 1$.",
+  "formulation_summary": "The model chooses one right-end control and a temperature at every spatial node for each positive time level. Crank\u2013Nicolson equalities propagate the given initial temperatures through the interior, while one-sided differences enforce insulation at the left end and a Robin control condition at the right end. The convex quadratic objective uses trapezoidal weights for squared terminal tracking error and squared control effort. The default grid gives 160,800 continuous variables and 160,400 linear equalities, with 401 terminal temperatures and 400 controls in the objective.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "(dx / 4) * ((y[m,0] - yt[0])^2 + 2 * sum_{j=1}^{n-1} (y[m,j] - yt[j])^2 + (y[m,n] - yt[n])^2) + (a * dt / 4) * (2 * sum_{i=1}^{m-1} u[i]^2 + u[m]^2)"
+  },
+  "variables": [
+    {
+      "name": "y",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Temperature at time i * dt and position j * dx, unrestricted in sign and magnitude, for i = 1,...,m and j = 0,...,n. In the diffusion equation, y[0,j] denotes the prescribed value ic[j]."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Right-end control at time i * dt, for i = 1,...,m, with inclusive bounds control_lower_bound <= u[i] <= control_upper_bound."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "diffusion",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "y[i+1,j] - y[i,j] = r * (y[i,j-1] - 2 * y[i,j] + y[i,j+1] + y[i+1,j-1] - 2 * y[i+1,j] + y[i+1,j+1]), for i = 0,...,m-1 and j = 1,...,n-1, with y[0,j] = ic[j] by substitution.",
+      "optional": false
+    },
+    {
+      "name": "insulation",
+      "indices": [
+        "i"
+      ],
+      "expression": "3 * y[i,0] - 4 * y[i,1] + y[i,2] = 0, for i = 1,...,m.",
+      "optional": false
+    },
+    {
+      "name": "robin",
+      "indices": [
+        "i"
+      ],
+      "expression": "3 * y[i,n] - 4 * y[i,n-1] + y[i,n-2] = 2 * dx * (u[i] - y[i,n]), for i = 1,...,m.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Take the integer size parameter n from the profile, with default 400 and inclusive range 3 to 3200. Divide the unit rod into n equal intervals of width dx = 1 / n. The n + 1 spatial nodes have positions j * dx for j = 0,...,n. All data are deterministic at fixed n. 2. 2. Set the number of time steps m = n and the terminal time t = 1.58. The m + 1 time levels have times i * dt for i = 0,...,m, with dt = t / m. The diffusion coefficient in the discrete equation is r = dt / (2 * dx^2). 3. 3. At every spatial node set the initial temperature ic[j] = 0 and the terminal target yt[j] = 0.5 * (1 - (j * dx)^2). The target decreases from 0.5 at the left end to 0 at the right end. The initial temperatures enter the first diffusion step, and the targets enter the terminal tracking cost. 4. 4. Set control_lower_bound = -1 and control_upper_bound = 1 at every positive time level. Set the effort penalty a = 0.001. Each squared terminal error has coefficient dx / 4 at the endpoints and dx / 2 in the interior. Each squared control has coefficient a * dt / 2 at levels 1 through m-1 and a * dt / 4 at level m.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\frac{h}{4}\\left((y_{m,0}-g_{0})^{2}+2\\sum_{j\\in\\{1,\\ldots,n-1\\}}(y_{m,j}-g_{j})^{2}+(y_{m,n}-g_{n})^{2}\\right)+\\frac{a k}{4}\\left(2\\sum_{i\\in\\{1,\\ldots,m-1\\}}u_{i}^{2}+u_{m}^{2}\\right)",
+    "variables": {
+      "y": {
+        "symbol": "y_{i,j}",
+        "domain": "y_{i,j}\\in\\mathbb{R}",
+        "forall": "i\\in\\{1,\\ldots,m\\},\\ j\\in\\{0,\\ldots,n\\}"
+      },
+      "u": {
+        "symbol": "u_{i}",
+        "domain": "\\underline{u}\\le u_{i}\\le\\bar{u}",
+        "forall": "i\\in\\{1,\\ldots,m\\}"
+      }
+    },
+    "constraints": {
+      "diffusion": {
+        "rows": [
+          "y_{i+1,j}-y_{i,j}=r\\left(y_{i,j-1}-2y_{i,j}+y_{i,j+1}+y_{i+1,j-1}-2y_{i+1,j}+y_{i+1,j+1}\\right)"
+        ],
+        "forall": "i\\in\\{0,\\ldots,m-1\\},\\ j\\in\\{1,\\ldots,n-1\\}",
+        "condition": "where $r=k/(2h^{2})$ and each $y_{0,j}$ stands for the prescribed initial temperature $b_{j}$"
+      },
+      "insulation": {
+        "rows": [
+          "3y_{i,0}-4y_{i,1}+y_{i,2}=0"
+        ],
+        "forall": "i\\in\\{1,\\ldots,m\\}",
+        "condition": ""
+      },
+      "robin": {
+        "rows": [
+          "3y_{i,n}-4y_{i,n-1}+y_{i,n-2}=2h\\left(u_{i}-y_{i,n}\\right)"
+        ],
+        "forall": "i\\in\\{1,\\ldots,m\\}",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "h",
+        "meaning": "Spatial step size",
+        "field": "dx"
+      },
+      {
+        "symbol": "m",
+        "meaning": "Number of time steps",
+        "field": "m"
+      },
+      {
+        "symbol": "g_{j}",
+        "meaning": "Terminal target temperature at node j",
+        "field": "yt"
+      },
+      {
+        "symbol": "n",
+        "meaning": "Number of spatial intervals",
+        "field": "n"
+      },
+      {
+        "symbol": "a",
+        "meaning": "Control effort penalty",
+        "field": "a"
+      },
+      {
+        "symbol": "k",
+        "meaning": "Time step size",
+        "field": "dt"
+      },
+      {
+        "symbol": "\\underline{u}",
+        "meaning": "Control lower bound",
+        "field": "control_lower_bound"
+      },
+      {
+        "symbol": "\\bar{u}",
+        "meaning": "Control upper bound",
+        "field": "control_upper_bound"
+      },
+      {
+        "symbol": "r",
+        "meaning": "Time step divided by twice the squared spatial step",
+        "field": ""
+      },
+      {
+        "symbol": "b_{j}",
+        "meaning": "Initial temperature at node j",
+        "field": "ic"
+      }
+    ]
+  }
+}

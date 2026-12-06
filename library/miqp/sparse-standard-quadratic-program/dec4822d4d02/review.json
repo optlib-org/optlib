@@ -1,0 +1,92 @@
+{
+  "semantic_checks": [
+    "The model represents exactly the requested feasible pairs (x, z). Every positive weight requires a selected indicator, and every simplex vector with at most K positive weights can be represented by selecting its support. Additional zero-weight coordinates may be selected within the same budget.",
+    "The minimization objective equals xᵀQx for every feasible pair. For example, at x_i = x_j = 1/2 with i < j and all other weights zero, the expression gives (q[i][i] + 2q[i][j] + q[j][j])/4.",
+    "All coordinates, including the first and last, receive the same bounds and linking row. The problem has no time index, initial state or terminal state.",
+    "Both solution mappings preserve coordinate order and retain a selected indicator even when its weight is zero."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Create one continuous weight and one binary indicator per coordinate, each bounded in [0,1].",
+      "executable_code": "L0108: indices = range(data['n'])\nL0109: x = [model.addVar(name=f'x_{i}', vtype='C', lb=0.0, ub=1.0) for i in indices]\nL0110: z = [model.addVar(name=f'z_{i}', vtype='B', lb=0, ub=1) for i in indices]",
+      "reason": "The comprehensions cover coordinates 0 through n−1. The weight upper bound of one is also implied by nonnegativity and the simplex equality."
+    },
+    {
+      "requirement": "The weights sum to exactly one.",
+      "executable_code": "L0111: model.addCons(quicksum(x) == 1.0, name='simplex')",
+      "reason": "The equality enforces both the lower and upper bound on the total weight."
+    },
+    {
+      "requirement": "At most K coordinates may be selected, and an unselected coordinate must carry zero weight.",
+      "executable_code": "L0112: model.addCons(quicksum(z) <= data['cardinality'], name='cardinality')\nL0113: for i in indices:\nL0114:     model.addCons(x[i] <= z[i], name=f'link_{i}')",
+      "reason": "Binary z makes its sum the selection count. For each i, z[i] = 0 forces x[i] = 0, while z[i] = 1 permits the whole interval [0,1]."
+    },
+    {
+      "requirement": "Minimize the quadratic form of the supplied symmetric matrix.",
+      "executable_code": "L0096: q = (q + q.T) * 0.5\nL0115: q = data['q']\nL0116: diagonal = quicksum(q[i][i] * x[i] * x[i] for i in indices)\nL0117: cross = quicksum(2.0 * q[i][j] * x[i] * x[j] for i in indices for j in range(i + 1, data['n']))\nL0118: set_nonlinear_objective(model, diagonal + cross, 'minimize')",
+      "reason": "Each diagonal appears once. The inner range visits every j strictly above i, including n−1. Symmetry makes the doubled coefficient equal to q[i][j] + q[j][i]."
+    },
+    {
+      "requirement": "Represent both decision vectors in each solution mapping.",
+      "executable_code": "L0123: indices = range(data['n'])\nL0124: return {'x': [float(values[f'x_{i}']) for i in indices], 'z': [round(float(values[f'z_{i}'])) for i in indices]}\nL0128: return {f'{field}_{i}': solution[field][i] for field in ('x', 'z') for i in range(data['n'])}",
+      "reason": "Each indicator is read and written independently of its weight. Rounding preserves both possible binary values."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic Q matrices. The specification documents uniform support sampling, Dirichlet weights and Gaussian QR eigenvector sampling as generator choices.",
+    "The user explicitly requires an at-most-K indicator budget. The paper's direct P1 formulation fills exactly K indicator slots. Both permit the same weight vectors because any support of size at most K can be padded with zero-weight selections."
+  ],
+  "notes": "The planted vector p describes the full-simplex optimum. L0049–L0050 give s = 25 and K = 12 at the defaults, so the sparse budget excludes p as intended. The construction record documents how Q was formed. The optimization decisions require only n, cardinality and q.",
+  "source_alignment": "The model matches the simplex, hard sparsity condition and minimization objective in Section 1 of the retrieved paper. L0084–L0085 form PᵀRP with P = I − peᵀ. The SPN branch adds the specified AB, BA and BB blocks. The COP branch leaves AB zero and computes ε using the trailing Horn block, which gives the full separator ratio because the separator is zero elsewhere. These constructions align with Sections 4.2–4.3. QPLIB_0032 supplies the reference dimensions and indefinite curvature. Its original coefficients are outside the synthetic reproduction claim.",
+  "harness_checked_notes": [
+    "L0098–L0103 assign one unit of weight and one selection to the same coordinate, giving a feasible witness for every generated K ≥ 1.",
+    "At the default n = 50, L0108–L0114 declare 50 weights, 50 binaries and 52 linear problem rows.",
+    "This was a static review. Solver runtime, QPS roundtrip and harness results were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The cardinality-constrained standard quadratic program minimizes xᵀQx over nonnegative weights summing to one, with binary indicators satisfying x_i ≤ z_i for every coordinate and Σ_i z_i ≤ K.",
+    "checks": [
+      {
+        "requirement": "Enforce the simplex and link every weight to its indicator.",
+        "executable_code": "L0108–L0114 create one continuous weight in [0,1] and one binary indicator for every i in range(n), sum all weights to exactly one, and impose x_i ≤ z_i at every index. When z_i = 0, the bounds force x_i = 0. When z_i = 1, the link permits every x_i in [0,1], including zero. The upper bound of one already follows from nonnegativity and the unit sum.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Allow exactly the simplex weights with at most K positive coordinates.",
+        "executable_code": "L0112 sums all n indicators and bounds the sum by data['cardinality']. Together with L0113–L0114, this gives #positive weights ≤ Σ_i z_i ≤ K. Conversely, every simplex vector with at most K positive entries satisfies all rows by setting z_i = 1 exactly on its support. At n = 50, L0108–L0114 create 50 weights, 50 indicators and 52 defining linear rows.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the full quadratic form over the common coordinate order.",
+        "executable_code": "L0096 makes Q symmetric. L0116 includes q[i][i] x_i² once at every index. L0117 visits every pair i < j exactly once and adds 2 q[i][j] x_i x_j, combining the two ordered-pair terms. L0118 minimizes their sum through the nonlinear-objective helper. The products use the continuous weights directly. L0122–L0128 preserve the same index order for x and z.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Plant a simplex optimizer with support size s and choose 1 ≤ K < s using the stated quarter fractions.",
+        "executable_code": "L0007–L0010 and L0045–L0057 round n times the chosen support fraction to s, then round s times the chosen limit fraction to K. The parameter ranges give s ≥ 5, n − s ≥ 5 and 1 ≤ K < s. Sampling without replacement selects exactly s coordinates. Normalized negative logarithms of open-unit draws give positive weights there and zero elsewhere. The default gives n = 50, s = 25 and K = 12.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Generate PSD and SPN matrices with the prescribed spectra, projection and perturbation blocks.",
+        "executable_code": "L0026–L0041 and L0081–L0085 construct R from an orthogonal basis and eigenvalues drawn uniformly inside (0,3). Subtracting p[:, None] from the identity subtracts p from every column, so the product is PᵀRP with P = I − peᵀ. For PSD this is the complete matrix. For SPN, L0086–L0095 add uniform (0,3) entries on AB, their transpose on BA, and mirrored upper-triangular draws on BB, leaving AA unperturbed. This also ensures SPN indefiniteness: pᵀQp = 0 while Qp is strictly positive on B, which is impossible for a positive semidefinite Q. A nonzero direction on A with coordinate sum zero has positive curvature.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Generate COP matrices with the Horn block, the specified separator and the required spectral bounds.",
+        "executable_code": "L0061–L0080 place the Horn matrix on the last five B coordinates, a positive definite spectral block with eigenvalues uniform in (0,3) on the preceding B coordinates, and uniform (0,1) entries and their transpose between those blocks. Initializing R to zero leaves AB and BA zero. The separator has diagonal 7/78.2 and both directions of each cycle edge equal to 4.32/78.2. Its support is the Horn block, so L0070 computes the full separator ratio as (43.2 − 35)/78.2 ≈ 0.10486. L0071 draws the AA eigenvalues in (0,0.99ε), and L0084–L0085 apply PᵀRP with zero shift. When |B| = 5, the leading block has order zero and the same construction applies.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Preserve the unique full-simplex optimizer and leave a genuine optimization problem after imposing sparsity.",
+        "executable_code": "For a simplex point y, L0084–L0085 give Py = y − p. In the PSD and SPN branches, the positive definite R term is strictly positive for y ≠ p, and the SPN perturbation is nonnegative on the simplex and vanishes at p. In the COP branch, the AA term is positive whenever y_A ≠ p_A, and the BB term is nonnegative by its copositive Horn block, positive definite leading block and nonnegative coupling. If y_A = p_A, the unit sum forces y_B = 0. Thus p uniquely attains zero in all three branches, and K < s excludes it. Feasible vertices e_i have costs q[i][i], which vary with the generated data. The witness at L0098–L0103 is returned as data and imposes no decision in L0106–L0119.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

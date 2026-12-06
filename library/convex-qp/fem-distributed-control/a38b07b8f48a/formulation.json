@@ -1,0 +1,119 @@
+{
+  "generator_sha256": "a38b07b8f48abccfc736cc557cba76bcf0a09df50612715b861040bb115523a4",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-26T17:15:44+00:00",
+  "title": "Distributed control of the Poisson equation with bounded forcing",
+  "summary": "Choose nodal forcing $f_{i,j}$ and state $u_{i,j}$ on the unit square to minimize the integrated squared deviation from the target $v_{i,j}$ plus the integrated squared forcing weighted by $\\beta$. The fields satisfy the finite-element Poisson equation in the interior, where $L_{i,j} \\le f_{i,j} \\le U_{i,j}$. On the boundary, $u_{i,j}=v_{i,j}$ and $f_{i,j}=0$.",
+  "formulation_summary": "The state and forcing are continuous bilinear finite-element fields on a uniform square mesh, with one coefficient per field at every node. The convex quadratic objective uses the consistent mass matrix to measure both squared tracking error and squared forcing over the whole square. Each interior node contributes one Poisson equality coupling the state and forcing at that node and its eight neighbors. The default mesh gives 33,282 continuous variables and 16,129 Poisson equalities.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "0.5 * (u - v)^T M (u - v) + beta * f^T M f"
+  },
+  "variables": [
+    {
+      "name": "u",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "State at node (i,j) in G. Both bounds equal v[i,j] on the boundary. Interior values are unrestricted in sign."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Forcing at node (i,j) in G, with inclusive lower bound L[i,j] and upper bound U[i,j]. Both bounds are zero on the boundary."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "poisson",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "sum_{(a,b) in D} (k[a,b] * u[i+a,j+b] - M[(i,j),(i+a,j+b)] * f[i+a,j+b]) = 0 for every (i,j) in I",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the integer size parameter cell_budget, ranging from 4 to 262144 with default 16384. Set cells_per_axis, denoted N, to the largest power of two whose square fits the budget. N ranges from 2 to 512 and defaults to 128. This budget rule is a generator convention. All data are deterministic and independent of the seed. 2. 2. Set h = 1/N. The node set G consists of all integer pairs (i,j) with 0 <= i,j <= N and has (N+1)^2 members. Store node_coordinates[i,j] = (i*h,j*h). The interior set I contains the (N-1)^2 nodes with 1 <= i,j <= N-1. For each of the N^2 cells with 0 <= i,j < N, store its corners in elements in the order (i,j), (i,j+1), (i+1,j), (i+1,j+1). 3. 3. Set the forcing weight beta = 0.005. At every node with coordinates (x,y), set target_state[i,j], denoted v[i,j], to exp(-64*((x-0.5)^2 + (y-0.5)^2)). It ranges from exp(-32) at the corners to 1 at the center. Use v throughout the tracking objective and as the fixed boundary state. 4. 4. Set control_lower_bounds L and control_upper_bounds U to zero at each boundary node. At each interior node, set L[i,j] = 0.1*(2-x)*exp(-x^2-y^2), which is positive and below 0.2. Set U[i,j] = 0.6 for j <= N/2 and 0.9 for j > N/2, so the horizontal centerline receives the lower cap. 5. 5. For the objective and Poisson rows, define the one-dimensional matrix A on indices 0 through N. Its diagonal is 2 at indices 0 and N and 4 elsewhere. Entries one position from the diagonal are 1, and all other entries are zero. The consistent mass coefficient is M[(i,j),(r,s)] = (h^2/36)*A[i,r]*A[j,s]. The objective uses this matrix on all nodes and retains the tracking constant 0.5*v^T M v. 6. 6. For each interior Poisson row, use the nine offsets D = {-1,0,1} x {-1,0,1}. The stiffness coefficient k[a,b] is 8/3 at offset (0,0) and -1/3 at each other offset. Pair each stiffness coefficient with the mass coefficient for the same neighbor, including boundary neighbors.",
+  "changes": [
+    "The code computes the assembled coefficients directly from grid indices using a tensor-product mass matrix and a nine-point interior stiffness stencil. This gives the same coefficients as the specified cell-by-cell assembly."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{(i,j) \\in G}\\sum_{(r,s) \\in G} M_{i,j,r,s}\\left[\\frac{1}{2}\\left(u_{i,j}-v_{i,j}\\right)\\left(u_{r,s}-v_{r,s}\\right)+\\beta f_{i,j}f_{r,s}\\right]",
+    "variables": {
+      "u": {
+        "symbol": "u_{i,j}",
+        "domain": "u_{i,j} \\in \\mathbb{R},\\qquad u_{i,j}=v_{i,j} \\quad \\text{if } (i,j) \\in G \\setminus I",
+        "forall": "(i,j) \\in G"
+      },
+      "f": {
+        "symbol": "f_{i,j}",
+        "domain": "f_{i,j} \\in \\mathbb{R},\\qquad L_{i,j} \\le f_{i,j} \\le U_{i,j}",
+        "forall": "(i,j) \\in G"
+      }
+    },
+    "constraints": {
+      "poisson": {
+        "rows": [
+          "\\sum_{(a,b) \\in D}\\left(k_{a,b}u_{i+a,j+b}-M_{i,j,i+a,j+b}f_{i+a,j+b}\\right)=0"
+        ],
+        "forall": "(i,j) \\in I",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "G",
+        "meaning": "All mesh node index pairs, including boundary nodes",
+        "field": "node_coordinates"
+      },
+      {
+        "symbol": "M_{i,j,r,s}",
+        "meaning": "Consistent bilinear mass coefficient for two nodes, derived from the uniform mesh spacing and element connectivity",
+        "field": ""
+      },
+      {
+        "symbol": "v_{i,j}",
+        "meaning": "Target state at the node",
+        "field": "target_state"
+      },
+      {
+        "symbol": "\\beta",
+        "meaning": "Weight on squared forcing",
+        "field": "beta"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Interior node pairs obtained by excluding the outermost mesh rows and columns",
+        "field": ""
+      },
+      {
+        "symbol": "L_{i,j}",
+        "meaning": "Forcing lower bound, zero on the boundary",
+        "field": "control_lower_bounds"
+      },
+      {
+        "symbol": "U_{i,j}",
+        "meaning": "Forcing upper bound, zero on the boundary",
+        "field": "control_upper_bounds"
+      },
+      {
+        "symbol": "D",
+        "meaning": "Nine mesh offsets formed by choosing each component from \u22121, 0 and 1",
+        "field": ""
+      },
+      {
+        "symbol": "k_{a,b}",
+        "meaning": "Bilinear Poisson stiffness coefficient on the uniform mesh, 8/3 at the central offset and \u22121/3 at each other offset",
+        "field": ""
+      }
+    ]
+  }
+}

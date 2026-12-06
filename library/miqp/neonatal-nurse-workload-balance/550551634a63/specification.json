@@ -1,0 +1,146 @@
+{
+  "ready": true,
+  "family": "Capacitated nurse-to-infant assignment with a convex quadratic workload objective",
+  "title": "Balanced nurse-to-infant assignment in a neonatal intensive care unit",
+  "formulation_summary": "For one shift, jointly choose a zone for every nurse and a nurse for every infant. Let i index infants, j index nurses, k index zones, k(i) denote infant i's fixed zone, and a[i] denote that infant's acuity. The sum of the zone-by-zone First Fit Decreasing (FFD) nurse counts fixes the available staff. The optimization chooses how many of those nurses work in each zone. It minimizes the sum of squared workloads across the entire staff.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "1 if nurse j cares for infant i during the shift, 0 otherwise."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "j",
+        "k"
+      ],
+      "type": "binary",
+      "description": "1 if nurse j works in zone k during the shift, 0 otherwise."
+    },
+    {
+      "name": "L",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Workload of nurse j in acuity points, with bounds 0 <= L[j] <= acuity_max. The workload equality gives L[j] an integer value at every binary-feasible assignment."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_j L[j]^2"
+  },
+  "constraints": [
+    {
+      "name": "cover",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_j x[i,j] = 1",
+      "optional": false
+    },
+    {
+      "name": "zone",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_k z[j,k] = 1",
+      "optional": false
+    },
+    {
+      "name": "link",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "x[i,j] <= z[j,k(i)]",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_i x[i,j] <= children_max",
+      "optional": false
+    },
+    {
+      "name": "workload",
+      "indices": [
+        "j"
+      ],
+      "expression": "L[j] = sum_i a[i] * x[i,j]",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "indexing": "Infant, nurse and zone IDs start at 1. An ID r occupies position r-1 on its axis in a JSON list. Model names use the IDs, as in x_1_2, z_2_1 and L_2.",
+    "DATA_FIELDS": {
+      "num_zones": "Number of zones in the neonatal intensive care unit during the shift.",
+      "patients_per_zone": "List in zone ID order giving the number of infants located in each zone.",
+      "num_infants": "Number of infants requiring care, equal to the length of infants and the sum of patients_per_zone.",
+      "num_nurses": "Total number of interchangeable nurses available for the shift, measured in nurses.",
+      "infants": "List in infant ID order. Each record has integer zone_id, the infant's fixed zone ID, and integer acuity, the care required during the shift in acuity points.",
+      "children_max": "Maximum number of infants one nurse may care for during the shift.",
+      "acuity_max": "Maximum workload one nurse may carry during the shift, in acuity points."
+    },
+    "SOLUTION_FIELDS": {
+      "infant_nurse_assignment": "Binary array in infant ID order, then nurse ID order. A 1 assigns that infant to that nurse.",
+      "nurse_zone_assignment": "Binary array in nurse ID order, then zone ID order. A 1 assigns that nurse to that zone."
+    },
+    "solution_mapping": "Read the two solution arrays from x and z in their declared order. In the reverse direction, set every x and z from its array entry and compute every L from the workload equality.",
+    "feasibility_witness": "Flat dictionary keyed by exact model variable names. Record all x and z entries, including zeros, and each L in acuity points for the FFD assignment."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_zones",
+      "type": "integer",
+      "default": 3,
+      "minimum": 1,
+      "maximum": 24,
+      "role": "size",
+      "description": "Number of physical zones. Each additional zone adds its own infant census and contributes nurses to the shared staff. Three zones matches the paper's ten-instance benchmark series."
+    }
+  ],
+  "data_recipe": [
+    "1. Create num_zones zones in ascending ID order. [parameter: num_zones]",
+    "2. Set acuity_max to 105 points and children_max to 3 infants per nurse. [source: \"The maximum acuity per nurse is ﬁxed to acuitymax = 105, and the maximum number of infants per nurse is ﬁxed to children max = 3.\" https://link.springer.com/content/pdf/10.1007/s13675-013-0018-8.pdf]",
+    "3. For each zone k, draw P[k] from Poisson(3.8), set its patient count to 10 + P[k], and create exactly that many infant records with zone_id equal to k. Sum the counts to obtain num_infants. [source: \"The number of patients in a zone is speciﬁed by a Poisson random variable with mean 3.8 and offset by 10.\" https://link.springer.com/content/pdf/10.1007/s13675-013-0018-8.pdf]",
+    "4. For each infant, draw X from Binomial(8, 0.23). Draw its acuity uniformly from the ten integers starting at 10(X+1), inclusive, and store it in the infant record. This also preserves X exactly as floor(acuity/10)-1. [source: \"The acuity Y of a patient is obtained by ﬁrst generating a numberX ∼ Binomial(n = 8, p = 0.23) and then choosing the numberY ∼ Unif(10·(X +1), 10·(X +1)+9).\" https://link.springer.com/content/pdf/10.1007/s13675-013-0018-8.pdf]",
+    "5. Run FFD separately in each zone. Visit infants in nonincreasing acuity order. Place each with the first nurse in opening order who can accept one more infant and its acuity under both caps. Open a nurse in that zone if none fits. Sum the numbers opened to obtain num_nurses. [source: \"The total number of nurses is obtained by solving a First Fit Decreasing (FFD) procedure in each zone. ... The next patients are assigned successively to the ﬁrst nurse that can accommodate them without violating the maximum acuity and the number of patient constraints.\" https://link.springer.com/content/pdf/10.1007/s13675-013-0018-8.pdf]",
+    "6. Number infants in zone and creation order, break equal-acuity ties by infant ID, and number FFD nurses in zone and opening order. Encode the FFD placement in feasibility_witness. Every infant fits a newly opened nurse because its acuity is at most 99. Each subsequent placement checks both caps, and every opened nurse belongs to exactly one zone. [assumed: deterministic labels make the published packing reproducible and provide the requested feasibility witness]"
+  ],
+  "boundary_conditions": [
+    "The model covers one shift. Each infant enters with a fixed zone and acuity. Initial and terminal workload states do not apply.",
+    "Every infant contributes its acuity exactly once, so sum_j L[j] = sum_i a[i]. Within each zone k, nurses assigned there carry exactly the total acuity of infants with k(i) = k.",
+    "All num_nurses nurses receive a zone. A nurse may receive zero infants under the supplied problem definition, in which case its workload is zero.",
+    "With m = num_nurses and A = sum_i a[i], the population variance is (sum_j L[j]^2)/m - (A/m)^2. Both m and A are fixed within an instance."
+  ],
+  "assumptions": {
+    "source_supported": [
+      "Schaus and Régin describe interchangeable nurses, fixed infant zones, count and acuity caps, and squared-workload balancing on PDF pages 16–21. Their experimental generator specifies the census, acuity and FFD staffing rules on pages 21–22."
+    ],
+    "user_specified": [
+      "Use a joint MIQP with binary infant-to-nurse and nurse-to-zone decisions. The supplied requirements impose an upper bound on infants per nurse and allow every feasible labeling of the nurses."
+    ],
+    "synthetic_data": [
+      "Generate independent zone census draws and independent infant acuity draws using the harness seed. Independence across entities is a sampling assumption. The distributions and capacity values follow the published generator."
+    ],
+    "inferred_model": [
+      "Represent workload by a bounded continuous auxiliary variable so the quadratic objective has one square per nurse. Its upper bound enforces the acuity cap.",
+      "Use deterministic ID ordering for FFD ties. The range of 1 to 24 zones is an engineering choice that includes the published 3-, 6-, 15- and 20-zone settings."
+    ]
+  },
+  "evidence_links": [
+    "https://link.springer.com/content/pdf/10.1007/s13675-013-0018-8.pdf"
+  ],
+  "limitations": [
+    "The paper's two-step CP computation first selects zone staffing through a relaxation and then requires one to three infants per nurse in its zone subproblems. The requested joint MIQP retains zone staffing as a decision and permits idle nurses.",
+    "The generated shifts reproduce the statistical recipe. The individual benchmark records were not retrieved. Three zones is a benchmark-based default, and solve time for this joint MIQP has not been measured."
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "semantic_checks": [
+    "Every retained candidate has one binary decision bounded by 0 and 1. Its set ID indexes both its coverage contributions and its cost.",
+    "For every generated element, the model counts exactly the selected candidates containing that element. The lower bound enforces its individual requirement and permits excess coverage.",
+    "The objective minimizes total selection cost. A candidate covering several elements incurs its cost once.",
+    "Initial condition: none. Final condition: none. Selection is static. Each selected candidate covers all its members simultaneously, with no flow, capacity allocation, or big-M bound."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Select each candidate at most once.",
+      "executable_code": "L0071: 'n_sets': len(candidate_sets),\nL0083: x = [model.addVar(name=f'x_{j}', vtype='B', lb=0, ub=1) for j in range(data['n_sets'])]",
+      "reason": "The variable range includes every retained candidate, including the last ID. Its binary domain precludes fractional or repeated selection."
+    },
+    {
+      "requirement": "Each selected candidate contributes one unit to each member's coverage.",
+      "executable_code": "L0047: others = (j for j in range(n) if j != i)\nL0050: proposals = [group for k in (2, 3, 4) for group in itertools.combinations(neighbors, k)]\nL0052: members = sorted([i, *group])\nL0085–L0087: for j, members in enumerate(data['candidate_sets']):\n        for i in members:\n            rows[i].append(x[j])",
+      "reason": "Each combination contains distinct neighbor IDs and excludes the anchor. Adding the anchor once therefore gives distinct members. The row loop places x[j] exactly once in each member's row."
+    },
+    {
+      "requirement": "Meet or exceed the stored requirement for every element.",
+      "executable_code": "L0084: rows = [[] for _ in range(data['n_elements'])]\nL0088–L0090: for i, terms in enumerate(rows):\n        if terms:\n            model.addCons(pyscipopt.quicksum(terms) >= data['coverage_requirements'][i], name=f'cover_{i}')",
+      "reason": "Every element anchors at least three distinct sampled candidates. L0051–L0056 retain each membership list on first occurrence, so even a duplicate proposal has a retained representative containing the anchor. Every row is nonempty and receives its own lower bound."
+    },
+    {
+      "requirement": "Minimize the sum of costs over selected set IDs.",
+      "executable_code": "L0061: for j, members in enumerate(candidate_sets):\nL0065: set_costs.append(10 + sum(workloads[i] for i in members) + span)\nL0091: model.setObjective(pyscipopt.quicksum(cost * x[j] for j, cost in enumerate(data['set_costs'])), 'minimize')",
+      "reason": "Costs are appended in candidate order. For any binary selection, the objective equals the sum of its selected candidates' stored costs, with no offset."
+    },
+    {
+      "requirement": "Represent the complete decision as the selected_sets vector in set ID order.",
+      "executable_code": "L0096: return {'selected_sets': [int(round(values[f'x_{j}'])) for j in range(data['n_sets'])]}\nL0100–L0101: selected = solution['selected_sets']\n    return {f'x_{j}': selected[j] for j in range(data['n_sets'])}",
+      "reason": "Encoding and decoding use the same ID range and variable names. They are inverses on binary selections, so every problem-feasible vector gives a model assignment with identical coverage and cost."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies element-specific minimum coverage, single selection per candidate, and weighted cost minimization.",
+    "District locations, workloads, local candidate sampling, the setup and span charges, and the requirement fraction are documented synthetic instance choices.",
+    "The formulation uses one binary variable per candidate and one inequality per element to encode the stated decisions directly."
+  ],
+  "notes": "Locations and workloads enter the optimization through the generated memberships and costs. The specification imposes no additional geographic or workload constraint on a selection.",
+  "source_alignment": "The supplied problem definition states the multicover requirements and attributes them to Vazirani. The retrieved excerpt on PDF page 38 illustrates weighted set cover. The specific multicover quotations appear in the supplied definition rather than in the retrieved excerpts.",
+  "harness_checked_notes": [
+    "L0058 assigns 1 to every x_j. L0066–L0067 count that selection's coverage d for each element, and L0074 sets its requirement to ceil(share * d). Since d is a positive integer and share is at most 0.8, the all-selected assignment satisfies every row.",
+    "This was a static semantic review. No harness run or time to first incumbent was measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Weighted set multicover minimizes the total cost of selected candidate sets, with each candidate selected at most once and each element contained in at least its required number of selected sets.",
+    "checks": [
+      {
+        "requirement": "Each candidate must be a subset of the universe with one unit of coverage per membership.",
+        "executable_code": "L0037–L0042 create one location and workload for each element ID in range(n). L0046–L0056 combine each anchor with two, three, or four distinct IDs from its eight nearest other elements. Excluding the anchor from the neighbor list prevents a repeated ID within a candidate. The sorted tuple retains each distinct candidate once. L0069–L0074 return the resulting pool and its actual size.",
+        "verdict": "Pass. The neighborhood rule constructs the synthetic candidate pool. Every retained candidate is available for selection."
+      },
+      {
+        "requirement": "Supply one cost per candidate and one integer coverage requirement per element.",
+        "executable_code": "L0058–L0067 append one cost per retained candidate, equal to 10 plus its members' workloads and its east and north coordinate spans. The all-ones witness increments coverage[i] once per candidate containing i, so coverage[i] equals its incidence count d_i. L0074 sets the requirement to ceil(share * d_i).",
+        "verdict": "Pass. The cost formula and demand fraction are synthetic data choices permitted by the task. The supplied definition prescribes the meaning of these fields and leaves their distributions open."
+      },
+      {
+        "requirement": "Select each candidate at most once and report the selection in set ID order.",
+        "executable_code": "L0083 creates one binary x[j] bounded by 0 and 1 for every j in range(n_sets). L0095–L0101 map each binary value to selected_sets[j] and back using the same index.",
+        "verdict": "Pass. Each binary vector represents exactly one collection of candidate IDs."
+      },
+      {
+        "requirement": "For every element, count all selected candidates containing it and enforce its minimum coverage.",
+        "executable_code": "L0084–L0090 allocate one list per element, traverse every candidate j, and append x[j] once to the list for each of its members. Thus a containing candidate contributes 1 when selected and 0 when omitted. Every other candidate contributes 0. The row imposes sum(terms) >= coverage_requirements[i]. Every element anchors at least three distinct sampled proposals under L0009 and L0046–L0056. A duplicate proposal already has a retained copy containing that anchor, so every generated row passes the `if terms` guard.",
+        "verdict": "Pass. Every element receives its full coverage inequality. These inequalities and the binary domains define exactly the feasible multicovers."
+      },
+      {
+        "requirement": "Minimize the sum of the costs of the selected candidate IDs.",
+        "executable_code": "L0091 minimizes the sum of cost * x[j] over every entry of set_costs. Each term is zero at x[j] = 0 and equals the stored cost at x[j] = 1. The expression is linear because cost is instance data. At the default settings, every d_i is at least five and ceil(0.4 * d_i) <= d_i - 1. Removing any one candidate from the all-selected witness therefore preserves feasibility and strictly lowers cost, since L0065 gives every candidate a positive cost.",
+        "verdict": "Pass. The objective charges exactly once per selected set and can distinguish feasible collections. The witness fixes no model variable, and the formulation introduces no auxiliary logical variables or derived decision bounds."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

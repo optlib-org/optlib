@@ -1,0 +1,132 @@
+{
+  "id": "rmatr100-p10/5afba77ea3d5",
+  "family_id": "rmatr100-p10",
+  "version": "5afba77ea3d5",
+  "collection": "milp",
+  "title": "p-median problem with square cost matrices",
+  "miplib_instance": "rmatr100-p10",
+  "description": "Generate new instances of the optimization problem behind MIPLIB instance rmatr100-p10 (p-median problem with square cost matrices). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+  "formulation_summary": "Open exactly p of n facilities. Each client receives one unit from its cheapest open facility. Use the paper's truncated pseudo-Boolean formulation. For client j, order facilities by (service_costs[i][j], i). Let a(j,k) be the facility at rank k, starting at 1, and let d(j,k) be its cost. Write h=n-p. The first open facility occurs by rank h+1 because only h facilities are closed. Its cost equals d(j,1) plus each successive cost difference whose preceding facilities are all closed. Linearize these prefix products recursively using the embedded-term construction in equation (20).",
+  "problem_class": "location",
+  "tags": [],
+  "created_utc": "2026-11-24T06:20:36.132244+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "5afba77ea3d5e77b980ab7253fbdc18ea37624a01f2d349a5bbb2ad54d8285d4",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "matrix_order",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of candidate facilities and number of clients. A setting of 100 reproduces the reference dimensions.",
+      "default": 36,
+      "minimum": 8,
+      "maximum": 400,
+      "adjustable": true
+    },
+    {
+      "name": "open_percent",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Opening budget as a percentage of facility count, rounded upward to a whole facility.",
+      "default": 16,
+      "minimum": 5,
+      "maximum": 40,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "matrix_order": 50,
+      "open_percent": 10
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "medium": 1,
+      "hard": 1
+    },
+    "diversity": "ok",
+    "fidelity": {
+      "structure_score": 0.8354,
+      "label": "similar"
+    },
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 2250,
+        "constraints": 6601,
+        "nonzeros": 15450,
+        "integer_variables": 50
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://publications.hse.ru/pubs/share/folder/7a7e475rya/57287136.pdf",
+    "relation": "cited",
+    "title": "Complexity evaluation of benchmark instances for the p-median problem",
+    "authors": [
+      "B. Goldengorin",
+      "D. Krushinsky"
+    ],
+    "year": 2011
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "matrix_order",
+      "rule": "Initialize one pseudorandom generator with seed. Read the matrix_order parameter, convert it to an integer n, and return n as matrix_order. Facilities and clients each have indices 0 through n−1.",
+      "basis": "parameter",
+      "evidence": "matrix_order supplies n directly. Initializing the generator consumes no draw and does not affect this field."
+    },
+    {
+      "field": "p",
+      "rule": "Convert open_percent to an integer q. Set p = max(2, ⌊(nq + 99)/100⌋). This rounds the requested percentage upward to a whole facility and enforces a minimum of two open facilities.",
+      "basis": "parameter",
+      "evidence": "The inputs are the returned matrix_order field n and the open_percent parameter. The lower bound of two is explicit in generate_data."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Uniformly shuffle the facility list [0, …, n−1] using the seeded generator. Call the resulting list sites and its first p facilities B. For each facility i in increasing index order, return the key y_i with integer value 0 if i belongs to B and 1 otherwise. This plants exactly p open facilities and n−p closed facilities. The same sites permutation labels the rows in the cyclic cost construction. If the exchange fallback runs, it uses B itself as the base opening set for constructing and adjusting costs.",
+      "basis": "assumed",
+      "evidence": "The closed-site indicator convention follows the publication. Choosing the witness by a uniform shuffle and sharing that shuffle with the cost construction are synthetic generator choices."
+    },
+    {
+      "field": "service_costs",
+      "rule": "Use the existing random stream after the sites shuffle. Write h = n−p and k = ⌊(n+p−1)/p⌋ = ⌈n/p⌉. Attempt the cyclic construction once. If it returns no matrix at any of the checks below, proceed directly to the exchange fallback with the random stream in its current state.\n\nCyclic construction, initial checks. If binomial(n−1,p−1)·p·k > 16000000, take the fallback before making another draw. Otherwise uniformly shuffle [0, …, n−1] into a zero-based offset list O. Form the list of divisors d of n with 1 ≤ d ≤ ⌊n/2⌋. Call a set periodic if adding any listed d modulo n leaves the set unchanged. Apply the following prefix check at positions t = 0 through k−1 in increasing order. Start each check range with the set of entries preceding its first position. Extend the set by O[t]. If the extension is periodic, swap O[t] and O[t+1] and test the extension again using the replacement O[t]. If it is still periodic, take the fallback. Otherwise retain the extension and any swap before moving on. The same check is used in two later ranges.\n\nCyclic construction, opening-set selection. Draw k independent discrete uniform integer weights w[0], …, w[k−1] from 1 through 7 inclusive, then add 4k to w[k−1]. For each facility coordinate i, start with an empty set of client shifts. At each rank r = 0, …, k−1, add (i−O[r]) modulo n and retain the resulting cumulative set A[r,i]. Enumerate every p-set S containing coordinate 0 by adjoining 0 to the lexicographically ordered combinations of p−1 coordinates from 1 through n−1. Score S by summing, over r, w[r] times the size of the union of A[r,i] over i in S. Start the best score at −1 and the tie count at zero. On a strict improvement, store S in increasing order as best and reset the count to zero. Count every set equal to the current best score, including the one just stored. Take the fallback unless the final count equals p and best is aperiodic under the divisor test above.\n\nCyclic construction, tail and cost values. For j = 0, …, n−1 in order, form the list T of (i−j) modulo n for i in best, retaining their order. Use the first T disjoint from the first k entries of O. If none exists, take the fallback. Rebuild O by concatenating its first k entries, its remaining entries outside T in their existing order, and T. Run the prefix check first at t = k through h−2 and then at t = h through n−2, inclusively, keeping all repairs. An empty range performs no checks. Either failed check takes the fallback. After both checks pass, uniformly shuffle the client indices into a list L, then draw n independent discrete uniform integer slopes s[j] from 1 through 3 inclusive. Let R[i] be the one-based position of offset i in the final O. For d = 0, …, n−1 compute M[d] = min over i in T of R[(i+d) modulo n]. For each t compute U[t] = Σ_j s[j]·M[(t−j) modulo n], and set P = max_t U[t]. Set E[0] = 0. For t = 1, …, n−1, start E[t] at E[t−1] and add (P+1)·w[t−1] if t ≤ k. Initialize an n-by-n zero matrix. For each j and each zero-based position t of O, set row sites[(j+O[t]) modulo n], column L[j], to s[j]·(t+1) + E[t], adding P−U[j] exactly when t ≥ h. Return this matrix.\n\nExchange fallback, opening sets and draws. Retain sites in its original shuffled order. Take B as its first p entries and D as its remaining h entries. Let a = B[0] and b = D[0]. Construct an ordered list of n opening sets S_t by recording their exchanges from B. Entry 0 makes no exchange. Next replace a by each v in D, in D order. Last replace each i in B after a by b, in B order. Thus entry 1 replaces a by b. Make three successive uniform shuffles in this order: D followed by a into a left ring, B followed by b into a right ring, and [0, …, n−1] into client order L. Reading a ring without an entry means starting immediately after that entry and wrapping around, omitting only that entry.\n\nExchange fallback, column ranks. Initialize the cost matrix and a first-facility array to zero, and set J = 5n²+1. Process exchange entries t in order, assigning entry t to client j = L[t]. Build the left list first. For entry 0 read the left ring without a. For an exchange removing a, read it without the added facility. For every other exchange, put the removed facility first and append a fresh uniform ordered sample without replacement of all h−1 entries of D after b. Then build the right list. For entry 0 read the right ring without b. For an exchange adding b, read it without the removed facility. For every other exchange, put the added facility first and append a fresh uniform ordered sample without replacement of all p−1 entries of B after a. Record the first left facility as F[j]. Rank the facilities starting at 1 in the concatenation of the left list and the reversed right list. Set each preliminary cost to its rank, adding J exactly when t < 2 and the rank exceeds h.\n\nExchange fallback, final adjustment. Initialize all opening-set totals V[t] to zero. For each client j in increasing index order, sort B by preliminary cost for j and obtain the cheapest and second-cheapest base costs. Add the cheapest to V[0]. For each exchange t > 0, use the second-cheapest base cost if the exchange removes the cheapest base facility, and the cheapest base cost otherwise. Add the smaller of that surviving cost and the added facility’s cost to V[t]. Initialize one shift H[i] = 0 per facility. For each exchange t > 0 in order, if it removes a, set H[added] = V[t]−V[0]. Otherwise set H[removed] = V[1]−V[t]. Let m = min_i H[i]. For each client j, leave the preliminary cost of F[j] unchanged and add H[F[j]]−m to every other facility’s cost in column j. Return the adjusted matrix, with facilities as rows and clients as columns.",
+      "basis": "assumed",
+      "evidence": "The cyclic and exchange algorithms are synthetic generator choices, including the cutoff of 16000000, the prefix repairs, the weight and slope distributions, the addition of 4k to the last weight, the exchange jump of 5n²+1, and the final cost adjustments. The submitter documents the design goal. \"The entries of the cost matrices were selected in such a way that\nall known problem size reduction techniques (except of the \nso-called p-truncation) for PMP do not work.\" https://miplib2010.zib.de/contrib/submission2010/dmitry_krushinsky/daten_1285755842_Dmitry_Krushinsky.txt"
+    }
+  ],
+  "data_fidelity": {
+    "objective": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.0,
+      "decades": 0.922
+    },
+    "matrix": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.0954,
+      "decades": 0.0
+    },
+    "rhs": {
+      "zero": 0.6666,
+      "integral": 0.0,
+      "negative": 0.0,
+      "decades": 0.0
+    },
+    "upper_bounds": null
+  },
+  "level": {
+    "level": 2,
+    "reason": "Costs are built directly from facility rankings: either cyclic shifts of a shuffled facility order with random weights and slopes, or rankings built by swapping one open facility at a time, with the costs adjusted by the resulting service totals."
+  },
+  "withdrawn": "SCIP solves the default instances at the root node, without branching. Withdrawn on 2026-12-06 under the triviality criteria of library/triviality.json, until a new version replaces it."
+}

@@ -1,0 +1,92 @@
+{
+  "semantic_checks": [
+    "The feasible memberships are exactly the vectors in [0,1]^n with sum m. Every such vector extends to the model by setting each edge difference to x_i − x_j, and every model-feasible vector satisfies the same bounds and balance.",
+    "The minimized objective equals (1 − x)ᵀ(A + D)x at every feasible membership, including fractional points. At binary points the vertex terms vanish, and each crossing edge contributes its weight once.",
+    "The default objective has negative curvature even on the balance hyperplane. The default graph has 546 of 780 possible edges, so there is a missing pair with at least one endpoint of positive degree. Along its direction e_i − e_j, the second derivative is −2(d_i + d_j) < 0. Small steps in this direction are feasible from the all-half membership vector.",
+    "Both solution mappings preserve vertex order and fractional memberships. The model is static, so there are no initial or terminal conditions. The only auxiliary linking rows define edge differences."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each vertex has one continuous membership between zero and one, inclusive.",
+      "executable_code": "L0105: x = [model.addVar(name=f'x_{i + 1}', vtype='C', lb=0.0, ub=1.0) for i in range(n)]",
+      "reason": "The loop covers positions 0 through n−1 and names the variables with vertex labels 1 through n. Both bounds apply to every vertex, including the last."
+    },
+    {
+      "requirement": "The first part has total membership m and the complementary part has total membership n−m.",
+      "executable_code": "L0106: model.addCons(quicksum(x) == data['part_size'], name='balance')",
+      "reason": "The equality enforces both sides of the prescribed size bound. Summing 1−x_i gives n−m. The model reads m from the input, while L0064–L0065 specialize generated instances to bisection."
+    },
+    {
+      "requirement": "Each undirected edge contributes once, and the diagonal satisfies d_i + d_j ≥ 2a_ij for every pair.",
+      "executable_code": "L0029–L0030: weights[i][j] = weight\n        weights[j][i] = weight\nL0087–L0089: diagonal = [max(row) for row in weights]\n    if not any(diagonal):\n        diagonal = [1] * n\nL0097–L0099: for i, j in combinations(range(data['num_vertices']), 2):\n        if weights[i][j] > 0:\n            yield i, j, weights[i][j]",
+      "reason": "Symmetry makes each endpoint's row maximum at least the shared edge weight. Absent edges and diagonal entries have zero weight. The edgeless fallback also satisfies the inequality. Iterating over unordered pairs visits each positive edge once."
+    },
+    {
+      "requirement": "Auxiliary edge differences must preserve all feasible memberships and yield the specified quadratic objective.",
+      "executable_code": "L0110: endpoint_weights = list(data['diagonal_weights'])\nL0114–L0120: delta = model.addVar(name=f'delta_{suffix}', vtype='C', lb=-1.0, ub=1.0)\n        model.addCons(delta == x[i] - x[j], name=f'difference_{suffix}')\n        edge_terms.append(weight * delta * delta)\n        endpoint_weights[i] += weight\n        endpoint_weights[j] += weight\n    vertex_terms = [endpoint_weights[i] * (x[i] - x[i] * x[i]) for i in range(n)]\n    set_nonlinear_objective(model, quicksum(vertex_terms + edge_terms), 'minimize')",
+      "reason": "The difference of two memberships always lies in [−1,1]. For endpoints with memberships u and v, the terms carrying edge weight w sum to w[(u−v)² + u−u² + v−v²] = w(u+v−2uv). The remaining vertex terms are exactly Σ_i d_i(x_i−x_i²)."
+    },
+    {
+      "requirement": "The sole solution field must retain each continuous membership and map back to consistent model values.",
+      "executable_code": "L0125: return {'vertex_membership': [float(values[f'x_{i}']) for i in range(1, data['num_vertices'] + 1)]}\nL0130: values = {f'x_{i + 1}': x[i] for i in range(data['num_vertices'])}\nL0132: values[f'delta_{i + 1}_{j + 1}'] = x[i] - x[j]",
+      "reason": "List position i maps to label i+1 in both directions. Reconstruction uses the same edge order and subtraction as the defining equality, with no integer rounding."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic instances and requires nonnegative weights. The fixed-cardinality continuous optimization model is fully specified.",
+    "Four-row layouts, nearest-integer fixed-density edge counts, ordinary unit-square geometric distances and randomized mesh triangulations are documented generator choices. The default uses the published q030 vertex count and density with a new graph realization."
+  ],
+  "notes": "The shared construction for the two synthetic mesh families is exact. For an oriented edge-by-vertex incidence matrix S, each edge contributes −1 at its endpoint pair in SᵀS. Its off-diagonal nonzero pattern is therefore the mesh adjacency produced at L0037–L0050. The boundary guards at L0035 and L0040–L0046 allow wrapping only for the toroidal family.",
+  "source_alignment": "The supplied Hager–Krylyuk excerpt, Section 2, equation (1) and Theorem 2.1, supports the objective, membership bounds, balance and existence of a binary global minimizer. The supplied Hager–Phan–Zhang excerpt, Sections 2 and 6, supports the maximum-incident-weight diagonal and the bisection benchmark conventions. The theorem permits fractional global minimizers, which the implementation preserves.",
+  "harness_checked_notes": [
+    "L0066 assigns witness value one to exactly the first m labels. The linking equalities uniquely determine the omitted edge differences.",
+    "This was a static semantic review. Solver runtime, QPS roundtrip and harness execution results were not measured here."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Hager–Krylyuk continuous graph bisection problem minimizes (1−x)ᵀ(A+D)x over memberships 0 ≤ x_i ≤ 1 with Σ_i x_i = n/2, using a diagonal D satisfying d_i+d_j ≥ 2a_ij so that a binary optimum gives a minimum-weight bisection.",
+    "checks": [
+      {
+        "requirement": "Generate a symmetric, nonnegative edge-weight matrix and an integer bisection size.",
+        "executable_code": "L0077–L0085 set n = 4·vertex_blocks, m = n/2, and initialize every matrix entry to zero. L0028–L0030 write each selected weight in both orientations. The pair and grid loops join distinct vertices, so absent edges and diagonal entries retain zero.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Generate fixed-density random graphs, independent-edge G(n,p) graphs, and geometric graphs according to their respective constructions.",
+        "executable_code": "L0036–L0047 put every unordered pair into exactly one of two lists and concatenate both lists. L0087–L0094 sample uniformly without replacement from that entire population at the rounded requested edge count. The radius changes the ordering but gives every pair the same selection probability. The independent branch tests every unordered pair separately against p. Both branches draw each selected weight uniformly from the integers 1 through 10. L0095–L0099 draw two independent unit-interval coordinates per vertex and assign unit weight to exactly the pairs within the specified Euclidean radius.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Generate the specified planar, toroidal, and mixed grids and preserve the adjacency construction for synthetic meshes.",
+        "executable_code": "L0050–L0072 and L0077–L0082 use h = 4 and k = vertex_blocks. Right and downward neighbors give h(k−1)+(h−1)k planar edges. Wrapping both directions gives 2hk distinct toroidal edges because both dimensions are at least three. Both families draw integer weights uniformly from 1 through 10. The mixed branch draws grid weights from 1 through 100, then fills every missing pair with a uniform integer from 1 through 10. Each mesh branch assigns unit weight to grid edges and one diagonal per cell. This is the off-diagonal support of a symmetric mesh adjacency matrix and also of SᵀS for an edge-by-vertex incidence matrix S of the same triangulation: two distinct columns share a nonzero row exactly when their vertices share an edge.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Satisfy d_i+d_j ≥ 2a_ij for every pair, including absent edges and isolated vertices.",
+        "executable_code": "L0104–L0108 set d_i to the maximum entry in row i. By symmetry, both d_i and d_j are at least a_ij. If all rows are zero, the code sets every d_i to one, which also satisfies the inequality.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Keep exactly the prescribed continuous membership vectors feasible.",
+        "executable_code": "L0122–L0123 create one continuous variable in [0,1] per vertex and impose one equality summing all n variables to m. L0112–L0116 and L0128–L0131 add one equality δ_ij = x_i−x_j for every positive-weight unordered pair. Every feasible membership vector has a unique extension to these variables because the full range of a difference is [−1,1], exactly the declared bounds. L0140–L0148 return the memberships in vertex order and reconstruct the same differences.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the stated quadratic on fractional memberships and count each crossing edge once on binary memberships.",
+        "executable_code": "L0126–L0136 start each vertex coefficient at d_i, add each incident edge weight once, and minimize the sum of the vertex terms and weighted squared differences. For an edge of weight w with memberships u and v, its combined contribution is w[(u−v)²+u(1−u)+v(1−v)] = w[(1−u)v+(1−v)u] throughout the unit box. The remaining terms are exactly Σ_i d_i x_i(1−x_i). For endpoint pairs (0,0), (0,1), (1,0), and (1,1), the equality forces δ to 0, −1, 1, and 0, respectively, giving edge contributions 0, w, w, and 0. The squares are direct quadratic terms with no product linearization.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Allow the generated graph to determine the optimum.",
+        "executable_code": "With vertex_blocks = 3 and density = 30/66, L0038–L0047 and L0088–L0094 can select exactly the 30 edges within two disjoint six-vertex cliques on 12 vertices. Separating the cliques gives objective zero. Every other binary bisection cuts a positive-weight edge. A fractional membership also has positive objective because every vertex has d_i > 0 and all edge contributions are nonnegative. The same sampler can realize the two cliques on any other six-versus-six split, changing the optimal memberships.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 1
+}

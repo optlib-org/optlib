@@ -1,0 +1,142 @@
+{
+  "problem": {
+    "title": "Semidefinite relaxation of AC optimal power flow (Andersen-Hansson-Vandenberghe)",
+    "description": "Given a power network of buses N and transmission lines L with bus admittance matrix Y, generators with real and reactive output limits and convex quadratic fuel costs f_g(p_g) = alpha_g p_g^2 + beta_g p_g, loads S^d_k = P^d_k + j Q^d_k, bus voltage magnitude limits and line flow limits, the AC optimal power flow problem chooses complex bus voltages v and generator outputs s_g = p_g + j q_g that meet the power balance at every bus at least total cost (problem (1)). Andersen, Hansson and Vandenberghe (Reduced-complexity semidefinite relaxations of optimal power flow problems, 2013, Section 2.2) write it with the matrix X = v v^H: the real and reactive power balances at bus k become tr(Y_k X) = sum_{g in G_k} p_g - P^d_k and tr(Ytilde_k X) = sum_{g in G_k} q_g - Q^d_k with Hermitian Y_k = (1/2)(Y^H e_k e_k^T + e_k e_k^T Y) and Ytilde_k = -(j/2)(Y^H e_k e_k^T - e_k e_k^T Y), the voltage limits (V^min_k)^2 <= X_kk <= (V^max_k)^2, the line flow limits second-order cone constraints on (S^max_kl, tr(T_kl X), tr(Ttilde_kl X)) for both directions of each limited line, and the quadratic costs epigraph cone constraints (problem (3)); replacing the rank-one condition X = v v^H by X positive semidefinite gives the standard semidefinite relaxation, whose optimum is a lower bound on the OPF cost and solves the OPF when X has rank one. The Hermitian X is written with its real 2n x 2n embedding, and each three-dimensional second-order cone constraint ||(x_1, x_2)|| <= t as the linear matrix inequality [[t + x_1, x_2], [x_2, t - x_1]] positive semidefinite. Data: Their experiments use MATPOWER test cases: IEEE-118 (118 buses, 54 generators with quadratic costs, 186 lines), IEEE-300 (300 buses, 69 generators, 409 lines) and the Polish systems 2383wp, 2736sp, 2737sp, 2746wop, 2746wp, 3012wp and 3120sp, treating generators whose bounds differ by less than 0.001 as fixed and dropping the line flow limits that are inactive at the MATPOWER solution. Synthetic stand-in in the MATPOWER case format: a connected meshed network (a spanning tree plus extra lines between nearby buses) with line series impedances r + jx and line charging, generators at a subset of buses with limits and cost coefficients in the ranges of the IEEE cases, loads summing to well below the generating capacity, voltage limits such as 0.94 to 1.06 per unit; tens to a few hundred buses.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://arxiv.org/pdf/1308.6718",
+      "https://matpower.org/docs/MATPOWER-manual.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Standard single-period semidefinite relaxation of AC optimal power flow",
+    "title": "Semidefinite relaxation of AC optimal power flow (Andersen–Hansson–Vandenberghe)",
+    "formulation_summary": "Minimize hourly generation cost on a connected transmission network. One full Hermitian voltage-product matrix couples every bus balance and branch terminal. Replacing vvᴴ by X ⪰ 0 gives a lower bound on AC OPF cost. A rank-one optimum yields AC voltages up to a common phase.",
+    "variables": {
+      "voltage_product": "X=A+jB in squared per-unit voltage, indexed by bus pair. Represent it by one real symmetric PSD variable W of order 2n. Read A[i,j]=W[i,j] and B[i,j]=W[n+i,j].",
+      "real_output": "Continuous scalar p_g in MW for each generator row.",
+      "reactive_output": "Continuous scalar q_g in MVAr for each generator row.",
+      "fuel_cost_epigraph": "Continuous scalar t_g in dollars/hour for each g with alpha_g>0.",
+      "auxiliary_blocks": "One order-two PSD block C_g per quadratic cost and one order-two PSD block per retained branch end."
+    },
+    "objective": "Minimize Σ_{g:alpha_g=0} beta_g p_g + Σ_{g:alpha_g>0} t_g. Include every generator, including generators with fixed real output.",
+    "constraints": [
+      "Embedding: W[i,j]=W[n+i,n+j] for i≤j, W[i,n+i]=0, and W[i,n+j]+W[j,n+i]=0 for i<j. Thus W=[[A,−B],[B,A]] ⪰ 0 with unrestricted complex rank.",
+      "For branch (f,t), let y=1/(r+jx), z=y+jb/2 and a=tap_ratio·exp(jπ·phase_shift/180), decoding zero tap magnitude as one. The from and to current rows on columns (f,t) are (z/|a|²,−y/conj(a)) and (−y/a,z). Sum every branch's terminal rows into the corresponding rows of Y, including parallel and unlimited branches. Add (shunt_conductance+j·shunt_susceptance)/base_mva to each bus diagonal.",
+      "For current row c at bus u define S(u,c)=base_mva Σ_i conj(c_i) X[u,i]. At each bus k enforce Σ_{g at k}(p_g+jq_g)−(real_demand[k]+j reactive_demand[k])=S(k,Y[k,:]) as two real equalities. This sparse expression gives the specified Hermitian traces directly.",
+      "Apply real_min≤p≤real_max and reactive_min≤q≤reactive_max by generator. Apply voltage_min[k]²≤A[k,k]≤voltage_max[k]² by bus.",
+      "At each end u of each branch in limited_lines, compute P+jQ=S(u,c) from that branch's own terminal row. Set the three upper entries of its PSD block equal to R+P, Q, R−P respectively, with R=line_rating for that branch.",
+      "For alpha_g>0 set C_g[0,0]=1, C_g[0,1]=sqrt(2 alpha_g) p_g and C_g[1,1]=2(t_g−beta_g p_g). Each block identity uses one affine equality per upper entry. Collect repeated real-entry references before emission."
+    ],
+    "data_schema": {
+      "indexing": "All indices are zero-based. Bus, generator and branch vectors follow their respective in-service row orders.",
+      "num_buses, num_lines, num_generators": "Integer counts n, m, h of buses, individual branches and generators.",
+      "base_mva": "Positive system power base in MVA.",
+      "line_endpoints": "Ordered [from_bus,to_bus] per branch. The from bus carries the tap.",
+      "line_resistance, line_reactance, line_charging": "Series resistance, series reactance and total charging susceptance respectively, per branch in per unit.",
+      "tap_ratio, phase_shift": "From-end tap magnitude, dimensionless, and phase shift in degrees, per branch.",
+      "shunt_conductance, shunt_susceptance": "MW consumed and MVAr injected respectively at unit voltage, per bus.",
+      "generator_bus": "Host bus index per generator. Repeated indices represent distinct machines.",
+      "real_demand, reactive_demand": "Constant demand per bus in MW and MVAr, excluding bus shunts.",
+      "real_min, real_max, reactive_min, reactive_max": "Lower and upper real output in MW and reactive output in MVAr, per generator.",
+      "voltage_min, voltage_max": "Lower and upper voltage magnitude in per unit, per bus.",
+      "line_rating, limited_lines": "Original shared two-end MVA rating per branch, with zero denoting unlimited, and the list of branch indices retained after screening.",
+      "cost_quadratic, cost_linear": "Fuel coefficients per generator in dollars/hour per MW² and per MW respectively.",
+      "bus_location, fuel_price, heat_rate, heat_curvature": "Synthetic bus coordinates [east,north] in km and generator fuel attributes in dollars/MMBtu, MMBtu/MWh and MMBtu/(hour·MW²), respectively.",
+      "feasibility_witness": "Planted bus phasors as [real,imaginary] pairs in per unit and generator real/reactive outputs in row order. These determine vvᴴ and the epigraph values."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_buses",
+        "type": "integer",
+        "default": 52,
+        "minimum": 12,
+        "maximum": 416,
+        "role": "size",
+        "description": "Number of physical buses. Generator count, load districts and branch count scale with it."
+      },
+      {
+        "name": "tight_terminal_rating",
+        "type": "boolean",
+        "default": false,
+        "minimum": null,
+        "maximum": null,
+        "role": "difficulty",
+        "description": "Tighten the radial load circuit's rating to its receiving-end MVA, retaining both terminal cones. False reproduces the IEEE cases' empty screened set."
+      }
+    ],
+    "data_recipe": [
+      "1. Read n as the number of in-service buses. [parameter: num_buses]",
+      "2. Use h=round(54n/118) generators and m=round(186n/118) branches. Give every generator a convex quadratic cost and a flexible real interval. [fitted: Table 1 IEEE-118 has 118 buses, 54 quadratic generators, 186 branches and zero fixed generators]",
+      "3. Place h generating substations on a 30 km square lattice filled in row order. Assign the other buses cyclically to these districts as load substations, drawing each displacement uniformly in area in a 2–10 km annulus. Join each load to its district plant and connect plants by a Euclidean minimum spanning tree. Reserve the first load as a radial customer. Fill to m with the shortest unused bus pairs excluding that customer, breaking ties by bus index. Orient customer circuits from plant to load and other edges by index. [assumed: local distribution of demand and short interties produce a connected regional mesh while preserving one radial delivery point]",
+      "4. Use base_mva=100, voltage limits [0.94,1.06], unity taps, zero shifts and zero bus shunts. For ordinary circuits of length L km use x=0.025+0.002L, raw r=0.1x and b=0.0004L. For the reserved cable use x=0.10, raw r=0.01 and b=0.10. [assumed: overhead-line impedance grows with distance and the reserved cable has greater charging]",
+      "5. Set line_resistance=max(raw r,0.0001) in per unit before calculating currents. [source: \"we also use a minimum line resistance of 10 −4 per unit in our experiments.\" https://arxiv.org/pdf/1308.6718]",
+      "6. Plant all load voltages at 1∠0. Plant generating substations at magnitudes uniform on [1.008,1.018] and angles uniform on [0.008,0.020] radians, using 1.01∠0.015 at the reserved customer's plant. Compute s_k=base_mva·v_k·conj((Yv)_k). At load-only buses set demand to −s_k. Each has a higher-voltage, phase-leading plant neighbor, and load-to-load circuits contribute only charging. At plants set real demand to 15+max(0,−Re s_k) MW and reactive demand to 5 MVAr. Set plant output to demand+s_k. [assumed: a feasible AC dispatch defines positive customer loads and local station demand without a power-flow solve]",
+      "7. Use original real bounds [0,1.7p_g+10] MW and reactive bounds q_g±(15+0.4p_g) MVAr around the planted outputs. Draw fuel price uniformly on [2,5], heat rate on [7,11] and heat curvature on [0.001,0.008] in the schema units. Multiply fuel price by heat curvature for alpha and by heat rate for beta. [assumed: thermal plants carry reserve capacity and have increasing marginal fuel consumption]",
+      "8. Test original real-bound width in the adopted per-unit convention, (real_max−real_min)/base_mva<0.001. When true, replace both MW endpoints by their original midpoint. Preserve reactive limits. [source: \"Specifically, we set pg = (P min g + P max g )/2 if P max g − P min g is less than 0.001 units for generator g\" https://arxiv.org/pdf/1308.6718]",
+      "9. Give ordinary circuits rating zero. Let D be the reserved customer's apparent demand in MVA. With tight_terminal_rating true use R=D. Otherwise use R=1.1·max(D,U), where U=Vmax_f·(D/Vmin_t+base_mva·b·(Vmax_f+Vmax_t)/2). U bounds sending MVA by the π-model current sum. At the planted point the cable sends about 16.4 MVA and delivers about 20.8 MVA, so both rating choices preserve feasibility. [parameter: tight_terminal_rating]",
+      "10. Keep a finite-rated branch if either end operates at capacity at the local AC optimum. Here the screen is exact without solving: the radial receiving magnitude equals D at every feasible point by nodal balance, and the loose rating strictly exceeds both terminal bounds. Thus limited_lines contains exactly the reserved branch for the tight profile and is empty otherwise. [source: \"We also eliminate transmission line flow constraints that are not active (i.e., operating below their maximum capacity) at the (local) solution provided by matpower.\" https://arxiv.org/pdf/1308.6718]"
+    ],
+    "boundary_conditions": "One steady-state operating period has no initial or final state. Real and reactive power balance separately at every bus, including series losses, charging and shunts. A common voltage phase cancels in X. Membership in limited_lines is fixed input data. All branches remain in service.",
+    "assumptions": {
+      "source_supported": "Section 5 benchmarks problem (3)'s standard relaxation alongside chordal variants. Table 1 reports zero retained branches in both IEEE cases and up to eight in the listed Polish cases.",
+      "user_specified": "Use the full real embedding, unrestricted rank, both ends of every retained branch, the stated fuel epigraph and MATPOWER units.",
+      "synthetic_data": "The geometry, electrical attributes, fuel curves, ratings and feasible dispatch are constructed. IEEE-118 supplies the default topology and generator count ratios.",
+      "inferred_model": "Interpret the paper's narrow-bound threshold in system per unit. The radial circuit makes activity at a local AC solution decidable from the input data alone."
+    },
+    "evidence_links": [
+      "https://arxiv.org/pdf/1308.6718",
+      "https://matpower.org/docs/MATPOWER-manual.pdf"
+    ],
+    "limitations": [
+      "The retrieved excerpts give benchmark dimensions and preprocessing, without individual IEEE case rows or empirical fuel-coefficient ranges. The synthetic ranges are engineering assumptions.",
+      "The default gives a 104-by-104 voltage block and 2,756 embedding equalities before physical constraints. Its COPT runtime is unmeasured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_buses",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of physical buses. Generator count, load districts and branch count scale with it.",
+      "default": 52,
+      "minimum": 12,
+      "maximum": 416,
+      "adjustable": true
+    },
+    {
+      "name": "tight_terminal_rating",
+      "type": "boolean",
+      "role": "difficulty",
+      "description": "Tighten the radial load circuit's rating to its receiving-end MVA, retaining both terminal cones. False reproduces the IEEE cases' empty screened set.",
+      "default": false,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "8fc8b33baa66223709113166fd4e48d34306fcad41d3fe15ca1c5e83a24caa7b",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "not_provided",
+    "feasibility_witnesses_checked": 0,
+    "feasibility_witnesses_not_provided": 2,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/sdp/ac-optimal-power-flow-relaxation/8fc8b33baa66/config.json --generator library/sdp/ac-optimal-power-flow-relaxation/8fc8b33baa66/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

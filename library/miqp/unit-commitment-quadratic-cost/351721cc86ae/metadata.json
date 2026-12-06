@@ -1,0 +1,224 @@
+{
+  "id": "unit-commitment-quadratic-cost/351721cc86ae",
+  "family_id": "unit-commitment-quadratic-cost",
+  "version": "351721cc86ae",
+  "collection": "miqp",
+  "title": "Hydro-thermal unit commitment with quadratic fuel costs and ramp constraints",
+  "miplib_instance": null,
+  "description": "Decide on/off status (binary) and production levels of thermal units, plus hydro operation, over a daily horizon to meet demand at minimum cost; thermal fuel cost is convex quadratic in output, with min/max output when on, minimum up/down times and ramp limits. QPLIB form: 6014 variables (1118 binary), 15690 linear constraints, a diagonal quadratic objective on 1152 variables, in the Frangioni-Furini-Gentile reformulation variant _8. The benchmark instance QPLIB_5577 of Hans Mittelmann's Convex Discrete QPLIB benchmark is an instance of this problem; its data: Frangioni-Gentile-Lacalandra ramp-constrained UC instances (thermal and hydro-thermal, up to 300 units) produced by their generator of realistic units ('small', 'medium', 'large' thermal units with random characteristics in realistic ranges); the original C++ generator is on OR-Library and CommaLAB.",
+  "formulation_summary": "Schedule I thermal units and H reservoir plants over T equal periods. Use zero-based indices and \u0394=24/T hours. Electrical balance couples the fleet within each period. Commitment history, thermal ramps and reservoir balances couple periods. Write L_i and M_i for thermal minimum and maximum MW. Physical thermal output is P_it=x_it+L_i u_it. This translation preserves fuel cost exactly at both commitment states.",
+  "problem_class": "energy",
+  "tags": [],
+  "created_utc": "2026-11-26T16:45:18.034579+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "351721cc86aed8914100a0e4294b12862e111b264ff5a528111890de2192d496",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "num_hydro_plants",
+      "type": "integer",
+      "role": "size",
+      "description": "Reservoir and turbine pairs in the river system.",
+      "default": 3,
+      "minimum": 1,
+      "maximum": 160,
+      "adjustable": true
+    },
+    {
+      "name": "num_thermal_units",
+      "type": "integer",
+      "role": "size",
+      "description": "Thermal generators sharing electrical demand.",
+      "default": 20,
+      "minimum": 3,
+      "maximum": 400,
+      "adjustable": true
+    },
+    {
+      "name": "ramp_factor",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Multiplier on continuously online ramp capability. Smaller values tighten interperiod dispatch.",
+      "default": 0.5,
+      "minimum": 0.5,
+      "maximum": 1.5,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "num_hydro_plants": 20,
+      "num_thermal_units": 50,
+      "ramp_factor": 1.0
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "medium": 2
+    },
+    "diversity": "ok",
+    "fidelity": null,
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 6240,
+        "constraints": 9498,
+        "nonzeros": 37810,
+        "integer_variables": 1200,
+        "quadratic_nonzeros": 1200
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://commalab.di.unipi.it/datasets/UC/",
+    "relation": "submitter",
+    "title": "Deterministic Unit Commitment",
+    "authors": [],
+    "year": 2022
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "num_thermal_units, num_hydro_plants",
+      "rule": "Convert profile['num_thermal_units'] and profile['num_hydro_plants'] to integers and return them under the same names. Thermal units i and hydro plants h are indexed from zero.",
+      "basis": "parameter",
+      "evidence": "Inputs are num_thermal_units and num_hydro_plants."
+    },
+    {
+      "field": "num_periods",
+      "rule": "Set T = num_periods = 24. Periods t = 0 through 23 each last 24/T hours.",
+      "basis": "assumed",
+      "evidence": "The problem statement specifies a daily horizon. The generator chooses a fixed hourly resolution."
+    },
+    {
+      "field": "thermal_unit_class",
+      "rule": "Use the class order (small, medium, large). For n = num_thermal_units, form numerators (2(n\u22123), 2(n\u22123), n\u22123). Give each class one unit plus the floor of its numerator divided by 5. Allocate each remaining unit to a distinct class in descending order of numerator modulo 5, breaking ties in class order. Expand the counts into a list in class order, then shuffle the entire list with the seeded random generator. The one-per-class allocation, weights, rounding, tie rule and shuffle are synthetic choices.",
+      "basis": "assumed",
+      "evidence": "CommaLAB identifies the classes and describes their proportions qualitatively. The generator supplies the minimum counts, allocation weights, rounding procedure, tie order and shuffle. \"The generator produces a generating set with \u201csmall\u201d, \u201cmedium\u201d and \u201clarge\u201d thermal units in realistic proportions\" https://commalab.di.unipi.it/datasets/UC/"
+    },
+    {
+      "field": "max_output_mw",
+      "rule": "For each thermal unit in shuffled order, let k = 0, 1 or 2 for small, medium or large. Draw its rating R uniformly from the integers in [40,120], [121,300] or [301,600], respectively, including both endpoints. Return R.",
+      "basis": "assumed",
+      "evidence": "CommaLAB describes class-dependent random characteristics. The integer distribution and rating intervals are synthetic."
+    },
+    {
+      "field": "min_output_mw",
+      "rule": "Set L = R \u00d7 (0.25, 0.35, 0.45)[k].",
+      "basis": "parameter",
+      "evidence": "Inputs are max_output_mw and thermal_unit_class. The three fixed minimum-load fractions are assumed."
+    },
+    {
+      "field": "rating_inputs",
+      "rule": "Draw heat rate H uniformly on [9\u2212k,12\u2212k], then fuel price P uniformly on [3,6], then a multiplier M uniformly on [1,3], all as real-valued draws. Set hot-start fuel F = R \u00d7 M. Return [H,P,F] in that order. Before drawing initial status, compute the full-load hourly bill B = H \u00d7 P \u00d7 R and hot-start bill A = P \u00d7 F.",
+      "basis": "assumed",
+      "evidence": "The generator supplies the heat-rate intervals, price interval, hot-start fuel scaling and uniform sampling laws."
+    },
+    {
+      "field": "initial_status",
+      "rule": "Draw U uniformly on [0,1). Return 1 if U < (0.35, 0.65, 0.90)[k], otherwise 0.",
+      "basis": "assumed",
+      "evidence": "The class-specific probabilities of starting the day online are synthetic."
+    },
+    {
+      "field": "min_up_hours, min_down_hours",
+      "rule": "Select the inclusive integer interval [1,3], [3,6] or [6,10] for small, medium or large. Draw min_up_hours uniformly from that interval, then make a fresh uniform integer draw from the same interval for min_down_hours.",
+      "basis": "assumed",
+      "evidence": "The model requires minimum online and offline spells. The intervals and the two separate uniform draws are generator choices."
+    },
+    {
+      "field": "ramp_up_mw_per_hour, ramp_down_mw_per_hour",
+      "rule": "Convert ramp_factor to a float. Set the upward rate to ramp_factor \u00d7 (0.75, 0.35, 0.16)[k] \u00d7 R and the downward rate to ramp_factor \u00d7 (0.80, 0.40, 0.18)[k] \u00d7 R. Return these products directly.",
+      "basis": "parameter",
+      "evidence": "Inputs are ramp_factor, thermal_unit_class and max_output_mw. The directional class multipliers are assumed."
+    },
+    {
+      "field": "initial_status_hours",
+      "rule": "Draw elapsed time in the initial state uniformly from the integers 1 through 12 inclusive. Retain the draw even when the applicable minimum spell exceeds it. The planted schedule serves the remaining hours in that state.",
+      "basis": "assumed",
+      "evidence": "The elapsed-time distribution and its common range across classes and states are synthetic."
+    },
+    {
+      "field": "initial_output_mw",
+      "rule": "Set initial output to initial_status \u00d7 (L + R) / 2. An offline unit starts at zero and an online unit starts at the midpoint of its operating range.",
+      "basis": "parameter",
+      "evidence": "Inputs are initial_status, min_output_mw and max_output_mw. The midpoint convention is assumed."
+    },
+    {
+      "field": "fuel_constant, fuel_linear, fuel_quadratic",
+      "rule": "Using the previously computed B = H \u00d7 P \u00d7 R, return 0.12 \u00d7 B, 0.83 \u00d7 B / R and 0.05 \u00d7 B / R\u00b2, respectively. For an online unit at output R, the constant, linear and quadratic terms therefore sum to B.",
+      "basis": "parameter",
+      "evidence": "Inputs are the heat rate and fuel price in rating_inputs and the rating in max_output_mw. The three cost shares are assumed."
+    },
+    {
+      "field": "startup_cost",
+      "rule": "Set K = (4, 6, 8)[k]. Build the table from K copies of the previously computed hot-start bill A = P \u00d7 F, followed by one value 2 \u00d7 A. For a start after d completed offline periods, indices d < K carry the hot price and d \u2265 K carry the final price.",
+      "basis": "parameter",
+      "evidence": "Inputs are the fuel price and hot-start fuel in rating_inputs and the class in thermal_unit_class. The outage thresholds and price doubling are assumed."
+    },
+    {
+      "field": "catchment_flow_m3s, head_m",
+      "rule": "After all thermal units and their planted trajectories have been processed, visit hydro plants in increasing h. At each plant draw mean local runoff W uniformly on [8,35], then draw hydraulic head H\u2095 uniformly on [30,100], both as real values. Return W and H\u2095, respectively.",
+      "basis": "assumed",
+      "evidence": "The runoff and head ranges and their sampling distributions are synthetic."
+    },
+    {
+      "field": "hydro_mw_per_m3s",
+      "rule": "Set the plant's constant discharge-to-power coefficient C\u2095 = 0.00981 \u00d7 0.88 \u00d7 H\u2095.",
+      "basis": "parameter",
+      "evidence": "Input is head_m. The generator fixes the conversion factor at 0.00981 and the turbine efficiency at 0.88."
+    },
+    {
+      "field": "natural_inflow_m3s",
+      "rule": "For each t, set local inflow I\u2095\u209c = W \u00d7 (1 + 0.08 \u00d7 cos(2\u03c0t/T)). Every plant uses the same phase and relative amplitude. Upstream discharge is handled separately during routing.",
+      "basis": "parameter",
+      "evidence": "Inputs are catchment_flow_m3s and num_periods. The cosine profile and its amplitude are assumed."
+    },
+    {
+      "field": "cascade_links",
+      "rule": "Start with an empty list. When processing h, append [h\u22121,h] if h modulo 3 is nonzero. If h modulo 3 is zero, begin a new chain. This also retains a final chain of one or two plants when num_hydro_plants is not divisible by three.",
+      "basis": "parameter",
+      "evidence": "Input is num_hydro_plants. The grouping into consecutive chains of up to three plants is assumed."
+    },
+    {
+      "field": "max_spill_m3s, max_discharge_m3s",
+      "rule": "Initialize cumulative mean flow S\u2095 to the current plant's W. If [h\u22121,h] was appended, add max_spill_m3s[h\u22121] to S\u2095. Return S\u2095 as maximum spill and 1.6 \u00d7 S\u2095 as maximum turbine discharge.",
+      "basis": "parameter",
+      "evidence": "Inputs are catchment_flow_m3s, cascade_links and the preceding plant's max_spill_m3s on linked reaches. The capacity factors are assumed."
+    },
+    {
+      "field": "min_discharge_m3s",
+      "rule": "Set the lower turbine-discharge bound to zero at every plant.",
+      "basis": "assumed",
+      "evidence": "The generator assumes that every turbine can stop discharging."
+    },
+    {
+      "field": "min_storage_m3, max_storage_m3, initial_storage_m3",
+      "rule": "Using the cumulative flow S\u2095 computed for the plant, set the lower volume to 3600 \u00d7 S\u2095 and the upper volume to 36000 \u00d7 S\u2095. Then set the initial volume to (lower + upper) / 2.",
+      "basis": "parameter",
+      "evidence": "S\u2095 is the value returned in max_spill_m3s. The storage multipliers and midpoint initialization are assumed."
+    },
+    {
+      "field": "demand_mw",
+      "rule": "Construct demand from a planted dispatch. Immediately after generating each thermal record, initialize state, age and previous output from initial_status, initial_status_hours and initial_output_mw. At hour t, a large unit targets on throughout the day, a medium unit targets on at 6 \u2264 t \u2264 21, and a small unit targets on at 8 \u2264 t \u2264 10 or 17 \u2264 t \u2264 20. All other target hours are off. Use the target only if age has reached min_up_hours for a previously online unit or min_down_hours for a previously offline unit. Otherwise retain the previous state. Set output to zero when off. When on, compute f = 0.45 + 0.35 \u00d7 exp(\u2212((t\u22129)/3)\u00b2) + 0.45 \u00d7 exp(\u2212((t\u221218)/3)\u00b2) and clip L + (R\u2212L) \u00d7 f to [L,R]. If the unit was also on in the preceding hour, clip this result again to [previous output \u2212 ramp_down_mw_per_hour, previous output + ramp_up_mw_per_hour], including the transition from the initial output at t = 0. A fresh start uses the first clip only. Record the state and output, increment age by one if the state persisted or reset it to one if it changed, then carry the new state and output forward. During the subsequent hydro loop, initialize planted turbine discharge q\u2095\u209c to local inflow I\u2095\u209c. At a linked plant replace it with I\u2095\u209c + q\u2095\u208b\u2081,\u209c, routing the preceding plant's discharge in the same hour. Record hydro output C\u2095 \u00d7 q\u2095\u209c, zero spill and end-of-hour storage equal to initial_storage_m3[h] in every hour. Finally, for each t use math.fsum over all planted thermal outputs followed by all planted hydro outputs. Return that sum as demand_mw[t].",
+      "basis": "parameter",
+      "evidence": "Inputs are num_periods, thermal_unit_class, initial_status, initial_status_hours, initial_output_mw, min_up_hours, min_down_hours, min_output_mw, max_output_mw, both thermal ramp fields, natural_inflow_m3s, cascade_links, hydro_mw_per_m3s and initial_storage_m3. The target hours, output curve and hydro operating schedule are assumed. Demand is fully determined once these inputs are generated."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Encode the same planted trajectories after computing demand. Set \u0394 = 24 / num_periods hours. For each unit initialize previous status from initial_status and prior offline time D to zero if initially on, otherwise to initial_status_hours. Scan startup_cost for indices k from 1 onward whose price differs from the preceding entry. For each hour, store u_i_t as planted status, x_i_t as planted MW minus min_output_mw[i] \u00d7 u_i_t, and v_i_t as 1 exactly when previous status is 0 and u_i_t is 1, otherwise 0. For each retained k store z_i_t_k as 1 exactly when v_i_t = 1 and D \u2265 k \u00d7 \u0394, otherwise 0. Test D before updating it. Then set D to zero if on or D + \u0394 if off, and carry u_i_t forward as previous status. After all units, store q_h_t as planted turbine discharge, s_h_t as 0.0 and V_h_t as the plant's initial storage for every hour. The dictionary uses the numerical indices joined to the family names by underscores.",
+      "basis": "parameter",
+      "evidence": "Inputs are num_periods, initial_status, initial_status_hours, min_output_mw, startup_cost and the planted thermal and hydro trajectories used for demand_mw. Hydro output enters demand through hydro_mw_per_m3s \u00d7 q_h_t. The witness stores the corresponding discharge."
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 2,
+    "reason": "Thermal units get random characteristics within size classes, which give their operating limits and fuel costs. Reservoirs are linked in cascades of up to three, with inflows and power conversion computed from random runoff and head, and hourly demand equals the combined output of a constructed thermal and hydro schedule."
+  }
+}

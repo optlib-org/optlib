@@ -1,0 +1,114 @@
+{
+  "ready": true,
+  "source": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0227538&type=printable",
+  "citation": {
+    "title": "Detecting multiple communities using quantum annealing on the D-Wave system",
+    "authors": [
+      "Christian F. A. Negre",
+      "Hayato Ushijima-Mwesigwa",
+      "Susan M. Mniszewski"
+    ],
+    "year": 2020
+  },
+  "relation": "other",
+  "problem": "Partition the nodes of a weighted undirected graph into at most k communities of unrestricted size to maximize Newman's modularity, using a binary quadratic objective that penalizes violations of one-hot membership.",
+  "data": {
+    "num_nodes": "Number n of graph nodes, indexed by i and h from 1 through n.",
+    "adjacency_matrix": "Symmetric n by n matrix A indexed by node pair [i, h], giving the edge weight in the network's weight units, with zero on the diagonal and zero for absent edges.",
+    "max_communities": "Number k of available community labels, indexed by j from 1 through k. Labels may be unused.",
+    "penalty_strength": "Positive scalar gamma in units of the unnormalized modularity score, subtracted once per unit of squared membership violation. It equals the magnitude of the paper's negative relaxation coefficient when the same coefficient is used for every node."
+  },
+  "solution": {
+    "membership": "Binary array x[i, j] with one bit for each node i and available label j. A value of 1 assigns node i to community j. The occupied labels and their number are determined by these bits."
+  },
+  "requirements": [
+    {
+      "statement": "Each node must belong to at least 1 community and at most 1 community in the decoded partition. The QUBO enforces this through the objective penalty.",
+      "quote": "Since each node must be in exactly one community, the following constraint needs to be fulfilled.",
+      "source": ""
+    },
+    {
+      "statement": "The partition may occupy at most k communities. The k available labels encode this limit directly.",
+      "quote": "Suppose that now we want to partition G into at most k communities.",
+      "source": ""
+    }
+  ],
+  "objective": {
+    "sense": "maximize",
+    "statement": "Let g_i = sum_h A[i,h], 2m = sum_i g_i, B[i,h] = A[i,h] - g_i*g_h/(2m), and x_j = x[:,j]. Maximize F(x) = sum_j x_j^T B x_j - gamma * sum_i (sum_j x[i,j] - 1)^2 over the n*k bits. In community-major order the modularity term has k diagonal blocks equal to B. For a valid partition the penalty vanishes and Newman's modularity is F(x)/(2m). In the special case k = 2, writing y for the first membership column gives the equivalent normalized score y^T B y/m = s^T B s/(4m), with s = 2y - 1.",
+    "quote": "Community detection requires maximizing the modularity Q. ... A corresponding relaxation is given by ... The penalty constant γ that is used to constrain each graph node to be in only one community can vary depending on the graph.",
+    "source": ""
+  },
+  "objects": [
+    {
+      "kind": "weighted graph",
+      "field": "adjacency_matrix",
+      "made_of": "nodes and weighted edges",
+      "conditions": [
+        {
+          "statement": "Equation 2 sets each self-pair's adjacency to zero and represents an edge between distinct nodes by its weight.",
+          "quote": "Let G = (V,E) be a weighted graph with nodes i in V and edges ij in E such that the corresponding adjacency matrix A is defined as follows: ... with wij being the weight of edge ij.",
+          "source": ""
+        }
+      ]
+    }
+  ],
+  "missing": "The paper uses observed benchmark networks and tunes penalties experimentally. It gives neither a planted-graph sampling distribution nor a formula for a sufficient penalty. The task supplies the synthetic option, its size ranges, and the requirement that gamma strictly exceed the largest one-node modularity gain. The synthetic defaults and sufficient bound below are inferred choices. The default targets a solve lasting more than a few seconds, but its runtime has not been measured.",
+  "task_supplied": [],
+  "generation": [
+    {
+      "fields": [
+        "penalty_strength"
+      ],
+      "rule": "Tune the one-hot penalty for each new network.",
+      "quote": "The penalty constant γ that is used to constrain each graph node to be in only one community can vary depending on the graph. Tuning is required for each new network problem.",
+      "source": ""
+    }
+  ],
+  "deterministic": false,
+  "parameter_schema": {
+    "type": "object",
+    "properties": {
+      "num_blocks": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 8,
+        "default": 4,
+        "description": "Number of planted blocks used to sample a synthetic graph."
+      },
+      "nodes_per_block": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 60,
+        "default": 20,
+        "description": "Nodes per planted block in the equal-size synthetic generator. The default graph has 80 nodes."
+      },
+      "max_communities": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 8,
+        "default": 4,
+        "description": "Number of labels available to the optimizer, chosen independently of the planted block count."
+      },
+      "within_block_probability": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1,
+        "default": 0.35,
+        "description": "Probability of an edge between distinct nodes in the same planted block."
+      },
+      "between_block_probability": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1,
+        "default": 0.1,
+        "description": "Probability of an edge between nodes in different planted blocks."
+      }
+    }
+  },
+  "inferred_assumptions": [
+    "For synthetic instances, use equal-size planted blocks and sample each unordered pair of distinct nodes independently. Give each sampled edge unit weight. Choose within_block_probability strictly greater than between_block_probability and redraw an edgeless sample so that 2m is positive. Planted labels serve only to generate edges.",
+    "Use unit weight for the modularity term in Equation 12. For the task's strict penalty rule, compute L = max_i (|B[i,i]| + 2*sum_{h != i}|B[i,h]|) and set gamma = 2*L. On a nonempty synthetic graph L is positive. It bounds both the unnormalized modularity gain from moving one node between communities in a partition and the absolute score change from flipping one membership bit in any bit array. A flip toward one-hot membership reduces a violating node's squared penalty by at least one unit, so every such repair strictly improves F."
+  ],
+  "implementation_contract": "The task requires set_nonlinear_objective for the quadratic objective. Membership bits are the only QUBO variables, and the QUBO has zero explicit constraint rows. The objective variable and epigraph row introduced by the API carry the objective for the harness."
+}

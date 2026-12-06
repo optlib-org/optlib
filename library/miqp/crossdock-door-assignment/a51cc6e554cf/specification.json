@@ -1,0 +1,139 @@
+{
+  "ready": true,
+  "family": "Capacitated cross-dock door assignment",
+  "title": "Cross-dock door assignment problem (CDAP)",
+  "formulation_summary": "Each origin sends all its freight through one strip door. Each destination receives all its freight through one stack door. Several origins or destinations may share a door within its capacity. The two assignments are coupled by the distance traveled on each forklift trip. At the default dimensions, the model has 210 binary variables, 30 assignment equalities, 14 capacity inequalities and 2,793 distinct bilinear terms, matching QPLIB_3614. The objective Hessian is indefinite: for any positive trip count and any door pair, the corresponding two-variable principal submatrix has zero diagonal and off-diagonal coefficient w[m,n] d[i,j] > 0.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "m",
+        "i"
+      ],
+      "type": "binary",
+      "description": "Equals 1 if origin m uses strip door i and 0 otherwise."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "n",
+        "j"
+      ],
+      "type": "binary",
+      "description": "Equals 1 if destination n uses stack door j and 0 otherwise."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{m,n: w[m,n]>0} sum_{i,j} w[m,n] d[i,j] x[m,i] y[n,j]"
+  },
+  "constraints": [
+    {
+      "name": "assignorigin",
+      "indices": [
+        "m"
+      ],
+      "expression": "sum_i x[m,i] = 1",
+      "optional": false
+    },
+    {
+      "name": "assigndestination",
+      "indices": [
+        "n"
+      ],
+      "expression": "sum_j y[n,j] = 1",
+      "optional": false
+    },
+    {
+      "name": "stripcapacity",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_m s[m] x[m,i] <= S[i]",
+      "optional": false
+    },
+    {
+      "name": "stackcapacity",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_n r[n] y[n,j] <= R[j]",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "indexing": "The paper numbers entities from 1. JSON lists and model names use zero-based indices in the same order. Door indices increase from the same physical end on both sides.",
+    "data_fields": {
+      "num_origins": "M, the number of freight origins.",
+      "num_destinations": "N, the number of freight destinations.",
+      "num_strip_doors": "I, the number of inbound strip doors.",
+      "num_stack_doors": "J, the number of outbound stack doors.",
+      "trip_counts": "w[m,n], an M by N list of integer forklift trip counts from origin m to destination n. Zero means no freight moves between the pair.",
+      "door_distances": "d[i,j], an I by J list of travel distances from strip door i to stack door j, in door-spacing units.",
+      "origin_volumes": "s[m], freight supplied by origin m, in forklift-load units.",
+      "destination_demands": "r[n], freight received by destination n, in forklift-load units.",
+      "strip_capacities": "S[i], maximum freight volume strip door i can receive, in forklift-load units.",
+      "stack_capacities": "R[j], maximum freight volume stack door j can dispatch, in forklift-load units."
+    },
+    "solution_fields": {
+      "origin_strip_assignment": "M by I binary list with entry x[m,i].",
+      "destination_stack_assignment": "N by J binary list with entry y[n,j]."
+    },
+    "solution_mapping": "Read or write each assignment entry directly at x_m_i or y_n_j, substituting its integer indices. Together the two matrices determine every model variable and the total forklift travel distance.",
+    "feasibility_witness": "Optional flat dictionary containing every x_m_i and y_n_j value when both assignments have been checked against the generated capacities."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_origins",
+      "type": "integer",
+      "default": 15,
+      "minimum": 4,
+      "maximum": 120,
+      "role": "size",
+      "description": "Number of origins and, equally, destinations served by the dock. The smallest profile has four origins, four destinations and two doors on each side."
+    },
+    {
+      "name": "slack_level",
+      "type": "integer",
+      "default": 4,
+      "minimum": 0,
+      "maximum": 4,
+      "role": "difficulty",
+      "description": "Index into the ordered capacity slack percentages [5, 10, 15, 20, 30]. Increasing the level loosens capacity on both sides while preserving the freight and layout for a fixed size and seed."
+    }
+  ],
+  "data_recipe": [
+    "1. Set M to num_origins. [parameter: num_origins]",
+    "2. Create N = M destinations. [source: \"All instances have been generated with M = N, following the procedure described above.\" https://optimization-online.org/wp-content/uploads/2012/06/3509.pdf]",
+    "3. Choose I = min(10, floor(M/2)) strip doors. This gives the requested 15-by-7 layout and the paper's 20-by-10 layout. Beyond 20 origins, larger profiles increase freight traffic at the ten-door-per-side facility. [assumed: a single size parameter reproduces the reference dimensions and allows traffic to grow at a fixed physical dock]",
+    "4. Place J = I stack doors opposite the strip doors in an I-shaped dock. Space neighboring doors one unit apart and the two sides eight units apart. Set d[i,j] = 8 + |i-j|. [source: \"All instances have been generated with I = J, with values of dij always ranging from 8 to 8 + I − 1 following the same pattern above.\" https://optimization-online.org/wp-content/uploads/2012/06/3509.pdf]",
+    "5. Start with zero trips. For each origin, choose a destination uniformly and assign the pair an independent uniform integer trip count from 10 through 50 inclusive. [source: \"First, for each origin m, one destination n was randomly chosen and the demand from the corresponding origin wmn is given by a random integer between 10 and 50.\" https://optimization-online.org/wp-content/uploads/2012/06/3509.pdf]",
+    "6. For each destination still without freight, choose an origin uniformly and give the pair a fresh integer trip count from the same distribution. [source: \"A similar process was performed for each destination n which has not been drawn in the above process, giving a random integer between 10 and 50 to a randomly assigned origin m.\" https://optimization-online.org/wp-content/uploads/2012/06/3509.pdf]",
+    "7. Let K be the current positive-entry count. Choose max(0, ceil(MN/4) − K) distinct empty cells uniformly without replacement, assigning each a fresh trip count as above. This samples the successful draws of the paper's procedure directly. Leave the remaining entries zero. [source: \"The third step was repeated until at least 25% of the flow matrix has been filled.\" https://optimization-online.org/wp-content/uploads/2012/06/3509.pdf]",
+    "8. Set s[m] to the sum of row m of w and r[n] to the sum of column n. Let T be the sum of all trips. [source: \"Once the origin-destination flow is generated, the volume of goods from each origin m is calculated as\" and \"Similarly, the demand from each destination n is calculated as\" (Section 4.1.3, row- and column-sum equations) https://optimization-online.org/wp-content/uploads/2012/06/3509.pdf]",
+    "9. Select the common percentage p using slack_level. [parameter: slack_level]",
+    "10. Set every S[i] = T(100+p)/(100I) and every R[j] = T(100+p)/(100J), retaining fractional capacities. [source: \"We use slacks of 5%, 10%, 15%, 20% and 30% for the strip door capacities\" and \"divide the total demand from all destinations by the total number of stack doors, and then add a capacity slack to the quotient which corresponds to the same percentage used for the strip doors.\" https://optimization-online.org/wp-content/uploads/2012/06/3509.pdf]",
+    "11. To obtain a witness when available, process each side independently in descending order of freight volume, assigning each entity to the least-loaded door. Break ties by index. Include the complete binary witness only if all door loads L satisfy 100 I L <= (100+p)T on the strip side and 100 J L <= (100+p)T on the stack side. Return the sampled instance for every outcome. [assumed: this bounded check can certify feasibility while preserving the documented freight distribution and capacity formula]"
+  ],
+  "boundary_conditions": [
+    "The assignment covers one static freight transfer operation. There are no initial or final inventory states.",
+    "Freight conservation holds in the data: sum_m s[m] = sum_{m,n} w[m,n] = sum_n r[n] = T. Each positive flow passes through exactly one selected door pair, so the total volume handled on each side is T.",
+    "Opposite doors have distance 8, including the first and last opposite pairs. Each position of offset adds one unit. Unused doors are permitted."
+  ],
+  "assumptions": {
+    "source_supported": "The paper gives the direct binary formulation in equations (1)–(5) and the benchmark generation rules in Section 4.1. QPLIB reports 210 binaries, 44 linear rows, 2,793 quadratic terms and an indefinite objective for the reference instance.",
+    "user_specified": "Use CDAP with the 15-origin, 15-destination, seven-door-per-side reference dimensions. Synthetic freight data are permitted.",
+    "synthetic_data": "Interpret random choices as uniform over eligible entities or integers. Each seed produces a freight realization using those choices. The default 30% slack is a documented experimental setting selected to allow more feasible assignments.",
+    "inferred_model": "The rule relating strip-door count to origin count across profiles is a generator assumption. The objective and all four constraint families come directly from the paper."
+  },
+  "evidence_links": [
+    "https://optimization-online.org/wp-content/uploads/2012/06/3509.pdf",
+    "https://www.minlplib.org/crossdock_15x7.html",
+    "https://qplib.zib.de/QPLIB_3614.html"
+  ],
+  "limitations": [
+    "The complete original trip matrix and the slack percentage used in the library instance were not recovered from the supplied excerpts. The reported objective value 14409 applies to the archived instance.",
+    "The source sampling rules can produce infeasible instances because each origin and destination is indivisible. Aggregate spare capacity alone cannot ensure that the loads fit. Failure of the greedy witness check leaves feasibility undetermined.",
+    "The paper reports 13–19 seconds for its three heuristics on 15x7S30. Runtime for a fresh synthetic instance on the validation solver has not been measured."
+  ]
+}

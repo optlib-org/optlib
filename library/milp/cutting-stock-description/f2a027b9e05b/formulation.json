@@ -1,0 +1,130 @@
+{
+  "generator_sha256": "f2a027b9e05ba52033edd83d9a41111eb9825ab0a73c03bd19da6b40dbc7de09",
+  "model": null,
+  "created_utc": "2026-11-14T20:25:28+00:00",
+  "formulation_summary": "The generator builds a compact one-dimensional cutting stock model: each demanded piece must be assigned to exactly one roll, each opened roll has capacity equal to the profile stock_length, and the number of opened rolls is minimized. One binary variable x assigns each piece to a roll, and one binary variable y opens each roll; the number of rolls is the first-fit-decreasing upper bound R produced by generate_data. Capacity constraints use the actual stock_length, while the generated R may come from a planned capacity reduced by roll_slack. Symmetry-breaking constraints order the roll-open variables.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{r=0}^{R-1} y_r"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "piece",
+        "roll"
+      ],
+      "type": "binary",
+      "description": "x[p][r] = 1 if demanded piece p is assigned to roll r; p = 0..P-1, r = 0..R-1."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "roll"
+      ],
+      "type": "binary",
+      "description": "y[r] = 1 if roll r is opened; r = 0..R-1."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "assign",
+      "indices": [
+        "piece"
+      ],
+      "expression": "sum_{r=0}^{R-1} x[p,r] == 1 for each piece p = 0..P-1",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "roll"
+      ],
+      "expression": "sum_{p=0}^{P-1} length_p * x[p,r] <= stock_length * y[r] for each roll r = 0..R-1",
+      "optional": false
+    },
+    {
+      "name": "symmetry",
+      "indices": [
+        "roll"
+      ],
+      "expression": "y[r] >= y[r+1] for r = 0..R-2; empty when R=1",
+      "optional": true
+    }
+  ],
+  "data_recipe": [
+    "item_lengths: For each i in {0, ..., num_items-1}, item_lengths[i] is drawn independently from Uniform(lo_len, hi_len) (inclusive) via rng.randint. lo_len and hi_len are computed as follows: first, a = min(min_item_length, max_item_length) and b = max(min_item_length, max_item_length); then lo_len = max(1, min(a, stock_length)) and hi_len = max(1, min(b, stock_length)); if lo_len > hi_len, then lo_len = hi_len. If roll_slack is such that slack_capacity = stock_length - roll_slack >= lo_len, then hi_len is further reduced to min(hi_len, slack_capacity) and lo_len is reduced to min(lo_len, slack_capacity), and if lo_len > hi_len then lo_len = hi_len; otherwise the bounds remain as above.",
+    "demand: For each i in {0, ..., num_items-1}, demand[i] is drawn independently from Uniform(lo_dem, hi_dem) (inclusive) via rng.randint, where lo_dem = min(demand_low, demand_high) and hi_dem = max(demand_low, demand_high).",
+    "stock_length: Return the value of the profile parameter stock_length, converted to integer.",
+    "num_rolls: First construct the multiset of demanded pieces by repeating each item_lengths[i] exactly demand[i] times. Total pieces P = sum(demand). Then sort the piece indices in non-increasing order of piece length. Use the first-fit decreasing heuristic: initialize an empty list of roll loads. For each piece in sorted order, place it into the first existing roll whose current load plus the piece length does not exceed ff_capacity, where ff_capacity = slack_capacity if slack_capacity >= lo_len else stock_length, with slack_capacity = stock_length - roll_slack. If no such roll exists, open a new roll and add the piece's length as its load. The final value R is the number of rolls used. This R is returned as num_rolls.",
+    "feasibility_witness: Based on the FFD assignment used to compute num_rolls, create a dictionary. For each piece p (in the original order of generating piece list from item types and demands), let assigned be the roll index where p was placed by FFD. For each roll r from 0 to R-1, set witness key 'x_p_r' to 1 if r == assigned else 0. For each roll r, set witness key 'y_r' to 1 (all rolls opened by FFD are considered used). This witness corresponds to a feasible assignment if the FFD capacity was stock_length - roll_slack, which may be less than actual stock_length, but it is always a feasible solution for the actual stock_length capacity as well. The witness is included only to provide a primal bound."
+  ],
+  "changes": [
+    "The specification says first-fit-decreasing uses the profile stock_length; the code uses stock_length - roll_slack as the FFD capacity whenever this reduced value is at least lo_len, falling back to stock_length otherwise.",
+    "The specification only requires max_item_length <= stock_length; the code also clips both item-length bounds to [1, stock_length], and when the reduced planned capacity is used, to no more than stock_length - roll_slack.",
+    "The code sorts demand_low/demand_high and min_item_length/max_item_length so that low <= high, rather than assuming the configured low value is the smaller one."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{r=0}^{R-1} y_r",
+    "variables": {
+      "x": {
+        "symbol": "x_{p,r}",
+        "domain": "x_{p,r} \\in \\{0,1\\}",
+        "forall": "p \\in \\{0,\\ldots,P-1\\},\\ r \\in \\{0,\\ldots,R-1\\}"
+      },
+      "y": {
+        "symbol": "y_r",
+        "domain": "y_r \\in \\{0,1\\}",
+        "forall": "r \\in \\{0,\\ldots,R-1\\}"
+      }
+    },
+    "constraints": {
+      "assign": {
+        "rows": [
+          "\\sum_{r=0}^{R-1} x_{p,r} = 1"
+        ],
+        "forall": "p \\in \\{0,\\ldots,P-1\\}",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "\\sum_{p=0}^{P-1} L_p \\cdot x_{p,r} \\le c \\cdot y_r"
+        ],
+        "forall": "r \\in \\{0,\\ldots,R-1\\}",
+        "condition": ""
+      },
+      "symmetry": {
+        "rows": [
+          "y_r \\ge y_{r+1}"
+        ],
+        "forall": "r \\in \\{0,\\ldots,R-2\\}",
+        "condition": "only when $R \\ge 2$"
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "R",
+        "meaning": "number of rolls (upper bound from first-fit-decreasing)",
+        "field": "num_rolls"
+      },
+      {
+        "symbol": "P",
+        "meaning": "total number of demanded pieces",
+        "field": "demand"
+      },
+      {
+        "symbol": "L_p",
+        "meaning": "length of piece p",
+        "field": "item_lengths"
+      },
+      {
+        "symbol": "c",
+        "meaning": "stock length (capacity of each roll)",
+        "field": "stock_length"
+      }
+    ]
+  },
+  "title": "One-dimensional cutting stock",
+  "summary": "Assign demanded pieces of lengths $L_p$ to rolls so that every piece is cut from exactly one roll, and minimize the number of rolls opened, $\\sum_{r=0}^{R-1} y_r$. Each opened roll $y_r$ has capacity equal to the stock length $c$, and the total length of pieces assigned to a roll cannot exceed that capacity."
+}

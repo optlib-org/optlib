@@ -1,0 +1,140 @@
+{
+  "ready": true,
+  "source": "https://arxiv.org/pdf/1708.01625",
+  "citation": {
+    "title": "Traffic flow optimization using a quantum annealer",
+    "authors": [
+      "Florian Neukart",
+      "David Von Dollen",
+      "Gabriele Compostella",
+      "Christian Seidel",
+      "Sheir Yarkoni",
+      "Bob Parney"
+    ],
+    "year": 2017
+  },
+  "relation": "cited",
+  "problem": "Assign each car one of up to three proposed routes between its source and destination to minimize the sum of squared car counts over all road segments in the assignment interval.",
+  "data": {
+    "num_cars": "Number of cars in the assignment interval, indexed by car i.",
+    "num_nodes": "Number of road graph nodes, indexed by node ID.",
+    "num_segments": "Number of road segments, indexed by segment ID s.",
+    "road_segments": "Pair of endpoint node IDs for each segment, indexed by s. Distinct segment IDs distinguish streets that share endpoints.",
+    "car_sources": "Source node ID for each car, indexed by i.",
+    "car_destinations": "Destination node ID for each car, indexed by i.",
+    "candidate_routes": "Ordered lists of segment IDs indexed by car i, proposed route j, and traversal position. The first route is the current route. The number of lists for car i gives its number of choices."
+  },
+  "solution": {
+    "route_selected": "Binary q[i,j] equals 1 when car i takes its proposed route j and 0 otherwise. A car with a single route has its sole entry fixed to 1."
+  },
+  "requirements": [
+    {
+      "statement": "Each car selects at least 1 proposed route and at most 1 proposed route. The QUBO encodes this requirement through its objective penalty.",
+      "quote": "Because each car can only occupy one route at a time, exactly one variable per car must be true in the minimum of the QUBO.",
+      "source": ""
+    },
+    {
+      "statement": "A car with a single proposed route keeps that route and contributes 1 car to the occupancy of every segment it contains.",
+      "quote": "A special case occurs if a car is proposed only one route, meaning qij = 1. As stated previously, despite car i being assigned to route j, this assignment still aﬀects other cars.",
+      "source": ""
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "statement": "Minimize sum_s load[s]^2 + lambda * sum_i (sum_j q[i,j] - 1)^2. Here load[s] is the sum of q[i,j] over all car-route pairs whose route contains s, counting each pair once per segment. The paper sets lambda to the largest number of appearances of any one car in the segment cost functions. Substitute q[i,j] = 1 for each fixed route before expansion so its occupancy contributes both constant and linear terms. The route-selection binaries are the only QUBO variables, and all assignment penalties are in the objective.",
+    "quote": "The global cost function for the QUBO problem, Obj from Equation 1, can now be simply described by summing the cost functions for each street segment and the constraint from Equation 2: ... we ﬁnd the maximum number of times some car i is present in cost functions of the form Equation 3, and use this value as λ.",
+    "source": ""
+  },
+  "objects": [
+    {
+      "kind": "road segment",
+      "field": "road_segments",
+      "made_of": "",
+      "conditions": [
+        {
+          "statement": "Each road segment is an edge connecting two road graph nodes and has its own ID.",
+          "quote": "This returns lists of segments and nodes with IDs. Nodes represent connections between segments, and segments are edges connecting the nodes, representing the streets",
+          "source": ""
+        }
+      ]
+    },
+    {
+      "kind": "proposed route",
+      "field": "candidate_routes",
+      "made_of": "road_segments",
+      "conditions": [
+        {
+          "statement": "Each route is an ordered list of connecting road segments from its car's source node to its destination node.",
+          "quote": "For each car, and each source and destination node, we extract all simple paths from source to destination ... routes are described by lists of street segments",
+          "source": ""
+        },
+        {
+          "statement": "Each car has at least 1 proposed route and at most 3 proposed routes, including its current route.",
+          "quote": "selected two simple paths that are most dissimilar to the original route, and to each other, and proposed these as alternates, along with the original route. ... For simplicity we take (maximum) 3 routes per car",
+          "source": ""
+        },
+        {
+          "statement": "Each alternative route visits any given node at most 1 time.",
+          "quote": "A simple path can traverse several nodes from source to destination, but without returning to nodes which were already visited (no cycles).",
+          "source": ""
+        }
+      ]
+    }
+  ],
+  "missing": "The paper gives a Jaccard selection criterion but leaves open how to combine the three pairwise similarities and break ties. It also leaves open how to count a car that appears through several candidate routes in the same segment cost when computing lambda. An explicit implementation assumption is to count each distinct (car, route, segment) incidence once and take the maximum incidence count over cars. With that interpretation, the paper's penalty does not guarantee one selected route on every synthetic input: a heavily occupied segment can cost more to enter than the penalty for leaving a car unassigned. The stated objective is preserved, and assignment validity can be checked directly from each car's selected-route count. For the task-permitted synthetic data, the proposed defaults use a bidirectional grid with one segment ID per travel direction, unit segment lengths, and endpoints drawn from opposite boundary columns to create shared corridors. A shortest path supplies the current route. Among pairs of simple alternatives, minimize the sum of the three pairwise Jaccard similarities of segment-ID sets, breaking ties by segment-ID sequence. These are synthetic generation assumptions. Solver runtime at the proposed default size has not been measured. The task also specifies set_nonlinear_objective for a later implementation, with its objective variable and epigraph row used only to carry the quadratic objective.",
+  "task_supplied": [],
+  "generation": [
+    {
+      "fields": [
+        "num_nodes",
+        "num_segments",
+        "road_segments"
+      ],
+      "rule": "Extract the Beijing street graph with OSMnx and retain the node and segment IDs.",
+      "quote": "Extract the road graph from the Beijing city map using OSMnx. This returns lists of segments and nodes with IDs.",
+      "source": ""
+    },
+    {
+      "fields": [
+        "candidate_routes"
+      ],
+      "rule": "Interpolate between GPS points to obtain transmission intervals of 1 to 5 seconds, then map each car's GPS coordinates to street segments to determine its current route. Consider all simple paths between its source and destination. Use the Jaccard similarity index to select the two paths most dissimilar to the current route and to each other, and propose them alongside the current route.",
+      "quote": "We required every car to transmit its GPS coordinates in intervals of 1 to 5 seconds. Because not all cars in the dataset provide transmission data at this rate, we enriched the dataset by interpolating between GPS points. ... Map the T-Drive trajectory dataset cars’ GPS coordinates onto street segments in the graph, to determine the routes taken by the cars. ... selected two simple paths that are most dissimilar to the original route, and to each other, and proposed these as alternates, along with the original route. To do this we used the Jaccard similarity index. ... Determine all simple paths from source to destination. ... Find two alternative paths that are maximally dissimilar to the original route and to each other.",
+      "source": ""
+    },
+    {
+      "fields": [
+        "car_sources",
+        "car_destinations"
+      ],
+      "rule": "Map each current route's source and destination to their nearest road graph nodes.",
+      "quote": "Map the source and destination to their nearest nodes in the road graph.",
+      "source": ""
+    }
+  ],
+  "deterministic": false,
+  "parameter_schema": {
+    "num_cars": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 512,
+      "description": "Number of cars assigned simultaneously in a synthetic instance."
+    },
+    "grid_rows": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 4,
+      "description": "Number of node rows in the synthetic street grid."
+    },
+    "grid_columns": {
+      "type": "integer",
+      "minimum": 2,
+      "default": 4,
+      "description": "Number of node columns in the synthetic street grid. Opposite boundary columns provide distinct source and destination nodes."
+    }
+  },
+  "search": {
+    "queries": [],
+    "candidate_urls": []
+  }
+}

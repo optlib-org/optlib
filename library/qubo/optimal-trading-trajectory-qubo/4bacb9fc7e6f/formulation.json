@@ -1,0 +1,101 @@
+{
+  "generator_sha256": "4bacb9fc7e6fe5245486923c6a2028ab90c24b68b676aae9a021640c8243fcaf",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-03T21:31:21+00:00",
+  "title": "Multi-period optimal trading trajectory",
+  "summary": "Binary decisions $x_{d,n,t}$ encode integer holdings for each asset $n\\in A$ in each period $t\\in P$, with bit weights $f_d$ limiting each position. Starting from holdings $h_n$, the investor maximizes forecast return $\\mu_{n,t}$ adjusted for portfolio risk, quadratic trading costs and permanent market impact. A squared penalty weighted by $M$ enforces full investment of $K$ units each period.",
+  "formulation_summary": "Binary decisions encode each asset holding as a weighted sum, allowing every integer holding from zero to the budget. The model minimizes negative forecast return plus covariance risk and quadratic trading costs, minus the permanent impact term and plus a squared budget penalty in each period. Trades are measured from the initial holdings in the first period and from the preceding holdings thereafter. The formulation has no explicit constraint rows.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{t in P} [ -sum_{n in A} mu[n,t] * w[n,t] + (gamma / 2) * sum_{n in A} sum_{m in A} Sigma[t,n,m] * w[n,t] * w[m,t] + sum_{n in A} (c[n,t] * delta[n,t]^2 - p[n,t] * delta[n,t] * w[n,t]) + M * (K - sum_{n in A} w[n,t])^2 ], where w[n,t] = sum_{d in D} f[d] * x[d,n,t] for t in P, w[n,0] is the initial holding, and delta[n,t] = w[n,t] - w[n,t-1]."
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "d",
+        "n",
+        "t"
+      ],
+      "type": "binary",
+      "description": "Selecting bit d contributes f[d] investment units to asset n in period t. Each bit has domain {0, 1}, including when another bit has the same weight. The default instance has 3 bits per holding, 6 assets and 5 periods, for 90 binary decisions."
+    }
+  ],
+  "constraints": [],
+  "data_recipe": "1. 1. Set N = num_assets (default 6, range 1 to 50), T = num_steps (default 5, range 1 to 40) and K = budget_units (default 7, range 1 to 56). All three parameters are integers. Use assets A = {1,...,N}, periods P = {1,...,T}, and a per-asset holding cap H = K. Use the supplied seed for all synthetic draws. 2. 2. Construct the bit weights using the inferred extension of the modified binary encoding. Take the largest integer q satisfying 2^q - 1 <= H. Start with the q powers of two from 1 through 2^(q-1), then append each power of two in the binary expansion of H - (2^q - 1). Sort the resulting weights, retaining duplicates, to obtain f[d] indexed by D = {1,...,number of weights}. Their subset sums cover exactly the integers from 0 through H. 3. 3. Choose one asset uniformly from A. Set its initial holding w[n,0] to K and all other initial holdings to zero. These holdings determine the first-period trades. 4. 4. Set the number of synthetic sectors to S = min(4,N). Assign asset n to sector s[n] = 1 + ((n - 1) mod S). Independently draw each asset's market exposure beta[n] uniformly from [0.7,1.3], residual volatility r[n] uniformly from [0.008,0.025], and liquidity depth L[n] uniformly from [0.5,2.0]. These characteristics are fixed across periods. 5. 5. Generate one market history and one history per sector over P. For each factor, start its premium at zero before period one. In each period set its premium to half its previous premium plus an independent uniform draw from [-0.010,0.010]. Independently draw each period's market volatility uniformly from [0.010,0.025] and each sector volatility uniformly from [0.008,0.020]. Denote the market premium and volatility by a[t] and v[t], and their sector counterparts by b[s,t] and u[s,t]. 6. 6. Set forecast return mu[n,t] = beta[n] * a[t] + b[s[n],t]. For every ordered asset pair (n,m), start Sigma[t,n,m] at beta[n] * beta[m] * v[t]^2. Add u[s[n],t]^2 when the assets share a sector, and also add r[n]^2 when n = m. Set risk aversion gamma = 4. 7. 7. Set the trading cost and temporary impact coefficient c[n,t] = 0.05 * sqrt(Sigma[t,n,n]) / L[n]. Set the permanent impact coefficient p[n,t] = 0.35 * c[n,t]. 8. 8. Compute B = sum_{t in P} [ H * sum_{n in A} abs(mu[n,t]) + H^2 * ((gamma / 2) * sum_{n in A} sum_{m in A} abs(Sigma[t,n,m]) + sum_{n in A} (c[n,t] + p[n,t])) ]. Set the budget penalty strength M = 2 * B + 1. This inferred choice bounds the absolute economic objective by B and charges at least 2 * B + 1 for any nonzero integer budget deviation.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\begin{gathered}\\sum_{t \\in P}\\Biggl[-\\sum_{n \\in A}\\mu_{n,t}\\sum_{d \\in D}f_{d}x_{d,n,t}\\\\{}+\\frac{\\gamma}{2}\\sum_{n \\in A}\\sum_{m \\in A}\\Sigma_{t,n,m}\\left(\\sum_{d \\in D}f_{d}x_{d,n,t}\\right)\\left(\\sum_{e \\in D}f_{e}x_{e,m,t}\\right)\\\\{}+M\\left(K-\\sum_{n \\in A}\\sum_{d \\in D}f_{d}x_{d,n,t}\\right)^{2}\\Biggr]\\\\{}+\\sum_{n \\in A}\\Biggl[c_{n,1}\\left(\\sum_{d \\in D}f_{d}x_{d,n,1}-h_{n}\\right)^{2}-p_{n,1}\\left(\\sum_{d \\in D}f_{d}x_{d,n,1}-h_{n}\\right)\\left(\\sum_{e \\in D}f_{e}x_{e,n,1}\\right)\\Biggr]\\\\{}+\\sum_{\\substack{t \\in P\\\\t \\ge 2}}\\sum_{n \\in A}\\Biggl[c_{n,t}\\left(\\sum_{d \\in D}f_{d}\\left(x_{d,n,t}-x_{d,n,t-1}\\right)\\right)^{2}\\\\{}-p_{n,t}\\left(\\sum_{d \\in D}f_{d}\\left(x_{d,n,t}-x_{d,n,t-1}\\right)\\right)\\left(\\sum_{e \\in D}f_{e}x_{e,n,t}\\right)\\Biggr]\\end{gathered}",
+    "variables": {
+      "x": {
+        "symbol": "x_{d,n,t}",
+        "domain": "x_{d,n,t} \\in \\{0,1\\}",
+        "forall": "d \\in D,\\ n \\in A,\\ t \\in P"
+      }
+    },
+    "constraints": {},
+    "symbols": [
+      {
+        "symbol": "P",
+        "meaning": "Periods numbered from one through the number of steps",
+        "field": "num_steps"
+      },
+      {
+        "symbol": "A",
+        "meaning": "Set of assets",
+        "field": "assets"
+      },
+      {
+        "symbol": "\\mu_{n,t}",
+        "meaning": "Forecast return of asset n in period t",
+        "field": "forecast_returns"
+      },
+      {
+        "symbol": "D",
+        "meaning": "Positions in the bit-weight list, including positions with equal weights",
+        "field": "bit_weights"
+      },
+      {
+        "symbol": "f_{d}",
+        "meaning": "Investment units contributed by bit d",
+        "field": "bit_weights"
+      },
+      {
+        "symbol": "\\gamma",
+        "meaning": "Risk aversion coefficient",
+        "field": "risk_aversion"
+      },
+      {
+        "symbol": "\\Sigma_{t,n,m}",
+        "meaning": "Forecast covariance of assets n and m in period t",
+        "field": "forecast_covariances"
+      },
+      {
+        "symbol": "M",
+        "meaning": "Budget penalty strength",
+        "field": "penalty_strength"
+      },
+      {
+        "symbol": "K",
+        "meaning": "Budget in investment units per period",
+        "field": "budget_units"
+      },
+      {
+        "symbol": "c_{n,t}",
+        "meaning": "Quadratic trading cost coefficient for asset n in period t",
+        "field": "transaction_cost_coefficients"
+      },
+      {
+        "symbol": "h_{n}",
+        "meaning": "Holding of asset n before the first period",
+        "field": "initial_holdings"
+      },
+      {
+        "symbol": "p_{n,t}",
+        "meaning": "Permanent impact coefficient for asset n in period t",
+        "field": "permanent_impact_coefficients"
+      }
+    ]
+  }
+}

@@ -1,0 +1,256 @@
+{
+  "generator_sha256": "b91be503d7beb2c4c0ac597d6e20c67d06705ca1651ff38042c6887d82847815",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-25T18:52:07+00:00",
+  "title": "Three-dimensional container loading with unit cubes",
+  "summary": "Choose which unit cubes to load ($p_{i}$), their allowed orientations ($o_{i,r}$), and their lower-corner coordinates ($x_{i,h}$) to maximize total loaded value $\\sum_{i \\in I} w_{i} p_{i}$. Each loaded cube must fit within the container dimensions $D_{h}$. Loaded cubes may touch, but their interiors cannot overlap.",
+  "formulation_summary": "The model maximizes the total value of selected cubes and assigns each one a lower corner and one of six labeled orientations. Each selected pair must name exactly one axis and direction along which one cube ends at or before the other begins. Clearance and containment rows reserve space for a designated neighboring cube when the pair uses that separation direction. A volume bound limits total packed volume to the container volume.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{i in I} w[i] * p[i]"
+  },
+  "variables": [
+    {
+      "name": "p",
+      "indices": [
+        "i"
+      ],
+      "type": "binary",
+      "description": "Equals one if cube i is loaded, for i in I."
+    },
+    {
+      "name": "o",
+      "indices": [
+        "i",
+        "r"
+      ],
+      "type": "binary",
+      "description": "Equals one if cube i uses orientation r, for i in I and r in R. Its upper bound is A[i,r]."
+    },
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "h"
+      ],
+      "type": "continuous",
+      "description": "Lower-corner coordinate of cube i along axis h, for i in I and h in H. Its bounds are zero and D[h]. Containment forces it to zero for an unloaded cube."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "i",
+        "j",
+        "h"
+      ],
+      "type": "binary",
+      "description": "For distinct i and j in I and h in H, one certifies that the upper face of loaded cube i lies at or before the lower face of loaded cube j along axis h. Zero leaves that direction unselected."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "orientation",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{r in R} o[i,r] = p[i] for i in I",
+      "optional": false
+    },
+    {
+      "name": "clearance",
+      "indices": [
+        "i",
+        "h"
+      ],
+      "expression": "x[i,h] >= s[t(i)] * b[t(i),i,h] for i in I and h in H",
+      "optional": false
+    },
+    {
+      "name": "contain",
+      "indices": [
+        "i",
+        "h"
+      ],
+      "expression": "x[i,h] + sum_{r in R} a[i,pi[r,h]] * o[i,r] + s[t(i)] * b[i,t(i),h] <= D[h] * p[i] for i in I and h in H",
+      "optional": false
+    },
+    {
+      "name": "precedence",
+      "indices": [
+        "i",
+        "j",
+        "h"
+      ],
+      "expression": "x[i,h] + sum_{r in R} a[i,pi[r,h]] * o[i,r] - x[j,h] <= D[h] * (p[i] - b[i,j,h]) for distinct i and j in I and h in H",
+      "optional": false
+    },
+    {
+      "name": "link",
+      "indices": [
+        "i",
+        "j",
+        "k"
+      ],
+      "expression": "sum_{h in H} (b[i,j,h] + b[j,i,h]) <= p[k] for i and j in I with i < j and k in {i,j}",
+      "optional": false
+    },
+    {
+      "name": "separate",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "sum_{h in H} (b[i,j,h] + b[j,i,h]) >= p[i] + p[j] - 1 for i and j in I with i < j",
+      "optional": false
+    },
+    {
+      "name": "volume",
+      "indices": [],
+      "expression": "sum_{i in I} v[i] * p[i] <= V",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the integer size parameter n, from 1 through 80 inclusive, with default 14. Set box_count to n + 1 and label the cubes I = {1,...,n+1}. All data are deterministic at fixed n, independent of the seed. 2. 2. Number the container axes H = {1,2,3} in X, Y, Z order. Set container_dimensions to D = (1.1,1.1,n). The specified geometry uses n for the longitudinal length and n + 1 for the supply. The fixed transverse clearance of 0.1 is a fitted instance assumption. 3. 3. Use the same index set H for the three local axes of each cube. Set every entry a[i,k] of box_dimensions to 1. Compute each cube volume v[i] as the product of its three side lengths and set its objective value w[i] in box_values to v[i] = 1. The volume row uses v[i] and container volume V = D[1] * D[2] * D[3] = 1.21 * n. 4. 4. Number the six orientations R = {1,...,6}. In order, their local axes assigned to X, Y, Z are (1,2,3), (1,3,2), (2,1,3), (2,3,1), (3,1,2), and (3,2,1). Let pi[r,h] be entry h of orientation r. The generator assumes all rotations are permitted and sets every allowed_rotations entry A[i,r] to 1. Each orientation therefore contributes a side length a[i,pi[r,h]] of 1 on every axis. 5. 5. For the clearance and containment coefficients, compute s[i] as the smallest side of cube i. Choose t(i) as the smallest label j distinct from i that maximizes s[j]. All shortest sides are 1, so t(1) = 2 and t(i) = 1 for every i greater than 1.",
+  "changes": [
+    "The default n is 14 instead of the planned 9. This gives 15 candidate cubes, 735 binary variables, 45 continuous variables, and 1,051 rows."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in I} w_{i} p_{i}",
+    "variables": {
+      "p": {
+        "symbol": "p_{i}",
+        "domain": "p_{i} \\in \\{0,1\\}",
+        "forall": "i \\in I"
+      },
+      "o": {
+        "symbol": "o_{i,r}",
+        "domain": "o_{i,r} \\in \\{0,1\\},\\quad o_{i,r} \\le A_{i,r}",
+        "forall": "i \\in I,\\ r \\in R"
+      },
+      "x": {
+        "symbol": "x_{i,h}",
+        "domain": "0 \\le x_{i,h} \\le D_{h}",
+        "forall": "i \\in I,\\ h \\in H"
+      },
+      "b": {
+        "symbol": "b_{i,j,h}",
+        "domain": "b_{i,j,h} \\in \\{0,1\\}",
+        "forall": "i,j \\in I,\\ i \\ne j,\\ h \\in H"
+      }
+    },
+    "constraints": {
+      "orientation": {
+        "rows": [
+          "\\sum_{r \\in R} o_{i,r} = p_{i}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "clearance": {
+        "rows": [
+          "x_{i,h} \\ge s_{t_{i}} b_{t_{i},i,h}"
+        ],
+        "forall": "i \\in I,\\ h \\in H",
+        "condition": ""
+      },
+      "contain": {
+        "rows": [
+          "x_{i,h} + \\sum_{r \\in R} a_{i,\\pi_{r,h}} o_{i,r} + s_{t_{i}} b_{i,t_{i},h} \\le D_{h} p_{i}"
+        ],
+        "forall": "i \\in I,\\ h \\in H",
+        "condition": ""
+      },
+      "precedence": {
+        "rows": [
+          "x_{i,h} + \\sum_{r \\in R} a_{i,\\pi_{r,h}} o_{i,r} - x_{j,h} \\le D_{h} \\left(p_{i} - b_{i,j,h}\\right)"
+        ],
+        "forall": "i,j \\in I,\\ i \\ne j,\\ h \\in H",
+        "condition": ""
+      },
+      "link": {
+        "rows": [
+          "\\sum_{h \\in H} \\left(b_{i,j,h} + b_{j,i,h}\\right) \\le p_{k}"
+        ],
+        "forall": "i,j \\in I,\\ i < j,\\ k \\in \\{i,j\\}",
+        "condition": ""
+      },
+      "separate": {
+        "rows": [
+          "\\sum_{h \\in H} \\left(b_{i,j,h} + b_{j,i,h}\\right) \\ge p_{i} + p_{j} - 1"
+        ],
+        "forall": "i,j \\in I,\\ i < j",
+        "condition": ""
+      },
+      "volume": {
+        "rows": [
+          "\\sum_{i \\in I} v_{i} p_{i} \\le V"
+        ],
+        "forall": "",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Cube labels from 1 through the box count",
+        "field": "box_count"
+      },
+      {
+        "symbol": "w_{i}",
+        "meaning": "Value of cube i",
+        "field": "box_values"
+      },
+      {
+        "symbol": "R",
+        "meaning": "Orientation labels from 1 through 6, obtained by enumerating the permutations of the three local axes in lexicographic order",
+        "field": ""
+      },
+      {
+        "symbol": "A_{i,r}",
+        "meaning": "Indicator that orientation r is allowed for cube i",
+        "field": "allowed_rotations"
+      },
+      {
+        "symbol": "H",
+        "meaning": "Axis indices 1, 2 and 3 in container dimension order, also used for local axes",
+        "field": "container_dimensions"
+      },
+      {
+        "symbol": "D_{h}",
+        "meaning": "Container length along axis h",
+        "field": "container_dimensions"
+      },
+      {
+        "symbol": "s_{i}",
+        "meaning": "Minimum of the three side lengths of cube i",
+        "field": ""
+      },
+      {
+        "symbol": "t_{i}",
+        "meaning": "Smallest label among cubes other than i whose shortest side is largest among those cubes",
+        "field": ""
+      },
+      {
+        "symbol": "a_{i,k}",
+        "meaning": "Side length of cube i along local axis k",
+        "field": "box_dimensions"
+      },
+      {
+        "symbol": "\\pi_{r,h}",
+        "meaning": "Local axis in position h of the rth lexicographically ordered axis permutation",
+        "field": ""
+      },
+      {
+        "symbol": "v_{i}",
+        "meaning": "Volume of cube i, the product of its three side lengths",
+        "field": ""
+      },
+      {
+        "symbol": "V",
+        "meaning": "Container volume, the product of its three dimensions",
+        "field": ""
+      }
+    ]
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "ready": true,
+  "family": "Semidefinite relaxation of minimum-interference frequency assignment (weighted minimum k-partition with hard separation pairs)",
+  "title": "Minimum co-channel interference on a synthetic GSM network modeled on fap09",
+  "formulation_summary": "The vertices are transceivers. Every unordered pair is either a hard separation pair in U or a soft pair with a positive interference weight. One correlation matrix couples all pairs. At the benchmark defaults, the model has one PSD block of order 174, 14,025 nonnegative slacks and 15,225 equality rows.",
+  "variables": {
+    "correlation_matrix": "X is a real symmetric n by n PSD matrix. Transceiver i in the data corresponds to matrix index i−1 in the harness. Write X_ij below using transceiver IDs.",
+    "separation_slack": "For each soft pair i<j, s_i_j is a continuous scalar with lower bound 0 and no explicit upper bound. It measures correlation above the distinct-channel value."
+  },
+  "objective": {
+    "sense": "minimize",
+    "expression": "Minimize ⟨C,X⟩, where C=(Diag(We)+(k−1)W)/(2k), e is the all-ones vector, and W is symmetric with zero diagonal and zero hard-pair entries.",
+    "entry_coefficients": "Use constant 0. The coefficient of X_ii is the sum of soft weights incident to i divided by 2k. For each soft pair i<j, write X_ij once with coefficient (k−1)w_ij/k. With unit diagonal, each pair therefore contributes w_ij[1+(k−1)X_ij]/k."
+  },
+  "constraints": [
+    "X is positive semidefinite.",
+    "diag_i: X_ii=1 for every transceiver i.",
+    "hard_i_j: X_ij=−1/(k−1) for every pair in U.",
+    "soft_i_j: X_ij−s_i_j=−1/(k−1) for every other pair i<j. Generate rows over the entire upper triangle, including pairs with the smallest interference weights."
+  ],
+  "data_schema": {
+    "num_transceivers": "Integer n. Transceiver IDs run from 1 through n in matrix order.",
+    "num_channels": "Integer k. Available channels have IDs 1 through k.",
+    "sites": "List in one-based site-ID order. Each record holds x_km and y_km in a local Cartesian plane and azimuth_deg, the first sector's boresight measured counterclockwise from the positive x axis.",
+    "transceivers": "List in transceiver-ID order. Each record holds site_id, sector (0, 1 or 2), relative transmit power in linear units and planted_channel. Sector b points at azimuth_deg+120b degrees.",
+    "hard_pairs": "List of [i,j] transceiver IDs, i<j, once per mandatory separation. Membership represents the benchmark's hard-edge marker 1000.",
+    "soft_interference_weights": "List of [i,j,w] in lexicographic pair order, once for each pair outside U. The positive real w is a co-channel penalty in benchmark weight units."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_transceivers",
+      "type": "integer",
+      "default": 174,
+      "minimum": 12,
+      "maximum": 1392,
+      "role": "size",
+      "description": "Number of installed transceivers. Increasing it adds sites, transceivers and their pairwise interactions."
+    },
+    {
+      "name": "num_channels",
+      "type": "integer",
+      "default": 50,
+      "minimum": 2,
+      "maximum": 64,
+      "role": "difficulty",
+      "description": "Available channel count. Fewer channels force more reuse in an assignment and change the correlation bound in the SDP."
+    }
+  ],
+  "data_recipe": [
+    "1. Set n to the requested transceiver count. [parameter: num_transceivers]",
+    "2. Set k to the requested channel count. [parameter: num_channels]",
+    "3. Plant a channel assignment first. Let q=2 for k=2 and q=k−1 otherwise. Draw a uniform permutation of channels 1 through q and repeat it in transceiver-ID order, stopping at n. Channel class sizes differ by at most one. For k≥3 the hard graph constructed below is (k−1)-colorable, the paper's sufficient condition for strict SDP feasibility. [assumed: a balanced assignment guarantees enough eligible hard pairs for every profile without searching for a coloring]",
+    "4. Equip each site with three sector antennas pointing 120 degrees apart. [source: \"The typical BTS used today operates three antennas, each with an opening angle of 120 degrees.\" https://www.zib.de/groetschel/pubnew/paper/eisenblaettergroetschelkoster2002b.pdf]",
+    "5. Group consecutive transceivers six per site, with a partial final site as needed. Assign local positions cyclically to sectors 0, 1, 2. Group consecutive sites into towns of up to twelve sites. Place town centers on a square grid of spacing 6 km and width ceil(sqrt(number of towns)). Offset each site independently and uniformly within a disk of radius 2 km around its center. Draw each site's azimuth uniformly over a full turn and each transceiver's relative power uniformly on [0.8,1.2]. Store the resulting site and transceiver attributes. [assumed: town clusters, sector reuse and modest power variation provide geographic structure for synthetic interference measurements]",
+    "6. Derive a symmetric exposure score for every pair. At distinct sites let d be their distance in km and let g_i=(1+cos θ_i)/2, where θ_i is the angle between i's boresight and the direction to j's site. Compute g_j using the reverse direction. With relative powers p_i,p_j use R_ij=(p_i g_i+p_j g_j+0.1)/(1+d²). At a shared site use R_ij=(p_i+p_j) times 2 for a shared sector or times 1 for different sectors. Apply the shared-site formula also for exactly coincident coordinates. [assumed: the proxy combines directional exposure, power and distance, with stronger coupling for radios serving the same cell]",
+    "7. Use the complete graph and set the hard count to the nearest integer to (1026/15051)n(n−1)/2. Every remaining pair is soft. [fitted: Table 6 gives 174 transceivers, 1,026 hard and 14,025 soft pairs for fap09, accounting for all 15,051 pairs]",
+    "8. Among differently planted channels, select the prescribed number of hard pairs. Give first priority to shared sites, then within each priority class to higher exposure, breaking ties by ascending (i,j). Balanced planting makes at least half of all pairs eligible even with two channels. Store the selected endpoints once per pair. [assumed: co-site and high-exposure links warrant mandatory separation, and selection across planted classes preserves feasibility]",
+    "9. Rank all soft pairs by increasing exposure with lexicographic tie breaking. Calibrate weights by linear interpolation in log weight against integer rank. Anchor the first rank at 0.000146, the middle rank at 0.1335 and the last at 1.384. For even counts anchor both middle ranks at 0.1335. Store weights against their original endpoints. [fitted: positive real soft weights with the user-supplied fap09 minimum 0.000146, median 0.1335 and maximum 1.384]"
+  ],
+  "boundary_conditions": {
+    "initial_and_final_states": "The network describes one static planning snapshot. There are no time-indexed states or endpoint conditions.",
+    "conservation": "There is no flow or channel-load balance constraint. Each of the n(n−1)/2 unordered pairs appears exactly once in the hard or soft data.",
+    "indicator_meanings": "For an integer plan, [1+(k−1)X_ij]/k is the shared-channel indicator. It is 1 for equal channels and 0 for different channels. In the relaxation it is continuous in [0,1].",
+    "feasibility": "Assign each planted channel a unit vertex of a regular k-simplex with k vertices in dimension k−1. Their transceiver Gram matrix has diagonal 1 and off-diagonal values 1 or −1/(k−1). Set each soft slack to X_ij+1/(k−1). This witnesses feasibility for every seed, including k=2."
+  },
+  "assumptions": {
+    "source_supported": "Burer, Monteiro and Zhang give the pairwise SDP in equation (3), permit zero objective weights on hard edges and report the fap09 counts in Table 6. Negating their maximization objective gives the requested cost. The GSM survey describes sectorized sites and interference that depends on location, power and direction.",
+    "user_specified": "The task identifies fap09 with the E-Plus GSM data, specifies 50 channels, the hard marker, soft-weight statistics and the reference minimum of 10.7978, and requests explicit nonnegative soft slacks.",
+    "synthetic_data": "Site geometry, sector orientations, relative powers, planted channels, hard-pair identities and individual interference weights are generated. The calibrated weights retain the exposure ordering.",
+    "inferred_model": "The inference concerns how to generate a network from aggregate measurements. The SDP itself follows the stated problem. Planted channels establish feasibility and do not constrain X beyond the designated hard pairs."
+  },
+  "evidence_links": [
+    "https://optimization-online.org/wp-content/uploads/2001/06/341.pdf",
+    "https://www.zib.de/groetschel/pubnew/paper/eisenblaettergroetschelkoster2002b.pdf",
+    "https://plato.asu.edu/ftp/sparse_logs/MOSEK/fap09.msk"
+  ],
+  "limitations": [
+    "The retrieved evidence supplies aggregate dimensions and computational results. The original pair identities and measured weights were unavailable for this specification. Synthetic optima can differ from 10.7978.",
+    "The MOSEK log reports one matrix with 15,225 scalarized entries, 30,276 fixed rows and 28,050 scalar variables. The requested formulation uses one row per diagonal or unordered pair and one slack per soft pair. The log excerpts do not identify the individual extra rows.",
+    "The defaults reproduce the reference dimensions. COPT runtime for this formulation has not been measured. Small profiles with k≥n admit a zero-interference assignment."
+  ]
+}

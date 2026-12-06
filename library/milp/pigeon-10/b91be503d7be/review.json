@@ -1,0 +1,95 @@
+{
+  "semantic_checks": [
+    "The generator creates n+1 individually labeled unit cubes, each worth one, in a 1.1 × 1.1 × n container. At fixed n, every seed gives the same instance (L0030–L0045).",
+    "The formulation is a bounded MILP. Selection, orientation and separation indicators are binary. All three coordinates of every candidate are continuous with finite axis-specific bounds. Every coefficient product uses input constants (L0057–L0063, L0071–L0077, L0085–L0086).",
+    "The physical optimum is n. Two unit intervals inside a length of 1.1 must overlap in their interiors, so every packed pair must separate along Z. At most n unit intervals fit there, and placing n cubes at heights 0 through n−1 attains that bound. The default optimum is 9.",
+    "The solution mappings preserve box identity, permitted orientation and continuous coordinates. Encoding chooses the first valid directed separation in axis order for each packed pair. Decoding returns null orientation and corner entries for unloaded boxes (L0094–L0103, L0114–L0132).",
+    "The decision is static. There are no initial states, terminal states or interperiod flows. Spatial boundary conditions apply on all three axes to every box, including the last indexed box."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Select at most one copy per box and exactly one permitted orientation per selected copy.",
+      "executable_code": "L0051–L0053, L0057–L0059 and L0069: model.addCons(quicksum(o[i, r] for r in rotations) == p[i], name=_name('orientation', i))",
+      "reason": "Each box has one binary selection variable. The six binary orientation choices have permission-specific upper bounds and sum to the selection indicator. L0022 and L0071 use the specified permutation order to obtain each oriented extent."
+    },
+    {
+      "requirement": "Enforce both container walls on each axis and the specified clearance strengthening.",
+      "executable_code": "L0060–L0061 and L0065–L0074, including `model.addCons(x[i, h] >= shortest[t] * b[t, i, h], name=_name('clearance', i, h))` and `model.addCons(upper + shortest[t] * b[i, t, h] <= D[h] * p[i], name=_name('contain', i, h))`.",
+      "reason": "The coordinate lower bound is zero. For a loaded box, containment bounds its upper face by D[h]. For an unloaded box, the zero right-hand side and nonnegative terms force its coordinate to zero. The first maximizing peer t has the required tie break. A certified predecessor or successor physically occupies at least its shortest side, so the extra clearance preserves legal placements."
+    },
+    {
+      "requirement": "Separate the interiors of every packed pair while permitting face contact.",
+      "executable_code": "L0062–L0063 and L0075–L0084, including `certificates = quicksum(b[i, j, h] + b[j, i, h] for h in axes)`, `model.addCons(certificates <= p[k], name=_name('link', i, j, k))` and `model.addCons(certificates >= p[i] + p[j] - 1, name=_name('separate', i, j))`.",
+      "reason": "Every unordered pair has six directed certificates. The two upper bounds and one lower bound require exactly one for a loaded pair and zero if either box is unloaded. L0077 enforces upper[i,h] ≤ x[j,h] for the chosen direction. Equality permits touching. With an inactive certificate, containment gives upper[i,h] ≤ D[h]p[i], and x[j,h] ≥ 0 makes the precedence row redundant."
+    },
+    {
+      "requirement": "Bound total packed volume and maximize the sum of the selected box values.",
+      "executable_code": "L0085: model.addCons(quicksum(prod(sides[i]) * p[i] for i in boxes) <= prod(D), name='volume')\nL0086: model.setObjective(quicksum(data['box_values'][i] * p[i] for i in boxes), 'maximize')",
+      "reason": "Each selected box contributes its physical volume once to the capacity row and its input value once to the objective."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification fixes ε at 0.1 as a fitted synthetic parameter. The retrieved paper states the Pigeon geometry with symbolic ε.",
+    "Permission for all six cube orientations is a documented synthetic choice. The user specifies their column order, and the model preserves each categorical choice despite identical extents.",
+    "Explicit selection indicators, six orientation indicators and lower-corner coordinates implement the specification's reformulation. The peer and separation tie breaks select representatives while preserving the physical packing."
+  ],
+  "notes": "At n=1, both candidate cubes are individually loadable and either label can be selected. Loading both would require two disjoint unit interiors along Z in a container of length one. The pair constraints exclude that assignment. At larger sizes the same non-strict precedence rows admit successive cubes sharing a face, including a last cube flush with the upper wall.",
+  "source_alignment": "The retrieved Allen, Burke and Mareček paper defines maximum-value subset packing on page 1, identifies volume valuation on page 2 and gives the Pigeon geometry in Section 4. Its relative-placement equations (3)–(10) support the containment, precedence, coupling and volume constraints. The MIPLIB page supplies reference statistics and reports an objective of −9000. The problem definition requires maximization in unit-cube volumes, which L0086 implements.",
+  "harness_checked_notes": [
+    "At the default of ten candidates, the construction gives 340 binary variables, 30 continuous variables and 476 rows. These counts follow from the loop limits.",
+    "L0032–L0045 and L0114–L0132 encode a single cube at the origin in orientation 1 and assign every model variable. Its unit extent fits for every declared n.",
+    "This review used the supplied executable lines and retrieved excerpts. Solver timing, incumbent discovery and MPS roundtrip were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Pigeon container-loading problem selects a maximum-value subset of n + 1 individually indexed unit cubes and places each selected cube once, in an allowed axis-aligned orientation, wholly inside a single (1 + ε) × (1 + ε) × n container with pairwise disjoint interiors.",
+    "checks": [
+      {
+        "requirement": "Generate the specified Pigeon geometry, values, and rotation permissions deterministically for each size.",
+        "executable_code": "L0006 declares integer n from 1 through 80 with default 9. L0030–L0046 create n + 1 separate [1, 1, 1] rows, a [1.1, 1.1, n] container, one value per cube computed as the product of its sides, and six permission bits set to one per cube. No expression depends on the seed. The unit cubes, container formula, and volume values follow the supplied definition. ε = 0.1 and permission for all six rotations are deterministic choices for details the definition leaves open.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Select each box at most once and give every selected box exactly one permitted orientation.",
+        "executable_code": "L0051–L0059 and L0069 give each box one binary p and six binary orientation variables whose sum equals p. When p = 0, all six are zero. When p = 1, exactly one is one, and its permission upper bound must be one. L0022 and L0070–L0072 use that orientation's permutation to compute the extent on each axis. On the generated data, each extent is one for a packed cube and zero otherwise.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Certify interior separation for every pair of packed boxes.",
+        "executable_code": "L0062–L0063 create both directed indicators on all three axes for every distinct pair. L0080–L0084 visit every unordered pair and bound the sum of its six indicators above by each packing bit and below by their sum minus one. For packing bits (1,1), exactly one indicator is one. For (1,0), (0,1), and (0,0), all six are zero. The selected indicator witnesses one separating direction. Any valid placement with several separating directions can choose any one of them.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Keep each packed cube inside the container without restricting valid lower corners.",
+        "executable_code": "L0060–L0061 give each lower coordinate a continuous domain [0, D[h]]. L0065–L0074 select another cube t whose shortest side is one, then impose x[i,h] ≥ b[t,i,h] and upper[i,h] + b[i,t,h] ≤ D[h] p[i]. With both indicators zero, a packed cube has its ordinary containment bounds, and an unpacked cube has coordinate and extent zero. If t precedes i, containment of t and separation imply x[i,h] ≥ 1. If i precedes t, separation and containment of t imply upper[i,h] ≤ D[h] − 1. The two indicators cannot both be one. Thus the extra clearance terms preserve every valid placement.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce each certified direction, allow face contact, and use a valid bound for every inactive direction.",
+        "executable_code": "L0070–L0078 impose upper[i,h] − x[j,h] ≤ D[h](p[i] − b[i,j,h]) for every ordered pair and axis. For (p[i], b[i,j,h]) = (1,1), the row requires upper[i,h] ≤ x[j,h], allowing equality. For (1,0), containment gives upper[i,h] ≤ D[h] and x[j,h] ≥ 0, so the row is automatic. For (0,0), the upper coordinate is zero and the row follows from x[j,h] ≥ 0. L0081–L0083 exclude (0,1). Together with the pair rows, this enforces exactly the required non-overlap condition.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Preserve every geometrically feasible packing under the aggregate volume bound.",
+        "executable_code": "L0085 sums the product of each box's three sides times its packing bit and bounds the result by the product of the container sides. This is the total selected volume. Containment and disjoint interiors already imply the bound, including when faces touch.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Maximize the sum of the values of the packed boxes.",
+        "executable_code": "L0042 and L0086 maximize the sum of p[i] over all n + 1 unit-value cubes. The empty packing scores zero. Placing n cubes at lower corners (0, 0, k) for k = 0 through n − 1 scores n. Because each transverse container side is 1.1, any two unit cubes overlap in the interiors of their X and Y projections, so packed cubes must have disjoint Z interiors. At most n fit along Z. The objective varies across feasible packings and its maximum is the required n.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Represent the specified solution fields in both directions.",
+        "executable_code": "L0094–L0103 return each box's packing bit and, when packed, its selected orientation and three lower coordinates. L0114–L0124 encode those fields with zero coordinates and orientation bits for an unpacked box. L0126–L0132 examine all six directions for each packed pair and select the first whose upper-to-lower inequality holds. Every legal packed pair has such a direction. If either box is absent, no direction is selected.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

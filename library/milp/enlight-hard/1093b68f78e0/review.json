@@ -1,0 +1,84 @@
+{
+  "semantic_checks": [
+    "The generated board has exactly one bulb on, at the top left. Its size and initial states are independent of the seed, as required.",
+    "Each bulb has one binary press decision. Its parity equation counts its own press and each existing horizontal or vertical neighbor exactly once.",
+    "The model and the game have the same feasible press patterns. Every model equality forces an even final toggle total. Conversely, every all-off press pattern gives a unique integer k per bulb by halving its initial bit plus incident presses. This total lies between 0 and 6, so the bounds 0 through 3 admit every required k.",
+    "The objective minimizes the number of presses with unit cost per selected cell. The sole solution field, pressed, preserves row and column order in both mappings."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Initially the top-left bulb is on and every other bulb is off.",
+      "executable_code": "L0065: n = int(profile['board_size'])\nL0066: states = [[0] * n for i in range(n)]\nL0067: states[0][0] = 1\nL0078: states = data['initial_states']\nL0086: model.addCons(pyscipopt.quicksum(terms) - 2 * k == -states[i][j],",
+      "reason": "The generator assigns every initial bit. The model uses the corresponding fixed bit in each cell's equation."
+    },
+    {
+      "requirement": "A press toggles the selected bulb and its in-bounds orthogonal neighbors.",
+      "executable_code": "L0019: for r, c in ((i, j), (i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)):\nL0020: if 0 <= r < n and 0 <= c < n:\nL0021: yield r, c\nL0085: terms = [x[r][c] for r, c in _neighbors(n, i, j)]",
+      "reason": "Both coordinates are checked before indexing. A corner on a board of side at least two has three incident press decisions. On a one-cell board only the self press remains."
+    },
+    {
+      "requirement": "Each cell may be pressed once or left unpressed. Every bulb must finish off, including every bulb in the last row and column.",
+      "executable_code": "L0080: x = [[model.addVar(name=f'x_{i}_{j}', vtype='B', lb=0, ub=1)\nL0081: for j in range(n)] for i in range(n)]\nL0082: for i in range(n):\nL0083: for j in range(n):\nL0084: k = model.addVar(name=f'k_{i}_{j}', vtype='I', lb=0, ub=3)\nL0086: model.addCons(pyscipopt.quicksum(terms) - 2 * k == -states[i][j],\nL0087: name=f'parity_{i}_{j}')",
+      "reason": "Both loops include index n−1. At every cell the initial bit plus incident presses equals 2k, which forces the final bit to zero."
+    },
+    {
+      "requirement": "Minimize the total number of moves.",
+      "executable_code": "L0088: model.setObjective(pyscipopt.quicksum(v for row in x for v in row), 'minimize')",
+      "reason": "The sum counts every press decision once, so its value equals the move count for every feasible solution."
+    },
+    {
+      "requirement": "Encode and decode the pressed array consistently.",
+      "executable_code": "L0094: return {'pressed': [[int(round(values[f'x_{i}_{j}'])) for j in range(n)]\nL0095: for i in range(n)]}\nL0104: toggles = sum(pressed[r][c] for r, c in _neighbors(n, i, j))\nL0105: values[f'x_{i}_{j}'] = pressed[i][j]\nL0106: values[f'k_{i}_{j}'] = (data['initial_states'][i][j] + toggles) // 2",
+      "reason": "The mappings use the same cell indices and neighborhood as the model. Integer division is exact for every legal solution because its numerator is even."
+    }
+  ],
+  "counterexamples": [
+    "On the 1 × 1 instance the only equation is x − 2k = −1. Its unique feasible assignment is x = 1, k = 1, giving the required one press.",
+    "On the generated 2 × 2 board, pressing only the top-left cell clears the top row's initially lit bulb but leaves the top-right and bottom-left bulbs on. Each affected neighbor has an odd total of 1, so its equation rejects the assignment."
+  ],
+  "assumptions": [
+    "The specification selects zero-based indices, board sizes 1 through 48, and a default of 6. The source supplies the initial pattern, so no synthetic bulb states are needed.",
+    "Deterministic row chasing and binary elimination are implementation choices for recovering a feasibility witness. The MILP derives its constraints directly from the board."
+  ],
+  "notes": "Every neighborhood sum contains the cell's own press variable. The terminal parity equations are present even when the generator omits a feasibility witness.",
+  "source_alignment": "Zymolka's retrieved description states the noncircular toggle rule, the all-off target, and the minimum-move objective. It distinguishes the variable-size series with only a1 on from the special 10 × 10 enlight_hard board. The implementation follows the series required by the problem definition. The reported optima of 33 for the size-10 series board and 37 for the special board are consistent with that distinction.",
+  "harness_checked_notes": [
+    "L0043–L0061 solve the bottom-row residual equations for the first-row presses. L0069–L0072 emit a witness when that system is consistent. Witness validation, solver runtime, and incumbent checks were not run in this review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "EnLight minimizes the number of presses that turn every bulb off on a square board, where each press toggles its own bulb and every horizontally or vertically adjacent bulb within the board.",
+    "checks": [
+      {
+        "requirement": "Generate the variable-size series with only the top-left bulb initially on.",
+        "executable_code": "L0004–L0006 declare board_size with default 6. L0065–L0068 create n independent rows of n zeros, set states[0][0] to 1, and return the size and board in the data dictionary at L0073. The seed never enters the calculation. L0069–L0072 optionally attach a witness, and L0077–L0078 read only the size and initial states to build the model.",
+        "verdict": "Pass. Every supported size has the specified board for every seed, and the witness imposes no restriction on the press pattern."
+      },
+      {
+        "requirement": "Give each bulb one binary press decision and account for every press that affects it.",
+        "executable_code": "L0080–L0081 create one binary x[i][j] for each of the n² cells. For every cell in the full nested loops at L0082–L0083, L0085 collects the variables at the offsets enumerated by L0019–L0021. These are the cell itself and its four immediate axial neighbors, filtered by both board coordinates. On a 1 × 1 board only the cell itself passes the filter.",
+        "verdict": "Pass. Each bulb receives exactly the presses that toggle it, including at edges and corners."
+      },
+      {
+        "requirement": "Force every bulb off and preserve every press pattern that does so.",
+        "executable_code": "At each cell, L0084–L0087 impose s + t = 2k, where s is its initial bit, t is the sum of its incident press bits, and k is an integer from 0 to 3. With d incident bits, all ones give t = d, any single zero gives t = d − 1 regardless of position, and any q zeros give t = d − q. In every case, an even s + t forces the unique k = (s + t)/2, and an odd sum admits no integer k. Since 0 ≤ s ≤ 1 and d ≤ 5, every even total lies between 0 and 6 and its required k lies within bounds.",
+        "verdict": "Pass. A press pattern extends to a feasible model assignment exactly when every initially on bulb is toggled an odd number of times and every initially off bulb an even number of times."
+      },
+      {
+        "requirement": "Minimize the total number of moves.",
+        "executable_code": "L0088 sums every entry of the binary press array once with coefficient 1 and minimizes the result. The auxiliary integers have no objective term.",
+        "verdict": "Pass. Each feasible pattern costs exactly its number of pressed bulbs."
+      },
+      {
+        "requirement": "Represent solutions as a row-by-column binary press array.",
+        "executable_code": "L0093–L0095 extract every x[i][j] at the matching array position. In the reverse direction, L0102–L0106 copy each press bit and compute k from the same neighborhood sum as the constraint. For a valid solution the numerator is even, so integer division returns the exact required value.",
+        "verdict": "Pass. The conversions preserve every feasible press pattern and its move count."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 2
+}

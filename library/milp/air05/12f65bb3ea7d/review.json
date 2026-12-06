@@ -1,0 +1,100 @@
+{
+  "semantic_checks": [
+    "Each candidate pairing has one bounded binary decision. Selecting it operates every leg in its ordered duties.",
+    "Each flight ID has one exact-coverage row. Flights with identical stations and times retain separate rows because incidence uses flight IDs.",
+    "Every candidate passes the duty and pairing checks before registration. These checks apply to planted, sampled and fallback pairings.",
+    "The objective minimizes total selected pairing cost. Both solution mappings preserve pairing-ID order."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Select each whole pairing zero or one times.",
+      "executable_code": "L0248 `for p, pairing in enumerate(data['pairings']):` and L0249 `var = model.addVar(name=f'x_{p}', vtype='B', lb=0, ub=1)`",
+      "reason": "All legs in a candidate share its single binary variable. The model has no fractional or partial pairing decision."
+    },
+    {
+      "requirement": "Cover every scheduled leg exactly once.",
+      "executable_code": "L0246 `rows = [[] for _ in data['flights']]`. L0251–L0253 iterate `for duty in pairing:` and `for f in data['duties'][duty]:`, then execute `rows[f].append(var)`. L0254–L0256 iterate over all rows and impose `model.addCons(pyscipopt.quicksum(terms) == 1, name=f'cover_{f}')`.",
+      "reason": "Each incidence coefficient is one because L0061–L0063 reject repeated leg IDs across the entire pairing. L0194–L0198 register a round trip containing each consecutive outbound and return leg, so every generated row has terms. Equality enforces both coverage bounds."
+    },
+    {
+      "requirement": "Start at a crew base and finish at the same base within the timetable and calendar-day limit.",
+      "executable_code": "L0065–L0068 use `first, last = flights[legs[0]], flights[legs[-1]]`, `base = first['departure_airport']` and `if base not in data['crew_bases'] or last['arrival_airport'] != base:`. L0069 computes `days = 1 + last['arrival_minute'] // 1440 - first['departure_minute'] // 1440`, which L0070–L0071 bound.",
+      "reason": "The initial departure and final arrival are explicit checks on the actual endpoint legs. L0037–L0053 create those legs in nine banks over three days. L0175–L0178 reject a failed check before storing a candidate. There is no terminal crew inventory variable."
+    },
+    {
+      "requirement": "Preserve crew location and observe the correct time minimum at every join.",
+      "executable_code": "L0074 initializes `previous = None` before the duty loop. L0085 sets `minimum = data['min_rest_minutes'] if position == 0 else data['min_connection_minutes']`. L0086–L0087 reject `previous['arrival_airport'] != leg['departure_airport'] or leg['departure_minute'] - previous['arrival_minute'] < minimum`. L0090 sets `previous = leg`.",
+      "reason": "The preceding leg carries across duty boundaries. The first leg of every subsequent duty therefore requires station continuity and 600 minutes of rest. Consecutive legs within a duty require station continuity and 20 minutes of connection time. L0081–L0083 also require positive flight duration."
+    },
+    {
+      "requirement": "Respect duty and pairing capacities.",
+      "executable_code": "L0059–L0060 reject empty pairings, empty duties and excess duty count. L0076 checks `len(duty) > data['max_landings_per_duty'] or len(duty) > data['max_flights_per_duty']`. L0091 accumulates `flying += duration`. L0092–L0094 compute span from first departure to final arrival and reject `flying > data['max_flying_minutes_per_duty'] or span > data['max_duty_span_minutes']`.",
+      "reason": "Each nonstop leg contributes one landing. The generated limits are six landings, six legs, 380 flying minutes and 600 elapsed minutes per duty, with at most three duties and three inclusive calendar days per pairing."
+    },
+    {
+      "requirement": "Charge each selected pairing its supplied cost exactly once and minimize the sum.",
+      "executable_code": "L0188–L0190 append a new pairing and its raw cost together. L0239 sets `data['pairing_costs'] = [round(cost * scale) for cost in raw]`. L0259 sets `model.setObjective(pyscipopt.quicksum(cost * var for cost, var in zip(data['pairing_costs'], x)), 'minimize')`.",
+      "reason": "Candidate insertion order aligns the costs with the variables. Each selected pairing contributes its own coefficient once, regardless of its number of legs or duties."
+    }
+  ],
+  "counterexamples": [
+    "Selecting both an individual round trip and a combined pairing containing it gives coverage of at least two on their shared legs. L0256 excludes that assignment.",
+    "Conversely, any exact partition from the supplied pool sets its selected binaries to one and all others to zero. Every coverage equality then holds, and L0259 gives exactly the partition's cost."
+  ],
+  "assumptions": [
+    "The user specifies a finite pool of feasible, costed pairings and exact coverage of operating legs.",
+    "The hub-and-spoke timetable, aircraft rotations and sampled candidate pool are synthetic. The eight-leg cap limits pool construction as specified.",
+    "The numerical work rules, one landing per leg and tariff are documented modeling assumptions. The supplied source excerpts establish the rule categories and cost interpretation. The calibration quantiles are supplied by the specification."
+  ],
+  "notes": "L0264 reads each incumbent binary by pairing ID, and L0268 assigns every binary back from the same index. Pairing feasibility is established before column insertion, so the master needs only the leg equalities.",
+  "source_alignment": "The implementation matches equations (1)–(3) on page 10 of the retrieved Yaakoubi et al. excerpt and the duty and pairing conditions on pages 3 and 9. The retrieved MIPLIB entry documents 426 set-partitioning rows and 7,195 binaries as a structural reference.",
+  "harness_checked_notes": [
+    "L0240 assigns a witness value for every pairing index using membership in the planted single-round-trip set. This was a static review. No solver run, witness validation or time-to-incumbent measurement was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The airline crew pairing set partitioning problem selects a minimum-cost subset of feasible candidate pairings such that exactly one selected pairing operates each scheduled flight leg.",
+    "checks": [
+      {
+        "requirement": "Build scheduled flight legs with identifiable airports and times measured from a common epoch.",
+        "executable_code": "L0037-L0054 generate nine departure banks over three days. Each bank adds one hub-to-spoke leg and one spoke-to-hub leg per aircraft, giving 18 legs per aircraft. Each leg stores both airport IDs and its departure and arrival minutes. The duration expression yields 39 to 63 minutes. L0164-L0170 make airport 0 the crew base. The timetable, hub structure and numerical limits are synthetic instance choices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Every stored duty must satisfy station continuity, minimum connection time, both count limits, total flying time and elapsed duty span.",
+        "executable_code": "L0059-L0063 reject empty duties and repeated flight IDs. L0075-L0094 count one landing and one flight per leg, sum arrival minus departure over all legs, and subtract the first departure from the last arrival for the duty span. For each leg after the first within a duty, L0084-L0087 require matching stations and at least 20 minutes between flights. L0165-L0168 set the limits at six landings, six flights, 380 flying minutes and 600 elapsed minutes. L0175-L0185 store duties only after these checks succeed.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Every candidate must return to its starting base and respect station continuity, rest, duty count and calendar-day limits across its ordered duties.",
+        "executable_code": "L0059-L0071 compare the duty count with three, require the last arrival airport to equal the first departure airport and require that airport to be a crew base. The inclusive calendar-day count is one plus the last arrival day minus the first departure day, capped at three. L0074-L0090 carry the preceding leg across duty boundaries, so the first leg of each later duty must depart from the preceding arrival station after at least 600 minutes. L0175-L0191 preserve the checked duty order when registering the pairing.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Create one binary selection decision for every candidate in the supplied pool.",
+        "executable_code": "L0061-L0063 cap proposed candidates at eight legs, and L0204-L0230 sample candidates around each anchor leg. These choices determine which pairings enter the instance's input pool. L0248-L0253 iterate over every entry in that pool, create one binary variable bounded by zero and one, and derive its flight membership from its stored duties. L0263-L0268 map the decisions to and from pairing-ID order.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce exact coverage for every scheduled leg, as in equation (2) of the supplied source.",
+        "executable_code": "L0246-L0256 allocate one row per flight, visit every duty and flight of every candidate, and add that candidate's variable to each visited flight's row. L0061-L0063 ensure each coefficient is one even for a multi-duty pairing. L0193-L0198 register a round trip for every consecutive outbound and return pair, so every generated row has terms. The equality accepts exactly one selected candidate containing the flight and rejects both zero and two or more. This is the only constraint family in build_model.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the total supplied cost of selected pairings, charging each selection once, as in equation (1) of the supplied source.",
+        "executable_code": "L0088-L0097 compute a synthetic pairing cost from duty credits, elapsed time away and off-base layovers. L0186-L0190 append one raw cost for each newly registered pairing. L0232-L0239 scale and round those costs in the same order. L0259 minimizes their dot product with the pairing variables. For each candidate, zero contributes zero and one contributes its stored cost once, regardless of how many flights or duties it contains. All multipliers are input constants. The model uses no auxiliary logical variables, linearized products or big-M bounds.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "The objective must distinguish feasible crew schedules, and the planted cover must remain a choice.",
+        "executable_code": "L0193-L0202 register both separate round trips and a combined four-leg duty for the first two banks of each day for each aircraft. Replacing the two separate selections with the combined selection preserves coverage. From L0047-L0052 and L0092-L0097, the separate trips together cost at least 46000 raw units, while the combined duty costs at most 33164: it has at most 252 flying minutes and spans at most 366 minutes. The difference survives the common scaling and integer rounding at L0232-L0239. The all-round-trip witness is therefore strictly improvable, and L0244-L0260 leave all registered alternatives available to the optimizer.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

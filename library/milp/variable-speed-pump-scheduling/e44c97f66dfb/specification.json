@@ -1,0 +1,410 @@
+{
+  "ready": true,
+  "family": "Variable-speed pump scheduling with piecewise-linear network hydraulics",
+  "title": "Minimum-cost water pumping with tank storage and time-of-use electricity tariffs",
+  "formulation_summary": "Use the individual-pump MILP of Sections 2–3. Parallel pumps share suction and discharge heads and have individually selectable speeds. Periods k=1,…,K also index the K tank head observations. Write H(v,k) for the junction variable, tank variable or prescribed reservoir head at endpoint v. Write I(v,k) for signed incoming minus outgoing flow over all incident pipes and pumps. Suppress k in equations local to one period.",
+  "variables": [
+    {
+      "name": "on",
+      "indices": [
+        "p",
+        "k"
+      ],
+      "type": "binary",
+      "description": "pump_on. One means running."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "p",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "pump_speeds. Relative speed in [0,smax]."
+    },
+    {
+      "name": "q",
+      "indices": [
+        "p",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "pump_flows. Discharge in [0,Qmax] L/s, where Qmax is the largest facet vertex flow."
+    },
+    {
+      "name": "P",
+      "indices": [
+        "p",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "pump_powers. Input kW from zero to the maximum of zero and the tangent evaluated at every facet vertex."
+    },
+    {
+      "name": "v",
+      "indices": [
+        "e",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "pipe_flows. Signed L/s between extreme breakpoints."
+    },
+    {
+      "name": "h",
+      "indices": [
+        "j",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "junction_heads. Metres, with finite bounds derived from pipe paths to prescribed or bounded heads."
+    },
+    {
+      "name": "t",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "tank_heads. Metres between elevation plus minimum depth and elevation plus maximum depth."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "tank_net_inflows. Signed L/s bounded in magnitude by summed incident absolute flow capacities."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "e",
+        "i",
+        "k"
+      ],
+      "type": "binary",
+      "description": "pipe_segment_active. One selects segment i."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "e",
+        "i",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "pipe_segment_flows. Signed L/s bounded by the segment endpoints expanded to include zero."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "p",
+        "f",
+        "k"
+      ],
+      "type": "binary",
+      "description": "pump_facet_active. One selects facet f."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "p",
+        "f",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "pump_facet_flows. Discharge contribution in [0,Qmax] L/s."
+    },
+    {
+      "name": "r",
+      "indices": [
+        "p",
+        "f",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "pump_facet_speeds. Relative speed contribution in [0,smax]."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "step_hours * sum_k electricity_tariffs[k] * sum_p P[p,k], in GBP"
+  },
+  "constraints": [
+    {
+      "name": "demand",
+      "indices": [
+        "j",
+        "k"
+      ],
+      "expression": "I(j,k) = nodal_demands[j,k]",
+      "optional": false
+    },
+    {
+      "name": "inflow",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "expression": "u[a,k] = I(a,k)",
+      "optional": false
+    },
+    {
+      "name": "initial",
+      "indices": [
+        "a"
+      ],
+      "expression": "t[a,1] = tank_elevations[a] + initial_tank_levels[a]",
+      "optional": false
+    },
+    {
+      "name": "storage",
+      "indices": [
+        "a",
+        "k"
+      ],
+      "expression": "area[a]*(t[a,k]-t[a,k-1]) = 3.6*step_hours*u[a,k], k=2,…,K",
+      "optional": false
+    },
+    {
+      "name": "terminal",
+      "indices": [
+        "a"
+      ],
+      "expression": "t[a,K]-t[a,1] <= terminal_change_limits[a]",
+      "optional": false
+    },
+    {
+      "name": "target",
+      "indices": [
+        "a"
+      ],
+      "expression": "t[a,K]-t[a,1] = target_terminal_changes[a] for non-null entries. Empty when all are null.",
+      "optional": true
+    },
+    {
+      "name": "segment",
+      "indices": [
+        "e",
+        "k"
+      ],
+      "expression": "sum_i b[e,i,k] = 1",
+      "optional": false
+    },
+    {
+      "name": "interval",
+      "indices": [
+        "e",
+        "i",
+        "k",
+        "side"
+      ],
+      "expression": "L_i*b_i <= w_i <= U_i*b_i, one row per side",
+      "optional": false
+    },
+    {
+      "name": "pipeflow",
+      "indices": [
+        "e",
+        "k"
+      ],
+      "expression": "v = sum_i w_i",
+      "optional": false
+    },
+    {
+      "name": "loss",
+      "indices": [
+        "e",
+        "k"
+      ],
+      "expression": "H(origin,k)-H(destination,k) = sum_i (m_i*w_i+c_i*b_i), with m_i,c_i interpolating R*abs(v)*v at L_i,U_i",
+      "optional": false
+    },
+    {
+      "name": "facet",
+      "indices": [
+        "p",
+        "k"
+      ],
+      "expression": "sum_f y_f = on",
+      "optional": false
+    },
+    {
+      "name": "discharge",
+      "indices": [
+        "p",
+        "k"
+      ],
+      "expression": "q = sum_f z_f",
+      "optional": false
+    },
+    {
+      "name": "speed",
+      "indices": [
+        "p",
+        "k"
+      ],
+      "expression": "s = sum_f r_f",
+      "optional": false
+    },
+    {
+      "name": "speedrange",
+      "indices": [
+        "p",
+        "f",
+        "k",
+        "side"
+      ],
+      "expression": "smin*y_f <= r_f <= smax*y_f, one row per side",
+      "optional": false
+    },
+    {
+      "name": "flowrange",
+      "indices": [
+        "p",
+        "f",
+        "k"
+      ],
+      "expression": "z_f <= Qmax*y_f",
+      "optional": false
+    },
+    {
+      "name": "triangle",
+      "indices": [
+        "p",
+        "f",
+        "k",
+        "edge"
+      ],
+      "expression": "a*z_f+b*r_f <= c*y_f for each of the three inward-feasible projected halfspaces a*q+b*s <= c",
+      "optional": false
+    },
+    {
+      "name": "gain",
+      "indices": [
+        "p",
+        "k",
+        "side"
+      ],
+      "expression": "Dlo*(1-on) <= H(discharge,k)-H(suction,k)-sum_f(A_f*z_f+B_f*r_f+C_f*y_f) <= Dhi*(1-on). Use the plane through each facet's vertices and endpoint bounds on discharge minus suction head. One row per side.",
+      "optional": false
+    },
+    {
+      "name": "power",
+      "indices": [
+        "p",
+        "k"
+      ],
+      "expression": "P = F'(n)*q + (3F(n)-n*F'(n))*s - 2F(n)*on, where F is the nominal power polynomial and n is nominal_efficiency_flows[p]",
+      "optional": false
+    },
+    {
+      "name": "priority",
+      "indices": [
+        "g",
+        "i",
+        "k"
+      ],
+      "expression": "on[group[g,i],k] <= on[group[g,i+1],k] for adjacent members in increasing priority",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "indexing": "Dense JSON lists follow entity order, then the indicated inner indices. Time position zero represents k=1. Solution keys are exactly the thirteen field names in the variable descriptions, with identical index order and direct value mappings.",
+    "num_time_steps": "K periods.",
+    "step_hours": "Hours per period.",
+    "junctions": "Ordered junction IDs, including zero-withdrawal connections.",
+    "reservoirs": "Ordered fixed-head node IDs.",
+    "tanks": "Ordered cylindrical storage node IDs.",
+    "pipes": "Ordered records with ID, origin, destination, length and inside diameter in metres.",
+    "pumps": "Ordered records with ID, suction and discharge node IDs.",
+    "pump_groups": "Pump IDs by station, lowest to highest activation priority.",
+    "reservoir_heads": "Metres above datum by reservoir, period.",
+    "nodal_demands": "L/s by junction, period.",
+    "average_demands": "Horizon mean L/s by withdrawal node in junction order.",
+    "demand_phases": "Synthetic peak timing offset in hours by withdrawal node.",
+    "electricity_tariffs": "GBP/kWh by period.",
+    "pipe_resistances": "Metres/(L/s)^2 by pipe.",
+    "pipe_breakpoints": "Increasing signed L/s by pipe, breakpoint.",
+    "tank_elevations": "Depth datum in metres by tank.",
+    "tank_diameters": "Inside diameter in metres by tank.",
+    "initial_tank_levels": "Initial depth in metres by tank.",
+    "minimum_tank_levels": "Minimum depth in metres by tank, time point.",
+    "maximum_tank_levels": "Maximum depth in metres by tank, time point.",
+    "terminal_change_limits": "Signed maximum final-minus-initial head in metres by tank.",
+    "target_terminal_changes": "Required depth change in metres or null by tank.",
+    "pump_speed_bounds": "Relative on-speed [minimum,maximum] by pump.",
+    "pump_power_coefficients": "Descending cubic coefficients by pump, degree d in kW/(L/s)^d.",
+    "pump_head_coefficients": "Descending quadratic coefficients by pump, degree d in m/(L/s)^d.",
+    "nominal_efficiency_flows": "Best-efficiency discharge at unit speed in L/s by pump.",
+    "pump_head_facets": "By pump, facet, vertex. Each vertex is [flow in L/s, relative speed, gain in m].",
+    "feasibility_witness": "Flat exact model names and values for all on, b and y binaries."
+  },
+  "parameter_schema": [
+    {
+      "name": "stations",
+      "type": "integer",
+      "default": 1,
+      "minimum": 1,
+      "maximum": 8,
+      "role": "size",
+      "description": "Number of pumping stations and associated service districts."
+    },
+    {
+      "name": "periods",
+      "type": "integer",
+      "default": 24,
+      "minimum": 6,
+      "maximum": 192,
+      "role": "size",
+      "description": "Number of hourly scheduling periods."
+    },
+    {
+      "name": "scenario",
+      "type": "integer",
+      "default": 40,
+      "minimum": 0,
+      "maximum": 80,
+      "role": "data",
+      "description": "Zero-based Cartesian-product case, diameter varying fastest."
+    },
+    {
+      "name": "pipe_segments",
+      "type": "integer",
+      "default": 3,
+      "minimum": 3,
+      "maximum": 8,
+      "role": "data",
+      "description": "Number of signed interpolation intervals per pipe."
+    }
+  ],
+  "data_recipe": [
+    "1. Decode scenario in base three, most significant digit first, into elevation Z, change δ, mean demand d and diameter D in the quoted order. Use the selected combination throughout the network. [source: “tank elevations zt ∈ [225, 230, 235] m, tank level differences xend t − xinit t ∈ [−0.5 m, 0.0 m, +0.5 m], average demands ¯d ∈ [34.16, 42.70, 47.00] L/s, tank diameters Dt ∈ [12.75, 15.00, 17.25] m.” https://arxiv.org/pdf/2309.04715]",
+    "2. Give each station two identical parallel pumps, a tank and one withdrawal node. Start each tank at depth 2.50 m. [source: “one fixed-head reservoir, one variable-head tank, two equal parallel VSPs, 4 pipes and one fixed demand node”; “final tank level xend t = 2.50 m = initial tank level xinit t” https://arxiv.org/pdf/2309.04715]",
+    "3. Share a 205 m reservoir and distribution header. Per station connect reservoir→suction, discharge→header, header→tank and header→withdrawal. Sample pipe lengths uniformly over 100–300 m and diameters over 0.30–0.40 m, sharing one geometry among tank branches so equal filling rates yield equal header heads. Set R=8(0.02)length*10^-6/(9.81π²diameter^5). Use depth limits [0.5,4.5] m and both terminal entries δ. [assumed: synthetic district mains, Darcy friction and usable storage]",
+    "4. Use hourly samples. Per district draw phase φ uniformly in [-1,1] hours. At hour h set g=0.10 cos(2π(h−13−φ)/24)+0.10 cos(4π(h−7−φ)/24). Demand is d*(1+g−mean(g)) and zero at connection nodes. Charge 0.24 GBP/kWh from 07:00 to 22:59 and 0.10 otherwise. [assumed: two daily demand peaks and day/night electricity pricing]",
+    "5. Plant both pumps running with equal discharge. Interpolate tank depths linearly from 2.50 to 2.50+δ. Obtain u from storage for k≥2 and use u=3 L/s at k=1. Each station supplies its district withdrawal plus u. Compute nonlinear pipe drops and endpoint heads along the branches. [assumed: inverse hydraulic simulation gives a reproducible operating trajectory]",
+    "6. Use absolute simulated first-period flow as each inner breakpoint, and the larger of twice d and 1.25 times maximum observed absolute flow as outer breakpoint. Reflect both. [source: “taken from the simulator, e.g. from the model state at 12.00 o’clock”; “entire range of observed pipe flows”; “symmetry of the pipe’s characteristic around point (0, 0)” https://arxiv.org/pdf/2309.04715]",
+    "7. For extra intervals, insert zero for even counts and subdivide both outer intervals equally in mirrored pairs. Keep tank-branch breakpoints identical. [assumed: symmetric refinement preserves the simulated reference points]",
+    "8. Specify nominal shutoff lift C=1.35*(Z+2.50−205), runout Q=1.6d, speeds [0.80,1.35], head C*(s²−(q/Q)²). For x=q/Q use nominal power F(q)=B*(1+x)*(1+0.2*(x−0.5)²), scaling B for 78% efficiency at Q/2 using hydraulic kW=0.00981*q*H. Efficiency peaks at Q/2 since it is proportional to x*(1−x)/(1+0.2*(x−0.5)²). Expand both polynomials into stored coefficients. The nonlinear simulation speed follows by inverting the head law. [assumed: synthetic centrifugal pump matched to district lift and demand]",
+    "9. At each speed extreme s use vertices at q=0 and q=sQ. Evaluate head at each vertex. Join successive boundary vertices cyclically to (Q/2,1,H(Q/2,1)). [source: “The nominal point is derived for the nominal speed sn = 1.0 and the maximum efficiency flow qn = qηmax”; “the flows for which the pump head H = 0 at the minimum and at the maximum pump speed” https://arxiv.org/pdf/2309.04715]",
+    "10. Recompute planted heads using interpolated pipe losses. At fixed planted pump flow intersect each facet triangle with the vertical speed line and interpolate along its resulting segment to the required lift. Select the first containing facet and pipe interval on ties. The speed-extreme chords bracket the lift: per-pump q/Q<0.51, minimum-speed gain ≤0.64C and maximum-speed gain ≥1.35*(1.35−0.51)C. With the stated pipe sizes and storage trajectory these enclose the static lift plus pipe drops. Record all selection and status binaries. [assumed: constructive MILP witness accounts for the change from nonlinear to interpolated heads]"
+  ],
+  "boundary_conditions": [
+    "Reservoirs supply or absorb net flow at prescribed head. Junctions conserve water with withdrawals. Tank area is πD²/4. Period 1 net inflow participates in network balance only. Period K inflow updates the final head.",
+    "For junction bounds propagate reservoir or tank head intervals along pipe-only paths, expanding by each pipe's maximum absolute breakpoint loss. Every generated junction has such a path. Facet and segment boundaries admit either adjoining selector."
+  ],
+  "assumptions": {
+    "source_supported": "Equations 9–35 and Section 3 give storage indexing, individual pump tangents and facets, segment selection, energy cost, priority and terminal conditions.",
+    "user_specified": "Allow synthetic networks, larger station counts, diurnal withdrawals and 3–8 component segments. Retain the published four pump facets.",
+    "synthetic_data": "Pipe geometry, pump ratings, reservoir head, demand shapes, tariff prices and usable depths follow the stated recipe.",
+    "inferred_model": "The shared header couples districts. Scaling triangle offsets by activation and the power tangent intercept by on implements the conditional equations exactly."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/2309.04715"
+  ],
+  "limitations": [
+    "The synthetic hydraulic inputs do not reproduce a calibrated network file. The published timing results concern CPLEX. SCIP incumbent timing for these defaults is unmeasured."
+  ]
+}

@@ -1,0 +1,196 @@
+{
+  "ready": true,
+  "family": "Deterministic multi-period DC optimal power flow with storage and fixed commitment",
+  "title": "Multi-period DC optimal power flow with storage and ramping (MATPOWER MOST)",
+  "formulation_summary": "Minimize operating cost on a transmission network over T consecutive periods of h hours. Each period has a DC power flow. Generator dispatch changes and stored energy couple adjacent periods. In the equations, t runs from 1 to T. JSON arrays and model-name indices are zero-based. Let K contain the transitions ending in periods 2 through T, plus period 1 when initial_generator_output is supplied. Write Δp[t,g] for output minus its predecessor on K.",
+  "variables": [
+    {
+      "name": "p",
+      "indices": [
+        "t",
+        "g"
+      ],
+      "type": "continuous",
+      "description": "Conventional output in MW, between generator_min_output and generator_max_output."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "t",
+        "r"
+      ],
+      "type": "continuous",
+      "description": "Renewable output in MW, from zero to renewable_availability."
+    },
+    {
+      "name": "shed",
+      "indices": [
+        "t",
+        "b"
+      ],
+      "type": "continuous",
+      "description": "Curtailed demand in MW, from zero to curtailable_load."
+    },
+    {
+      "name": "theta",
+      "indices": [
+        "t",
+        "b"
+      ],
+      "type": "continuous",
+      "description": "Voltage angle in radians. Fix the lowest-index bus in each connected component at zero. Other angles are real and bounded implicitly by the network equations on generated instances."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "t",
+        "l"
+      ],
+      "type": "continuous",
+      "description": "Signed from-to flow in MW, bounded by plus and minus the branch rating. An unlimited rating gives free signed flow."
+    },
+    {
+      "name": "ch",
+      "indices": [
+        "t",
+        "s"
+      ],
+      "type": "continuous",
+      "description": "Grid withdrawal for charging in MW, from zero to charge_limit."
+    },
+    {
+      "name": "dis",
+      "indices": [
+        "t",
+        "s"
+      ],
+      "type": "continuous",
+      "description": "Grid injection from discharging in MW, from zero to discharge_limit."
+    },
+    {
+      "name": "e",
+      "indices": [
+        "t",
+        "s"
+      ],
+      "type": "continuous",
+      "description": "End-of-period energy in MWh, between min_energy and max_energy."
+    },
+    {
+      "name": "up",
+      "indices": [
+        "t",
+        "g"
+      ],
+      "type": "continuous",
+      "description": "Upward ramp allowance in MW on K, from zero to h times ramp_up_rate."
+    },
+    {
+      "name": "down",
+      "indices": [
+        "t",
+        "g"
+      ],
+      "type": "continuous",
+      "description": "Downward ramp allowance in MW on K, from zero to h times ramp_down_rate."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "h Σ[t,g](a[t,g] p[t,g]² + b[t,g] p[t,g] + c[t,g]) + h Σ[t,bus] curtailment_price[t,bus] shed[t,bus] + Σ[t∈K,g](ramp_wear_coefficient[t,g] Δp[t,g]² + ramp_up_price[t,g] up[t,g] + ramp_down_price[t,g] down[t,g]) + Σ[s](initial_energy_price[s] initial_energy[s] − terminal_energy_price[s] discharge_efficiency[T,s] e[T,s]). The ramp coefficients already price one transition. The quadratic form is positive semidefinite because it sums nonnegatively weighted squares of affine dispatch expressions."
+  },
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "t",
+        "b"
+      ],
+      "expression": "Σ[g at b] p + Σ[r at b] w + Σ[s at b](dis − ch) + shed[t,b] = bus_load[t,b] + bus_shunt_demand[b] + Σ[l leaving b] f − Σ[l entering b] f.",
+      "optional": false
+    },
+    {
+      "name": "flow",
+      "indices": [
+        "t",
+        "l"
+      ],
+      "expression": "f[t,l] = branch_flow_coefficient[l] (theta[t,from(l)] − theta[t,to(l)] − branch_phase_shift[l]).",
+      "optional": false
+    },
+    {
+      "name": "ramp",
+      "indices": [
+        "t",
+        "g"
+      ],
+      "expression": "up[t,g] − down[t,g] = Δp[t,g] for t∈K. The allowance bounds impose both physical ramp limits. For any feasible dispatch, the positive and negative parts of Δp attain its exact directional charge because both prices are nonnegative.",
+      "optional": false
+    },
+    {
+      "name": "energy",
+      "indices": [
+        "t",
+        "s"
+      ],
+      "expression": "e[t,s] − Eprev = h (charge_efficiency[t,s] ch[t,s] − dis[t,s]/discharge_efficiency[t,s] − storage_loss_rate[t,s] (Eprev + e[t,s])/2), with Eprev equal to initial_energy[s] in period 1 and e[t−1,s] thereafter.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "dimensions": "n_periods, n_buses, n_branches, n_generators, n_renewables and n_storage are entity counts. period_hours is the common duration in hours. Dense arrays follow the indicated index order.",
+    "network": "branch_buses[l,endpoint] gives from and to bus IDs. branch_flow_coefficient[l] is MW/radian, branch_phase_shift[l] is oriented radians, and branch_flow_limit[l] is a bidirectional MW rating. Encode an unlimited MATPOWER zero rating as null.",
+    "demand": "bus_load[t,b] is pre-curtailment MW, bus_shunt_demand[b] is fixed MW consumption, curtailable_load[t,b] is eligible MW, and curtailment_price[t,b] is $/MWh shed.",
+    "thermal": "generator_bus[g] gives location. generator_min_output[t,g], generator_max_output[t,g] and initial_generator_output[g] are MW. An empty initial vector omits the first transition. ramp_up_rate[t,g] and ramp_down_rate[t,g] are MW/h. generation_cost_coefficients[t,g] holds [a,b,c] in $/(h·MW²), $/MWh and $/h. ramp_wear_coefficient[t,g] is $/MW² per transition. ramp_up_price[t,g] and ramp_down_price[t,g] are $/MW per transition.",
+    "renewables": "renewable_bus[r] and renewable_type[r] identify location and technology. renewable_availability[t,r] is forecast MW. available_wind[t,r] is mean wind MW for wind units and zero for solar units.",
+    "storage": "storage_bus[s] gives location. charge_limit[t,s] and discharge_limit[t,s] are grid-side MW. min_energy[t,s], max_energy[t,s] and initial_energy[s] are MWh. charge_efficiency[t,s] and discharge_efficiency[t,s] are conversion ratios. storage_loss_rate[t,s] is the hourly standing-loss fraction. initial_energy_price[s] prices initial MWh and terminal_energy_price[s] prices recoverable terminal MWh, both in dollars per MWh.",
+    "primitives": "districts[d] retains each district's sampled scale, clock offset, fuel price, line reactances, generator ramp fractions, renewable nameplates and weather phases, battery duration, efficiencies, loss rate and curtailable fraction. wind_forecasts[t,r] holds two equiprobable MW forecasts for wind and an empty list for solar.",
+    "solution": "Exactly generator_output, renewable_output, load_curtailed, bus_angle, branch_flow, charge_power, discharge_power and stored_energy, corresponding in order to p, w, shed, theta, f, ch, dis and e with identical indices. The inverse mapping also sets up=max(Δp,0) and down=max(−Δp,0) on K. feasibility_witness is a flat mapping from exact indexed variable names to numbers."
+  },
+  "parameter_schema": [
+    {
+      "name": "districts",
+      "type": "integer",
+      "default": 12,
+      "minimum": 1,
+      "maximum": 96,
+      "role": "size",
+      "description": "Number of three-bus transmission districts. One district recovers the tutorial equipment layout. The default has 36 buses."
+    },
+    {
+      "name": "periods",
+      "type": "integer",
+      "default": 24,
+      "minimum": 2,
+      "maximum": 168,
+      "role": "size",
+      "description": "Number of consecutive hourly dispatch periods. Twelve selects the tutorial horizon."
+    }
+  ],
+  "data_recipe": [
+    "1. Construct the requested number of districts. Give each a generation bus A, a second generation bus B and a demand bus C. [parameter: districts]",
+    "2. Use the requested horizon with h=1 hour. [parameter: periods]",
+    "3. Use district scale z=1 for the single district. For expanded systems draw z uniformly from [0.7,1.3] independently per district. At scale z install 200z and 200z MW at A, 500z MW at B, 450z MW peak demand at C, 100z MW nominal wind at B and an 80z MW battery at C. Rate A–B, A–C and B–C at 300z, 240z and 300z MW. [fitted: user-specified tutorial sites, nameplates, peak load and oriented line ratings at z=1]",
+    "4. Connect successive A buses in a chain and close the ring for three or more districts. Give ties a 100 MW rating. Use 100 MVA base, unit taps, zero shifts and zero shunts. Draw district reactance uniformly from [0.08,0.12] pu, shared by its three lines. Use 0.15 pu for ties. Compute each flow coefficient as base MVA divided by reactance and tap. [assumed: meshed regional grid with comparable local circuits and weaker interties]",
+    "5. At hour H measured from 08:00, use local clock hour u=8+H+offset and load fraction q=0.80+0.12 cos(2π(u−19)/24)+0.08 cos(4π(u−19)/24). Use offset zero for one district and uniform [−1,1] hours otherwise. Set demand at C to 450zq and other demand to zero. Price shedding at $1000/MWh. All single-district load is eligible. In expanded districts draw the eligible fraction uniformly from [0.1,0.3]. [assumed: smooth morning and evening peaks and a firm share in expanded systems, retaining the specified tutorial peak and curtailment bid]",
+    "6. Draw a wind weather phase uniformly over one cycle per district. For nameplate N, construct two equally likely forecast outputs N(0.5+0.25 cos(2πH/36+phase)±0.1). In every second district add 80z MW solar at C with availability 80z max(0,sin(π(u−6)/12)) during local daylight hours 06–18 modulo 24, zero otherwise. [assumed: bounded wind forecast distribution and daylight solar production]",
+    "7. Set available_wind to the arithmetic mean of the two wind forecasts in each period. Copy that value into renewable_availability for the wind unit. [source: \"In the deterministic cases the available wind is simply set to this mean\" https://matpower.org/docs/MOST-manual.pdf]",
+    "8. Use zero thermal minima and installed maxima. Draw each plant's ramp fraction uniformly from [0.2,0.5] of capacity per hour for both directions. For output p use hourly fuel consumption 7p+0.002p² in MMBtu/h and multiply by a common district fuel price, $4/MMBtu for one district or uniform [3,6] otherwise. Set wear to 0.01 $/MW². Charge $10/MW in either direction for the 500z MW unit only. [assumed: common convex heat curve, synthetic wear and bidirectional interpretation of the specified generator-3 ramp price]",
+    "9. Set battery duration to 2.5 hours for one district and uniform [1,4] hours otherwise. Energy capacity is duration times power rating, minimum zero, initial energy half capacity. Draw each directional efficiency uniformly from [0.85,0.95] and hourly loss from [0.0001,0.001]. Set both energy prices to the district fuel price times 7 MMBtu/MWh. [assumed: stationary battery attributes and energy valuation at local marginal fuel cost, preserving the 200 MWh tutorial capacity]",
+    "10. Plant zero shedding, renewable dispatch and battery power. For district demand D put angles at A and B at zero and C at −D/(2 branch_flow_coefficient[A–C]). Each feeder carries D/2, ties carry zero, the A machines each supply D/4 and B supplies D/2. Use the preceding clock hour for initial_generator_output. The hourly change in q is below 0.08, so every planted transition fits the minimum ramp rate. Propagate idle energy by (1−h loss/2)/(1+h loss/2). Record all decisions and canonical ramp allowances in feasibility_witness. [assumed: feasible thermal schedule with renewable and storage flexibility available for optimization]"
+  ],
+  "boundary_conditions": "Initial generation anchors the first generated transition. Initial battery energy anchors the first conservation equation. Final energy stays within its period-T bounds and receives the recoverable-energy credit. Dispatch has no wraparound ramp. Charge and discharge are separate continuous decisions. All commitments are fixed inputs. There are no indicator variables.",
+  "assumptions": {
+    "source_supported": "MOST describes deterministic DC network constraints, interperiod ramp limits and costs, lossy storage, initial and residual energy valuation, and deterministic wind availability at the forecast mean.",
+    "user_specified": "The supplied problem definition fixes the average-energy loss equation, shunt and phase-shift signs, directional ramp charges and final discharge-efficiency multiplier. The task supplies the tutorial equipment, ratings, prices and horizon.",
+    "synthetic_data": "Expanded networks, hourly trajectories, fuel and wear data, reactances and unspecified battery attributes follow the recipe. One district and twelve periods select the tutorial-sized reconstruction.",
+    "inferred_model": "A single deterministic trajectory permits one energy state per battery and period. Bounded up and down allowances represent directional ramp charges exactly upon minimization. The $10/MW tutorial charge is linear and distinct from quadratic wear."
+  },
+  "evidence_links": [
+    "https://matpower.org/docs/MOST-manual.pdf"
+  ],
+  "limitations": [
+    "The supplied excerpts identify Section 7.2.1 and Figure 7-2 but do not reproduce their numerical profiles. The reconstruction preserves the stated equipment and uses synthetic profiles and unspecified coefficients. It does not establish which storage settings were active in the published Example 5 run.",
+    "The default solve time has not been measured. Minimum settings give a three-bus, two-period instance."
+  ]
+}

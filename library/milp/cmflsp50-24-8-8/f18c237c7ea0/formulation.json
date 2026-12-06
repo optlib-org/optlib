@@ -1,0 +1,252 @@
+{
+  "generator_sha256": "f18c237c7ea009286dc054697988672dad0cb9b7449d9d97413aa0793736d8b1",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T23:38:49+00:00",
+  "title": "Capacitated multi-family lot sizing",
+  "summary": "For each item $i$ and interval $(s,e)$, choose the fraction $x_{i,s,e}$ or $w_{i,s,e}$ of each order in the interval to produce in period $s$. Production requires an item setup $y_{i,s}$ and a shared family setup $z_{\\phi_i,s}$. The goal is to minimize holding and setup costs while meeting demand $d_{i,r}$ on time and keeping total production and setup time within each period\u2019s capacity $C$.",
+  "formulation_summary": "Each production interval starts in one period and supplies the same fraction of every order for an item through the interval\u2019s end. Fractions across intervals covering a positive order must sum to one. The total fraction started for an item in a period requires an item setup, which in turn requires its family setup. The model minimizes holding and setup costs subject to a shared line-time limit in each period.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i in I, (s,e) in D: G[i,s,e] > 0} h[i] * G[i,s,e] * x[i,s,e] + sum_{i in I, s in P} k[i] * y[i,s] + sum_{f in J, s in P} K[f] * z[f,s]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "s",
+        "e"
+      ],
+      "type": "continuous",
+      "description": "Fraction in [0,1] of each order for item i from s through e produced in period s. Exists for intervals with positive holding quantity G[i,s,e]."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "i",
+        "s",
+        "e"
+      ],
+      "type": "continuous",
+      "description": "Fraction in [0,1] of each order for item i from s through e produced in period s. Exists when G[i,s,e] = 0, including same-period lots and longer intervals with no demand after s."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "type": "binary",
+      "description": "One if the item setup for i is active in period s."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "f",
+        "s"
+      ],
+      "type": "binary",
+      "description": "One if the setup for family f is active in period s. Items in that family share this setup."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "familysetup",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "expression": "y[i,s] <= z[family[i],s] for i in I, s in P.",
+      "optional": false
+    },
+    {
+      "name": "lotsetup",
+      "indices": [
+        "i",
+        "s"
+      ],
+      "expression": "sum_{e in P: e >= s} W[i,s,e] <= y[i,s] for i in I, s in P with s < T.",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "i",
+        "r"
+      ],
+      "expression": "sum_{(s,e) in D: s <= r <= e} W[i,s,e] = 1 for i in I, r in P with d[i,r] > 0.",
+      "optional": false
+    },
+    {
+      "name": "lastsetup",
+      "indices": [
+        "i"
+      ],
+      "expression": "w[i,T,T] <= y[i,T] for i in I.",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "s"
+      ],
+      "expression": "sum_{i in I, e in P: e >= s and Q[i,s,e] > 0} Q[i,s,e] * W[i,s,e] + sum_{i in I} a[i] * y[i,s] + sum_{f in J} A[f] * z[f,s] <= C for s in P with s < T.",
+      "optional": false
+    },
+    {
+      "name": "lastcapacity",
+      "indices": [],
+      "expression": "sum_{i in I} d[i,T] * w[i,T,T] + sum_{i in I} a[i] * y[i,T] + sum_{f in J} A[f] * z[f,T] <= C.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the supplied seed for all synthetic draws. The integer parameter items sets N, from 4 to 400 with default 50. Set T = 24 and F = max(1, round(8 * N / 50)). The item set is I = {1,...,N}, the family set is J = {1,...,F}, and the period set is P = {1,...,T}. Include every interval in D = {(s,e) in P \u00d7 P with s <= e}. Set line capacity C = 1722.2 minutes in every period. The parameter utilization ranges from 0.70 to 0.95 with default 0.95 and sets the data-generation workload budget B = utilization * C. 2. 2. Shuffle the items and assign the first F items to distinct families in family-number order. Draw one independent uniform weight on [0.5,1.5] per family. Assign each remaining item independently with probability proportional to those weights. The resulting family[i] identifies the setup required by item i. 3. 3. Reshuffle the items. For the item at position j, numbered from 1, compute (j - 0.5) / N. Its number of initial idle periods equals the number of thresholds in {0.40, 0.50, 0.60, 0.70} at or below that value. Sample round(0.28 * N) distinct items uniformly and give each one additional idle period. Assign these periods in sample order from a shuffled list of periods 7 through 22, reshuffling for each block of 16 items. Every remaining item-period has an order. Its demand floor is 0.86 before T and 1.47 in T. Idle dates have floor zero. 4. 4. Construct a calendar to calibrate demand and setup times. Independently choose odd or even periods with equal probability for each family. Give each item a start on its first order date and on every later date of its family\u2019s chosen parity. Each lot ends just before the next start or at T. Retain lots containing at least one order. Compute minimum load m[s] by charging period s the demand floors of all orders in lots starting there, plus 1.47 minutes per retained item start and 1.47 minutes per distinct family with a retained start there. If any m[s] exceeds B, use odd starts from period 1 for the first ceil(N / 2) items in the ranking from step 3 and even starts from period 2 for the rest. Apply the same lot retention rule and recompute m. 5. 5. Choose two distinct positive nonfinal item-periods uniformly without replacement. Set the first raw order to 0.86 and draw the second uniformly on [0.86,1.47]. Choose an item uniformly and set its final raw order to 1.47. Draw a phase uniformly on [0,2\u03c0] per family and a base order size log-uniformly on [8,42] per item. For each remaining positive order in period r, multiply its item base by 1 + 0.20 * sin(2\u03c0 * r / 12 + family phase) and an independent uniform factor on [0.75,1.25]. Clip the result between its demand floor and 46.11. Idle orders stay zero. 6. 6. Draw a raw setup duration for each item and family. For a triple of values (low, middle, high), draw a uniform quantile on [0,1] and interpolate on the logarithmic scale between the values at quantiles 0, 0.5 and 1. Use (1.47, 24.52, 55) minutes for items and (35, 89.9, 239.19) minutes for families. 7. 7. Compute raw load L[s] on the calendar from step 4 using raw orders and raw setup durations. Each produced unit uses one minute. Set \u03bb to the minimum of 1 and all ratios (B - m[s]) / (L[s] - m[s]) for periods with L[s] > m[s]. Final demand d[i,r] equals its floor plus \u03bb times the excess of raw demand above that floor. Final item and family setup durations a[i] and A[f] each equal 1.47 plus \u03bb times the excess of their raw duration above 1.47. These durations apply in every period. 8. 8. Draw each item setup cost k[i] and family setup cost K[f] by the log-scale quantile rule in step 6. Use (12250.33, 53718.765, 174989.73) for items and (201722.07, 341407.685, 485311.56) for families. Round each cost to cents and use it at every setup date. 9. 9. For each item and interval, compute production quantity Q[i,s,e] = sum_{r=s..e} d[i,r] and holding quantity G[i,s,e] = sum_{r=s..e} (r-s) * d[i,r], measured in unit-periods. In the row expressions, W[i,s,e] denotes x[i,s,e] when G[i,s,e] > 0 and w[i,s,e] otherwise. 10. 10. Draw a relative holding rate per item log-uniformly on [0.45,2.2]. Across all items and intervals with positive G, take the median of the products of the item\u2019s relative rate and G, averaging the two central values for an even count. Multiply every relative rate by 260926.47865 divided by that median. For each item, raise its scaled rate to at least 145.6637 divided by its smallest positive G, then cap it at 11083429.1 divided by its largest positive G. The result is h[i], the holding cost per unit per period.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in I}\\sum_{\\substack{(s,e) \\in D \\\\ g_{i,s,e} > 0}} h_{i} g_{i,s,e} x_{i,s,e} + \\sum_{i \\in I}\\sum_{s \\in P} k_{i} y_{i,s} + \\sum_{f \\in J}\\sum_{s \\in P} K_{f} z_{f,s}",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,s,e}",
+        "domain": "0 \\le x_{i,s,e} \\le 1",
+        "forall": "i \\in I,\\ (s,e) \\in D \\text{ with } g_{i,s,e} > 0"
+      },
+      "w": {
+        "symbol": "w_{i,s,e}",
+        "domain": "0 \\le w_{i,s,e} \\le 1",
+        "forall": "i \\in I,\\ (s,e) \\in D \\text{ with } g_{i,s,e} = 0"
+      },
+      "y": {
+        "symbol": "y_{i,s}",
+        "domain": "y_{i,s} \\in \\{0,1\\}",
+        "forall": "i \\in I,\\ s \\in P"
+      },
+      "z": {
+        "symbol": "z_{f,s}",
+        "domain": "z_{f,s} \\in \\{0,1\\}",
+        "forall": "f \\in J,\\ s \\in P"
+      }
+    },
+    "constraints": {
+      "familysetup": {
+        "rows": [
+          "y_{i,s} \\le z_{\\phi_{i},s}"
+        ],
+        "forall": "i \\in I,\\ s \\in P",
+        "condition": ""
+      },
+      "lotsetup": {
+        "rows": [
+          "\\sum_{\\substack{e \\in P \\\\ e \\ge s \\\\ g_{i,s,e} > 0}} x_{i,s,e} + \\sum_{\\substack{e \\in P \\\\ e \\ge s \\\\ g_{i,s,e} = 0}} w_{i,s,e} \\le y_{i,s}"
+        ],
+        "forall": "i \\in I,\\ s \\in P \\text{ with } s < T",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "\\sum_{\\substack{(s,e) \\in D \\\\ s \\le r \\le e \\\\ g_{i,s,e} > 0}} x_{i,s,e} + \\sum_{\\substack{(s,e) \\in D \\\\ s \\le r \\le e \\\\ g_{i,s,e} = 0}} w_{i,s,e} = 1"
+        ],
+        "forall": "i \\in I,\\ r \\in P \\text{ with } d_{i,r} > 0",
+        "condition": ""
+      },
+      "lastsetup": {
+        "rows": [
+          "w_{i,T,T} \\le y_{i,T}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "\\sum_{i \\in I}\\sum_{\\substack{e \\in P \\\\ e \\ge s \\\\ q_{i,s,e} > 0 \\\\ g_{i,s,e} > 0}} q_{i,s,e} x_{i,s,e} + \\sum_{i \\in I}\\sum_{\\substack{e \\in P \\\\ e \\ge s \\\\ q_{i,s,e} > 0 \\\\ g_{i,s,e} = 0}} q_{i,s,e} w_{i,s,e} + \\sum_{i \\in I} a_{i} y_{i,s} + \\sum_{f \\in J} A_{f} z_{f,s} \\le C"
+        ],
+        "forall": "s \\in P \\text{ with } s < T",
+        "condition": ""
+      },
+      "lastcapacity": {
+        "rows": [
+          "\\sum_{i \\in I} d_{i,T} w_{i,T,T} + \\sum_{i \\in I} a_{i} y_{i,T} + \\sum_{f \\in J} A_{f} z_{f,T} \\le C"
+        ],
+        "forall": "",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Items numbered from one through the item count",
+        "field": "N"
+      },
+      {
+        "symbol": "D",
+        "meaning": "Pairs of periods with the start at or before the end",
+        "field": ""
+      },
+      {
+        "symbol": "g_{i,s,e}",
+        "meaning": "Interval demand weighted by periods held from the start, in unit-periods",
+        "field": ""
+      },
+      {
+        "symbol": "h_{i}",
+        "meaning": "Item holding cost per unit per period",
+        "field": "h"
+      },
+      {
+        "symbol": "P",
+        "meaning": "Periods numbered from one through the horizon length",
+        "field": "T"
+      },
+      {
+        "symbol": "k_{i}",
+        "meaning": "Item setup cost",
+        "field": "k"
+      },
+      {
+        "symbol": "J",
+        "meaning": "Families numbered from one through the family count",
+        "field": "F"
+      },
+      {
+        "symbol": "K_{f}",
+        "meaning": "Family setup cost",
+        "field": "K"
+      },
+      {
+        "symbol": "\\phi_{i}",
+        "meaning": "Family assigned to the item",
+        "field": "family"
+      },
+      {
+        "symbol": "T",
+        "meaning": "Final period index",
+        "field": "T"
+      },
+      {
+        "symbol": "d_{i,r}",
+        "meaning": "Item demand in the order period",
+        "field": "d"
+      },
+      {
+        "symbol": "q_{i,s,e}",
+        "meaning": "Total item demand from the start through the end of the interval",
+        "field": ""
+      },
+      {
+        "symbol": "a_{i}",
+        "meaning": "Item setup time in minutes",
+        "field": "a"
+      },
+      {
+        "symbol": "A_{f}",
+        "meaning": "Family setup time in minutes",
+        "field": "A"
+      },
+      {
+        "symbol": "C",
+        "meaning": "Available line time per period in minutes",
+        "field": "C"
+      }
+    ]
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "semantic_checks": [
+    "L0057–L0063 give the model exactly the required feasible quantities. Each item has one continuous variable with its supplied bounds, and the single balance equality includes every item exactly once.",
+    "L0064–L0068 minimize the specified cost with no cross terms or constant offset. The Hessian is −diag(d), which is negative definite because every generated curvature is at least 1.9.",
+    "The box and equality imply the stated property of global minimizers. If two quantities are interior, they can move in opposite weighted directions while preserving balance. Strict concavity makes at least one of those moves decrease cost.",
+    "L0029, L0073 and L0077 map list position j to variable x_{j+1} in both directions, preserving fractional quantities from the first item through the last.",
+    "The only index is the item index. There are no initial or terminal state conditions, interperiod flows, indicators or big-M bounds to enforce."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "For every item, the quantity is real and both interval endpoints are admissible.",
+      "executable_code": "L0057: positions = range(data['n'])\nL0059:         model.addVar(name=_x_name(j), vtype='C',\nL0060:                      lb=data['lower_bounds'][j], ub=data['upper_bounds'][j])\nL0061:         for j in positions",
+      "reason": "The loop covers positions 0 through n−1. Each variable receives its own lower and upper bounds directly, with no integrality restriction."
+    },
+    {
+      "requirement": "The weighted total must equal b.",
+      "executable_code": "L0063:     model.addCons(quicksum(data['weights'][j] * x[j] for j in positions) == data['rhs'], name='balance')",
+      "reason": "The equality enforces both sides of the resource requirement using the weight at the same position as each quantity. For n = 1 it forces x_1 = b/a_1, including when that value is fractional."
+    },
+    {
+      "requirement": "Globally minimize the sum of c_i x_i − d_i x_i²/2.",
+      "executable_code": "L0064:     cost = quicksum(\nL0065:         data['linear_costs'][j] * x[j] - 0.5 * data['curvatures'][j] * x[j] * x[j]\nL0066:         for j in positions\nL0067:     )\nL0068:     set_nonlinear_objective(model, cost, 'minimize')",
+      "reason": "Each item contributes its linear cost and its negative squared-quantity term with the required factor of one half. The minimization sense applies to the whole sum."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user requires positive uniformly sampled weights, linear costs and curvature magnitudes, zero lower bounds and a strictly interior weighted target.",
+    "Unit upper bounds, independent uniform draws on [1, 2], [0.95, 1.05] and [1.9, 2.1], respectively, and the fill-fraction construction are documented synthetic choices. The formulation needs no additional inferred constraints."
+  ],
+  "notes": "A feasible quantity vector may have several interior entries. The extreme-point property applies at a global minimum, so the continuous domain correctly retains those feasible assignments.",
+  "source_alignment": "The retrieved Moré–Vavasis excerpt, Section 3, supports the box, single weighted equality and extreme-point characterization. Its rescaling preserves the original weighted problem implemented at L0063. Vavasis equation (1.1) gives a diagonal quadratic objective with a linear term. Taking its diagonal entries as −d_i/2 gives L0065. Moré–Vavasis equation (1.1) provides a precedent for unit bounds. The excerpts do not establish the synthetic sampling intervals.",
+  "harness_checked_notes": [
+    "L0036–L0042 and L0050 construct the witness and rhs from the same item positions and weights. Algebraically, rhs equals fill_fraction times total weighted capacity, strictly between zero and capacity throughout the declared fill range.",
+    "This was a static semantic review. No harness run, QPS roundtrip or default-instance solve time was observed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Moré–Vavasis concave quadratic knapsack problem globally minimizes ∑ᵢ(cᵢxᵢ − dᵢxᵢ²/2), with dᵢ > 0, over continuous quantities satisfying lᵢ ≤ xᵢ ≤ uᵢ and ∑ᵢaᵢxᵢ = b.",
+    "checks": [
+      {
+        "requirement": "Generate positive uniform coefficients and a nonempty quantity interval for every item.",
+        "executable_code": "L0033–L0037, L0042 and L0044–L0049 generate n entries per vector using a seeded random generator. Each weight is uniform on [1, 2], each linear cost on [0.95, 1.05], and each curvature on [1.9, 2.1]. Every quantity interval is [0, 1].",
+        "verdict": "Pass. The coefficients meet the task's positivity and uniformity requirements. The numerical sampling ranges and unit upper bounds are synthetic choices permitted by the definition."
+      },
+      {
+        "requirement": "Place b strictly between the minimum and maximum weighted totals on the box.",
+        "executable_code": "L0010 sets the fill fraction f between 0.05 and 0.95. L0036–L0041 give each witness coordinate the value f, and L0050 sums its weighted coordinates. Thus b = f ∑ᵢaᵢ lies strictly between 0 and ∑ᵢaᵢ for every supported size.",
+        "verdict": "Pass. The generated right-hand side is interior, and the witness attains it."
+      },
+      {
+        "requirement": "Allow exactly the bounded continuous quantities satisfying the single resource equality.",
+        "executable_code": "L0057–L0062 create one continuous variable for each index from 0 through n−1, with that item's lower and upper bounds. L0063 multiplies every quantity by its corresponding weight, sums all n products, and equates the result to rhs. L0072–L0077 preserve the same item order when converting solutions.",
+        "verdict": "Pass. The equality covers every item. The witness determines b without fixing any decision variable to its witness value."
+      },
+      {
+        "requirement": "Globally minimize the specified separable quadratic cost.",
+        "executable_code": "L0064–L0068 sum cᵢxᵢ − 0.5dᵢxᵢxᵢ once per item and pass the complete expression to set_nonlinear_objective with sense 'minimize'. Each square uses the same continuous variable twice. There are no binary products or logical terms to linearize.",
+        "verdict": "Pass. The sign, factor of one half, item coverage, and minimization sense match the definition. The resulting second derivative for item i is −dᵢ < 0."
+      },
+      {
+        "requirement": "Preserve the objective's variation and the extreme-point property of global minimizers.",
+        "executable_code": "For n ≥ 2, the interior witness from L0036–L0041 and L0050 admits a small change in two coordinates along (a₂, −a₁), preserving L0063. Along that segment, L0065 has second derivative −d₁a₂² − d₂a₁² < 0. The same argument applies to any pair of interior coordinates. For n = 1, L0063 uniquely determines x₁.",
+        "verdict": "Pass. For n ≥ 2 the objective varies on the feasible set, and a global minimizer cannot have two interior coordinates. For n = 1 the unique feasible quantity follows from the named problem's equality."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

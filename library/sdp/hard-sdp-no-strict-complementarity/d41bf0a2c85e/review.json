@@ -1,0 +1,96 @@
+{
+  "semantic_checks": [
+    "The model minimizes ⟨C,X⟩ over one continuous symmetric PSD matrix of order n. It includes all m trace equalities, from eq_0 through eq_(m−1).",
+    "Positive row scaling preserves every feasible X and its objective value. The first equality keeps its exact zero target.",
+    "In exact arithmetic, the planted primal and dual objectives both equal bᵀy. The maximal optimal primal and dual slack ranks are both r, so the strict complementarity gap is n−2r = 2r.",
+    "This static SDP has no initial or final states. The specification requires no flow balances, capacities, integer variables, indicator constraints, big-M bounds, or independent entrywise bounds on X."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use one PSD matrix of order n and minimize the specified trace objective.",
+      "executable_code": "L0131: n = data['n']\nL0150: 'sense': 'minimize', 'matrices': [{'name': 'X', 'size': n}], 'scalars': [],\nL0151: 'objective': {'constant': 0.0, 'terms': _trace_terms(data['cost_matrix'], refs)},",
+      "reason": "The matrix declaration imposes the PSD cone under the harness contract. The objective uses the supplied C with zero constant."
+    },
+    {
+      "requirement": "Count diagonal entries once and off-diagonal entries twice in every trace.",
+      "executable_code": "L0132: refs = [['X', j, k] for j in range(n) for k in range(j, n)]\nL0124: value = matrix[j][k]\nL0125: if value != 0.0:\nL0126: terms.append([ref, float(value if j == k else 2.0 * value)])",
+      "reason": "Each upper-triangular entry appears once, including the last diagonal. Doubling the off-diagonal coefficient recovers both contributions to the full symmetric inner product. L0138 and L0151 use this same helper."
+    },
+    {
+      "requirement": "Enforce ⟨A_i,X⟩ = b_i for every supplied equality, including the first.",
+      "executable_code": "L0068: targets = [0.0]\nL0136: for i in range(data['m']):\nL0137: target = float(targets[i])\nL0138: terms = _trace_terms(data['constraint_matrices'][i], refs)\nL0139: if i > 0:\nL0144: scale = math.ldexp(1.0, shift)\nL0146: term[1] *= scale\nL0147: target *= scale\nL0148: rows.append({'name': 'eq_' + str(i), 'terms': terms, 'lower': target, 'upper': target})",
+      "reason": "Every row uses matching matrix and target indices and has equal lower and upper bounds. Where scaling applies, the emitted residual is a positive power of two times the original residual. Their zero sets coincide."
+    },
+    {
+      "requirement": "Plant a feasible optimal pair with zero duality gap.",
+      "executable_code": "L0059: primal, common, dual = q[:, :r], q[:, r:3*r], q[:, 3*r:]\nL0062: x = _mirror((primal * dx) @ primal.T)\nL0063: z = _mirror((dual * dz) @ dual.T)\nL0104: targets.append(float(np.sum(a * x_wide)))\nL0107: cost = z.astype(np.longdouble)\nL0109: cost += y[i] * np.asarray(matrices[i], dtype=np.longdouble)",
+      "reason": "The positive spectra and disjoint orthogonal column blocks give PSD matrices with X_star Z_star = 0. The first matrix has zero compression to the primal range, and the remaining targets are full inner products with X_star. Thus C−Σ_i y_i A_i = Z_star certifies optimality in the original row units."
+    },
+    {
+      "requirement": "Ensure independent equalities and exclude strictly complementary solutions across all optimal pairs.",
+      "executable_code": "L0065: cross = np.outer(primal[:, 0], dual[:, 0])\nL0066: first = _mirror(common @ common.T + cross + cross.T)\nL0088: packed = (primal.T @ a @ primal)[small] * weights\nL0089: residual = _residual(packed, basis)\nL0091: if not special and np.linalg.norm(residual) <= tolerance:\nL0100: a = _mirror(10000.0 * (primal @ _mirror(h) @ primal.T))\nL0102: directions[i-1] = residual / np.linalg.norm(residual)",
+      "reason": "The later matrices have independent compressions to the primal range P. The first has zero compression there and a nonzero P-to-dual cross block, giving independence of all m matrices. Every primal optimum annihilates the planted dual range by complementarity. Its first equality then sets the trace on the common block to zero, so PSD forces it to annihilate that block too. Every optimal dual slack annihilates P. Compression to P fixes all later multipliers, and the cross block fixes the first. Thus the planted slack is unique and no optimal pair can fill the common block."
+    },
+    {
+      "requirement": "Flag 1 guarantees a dual interior point.",
+      "executable_code": "L0077: special = flag == 1 and i == 1\nL0081: a = _mirror((factor @ factor.T + np.eye(n)) / n)",
+      "reason": "The identity term makes the second matrix positive definite. Decreasing its multiplier in original row units by any positive amount adds a positive definite matrix to the planted slack. Flag 0 uses the ordinary second matrix and makes no interiority guarantee."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task supplies the benchmark proportions, spectral and coefficient ranges, and multiplier construction. The specification documents the SVD sign convention, explicit cross block, triangular sampling, and deterministic independence repair as choices for synthetic instances."
+  ],
+  "notes": "The stored planted multipliers use the original equalities. For an emitted row scaled by s, its corresponding dual multiplier is y_i/s, which preserves both the slack and dual objective. Floating-point rotation and conversion of C to float can perturb certificate identities at roundoff scale.",
+  "source_alignment": "The retrieved Optimization Online abstract defines hard instances by zero duality gap and the absence of any strictly complementary optimal pair. The retrieved Waterloo software page identifies genHardSDP.m as a generator for that family. The supplied excerpts do not contain the MATLAB generator or Mittelmann driver, so the detailed numerical recipe is attributed to the task and specification.",
+  "harness_checked_notes": [
+    "The return dictionary at L0110–L0117 omits feasibility_witness. Witness reporting belongs to the harness review.",
+    "This review inspected the supplied code. Solver runtime, SDPA roundtrip, and numerical residuals were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Wei–Wolkowicz hard SDP minimizes ⟨C,X⟩ over symmetric positive semidefinite matrices X of order n satisfying all m equalities ⟨A_i,X⟩ = b_i, on instances with zero duality gap and no strictly complementary optimal pair.",
+    "checks": [
+      {
+        "requirement": "Use the full positive semidefinite decision matrix and enforce every equality.",
+        "executable_code": "L0138–L0139 and L0156–L0159 declare one order-n semidefinite matrix and enumerate every upper-triangular entry. L0127–L0134 count each diagonal coefficient once and each off-diagonal coefficient twice. L0143–L0155 iterate over all m matrices and set both row bounds to the target. Whenever a row is scaled, both its coefficients and its target receive the same positive power-of-two factor. Each row therefore enforces exactly ⟨A_i,X⟩ = b_i.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the signed full trace objective.",
+        "executable_code": "L0157–L0158 minimize the sum returned by _trace_terms for C with zero constant. By L0129–L0133, this is the sum of C[j,j]X[j,j] over j plus twice the sum of C[j,k]X[j,k] over j < k, which equals trace(CX). The model introduces no auxiliary products, binary decisions or derived bounds on X.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate dense symmetric data and plant complementary matrices with the specified ranks.",
+        "executable_code": "L0043–L0047 and L0058–L0070 give n = 4r and m = 2r. The left singular vectors of a uniform random matrix form three orthogonal blocks P, G and D of widths r, 2r and r. The two positive spectra are drawn as 100U + 0.1. Thus X_star and Z_star each have rank r, their product is zero, and their common nullspace is G. L0072–L0075 construct A_1 = GGᵀ + p₁d₁ᵀ + d₁p₁ᵀ, where p₁ and d₁ are the first columns of P and D. Its P block is zero and its G block is the identity. L0117–L0123 return the data matrices, basis, ranks and certificates.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate independent constraint functionals and implement the dual-interior flag.",
+        "executable_code": "L0083–L0092 mirror uniform upper-triangular draws in [−10000,10000] for ordinary matrices. With flag 1, the second matrix is (MMᵀ + I)/n, so Z_star + tA_2 is a positive definite feasible dual slack for any t > 0. L0078–L0081 and L0094–L0109 orthogonalize the packed compressions PᵀA_iP for i = 2,…,m. A near-dependent ordinary draw triggers a repair using an unused direction in the compressed space. Its dimension r(r+1)/2 accommodates all 2r−1 compressions for every supported r ≥ 3. Their independence, together with the zero P compression and nonzero G block of A_1, gives independence of all m functionals.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Attain the same primal and dual objective value.",
+        "executable_code": "L0072–L0075 set b_1 = 0, which equals ⟨A_1,X_star⟩ by orthogonality. L0110–L0116 compute every other b_i by summing A_i[j,k]X_star[j,k] over both indices, draw each y_i uniformly in [−10000,10000], and form C = Z_star + Σ_i y_i A_i. The planted primal and dual points are feasible, and their objective difference is ⟨Z_star,X_star⟩ = 0.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Exclude strict complementarity for every optimal pair and realize the reported gap.",
+        "executable_code": "For any primal optimum, the cost construction at L0113–L0119 gives ⟨Z_star,X⟩ = 0, so X annihilates D. The first equality at L0072–L0075 then reduces to trace(GᵀXG) = 0. Positive semidefiniteness forces X to annihilate G as well. Conversely, every optimal dual slack annihilates P by complementarity with X_star. Compressing the slack to P and using the independent compressions at L0094–L0109 fixes multipliers 2 through m at their planted values. Since A_1p₁ = d₁, annihilating p₁ also fixes the first multiplier. Thus the optimal slack is Z_star, the largest primal optimal rank is r, and the common nullspace of the planted maximally complementary pair has exactly 2r dimensions.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Allow feasible matrices with different objective values.",
+        "executable_code": "In the construction at L0066–L0073, adding t d₁d₁ᵀ to X_star leaves the first equality unchanged. Independence of the remaining P compressions at L0094–L0109 allows a symmetric correction on P to cancel the change in every other equality. The correction is proportional to t, so the positive definite planted P block stays positive definite for sufficiently small t > 0. By L0113–L0119 the objective then increases by t times the first positive eigenvalue of Z_star.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 1
+}

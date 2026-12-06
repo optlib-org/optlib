@@ -1,0 +1,114 @@
+{
+  "ready": true,
+  "family": "fixed_cardinality_graph_partitioning_qp",
+  "title": "Graph partitioning as a continuous quadratic program (Hager–Krylyuk)",
+  "formulation_summary": "Given a weighted undirected graph on vertices 1 through n, choose continuous memberships totaling m to minimize the Hager–Krylyuk objective. If d_i + d_j ≥ 2a_ij for every pair, a binary global minimizer exists. At every binary feasible point the objective equals the weight of the cut, counting each crossing edge once. Fractional global minimizers can also exist. The model accepts any prescribed integer 1 ≤ m < n. The benchmark generator specializes it to bisection.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Dimensionless membership of vertex i, for i = 1,…,n, with lower bound 0 and upper bound 1. At a binary point, 1 places i in the part of size m and 0 places it in the complementary part."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "f(x) = (1 − x)ᵀ(A + D)x = Σ_{i<j, a_ij>0} a_ij (x_i + x_j − 2x_i x_j) + Σ_i d_i (x_i − x_i²), where 1 is the all-ones vector and D = diag(d)."
+  },
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [],
+      "expression": "Σ_i x_i = m",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_vertices": "Integer n, in vertices. Vertex labels run from 1 through n.",
+    "part_size": "Integer m, in vertices, giving the prescribed membership total of the first part.",
+    "edge_weights": "Dense n by n list of lists in edge-weight units. Entry [i−1][j−1] is a_ij. A is symmetric and nonnegative, with zeros on the diagonal and for absent edges.",
+    "diagonal_weights": "Length-n list in edge-weight units. Entry [i−1] is d_i, the diagonal perturbation at vertex i.",
+    "vertex_positions": "For the geometric family, a length-n list of sampled [horizontal, vertical] coordinates in unit-square side lengths, ordered by vertex label. Empty for other families. Grid and mesh locations are recoverable from their row-major labels.",
+    "feasibility_witness": "Flat mapping from every variable name x_i, using the decimal vertex label i, to its feasible membership.",
+    "solution_fields": {
+      "vertex_membership": "The sole solution field is a length-n list of dimensionless continuous memberships. Entry [i−1] maps directly to and from x_i, including fractional values, without rounding."
+    }
+  },
+  "parameter_schema": [
+    {
+      "name": "vertex_blocks",
+      "type": "integer",
+      "default": 10,
+      "minimum": 3,
+      "maximum": 80,
+      "role": "size",
+      "description": "Number of four-vertex blocks, giving 12 through 320 vertices. For rectangular graphs it is the number of columns in a four-row grid."
+    },
+    {
+      "name": "graph_family",
+      "type": "string",
+      "default": "fixed_density",
+      "minimum": null,
+      "maximum": null,
+      "role": "data",
+      "description": "One of fixed_density, independent, geometric, planar, toroidal, mixed, mesh_symmetric, or mesh_incidence."
+    },
+    {
+      "name": "density",
+      "type": "number",
+      "default": 0.7,
+      "minimum": 0.1,
+      "maximum": 1.0,
+      "role": "data",
+      "description": "Target fraction of unordered pairs present for fixed_density, or edge probability p for independent G(n,p)."
+    },
+    {
+      "name": "radius",
+      "type": "number",
+      "default": 0.25,
+      "minimum": 0.05,
+      "maximum": 1.0,
+      "role": "data",
+      "description": "Euclidean connection distance for the geometric family, in unit-square side lengths."
+    }
+  ],
+  "data_recipe": [
+    "1. Select the graph construction by name. [parameter: graph_family]",
+    "2. Use h = 4 rows and k = vertex_blocks columns for rectangular constructions. Use the same vertex count for the other families. Four rows and at least three columns allow distinct neighbors in both periodic directions. [assumed: a common even size scale permits comparison across families and avoids duplicate toroidal edges]",
+    "3. Set n = hk. For grids and meshes label the vertex at zero-based row r and column c by 1 + rk + c. [source: \"There are hk vertices and 2 hk − h − k edges\" https://arxiv.org/pdf/0912.1664]",
+    "4. Set m = n/2. Reserve the first m labels for a feasible witness before drawing edges. [source: \"The test problems were based on the graph bisection problem where l = u = n/2.\" https://arxiv.org/pdf/0912.1664]",
+    "5. For fixed_density, let N = n(n−1)/2 and sample floor(density·N + 0.5) distinct unordered pairs uniformly without replacement. For independent, include each unordered pair independently with probability density. [assumed: nearest-integer edge count realizes the reported fixed-density design, while independent Bernoulli trials implement the requested G(n,p)]",
+    "6. For either random-pair family, draw an independent uniform integer from 1 through 10 for each selected edge after determining the topology. [source: \"the density is ﬁrst ﬁxed and then the edges are assigned integer weight s uniformly drawn from [1,10].\" https://arxiv.org/pdf/0912.1664]",
+    "7. For geometric, draw each vertex independently and uniformly in the unit square, retain its coordinates, and give weight 1 to precisely the pairs at Euclidean distance at most radius. Use ordinary square boundaries. [assumed: an explicit unit-disk construction realizes the requested geometric graph class, with distance supplied directly by the profile]",
+    "8. For planar, join horizontal and vertical nearest neighbors within the rectangle. Draw independent uniform integer weights from 1 through 10 on exactly 2hk−h−k unordered edges. [source: \"There are hk vertices and 2 hk − h − k edges whose weights are integers uniformly drawn from [1,10].\" https://arxiv.org/pdf/0912.1664]",
+    "9. For toroidal, join each vertex to its right and lower neighbors modulo k and h respectively. Draw one independent weight per unordered edge. [source: \"a weighted h×k grid with hk vertices and 2hk edges that received integer weights uniformly drawn from [1,10]\" https://arxiv.org/pdf/0912.1664]",
+    "10. For mixed, complete the planar grid to a simple complete graph. Draw independently on each unordered pair using the appropriate inclusive integer range. [source: \"the edges in the planar grid received integer weights uniformly drawn from [1,100], while all the other edges needed to complete the graph received integer weights uniformly drawn from [1,10].\" https://arxiv.org/pdf/0912.1664]",
+    "11. For either mesh family, start with the planar grid and triangulate each rectangular cell by independently choosing one of its two diagonals with equal probability. The resulting mesh edges retain every choice. For mesh_symmetric take S as the mesh adjacency matrix. For mesh_incidence take S as the edge-by-vertex incidence matrix oriented from smaller to larger label. [assumed: a triangulated rectangular domain supplies a synthetic sparse input matrix with an explicit mesh interpretation]",
+    "12. For mesh_symmetric set off-diagonal weights to 1 on the nonzero pattern of S. For mesh_incidence use the off-diagonal nonzero pattern of SᵀS with unit weights. Each incidence row contributes −1 at the two symmetric off-diagonal positions of its edge, so this pattern can be obtained directly from the mesh. [source: \"the diagonal of A is zero, aij = 1 if sij ⁄= 0, and aij = 0 otherwise. If S was not symmetric, then A was the adjacency matrix of STS.\" https://arxiv.org/pdf/0912.1664]",
+    "13. Mirror each edge weight in A and set all other entries, including the diagonal, to zero. [source: \"When there is no edge between i and j, we set aij = 0.\" https://arxiv.org/pdf/0912.1664]",
+    "14. Set d_i to the maximum incident edge weight, including zero in the maximum. Both endpoints then have d at least the weight of their shared edge. [source: \"djj = max {0, a1j, a2j, . . . , anj}\" https://arxiv.org/pdf/0912.1664]",
+    "15. If the entire graph is edgeless, use D = I so the generated objective retains curvature. An edgeless graph has a zero adjacency matrix and this choice satisfies the diagonal condition. [source: \"when A is the adjacency matrix, conditions (3) and (10) are satisfied by taking D = I.\" https://people.clas.ufl.edu/hager/files/SJD000500.pdf]",
+    "16. Store witness value 1 for labels 1 through m and 0 for the rest. Exactly m entries equal 1 for every graph draw. [assumed: label order supplies a reproducible feasible partition independent of cut cost]"
+  ],
+  "boundary_conditions": [
+    "The model is static. There are no initial or terminal states.",
+    "Membership is conserved across the two parts because Σ_i x_i = m and Σ_i (1−x_i) = n−m.",
+    "Only the toroidal grid wraps across opposite boundaries. Planar, mixed-grid backbone, and mesh adjacency use the open rectangle."
+  ],
+  "assumptions": {
+    "source_supported": "The fixed-size objective, linear balance, diagonal condition and binary-minimizer theorem are from Hager–Krylyuk, Section 2. The bisection specialization and benchmark edge-generation rules are from Hager–Phan–Zhang, Section 6.",
+    "user_specified": "Use nonnegative graph weights, continuous memberships, global minimization, and synthetic data where needed. Include independent-edge random graphs, geometric graphs and grid or mesh graphs.",
+    "synthetic_data": "Graph draws are new realizations. The default matches the 40-vertex, 70-percent density setting of q030 in Table 6.8. All random draws use the supplied seed.",
+    "inferred_model": "The optimization formulation is fully specified. Generator conventions include the block size, fixed-density rounding, geometric distance convention, synthetic triangulation and witness ordering. For the default, a missing edge incident to a positive-degree vertex gives a balance-preserving direction e_i−e_j with curvature −2(d_i+d_j)<0, so the objective is nonconvex even on the balance hyperplane."
+  },
+  "evidence_links": [
+    "https://people.clas.ufl.edu/hager/files/SJD000500.pdf",
+    "https://arxiv.org/pdf/0912.1664"
+  ],
+  "limitations": [
+    "The retrieved excerpts establish the benchmark families and reported dimensions. They do not supply the original q030 edge realization or an exact Johnson–Aragon–McGeoch–Schevon geometric parameter calibration.",
+    "Table 6.8 reports 32.23 seconds for CQB on q030. Runtime for the generated default under the validation solver remains unmeasured."
+  ]
+}

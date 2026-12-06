@@ -1,0 +1,68 @@
+{
+  "semantic_checks": [
+    "The feasible assignments are exactly the classroom labelings. Each desk has one binary variable per available variant, and its row must sum to one. Every labeling satisfies these rows, including assignments that leave variants unused.",
+    "For binary entries a and b, (a+b)²−a−b = 2ab. The implemented term therefore charges the stored weight when both desks use the same variant. Different variants incur zero, and exactly one variant contributes for a matching pair.",
+    "The objective minimizes a convex quadratic. Each squared affine expression has a nonnegative coefficient, and the linear corrections preserve convexity. On feasible assignments, the penalty lies between zero and the sum of all stored pair weights.",
+    "Initial conditions: none. Final conditions: none. The assignment is static. The loop at L0054 includes the last desk, whose assignment is constrained at L0057. There are no flows, capacities, or big-M bounds.",
+    "L0070–L0072 and L0076–L0078 use the same desk-first, variant-second indices and variable names. A feasible binary assignment round-trips through the sole solution field, desk_variant_assignment."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign exactly one available variant to every desk, with unrestricted reuse across desks.",
+      "executable_code": "L0054: for i in range(n):\nL0055:     row = [model.addVar(name=f'x_{i}_{v}', vtype='B', lb=0, ub=1) for v in range(k)]\nL0056:     x.append(row)\nL0057:     model.addCons(quicksum(row) == 1, name=f'assign_{i}')",
+      "reason": "Each equality covers all k binary choices for one desk. It excludes both an empty row and a row with multiple selections. No row limits how many desks may choose a variant."
+    },
+    {
+      "requirement": "Count each unordered pair once using its own stored proximity weight.",
+      "executable_code": "L0041: for j in range(i + 1, n):\nL0042:     distance = math.dist(positions[i], positions[j])\nL0043:     pair_weights.append(4.0 * max(0.0, 1.0 - distance / 5.0) ** 2)\nL0044: weights.append(pair_weights)\nL0061: for i, weights in enumerate(data['proximity_weights'])\nL0062: for j, weight in enumerate(weights, start=i + 1) if weight > 0.0",
+      "reason": "Offset zero in row i denotes desk i+1, and the last offset denotes desk n−1. The final row is empty because its pairs have already appeared in earlier rows. The filter skips only zero penalties on generated data."
+    },
+    {
+      "requirement": "Minimize the sum of same-variant penalties over all unordered desk pairs.",
+      "executable_code": "L0060: (weight / 2.0) * ((x[i][v] + x[j][v]) ** 2 - x[i][v] - x[j][v])\nL0063: for v in range(k)\nL0065: set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "For a given variant, selecting it at both desks gives (weight/2) × (4−1−1) = weight. Selecting it at one desk or neither gives zero."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The problem definition requires labeled variants, exactly one selection per desk, and a soft proximity penalty for matching assignments.",
+    "The default 60 desks and five variants, row and aisle spacing, coordinate perturbations, and five-meter quadratic decay are documented synthetic choices.",
+    "The weighted-square objective is the specification's convex reformulation. Its agreement with the pair penalty follows from binary integrality."
+  ],
+  "notes": "Assigning variant 0 to every desk is feasible and charges every unordered pair once. Changing only the last desk to variant 1 removes exactly the weights incident to that desk, including the weight for pair (n−2, n−1). These cases check unrestricted reuse and the final pair index.",
+  "source_alignment": "The retrieved Duives, Lodi and Malaguti abstract supports classroom test assignment as a binary quadratic coloring problem and discusses convex reformulation. MINLPLib identifies color_lab2_4x0 as QPLIB_3913. QPLIB reports 300 binary variables and 61 linear constraints for that benchmark. The excerpts do not establish the meaning of its 61st row or the original physical weight rule. The synthetic default follows the explicit specification of 300 binary decisions and 60 desk equalities.",
+  "harness_checked_notes": [
+    "L0027 sets every assignment variable in the witness, with exactly one 1 per desk at variant 0.",
+    "This was a static semantic review. Solver runtime, QPS round-trip, and independent harness results were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Assign exactly one exam variant to each classroom desk and minimize the sum of proximity weights over unordered pairs of desks that receive the same variant.",
+    "checks": [
+      {
+        "requirement": "Generate a position for every desk and one distance-based weight for every unordered desk pair.",
+        "executable_code": "L0025–L0036 read the two counts and generate n horizontal and front-to-back coordinate pairs on a jittered classroom grid. L0039–L0046 visit every 0 <= i < j < n exactly once and store 4 * max(0, 1 - distance/5)^2 at weights[i][j-i-1], including zeros. The grid spacing, aisle width, jitter and five-meter cutoff are synthetic choices permitted by the task.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Allow exactly the assignments with one labeled variant per desk.",
+        "executable_code": "L0051–L0057 create k binary variables for each of the n desks and constrain each desk's row sum to equal 1. Every choice of one variant per desk satisfies these rows, including choices that leave a variant unused. L0069–L0078 preserve both desk and variant indices when converting assignments.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Charge each same-variant pair its weight once and each different-variant pair zero.",
+        "executable_code": "L0059–L0064 recover j starting at i+1 and sum over all k variants. For a pair of weight w and binary inputs (a,b), L0060 evaluates (w/2)*((a+b)^2-a-b). Its values are w for (1,1) and zero for (1,0), (0,1) and (0,0). Exactly one variant contributes w when the desks match. All variants contribute zero when they differ. L0043 generates only nonnegative weights, so the positive-weight filter skips exactly the zero terms.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize a convex quadratic that distinguishes assignments when their proximity penalties differ.",
+        "executable_code": "L0060 sums nonnegative multiples of squared affine expressions plus linear terms, which gives a convex quadratic. L0065 minimizes it through the nonlinear-objective helper. Desks 0 and 1 are adjacent in the first grid row and remain less than five meters apart for every allowed jitter, so L0043 gives them positive weight. Starting with every desk on variant 0 and moving desk 0 alone to variant 1 removes that penalty and creates no new one. Both assignments satisfy L0057.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

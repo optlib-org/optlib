@@ -1,0 +1,81 @@
+{
+  "semantic_checks": [
+    "L0025–L0031 generate exactly K+1 endpoints from K alone. The growth factor switches from 1.01 at K=999 to 1.0001 at K=1000, as prescribed.",
+    "L0050–L0055 define K continuous knot positions and K−1 continuous spacings. Every variable has finite lower and upper bounds. Positive lower spacing bounds and the link equalities enforce strict knot order.",
+    "L0056–L0057 minimize one half of the sum of all K−2 squared adjacent spacing differences. The Hessian is positive semidefinite because each term is a square of a linear form with positive weight.",
+    "L0064–L0065 and L0071–L0074 map both required solution fields in both directions. List offset i−1 corresponds to one-based variable index i, including the last knot and last spacing."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each knot must lie in its prescribed interval, including the first and last knots.",
+      "executable_code": "L0050–L0051: x = [model.addVar(name=f'x_{i+1}', vtype='C', lb=a[i], ub=a[i + 1])\n         for i in range(k)]",
+      "reason": "At i=0 the bounds are [a[0], a[1]]. At i=k−1 they are [a[k−1], a[k]]. Both endpoint knots may move within their intervals subject to their adjacent spacing links."
+    },
+    {
+      "requirement": "Each spacing must lie between 0.4 and 0.6 times its two-interval span.",
+      "executable_code": "L0036–L0039: for i in range(k - 1):\n        span = a[i + 2] - a[i]\n        difl.append(0.4 * span)\n        difu.append(0.6 * span)\nL0052–L0053: s = [model.addVar(name=f's_{i+1}', vtype='C', lb=data['difl'][i], ub=data['difu'][i])\n         for i in range(k - 1)]",
+      "reason": "Generation and variable creation use the same gap index. The first spacing uses a[2]−a[0], and the last uses a[k]−a[k−2]."
+    },
+    {
+      "requirement": "Every spacing must equal its right knot coordinate minus its left knot coordinate.",
+      "executable_code": "L0054–L0055: for i in range(k - 1):\n        model.addCons(s[i] - x[i + 1] + x[i] == 0, name=f'link_{i+1}')",
+      "reason": "The first row gives s[0]=x[1]−x[0]. The final row gives s[k−2]=x[k−1]−x[k−2]. Summing consecutive rows yields the required coordinate difference over any segment of the mesh."
+    },
+    {
+      "requirement": "Minimize half the squared change between each consecutive pair of spacings.",
+      "executable_code": "L0056–L0057: objective = 0.5 * quicksum((s[i + 1] - s[i]) ** 2 for i in range(k - 2))\n    set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "The final iteration, i=k−3, compares s[k−2] with s[k−3]. At the minimum K=3, the expression reduces to exactly 0.5*(s[1]−s[0])²."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The inclusive profile range 3 through 80000 is a documented generator choice. The formulation throughout that range uses the source recurrence and requires no synthetic data or inferred boundary conditions."
+  ],
+  "notes": "The SIF start point supplies a feasible assignment. Only the interval bounds and spacing links constrain the endpoint decisions in the model. The objective's lower bound of zero follows directly from its sum of squares.",
+  "source_alignment": "The executable bounds, link coefficients, index ranges and half-square objective match the retrieved GOULDQP2 SIF. The resulting mathematical QP has 2K−1 variables and K−1 equality rows. At K=350 this gives the 699 variables and 349 rows reported in Munapo and Kumar, Table 1, experiment 38. At K=10000 it gives the 19999 variables and 9999 rows listed in the retrieved QPLIB summary.",
+  "harness_checked_notes": [
+    "L0035 and L0040 assign the SIF start point to every named knot and spacing. Each witness spacing equals the difference of its two assigned coordinates and occupies the fraction 1/(1+r) of its two-interval span, within [0.4, 0.6] for both growth factors.",
+    "This was a static semantic review. QPS roundtrip, solver execution and default solve time were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "GOULDQP2 places each continuous knot within its prescribed coordinate interval, bounds each successive knot difference, and minimizes half the sum of squared changes between consecutive spacings.",
+    "checks": [
+      {
+        "requirement": "Generate the prescribed growth factor and all K+1 endpoints deterministically.",
+        "executable_code": "L0025–L0031 selects r=1.01 for K<1000 and r=1.0001 for K≥1000. Starting with a[0]=2 and beta=r, the loop appends 1+beta exactly K times and multiplies beta by r after each append. Thus a[j]=1+r^j for j=0 through K. L0025–L0043 uses no seed-dependent input.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply both coordinate bounds to every knot, including the first and last.",
+        "executable_code": "L0048–L0051 creates one continuous x[i] in [a[i], a[i+1]] for every i=0 through K−1. The first interval is [a[0], a[1]] and the last is [a[K−1], a[K]].",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate and enforce both prescribed spacing bounds for every gap.",
+        "executable_code": "L0036–L0039 computes span=a[i+2]−a[i] for i=0 through K−2 and stores 0.4×span and 0.6×span. L0052–L0053 applies those entries as the lower and upper bounds of continuous s[i] over the same full range. Both generated growth factors exceed one, so every lower spacing bound is positive.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Make each spacing equal the difference between its adjacent knot positions.",
+        "executable_code": "L0054–L0055 imposes s[i]−x[i+1]+x[i]=0 for every i=0 through K−2. Each of the K−1 gaps is linked exactly once. Together with the positive lower bounds, these equalities force strict knot ordering. The witness returned at L0042–L0043 adds no restriction in build_model.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize exactly half the sum of squared changes over all K−2 adjacent spacing pairs.",
+        "executable_code": "L0056 sums (s[i+1]−s[i])² for i=0 through K−3 and multiplies the whole sum by 0.5. L0057 minimizes that expression through the nonlinear-objective recipe. For fixed feasible knots and spacings, the smallest feasible epigraph value equals the specified sum. The squares are direct continuous quadratic terms with no binary cases. For generated K=3, positions (2.001, 2.011, 2.021) give equal gaps and objective 0. Moving only the last knot to 2.022 remains feasible and gives objective 0.0000005.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve the named knot and spacing decisions in the reported solution.",
+        "executable_code": "L0061–L0066 reads x_1 through x_K and s_1 through s_(K−1) into ordered arrays. L0069–L0075 maps every array entry back to the same variable name.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

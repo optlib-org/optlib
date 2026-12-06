@@ -1,0 +1,100 @@
+{
+  "semantic_checks": [
+    "L0123–L0134 and L0147 minimize the negated trading objective. Forecast returns enter negatively, covariance risk enters with γ/2, temporary impact enters as +cΔ², and permanent impact enters as −c′Δw. The covariance sum includes each diagonal once and both orders of every off-diagonal pair.",
+    "The expanded objective retains the constant MK² in every period and the first-trade constant c[n,1]w₀[n]² for each asset. Every term has degree at most two in the holding bits.",
+    "L0045–L0046 and L0151–L0159 map the sole solution field, holding_bits[d][n][t], directly to and from one-based variable names. The mappings preserve individual bit choices when weights repeat."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each asset-period holding must represent every integer from zero through K′ and stay within that interval for every bit assignment.",
+      "executable_code": "L0050–L0054 compute `q = (cap + 1).bit_length() - 1`, start with `weights = [1 << d for d in range(q)]`, and append the set bits of `remainder = cap - sum(weights)`. L0071–L0072 set `cap = budget` and `weights = _bit_weights(cap)`. L0141–L0143 sum each weight times a variable with `vtype='B', lb=0, ub=1`.",
+      "reason": "The initial powers cover every integer through 2^q−1. Each appended weight is at most 2^q and therefore extends the covered interval without a gap. All weights are positive and their sum is exactly K′."
+    },
+    {
+      "requirement": "The initial portfolio is fixed, fully invested, and supplies the predecessor for both impact terms at step 1.",
+      "executable_code": "L0073–L0074 set `initial = [0] * count` and `initial[rng.randrange(count)] = budget`. L0145 selects `holdings[t - 1] if t else data['initial_holdings']`. L0127 computes `trade = holding - previous[n]`, which appears in both L0129 and L0130.",
+      "reason": "The time-zero holdings sum to K and lie within the cap. The first decision can trade away from that portfolio, with both impact terms charged on the actual change. Each later trade uses the preceding decision for the same asset."
+    },
+    {
+      "requirement": "A separate squared budget penalty must rank every fully invested trajectory ahead of every trajectory that violates a period budget.",
+      "executable_code": "L0125 includes `terms = [penalty * budget ** 2]`. L0128 includes `2.0 * penalty * budget` in the negative linear coefficient. L0132–L0133 add `penalty` to the coefficient of every ordered holding product. L0106–L0111 compute `bound`, and L0116 sets `'penalty_strength': 2.0 * bound + 1.0`.",
+      "reason": "The three contributions sum to M(K−Σₙwₙₜ)² in each period. Every holding and absolute trade is at most K′, including the first trade. With the positive generated impact coefficients, the absolute-value sums bound the entire economic objective by B = bound. A feasible trajectory costs at most B. One integer unit of budget deviation in any period raises the total to at least −B+M = B+1. Consecutive fully invested portfolios also give ΣₙΔwₙₜ = 0."
+    },
+    {
+      "requirement": "The final portfolio is chosen under the same cap and budget as earlier portfolios. Trading ends with the move into that portfolio.",
+      "executable_code": "L0140 sets `periods = range(data['num_steps'])`. L0141–L0143 create holding bits for every `t in periods`. L0144–L0146 call `_period_objective(data, t, holdings[t], holdings[t - 1] if t else data['initial_holdings'])` for that same range.",
+      "reason": "The last iteration includes the final holding, its budget square, and its incoming trade. The loop ends there. The final allocation remains a decision, including when T=1 and its predecessor is the supplied initial portfolio."
+    },
+    {
+      "requirement": "The QUBO has only holding bits and no explicit constraint rows.",
+      "executable_code": "L0141–L0143 construct holdings as weighted expressions over the binary `model.addVar` calls. L0147 calls `set_nonlinear_objective(model, objective, 'minimize')` once after assembly.",
+      "reason": "Substitution enforces the holding definition for every assignment. The code adds no portfolio variables or constraint rows. The recipe carries the quadratic objective as specified."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The factor forecasts, sector and asset characteristics, concentrated initial allocation, γ = 4, and liquidity-based impact coefficients are documented synthetic inputs.",
+    "The general bit-weight construction and the analytic penalty M = 2B+1 are documented implementation choices. The user requires strict separation across all feasible and infeasible trajectories."
+  ],
+  "notes": "For K′=10 the executable encoding produces [1, 1, 2, 2, 4], matching the supplied example. Distinct representations of a holding give identical economic and penalty terms.",
+  "source_alignment": "The supplied excerpts support the economic objective, budget, and cap in Eqs. 1–3, the bit substitution and budget penalty in Eqs. 7–8, and the diagonal impact coefficients and trade direction in Appendix A. Setting K′=K follows Table IV. The terminal treatment follows the base trading problem. Section I-D introduces liquidation at T+1 as a separate extension.",
+  "harness_checked_notes": [
+    "L0076–L0077 assign every witness bit. At each period the selected asset decodes to the sum of all weights, K, and every other asset decodes to zero.",
+    "This review used the supplied executable lines. Harness execution, QPS roundtrip, and default solve time were not independently verified."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Rosenberg et al.’s multi-period trading QUBO chooses integer holdings from 0 through K′ for each asset and period, minimizing negative forecast return plus covariance risk and trading costs, less permanent market impact, with a squared penalty that ranks every trajectory investing exactly K units each period ahead of every trajectory that violates a budget.",
+    "checks": [
+      {
+        "requirement": "Generate the experimental cap and initial portfolio.",
+        "executable_code": "L0068–L0074 read N, T and K from the size parameters, set K′ = K, and assign all K initial units to one randomly selected asset. The initial holdings sum to K and lie in [0,K′]. The cap follows the Table IV generation rule. The concentration of the initial portfolio is a synthetic choice.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate forecast returns, covariance matrices and positive impact coefficients with the specified indexing.",
+        "executable_code": "L0057–L0063 and L0079–L0098 generate each asset-period return from its market exposure and sector premium. Each period’s covariance matrix is a market-factor outer product plus shared-sector variance blocks and a positive diagonal of residual variances. L0100–L0103 set c to 0.05 times asset volatility divided by positive depth, c′ to 0.35c, and γ to 4. These are synthetic calibrations. L0112–L0117 return the forecasts and coefficients by asset then period, and covariances by period then asset pair.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent exactly the integer holdings from 0 through K′ for every asset and period.",
+        "executable_code": "L0049–L0054 generate base powers of two with sum S = 2^q − 1 and append the powers of two in the remainder R = K′ − S. The base bits cover [0,S]. Selecting every appended bit shifts that interval to [R,R+S]. Since 0 ≤ R ≤ S, these intervals cover every integer through K′. All weights are positive and sum to K′, so every assignment respects the cap. For K′ = 10 the code gives [1,1,2,2,4]. L0139–L0143 apply the same weights independently to every asset-period pair.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Compute forecast return and covariance risk over every period and asset pair.",
+        "executable_code": "L0123–L0128 contribute −μ[n,t]w[n,t] for each asset. The covariance portion of L0132–L0133 contributes (γ/2)Σ[t,n,m]w[n,t]w[m,t] for every ordered pair, including the diagonal. Summing both orders of each off-diagonal pair gives exactly (γ/2)w_tᵀΣ_t w_t. L0144–L0147 sum all T periods and minimize.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Charge squared trades and subtract permanent impact using the correct predecessor.",
+        "executable_code": "L0144–L0146 pass the supplied initial holdings at the first period and the immediately preceding decoded portfolio thereafter. L0126–L0130 compute Δ = w[n,t] − previous[n] and add c[n,t]Δ² − c′[n,t]Δw[n,t] once per asset. An unchanged holding contributes zero to both terms. The loop ends at the last investment period.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply the full squared budget deviation separately at every step.",
+        "executable_code": "For a period with total holdings H, L0125 adds MK², L0126–L0128 add −2MKH, and the M portion of L0132–L0133 adds MH² by summing every ordered asset pair. Together these give M(K−H)². L0144–L0146 repeat this calculation for each period, so an excess in one period cannot cancel a shortfall in another.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Rank every budget-feasible trajectory strictly ahead of every budget-infeasible trajectory.",
+        "executable_code": "L0106–L0110 compute a bound B on the absolute economic objective over all bit assignments. Every current and initial holding lies in [0,K′], so |Δ| ≤ K′. The return terms are bounded using K′ times absolute returns, and the risk and impact terms using K′² times their absolute coefficients. L0116 sets M = 2B + 1. A feasible trajectory therefore has objective at most B. An infeasible trajectory has an integer budget deviation of magnitude at least one in some period, so its objective is at least −B + M = B + 1.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use only holding bits as QUBO decisions and preserve their products and solution indexing.",
+        "executable_code": "L0140–L0147 create one binary per bit, asset and period, substitute the weighted sums directly, and pass the quadratic expression to set_nonlinear_objective with minimization sense. Under the stated QP contract, the recipe’s epigraph only carries the objective. Every product in L0129–L0133 uses direct multiplication. For two distinct bits, inputs 00, 01, 10 and 11 give products 0, 0, 0 and 1 respectively. A repeated bit satisfies x² = x. L0151–L0159 read and write the same bit names in bit-asset-period order.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Retain a data-dependent trajectory objective.",
+        "executable_code": "For positive K, the all-zero trajectory violates the budget while repeating the generated initial portfolio satisfies it. The strict penalty separation makes their objective values different. Among budget-feasible allocations, L0127–L0133 retain asset-specific returns, risks and costs. For example, with two assets, T = 1 and K = 1, the budget penalty vanishes for either asset choice, while the two choices use their respective forecasts and incur different trades from the initial portfolio.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

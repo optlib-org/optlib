@@ -1,0 +1,164 @@
+{
+  "ready": true,
+  "family": "Single-machine cumulative scheduling with integer start times",
+  "title": "CuSPLIB minimum total weighted start delay",
+  "formulation_summary": "Use the retrieved minimum-delay ZIMPL formulation. For each job j, let A_j be all integers from r_j through d_j−p_j inclusive. A binary selects one start in A_j. A load balance adds the job's demand at its start and removes it at completion. The machine can run several jobs simultaneously. At the default of 50 jobs and T=200, the formulation has 351 rows and 301 continuous variables. The number of binaries follows from the generated execution windows.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "j",
+        "t"
+      ],
+      "type": "binary",
+      "description": "For t in A_j, equals 1 exactly when job j starts at t. The job then occupies c_j capacity units throughout [t,t+p_j)."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Occupied machine capacity at integer time t, after completions and starts at t, for t=0,...,T. Bounds are [0,Cap]."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Selected start time in [r_j,d_j−p_j]. Selection of one integer time makes its value integral."
+    },
+    {
+      "name": "delay",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Charged delay in [0,d_j−p_j−r_j]. Its lower bound from the delay row is attained at optimum because every generated weight is positive."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "Σ_j w_j delay_j"
+  },
+  "constraints": [
+    {
+      "name": "initial",
+      "indices": [],
+      "expression": "z_0 = Σ_{j: 0∈A_j} c_j x_{j,0}. An empty right-hand sum gives z_0 = 0.",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "t"
+      ],
+      "expression": "z_t = z_{t−1} + Σ_{j: t∈A_j} c_j x_{j,t} − Σ_{j: t−p_j∈A_j} c_j x_{j,t−p_j}, for t=1,...,T. Each empty sum is zero.",
+      "optional": false
+    },
+    {
+      "name": "start",
+      "indices": [
+        "j"
+      ],
+      "expression": "s_j = Σ_{t∈A_j} t x_{j,t}",
+      "optional": false
+    },
+    {
+      "name": "charge",
+      "indices": [
+        "j"
+      ],
+      "expression": "delay_j ≥ s_j − r_j",
+      "optional": false
+    },
+    {
+      "name": "choose",
+      "indices": [
+        "j"
+      ],
+      "expression": "Σ_{t∈A_j} x_{j,t} = 1",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "indexing": "Job labels j=1,...,num_jobs use position j−1 in every job list. Times and durations are integer time units.",
+    "DATA_FIELDS": {
+      "num_jobs": "Number of jobs on the single machine.",
+      "time_horizon": "Horizon length T in time units, with time points 0 through T inclusive.",
+      "machine_capacity": "Total simultaneous processing capacity Cap, in capacity units.",
+      "release_dates": "Earliest start r_j in time units, in job order.",
+      "due_dates": "Latest completion d_j in time units, in job order.",
+      "job_window_widths": "Execution window width d_j−r_j in time units, in job order, sampled before placement.",
+      "job_durations": "Uninterrupted processing duration p_j in time units, in job order.",
+      "job_sizes": "Demand c_j in capacity units occupied throughout execution, in job order.",
+      "job_weights": "Cost w_j per time unit of start delay, in job order."
+    },
+    "SOLUTION_FIELDS": {
+      "start_times": "List of selected integer start times in job order. Read the unique selected t from each job's x variables. To encode a schedule, set x_j_t to 1 at its listed start and 0 at every other legal start. Its objective is Σ_j w_j(start_times[j−1]−r_j), attained by setting each delay to that difference."
+    },
+    "feasibility_witness": "Flat dictionary containing every x_j_t at its exact model name and binary value. Continuous variables can be completed from the selected starts."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_jobs",
+      "type": "integer",
+      "default": 50,
+      "minimum": 4,
+      "maximum": 400,
+      "role": "size",
+      "description": "Number of individual jobs to schedule. At the default, the horizon, machine capacity and percentage ranges match the displayed CuSPLIB instance series."
+    }
+  ],
+  "data_recipe": [
+    "1. Read n as the integer number of jobs. Job labels 1 through n correspond to list positions 0 through n−1. [parameter: num_jobs; user requirement: data indexing]",
+    "2. Use T=200 and the baseline 50-job series settings of capacity 25, size percentages 0–20, window-width percentages 10–40, duration percentages 20–75 and weight endpoints 1 and 1. [source: CuSPLIB series quoted in the supplied specification, http://moya.bus.miami.edu/~tallys/cusplib/]",
+    "3. Set b=ceil(n/50), Cap=25b and q=floor(Cap·floor(20/b)/100). Draw an ordered sample of n distinct positions from 5b lanes with five slots and two positions per slot. Assign the sampled positions in job order. These lanes provide a reserve schedule on the single machine. [retained synthetic assumption: scale capacity with population and reserve at most q capacity units per lane]",
+    "4. Before placing windows, draw independent a and k uniformly from 0 through 60 for each lane and set h=(k+30) mod 61. Randomly permute the five widths 20+a, 80−a, 20+k, 20+h and 20+(90−k−h) among its slots. Both positions in a slot receive its width. Each width is marginally uniform from 20 through 80, since 90−k−h visits each even offset from 60 down to 0 and each odd offset from 59 down to 1. The five widths sum to 250. [source: uniform width as a percentage of T; retained synthetic assumption: couple widths to bound reserve schedule length]",
+    "5. For each occupied slot, draw K uniformly from 0 through q. Give a job at its first position size K and a job at its second position size q−K. For each job of width W, independently draw its duration uniformly from ceil(W/5) through floor(3W/4), inclusive. Give it weight 1, the uniform draw on [1,1]. [source: CuSPLIB size, duration and weight rules in the supplied problem definition; retained synthetic assumption: complementary position sizes preserve uniform marginals]",
+    "6. Construct a reserve schedule by running each lane's occupied slots consecutively from time zero. Jobs in a slot start together and its length is their longest duration. Each lane finishes by floor(3·250/4)=187 and uses at most q units at once. All lanes together use at most 5bq≤Cap. [inferred placement: a feasible reserve preserves the sampled attributes even for extreme draws]",
+    "7. Shuffle the jobs. For n≤30b use one arrival wave at time zero. Otherwise split the shuffled order into two waves with ceil(n/2) jobs in the first. If A is the sum of size times duration in the first wave, put the second nominal arrival at floor(3A/(4Cap)). This represents another intake after three quarters of the first wave's full-capacity processing time. [synthetic workload assumption: jobs arrive in batches and successive batches can overlap]",
+    "8. In order of nominal arrival, then increasing window width minus duration, place each job at the earliest start at or after its nominal arrival with enough residual capacity for its entire duration. Keep the shuffled order for ties. Scan only periods 0 through T−1. If any job cannot fit, use the complete reserve schedule from step 6. [inferred placement: a dispatcher prioritizes jobs with little scheduling slack and uses the full shared machine]",
+    "9. For each planted start u, duration p and sampled width W, place the release at the integer closest to its nominal wave arrival in [max(0,u+p−W), min(u,T−W)]. Set the due date to release+W. The interval contains an integer because p≤W≤T and 0≤u≤T−p. This preserves the common arrival wherever the job's execution fits its window. [inferred placement: allow individual release adjustments while retaining the documented width and a feasible execution]",
+    "10. Return the job and machine data and encode the planted schedule as one value for every legal x_j_t, equal to one exactly at the planted start. Every integer start between release and due date minus duration remains available. [user requirement: complete feasibility witness; source formulation: time-indexed start selection]"
+  ],
+  "boundary_conditions": [
+    "Before time 0 the machine is empty. A job completing at t releases its demand in time for another job starting at t.",
+    "Load conservation gives z_t equal to the sum of demands of jobs whose selected start u satisfies u≤t<u+p_j. The upper bound on z_t enforces capacity at every time.",
+    "All jobs have p_j≥1 and complete by d_j≤T. The balance row at T therefore yields z_T=0. Each job executes exactly once, including a job with zero capacity demand."
+  ],
+  "assumptions": {
+    "source_supported": "CuSPLIB documents the single-machine application, percentage-based uniform draws and example series. The retrieved minimum-delay ZIMPL file supplies the variable bounds, load recurrence, start selection and one-sided delay charge.",
+    "user_specified": "Generate synthetic instances of the problem behind csched007, impose hard execution windows and minimize total weighted release-to-start delay. The only application decision field is start_times.",
+    "synthetic_data": "Individual job attributes and windows are generated anew. Integer draws use inclusive endpoints rounded inward. Coupled sizes and widths preserve their stated marginal distributions.",
+    "inferred_model": "The MILP follows the retrieved ZIMPL equations. Capacity scaling, dependence between job draws and placement around a feasible schedule are generator choices. The machine has one shared capacity at every scale."
+  },
+  "evidence_links": [
+    "http://moya.bus.miami.edu/~tallys/cusplib/",
+    "http://moya.bus.miami.edu/~tallys/cusplib/csched1-mindelay.zpl",
+    "https://miplib.zib.de/instance_details_csched007.html"
+  ],
+  "limitations": [
+    "The retrieved evidence gives the series parameters and reference model statistics. The original csched007 job records and random seed were not recovered.",
+    "The default has a feasible incumbent by construction. SCIP's time to find an incumbent independently under the configured limit has not been measured."
+  ],
+  "amendments": [
+    {
+      "attempt": 1,
+      "reason": "trivial",
+      "data_recipe": [
+        "1. Read n as the integer number of jobs. Job labels 1 through n correspond to list positions 0 through n−1. [parameter: num_jobs; user requirement: data indexing]",
+        "2. Use T=200 and the baseline 50-job series settings of capacity 25, size percentages 0–20, window-width percentages 10–40, duration percentages 20–75 and weight endpoints 1 and 1. [source: CuSPLIB series quoted in the supplied specification, http://moya.bus.miami.edu/~tallys/cusplib/]",
+        "3. Set b=ceil(n/50), Cap=25b and q=floor(Cap·floor(20/b)/100). Draw an ordered sample of n distinct positions from 5b lanes with five slots and two positions per slot. Assign the sampled positions in job order. These lanes provide a reserve schedule on the single machine. [retained synthetic assumption: scale capacity with population and reserve at most q capacity units per lane]",
+        "4. Before placing windows, draw independent a and k uniformly from 0 through 60 for each lane and set h=(k+30) mod 61. Randomly permute the five widths 20+a, 80−a, 20+k, 20+h and 20+(90−k−h) among its slots. Both positions in a slot receive its width. Each width is marginally uniform from 20 through 80, since 90−k−h visits each even offset from 60 down to 0 and each odd offset from 59 down to 1. The five widths sum to 250. [source: uniform width as a percentage of T; retained synthetic assumption: couple widths to bound reserve schedule length]",
+        "5. For each occupied slot, draw K uniformly from 0 through q. Give a job at its first position size K and a job at its second position size q−K. For each job of width W, independently draw its duration uniformly from ceil(W/5) through floor(3W/4), inclusive. Give it weight 1, the uniform draw on [1,1]. [source: CuSPLIB size, duration and weight rules in the supplied problem definition; retained synthetic assumption: complementary position sizes preserve uniform marginals]",
+        "6. Construct a reserve schedule by running each lane's occupied slots consecutively from time zero. Jobs in a slot start together and its length is their longest duration. Each lane finishes by floor(3·250/4)=187 and uses at most q units at once. All lanes together use at most 5bq≤Cap. [inferred placement: a feasible reserve preserves the sampled attributes even for extreme draws]",
+        "7. Shuffle the jobs. For n≤30b use one arrival wave at time zero. Otherwise split the shuffled order into two waves with ceil(n/2) jobs in the first. If A is the sum of size times duration in the first wave, put the second nominal arrival at floor(3A/(4Cap)). This represents another intake after three quarters of the first wave's full-capacity processing time. [synthetic workload assumption: jobs arrive in batches and successive batches can overlap]",
+        "8. In order of nominal arrival, then increasing window width minus duration, place each job at the earliest start at or after its nominal arrival with enough residual capacity for its entire duration. Keep the shuffled order for ties. Scan only periods 0 through T−1. If any job cannot fit, use the complete reserve schedule from step 6. [inferred placement: a dispatcher prioritizes jobs with little scheduling slack and uses the full shared machine]",
+        "9. For each planted start u, duration p and sampled width W, place the release at the integer closest to its nominal wave arrival in [max(0,u+p−W), min(u,T−W)]. Set the due date to release+W. The interval contains an integer because p≤W≤T and 0≤u≤T−p. This preserves the common arrival wherever the job's execution fits its window. [inferred placement: allow individual release adjustments while retaining the documented width and a feasible execution]",
+        "10. Return the job and machine data and encode the planted schedule as one value for every legal x_j_t, equal to one exactly at the planted start. Every integer start between release and due date minus duration remains available. [user requirement: complete feasibility witness; source formulation: time-indexed start selection]"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+name: Tests
+
+# The Python test suite on every push to main and every pull request, with the packages of requirements.lock. The tests
+# mock the model provider and the compute backend and need no network access. The runner counts as a compute job
+# (OPTLIB_JOB_ID), so the tests that solve models and run generated code run here as well; the tests that need BRISK
+# or HiGHS, which requirements.lock does not install, skip themselves. The job reads the code with a read-only token
+# and no secrets.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OPTLIB_JOB_ID: github-actions-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.lock
+      # A virtual environment, as the documentation installs one: compute jobs activate it (bin/activate), which the
+      # runner's own Python does not have.
+      - name: Install the pinned packages in a virtual environment
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements.lock
+      - name: Run the tests
+        run: .venv/bin/python -m pytest tests -q -rs

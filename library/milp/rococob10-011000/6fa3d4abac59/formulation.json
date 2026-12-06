@@ -1,0 +1,208 @@
+{
+  "generator_sha256": "6fa3d4abac59be7d402154baf578037acf1316c11e858bd8bb6b6aee9952b0b1",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T05:58:26+00:00",
+  "title": "Link capacity design and routing in telecommunications networks",
+  "summary": "Choose an equipment tier and copy count $(k,r) \\in S_e$ for each link $e \\in E$ using $z_{e,k,r}$, and a simple path for each demand pair $g \\in G$ using $x_{g,e,d}$, to minimize total installation cost. Forward traffic $F_g$ and reverse traffic $R_g$ follow the same path in opposite directions. The load in each link direction must fit its installed capacity $\\sum_{(k,r)\\in S_e} C_{e,k,d}\\,r\\,z_{e,k,r}$.",
+  "formulation_summary": "Each physical link selects one equipment tier and copy count, which together determine a joint installation cost and two directional capacities. Demand records with the same unordered endpoints share one route over the full network. Unit flow balance and increasing node labels enforce a simple path from the smaller endpoint to the larger one. Each directional capacity row counts both traffic following a selected path and traffic traveling back along it.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{e in E} sum_{(k,r) in S_e} c[e,k] * r * z[e,k,r]"
+  },
+  "variables": [
+    {
+      "name": "z",
+      "indices": [
+        "e",
+        "k",
+        "r"
+      ],
+      "type": "binary",
+      "description": "One if link e selects tier k with exactly r copies. A variable exists for each legal state (k,r) in S_e, including each legal zero-copy state."
+    },
+    {
+      "name": "x",
+      "indices": [
+        "g",
+        "e",
+        "d"
+      ],
+      "type": "binary",
+      "description": "One if the path from the smaller endpoint of pair g to its larger endpoint uses link e in direction d."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "g",
+        "v"
+      ],
+      "type": "continuous",
+      "description": "Order label for node v on the route for pair g. It is fixed at zero at the smaller endpoint and bounded between zero and n - 1 at every other node."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "choose",
+      "indices": [
+        "e"
+      ],
+      "expression": "sum_{(k,r) in S_e} z[e,k,r] = 1",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "g",
+        "v"
+      ],
+      "expression": "sum_{(e,d) in A_out(v)} x[g,e,d] - sum_{(e,d) in A_in(v)} x[g,e,d] = 1{v = s_g} - 1{v = t_g}",
+      "optional": false
+    },
+    {
+      "name": "order",
+      "indices": [
+        "g",
+        "e",
+        "d"
+      ],
+      "expression": "u[g,j] - u[g,i] >= 1 - n * (1 - x[g,e,d]), where a(e,d) = (i,j)",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "e",
+        "d"
+      ],
+      "expression": "sum_{g in G} (F_g * x[g,e,d] + R_g * x[g,e,1-d]) <= sum_{(k,r) in S_e} C[e,k,d] * r * z[e,k,r]",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the seed for all random draws. Set n to node_count, an integer from 4 to 80 with default 10, and number the sites V from 0 through n - 1. For the synthetic geography, set H = ceil(n/4) and assign site v to region b = floor(v/4). Place the region center at angle 2*pi*b/H on a circle of radius 10*H kilometers centered at the origin. Add independent uniform integer offsets from -6 through 6 kilometers to each site's east and north coordinates. The first site of each region is its hub. 2. 2. Join consecutive site identifiers into a ring, including the link between 0 and n - 1. Rank all remaining unordered pairs by Euclidean length divided by one plus the number of hub endpoints, breaking ties by the pair of endpoint identifiers in ascending order. Add the first eight pairs, or all remaining pairs if fewer. Sort the resulting links lexicographically to obtain the link index set E, of size min(n + 8, n*(n - 1)/2). Let length[e] be the Euclidean length in kilometers. For a link with endpoints i < j, a(e,0) = (i,j) and a(e,1) = (j,i). A_out(v) and A_in(v) contain the link-direction pairs leaving and entering v, respectively. 3. 3. Select min(n*(n - 1)/2, 18 + floor(n/2)) distinct unordered traffic pairs. Start with (0,1), (2,3) and successive disjoint consecutive pairs. If n is odd, also include (0,n - 1). Draw the remaining pairs without replacement, with probability proportional to one plus the number of hub endpoints, doubled for pairs in different regions. Sort the selected pairs lexicographically to obtain G, with endpoints s_g < t_g. Draw one physical link uniformly from E to designate as the existing installation. 4. 4. For each pair, draw a traffic quantity independently in each direction. With probability one half, choose uniformly from 27, 73, 128 and 187. Otherwise choose a uniform integer from 1 through 191. Each unit represents one subscription. For a quantity q of at least two, split it with probability one quarter into two same-direction records of sizes b and q - b, with b uniform on the integers from 1 through q - 1. In all other cases create one record of size q. This gives between 2*|G| and 4*|G| records. Sum records from s_g to t_g to obtain F_g and records from t_g to s_g to obtain R_g. 5. 5. To size the largest equipment tier, take the shorter ring path by hop count from s_g to t_g for each pair. Break a tie by moving through increasing node identifiers modulo n. Add F_g to the load on each arc of that path and R_g to the load on each opposite arc. Denote the resulting directional loads by L[e,d], starting from zero. These sizing paths determine equipment data. The routing variables can use any link in E. 6. 6. Give each link a null tier k = 0 with zero cost and capacity, and eight positive tiers k = 1 through 8 with nominal per-direction ratings of 32, 64, 128, 256, 480, 960, 1440 and 1920 traffic units, respectively. Set headroom between 1.0 and 1.8, with default 1.15. For tiers 1 through 7, per-copy capacity C[e,k,d] is ceil(headroom * rating[k]) in both directions. For tier 8 it is ceil(headroom * max(1920, L[e,d])) separately in each direction. The joint per-copy tariff c[e,k] for each positive tier is (100 + 5*length[e]) * (1 + k/2), rounded to the nearest integer with ties to even. 7. 7. Set all minimum copy counts to zero initially. Set the maximum to zero for the null tier, three for tier 1 and one for tiers 2 through 8. On the designated existing link, set both the minimum and maximum for tier 8 to two. This makes (8,2) its only legal state in S_e. On each other link, legal copy counts run from the tier minimum through the smaller of one and its maximum. Thus S_e contains (0,0) and both (k,0) and (k,1) for each positive tier. Copy count multiplies both the joint tariff and each directional capacity.",
+  "changes": [
+    "The generator draws the existing link immediately after selecting the traffic pairs, before drawing traffic quantities. The specification places this draw in the later equipment step."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{e \\in E} \\sum_{(k,r) \\in S_{e}} c_{e,k}\\,r\\,z_{e,k,r}",
+    "variables": {
+      "z": {
+        "symbol": "z_{e,k,r}",
+        "domain": "z_{e,k,r} \\in \\{0,1\\}",
+        "forall": "e \\in E,\\ (k,r) \\in S_{e}"
+      },
+      "x": {
+        "symbol": "x_{g,e,d}",
+        "domain": "x_{g,e,d} \\in \\{0,1\\}",
+        "forall": "g \\in G,\\ e \\in E,\\ d \\in \\{0,1\\}"
+      },
+      "u": {
+        "symbol": "u_{g,v}",
+        "domain": "0 \\le u_{g,v} \\le \\begin{cases} 0 & v = s_{g} \\\\ n-1 & v \\ne s_{g} \\end{cases}",
+        "forall": "g \\in G,\\ v \\in V"
+      }
+    },
+    "constraints": {
+      "choose": {
+        "rows": [
+          "\\sum_{(k,r) \\in S_{e}} z_{e,k,r} = 1"
+        ],
+        "forall": "e \\in E",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "\\sum_{(e,d) \\in A^{\\mathrm{out}}_{v}} x_{g,e,d} - \\sum_{(e,d) \\in A^{\\mathrm{in}}_{v}} x_{g,e,d} = \\begin{cases} 1 & v = s_{g} \\\\ -1 & v = t_{g} \\\\ 0 & v \\notin \\{s_{g},t_{g}\\} \\end{cases}"
+        ],
+        "forall": "g \\in G,\\ v \\in V",
+        "condition": ""
+      },
+      "order": {
+        "rows": [
+          "u_{g,j} - u_{g,i} \\ge 1 - n\\left(1-x_{g,e,d}\\right)"
+        ],
+        "forall": "g \\in G,\\ e \\in E,\\ d \\in \\{0,1\\},\\ (i,j) = a_{e,d}",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "\\sum_{g \\in G} \\left(F_{g}\\,x_{g,e,d} + R_{g}\\,x_{g,e,1-d}\\right) \\le \\sum_{(k,r) \\in S_{e}} C_{e,k,d}\\,r\\,z_{e,k,r}"
+        ],
+        "forall": "e \\in E,\\ d \\in \\{0,1\\}",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "E",
+        "meaning": "Set of physical links",
+        "field": "links"
+      },
+      {
+        "symbol": "S_{e}",
+        "meaning": "Legal tier and copy-count pairs for link e, derived from tier choices and copy-count bounds using the existing-installation rule",
+        "field": ""
+      },
+      {
+        "symbol": "c_{e,k}",
+        "meaning": "Joint installation cost per copy of tier k on link e",
+        "field": "link_costs"
+      },
+      {
+        "symbol": "G",
+        "meaning": "Set of distinct unordered endpoint pairs derived from demand records",
+        "field": ""
+      },
+      {
+        "symbol": "s_{g}",
+        "meaning": "Smaller node identifier in demand pair g, derived from its endpoints",
+        "field": ""
+      },
+      {
+        "symbol": "n",
+        "meaning": "Number of nodes",
+        "field": "number_of_nodes"
+      },
+      {
+        "symbol": "V",
+        "meaning": "Set of network nodes",
+        "field": "nodes"
+      },
+      {
+        "symbol": "A^{\\mathrm{out}}_{v}",
+        "meaning": "Link-direction pairs leaving node v, derived from link endpoints",
+        "field": ""
+      },
+      {
+        "symbol": "A^{\\mathrm{in}}_{v}",
+        "meaning": "Link-direction pairs entering node v, derived from link endpoints",
+        "field": ""
+      },
+      {
+        "symbol": "t_{g}",
+        "meaning": "Larger node identifier in demand pair g, derived from its endpoints",
+        "field": ""
+      },
+      {
+        "symbol": "a_{e,d}",
+        "meaning": "Ordered endpoints of link e, derived by sorting its endpoints in ascending order for direction zero and descending order for direction one",
+        "field": ""
+      },
+      {
+        "symbol": "F_{g}",
+        "meaning": "Total subscriptions from the smaller to the larger endpoint of pair g, summed over matching demand records",
+        "field": ""
+      },
+      {
+        "symbol": "R_{g}",
+        "meaning": "Total subscriptions from the larger to the smaller endpoint of pair g, summed over matching demand records",
+        "field": ""
+      },
+      {
+        "symbol": "C_{e,k,d}",
+        "meaning": "Capacity per copy of tier k on link e in direction d",
+        "field": "arc_capacities"
+      }
+    ]
+  }
+}

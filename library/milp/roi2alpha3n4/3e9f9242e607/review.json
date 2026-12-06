@@ -1,0 +1,117 @@
+{
+  "semantic_checks": [
+    "The model places exactly four sources and four detectors. Every selected source pairs with every selected detector, giving exactly 16 ordered products.",
+    "The spacing rows enforce the 10 mm physical minimum and the specified inclusive 15–60 mm source–detector interval. The 30 mm good-signal distance affects channel weights only.",
+    "Each ROI node has one continuous sensitivity and one binary coverage credit. Signal above threshold continues to improve the sensitivity term, while coverage contributes at most once per node.",
+    "The objective maximizes the specified sum of normalized total sensitivity and three times the covered fraction. Both denominators are positive on returned instances.",
+    "The placement is static. There is no initial or terminal state. The final site and final ROI ordinal receive the same constraints as every other index."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Exact device counts and exclusive occupancy",
+      "executable_code": "L0298–L0299 declare binary x and y. L0301–L0304 contain `model.addCons(qs(x) == ns, name='sources')`, `model.addCons(qs(y) == nd, name='detectors')`, and `model.addCons(x[p] + y[p] <= 1, name=f'occupancy_{p}')` for every site.",
+      "reason": "The equalities enforce both lower and upper inventory limits. Occupancy forces every diagonal endpoint product to zero."
+    },
+    {
+      "requirement": "Physical and cross-type spacing",
+      "executable_code": "L0273–L0278 use `p < q and d < data['min_optode_distance']` for same-type conflicts and `data['min_channel_distance'] <= d <= data['max_channel_distance']` for viable ordered pairs. L0307–L0311 enforce `x[p] + x[q] <= 1`, `y[p] + y[q] <= 1`, and `x[p] + y[q] <= 1` over the corresponding conflicts.",
+      "reason": "Both cross-type orientations are checked by the ordered loops at L0268–L0271. The 15 mm cross-type minimum also enforces the 10 mm physical minimum for mixed pairs."
+    },
+    {
+      "requirement": "Exact endpoint products",
+      "executable_code": "L0300 declares binary z for every `p != q`. L0305 uses `qs(z[p][q] for q in sites if q != p) == nd * x[p]`. L0306 uses `qs(z[q][p] for q in sites if q != p) == ns * y[p]`.",
+      "reason": "An inactive endpoint forces its entire row or column to zero. An active source must select four distinct entries, and only the four selected detector columns can supply them. This forces every required product, including any with zero ROI contribution."
+    },
+    {
+      "requirement": "Correct ROI indexing, signal equality, and finite bounds",
+      "executable_code": "L0159–L0166 store ROI ordinals from `roi = np.flatnonzero(data['roi_mask'])` and `local = pm[roi]`. L0313–L0315 associate each coefficient with `z[p][q]`. L0319–L0326 use `bound = math.fsum(sorted((a for a, var in entries), reverse=True)[:ns * nd])`, `lb=0.0, ub=bound`, and either `s == qs(terms)` or `s == 0.0`.",
+      "reason": "ROI ordinals follow cortical-node order. At most 16 nonnegative coefficients contribute to any node, so the upper bound preserves every placement. Empty support explicitly fixes the signal to zero."
+    },
+    {
+      "requirement": "Threshold credit and objective direction",
+      "executable_code": "L0321 declares binary c. L0327 enforces `s >= data['coverage_threshold'] * c`. L0330–L0331 maximize `(1.0 / data['sensitivity_normalizer']) * qs(signals) + (data['coverage_weight'] / data['roi_node_count']) * qs(credits)`.",
+      "reason": "Threshold equality permits credit. Below threshold, credit is impossible. At or above threshold, the positive coverage weight makes credit optimal without changing the signal."
+    },
+    {
+      "requirement": "Sensitivity-only reference for the same placement problem",
+      "executable_code": "L0197–L0206 build same-type compatibility, viable cross-type partners, and channel totals. L0209–L0222 enumerate compatible source sets, intersect detector candidates, score them, and return `best / scale`. L0171–L0178 search compatible detector subsets using a descending-score upper bound.",
+      "reason": "The 35-site panel partition is exact for the generated geometry. Adjacent panel centers are over 126 mm apart, and each site is within 31 mm of its center, including projected midpoints. Every inter-panel pair therefore exceeds 60 mm. Since every selected source must be compatible with every selected detector, a feasible placement is contained in one panel. Pruning by the largest remaining scores cannot discard a better compatible subset."
+    },
+    {
+      "requirement": "Solution maps preserve placements, signals, and earned credit",
+      "executable_code": "L0226–L0234 form `pairs = [[a * b for b in y] for a in x]` and sum selected channel contributions. L0337–L0340 pass the model's credit bits through to the solution. L0346–L0349 restore x, y, every off-diagonal product, and every supplied credit bit.",
+      "reason": "Both maps preserve the five required solution fields. The signal equalities uniquely determine the omitted continuous values in the inverse map."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification infers four devices of each type and coverage weight three for the named instance. The publication lists these among its experimental settings.",
+    "The specification interprets I2 as excluding distinct cross-type pairs below 15 mm or above 60 mm.",
+    "The scalp panels, folded cortical coordinates, tissue coefficients, and chord-based fluence calculation are documented synthetic inputs. The publication used an atlas-derived mesh and TOAST++."
+  ],
+  "notes": "The specification mentions fitted amplitude in its head-model metadata. The executable PMDF calculation uses reciprocal endpoint fluence and a fitted distance slope. No separate amplitude enters the specified weight or placement objective.",
+  "source_alignment": "The placement, degree, spacing, signal, and credit rows agree with Brigadoi et al., Appendix A.2, Eqs. (36)–(51), in the supplied PDF excerpt. Section 2.5 supports the 20 mm left-frontal ROI, simulation distances, and 0.1528 mm threshold. The MIPLIB entry supplies benchmark context. The explicit problem definition governs the objective.",
+  "harness_checked_notes": [
+    "L0288 constructs the witness through the same solution mapping used for placements. Witness validation, solver feasibility, runtime, model size, and MPS roundtrip were not independently executed in this semantic review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Place the required numbers of fNIRS sources and detectors at compatible scalp sites to maximize normalized total sensitivity over a cortical region of interest plus a weighted fraction of distinct ROI nodes reaching the coverage threshold.",
+    "checks": [
+      {
+        "requirement": "Generate scalp candidates and cortical nodes in a common millimeter reference frame, allowing synthetic anatomy at the specified resolution.",
+        "executable_code": "L0041–L0079 project coarse sites onto a sphere and insert each additional midpoint by normalizing the sum of its two parent coordinates. For equal-radius parents this gives the halfway point on the shorter surface arc. L0082–L0102 generate 12,038 cortical directions and displace them radially to form folds. L0238–L0259 use the same head radius and coordinate frame for both surfaces. The folded cortex and coarse scalp panels are synthetic stand-ins for the downsampled atlas and 10-5 landmarks, respectively.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Construct ROI 2 from all cortical nodes inside a 20 mm left-frontal sphere and use its actual node count.",
+        "executable_code": "L0041–L0046 and L0088–L0098 put cortical node zero in the negative-right, positive-anterior direction. L0246 and L0260–L0263 test every cortical node's Euclidean distance from that center against 20 mm, store the binary result, and sum the mask. The center node itself ensures a positive coverage denominator.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate every viable ordered channel and every spacing conflict from the scalp coordinates.",
+        "executable_code": "L0264–L0278 set the physical, minimum channel, good-SNR, and maximum channel distances to 10, 15, 30, and 60 mm. The nested loops visit every distinct ordered pair. A distance below 10 adds one unordered same-type conflict. A distance in [15, 60] adds the ordered channel, and either outside case adds the ordered pair to the source–detector incompatibility set. Coincident indices are handled by the occupancy row.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate volume-corrected, reciprocal-normalized, sparsified, distance-weighted PMDF coefficients.",
+        "executable_code": "L0105–L0138 and L0245–L0256 use synthetic optical properties for five tissues at 800 nm to evaluate endpoint fluences. L0147–L0166 pair each channel with its reverse, take the larger endpoint fluence as denominator, and multiply both endpoint fluences at each cortical node by its nodal volume before division. The cutoff uses one millionth of the peak over the whole cortical surface, including nodes outside the ROI. Retained ROI coefficients receive weight one through 30 mm and exp(slope × (distance − 30)) above it. L0275–L0278 exclude channels beyond 60 mm, and L0282–L0285 check that the fitted slope is negative.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Place exactly the required devices, with at most one optode per site and all same-type and cross-type incompatibilities enforced.",
+        "executable_code": "L0238–L0240 and L0264 give four sources and four detectors. L0295–L0304 create one binary of each type at every site, set their respective sums to four, and cap their sitewise sum at one. L0307–L0311 cap both source and detector sums on every same-type conflict and cap the source-at-p plus detector-at-q sum on every ordered cross-type conflict. The witness indices do not fix any placement variable.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Force each ordered pair indicator to equal the product of its two endpoint decisions.",
+        "executable_code": "L0298–L0306 give each off-diagonal pair a binary entry. For endpoint values (0,0) or (0,1), the zero source row forces the entry to zero. For (1,0), the zero detector column forces it to zero. For (1,1), the selected source row must contain four ones. Only the four selected detector columns can hold them, so every one of those entries is one. Site occupancy makes the omitted diagonal product identically zero. L0225–L0234 restore that diagonal when reporting the solution.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Sum every formed channel's contribution at each ROI node without cutting off attainable sensitivity.",
+        "executable_code": "L0312–L0326 collect every stored channel coefficient by ROI ordinal and set each node's sensitivity equal to its coefficient-weighted sum of pair indicators. An empty sum gives zero. The upper bound sums the largest 16 stored coefficients at that node, or all of them if fewer exist. All coefficients are nonnegative, and four sources and four detectors activate exactly 16 ordered products, so no placement exceeds the bound.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Credit each ROI node at most once and only when its summed sensitivity reaches 0.1528 mm.",
+        "executable_code": "L0265 and L0317–L0329 give each ROI node one binary credit c and impose s ≥ 0.1528 × c. With c = 0 the row permits every nonnegative sensitivity. With c = 1 it requires at least 0.1528 mm, including equality. Below threshold only zero is feasible. At or above threshold the positive objective coefficient rewards setting the single credit to one.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Compute the sensitivity normalizer as the best total sensitivity for the same feasible placement problem.",
+        "executable_code": "L0182–L0222 sum each channel's ROI coefficients, enumerate compatible source sets, and intersect their viable detector sets. L0170–L0179 search mutually compatible detectors in descending contribution order and prune only when even the largest remaining contributions cannot improve the incumbent. The 35-site blocks are exact on this geometry. From L0041–L0078 and L0242, adjacent panel centers are at least 126.4 mm apart, and every site, including each midpoint, lies within 30.7 mm of its panel center. Thus every interpanel distance exceeds 60 mm. Under L0275–L0278 and L0310–L0311, a feasible placement with both device types lies wholly in one panel. The block search therefore includes every feasible placement, and L0286–L0287 require its returned reference to be positive.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize normalized total sensitivity plus weighted distinct-node coverage, with an objective that depends on the placement.",
+        "executable_code": "L0263–L0265 and L0330–L0331 maximize the sum of node sensitivities divided by the sensitivity-only optimum plus 3 times the sum of node credits divided by the mask count. Three is an allowed experimental weight. An independent enumeration of the generated equations at additional_positions = 0 gave seed 0 objective values from 0.359775 to 1.313187. Its maximizing device sets were {1,2,6,7} and {4,5,9,10}, up to exchanging device types. For seed 3 the maximizing sets were {5,6,9,10} and {1,2,7,11}, again up to exchange. The objective varies across placements, and the maximizing placement changes with the data.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

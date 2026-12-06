@@ -1,0 +1,177 @@
+{
+  "id": "atlanta-ip/aeabdffac963",
+  "family_id": "atlanta-ip",
+  "version": "aeabdffac963",
+  "collection": "milp",
+  "title": "Min-cost network dimensioning with unsplittable shortest-path routing and path restoration",
+  "miplib_instance": "atlanta-ip",
+  "description": "Generate new instances of the optimization problem behind MIPLIB instance atlanta-ip (Min-cost network dimensioning with unsplittable shortest-path routing and path restoration). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+  "formulation_summary": "Choose one capacity configuration and one directed integer weight vector for all states. Aggregate traffic by destination: demands reaching the same router on their way to the same destination must share their remaining path under unique shortest-path routing. In state o, delete the failed node, its incident arcs and demands touching it. For each remaining destination t, use every surviving candidate arc a=(u,v) with u different from t. Write Y[e]=sum_k y[e,k], R[o,t,u]=sum of outgoing b[o,t,a], and W=65535. These sums are expressions. Let B=(number of surviving nodes minus one)W. State and destination subscripts are suppressed inside the equations where unambiguous.",
+  "problem_class": "networks",
+  "tags": [],
+  "created_utc": "2026-11-24T17:52:32.382913+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "aeabdffac963a8048f5f18b550df75c5272094d8d9a3cdf65314da099a5bb7d3",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "hop_allowance",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Additional hops allowed beyond the constructed restoration route. Smaller values tighten routing.",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 6,
+      "adjustable": true
+    },
+    {
+      "name": "metro_sites",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of metro backbone sites in addition to eight regional hubs. Seven gives the published 15-node scale.",
+      "default": 5,
+      "minimum": 0,
+      "maximum": 40,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "hop_allowance": 1,
+      "metro_sites": 5
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "unsolved": 2
+    },
+    "diversity": "ok",
+    "fidelity": {
+      "structure_score": 0.615,
+      "label": "different"
+    },
+    "crosscheck": "inconclusive",
+    "dimensions": [
+      {
+        "variables": 14342,
+        "constraints": 29658,
+        "nonzeros": 135126,
+        "integer_variables": 5206
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://opus4.kobv.de/opus4-zib/files/708/ZR-02-41.pdf",
+    "relation": "cited",
+    "title": "Integer programming approaches to access and backbone IP-network planning",
+    "authors": [
+      "Andreas Bley",
+      "Thorsten Koch"
+    ],
+    "year": 2002
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "nodes",
+      "rule": "Initialize one Python random.Random stream with seed. Set n = 8 + int(metro_sites) and process node IDs v = 0 through n\u22121 in order. For v < 8, set hub = v, angle = 2\u03c0v/8 and radius = 500 km. For each remaining node, first draw hub uniformly from the integers 0 through 7, then draw \u03b4 uniformly from [\u22120.20, 0.20] radians, set angle = (2\u03c0\u00b7hub/8 + \u03b4) modulo 2\u03c0, and draw radius uniformly from [460, 540] km. Set xy = [radius\u00b7cos(angle), radius\u00b7sin(angle)]. For each node, draw sending and then receiving in two separate uniform draws, both from [2, 5] for a hub or [0.5, 2] for a metro site. Append the record before processing the next node. These are all the random draws in generate_data.",
+      "basis": "assumed",
+      "evidence": "metro_sites determines the number of additional sites. The eight-hub geometry, metro placement distributions and activity distributions are synthetic choices. The source material gives no sampling law for Atlanta site locations or activities."
+    },
+    {
+      "field": "network_topology",
+      "rule": "Sort node IDs by (angle, ID). In that order, join each node to its successor, wrapping the last to the first. Store the smaller endpoint first, append links in traversal order, and set on_ring = true. For all remaining unordered pairs u < v, exclude existing ring links and sort first by whether v \u2265 8 (hub\u2013hub pairs first), then by increasing distance, then by u and v. For two hubs, with g = |u\u2212v|, distance is 1000\u00b7sin(\u03c0\u00b7min(g, 8\u2212g)/8) km. Every other pair uses Euclidean distance between its xy coordinates. Append the first floor(22n/15)\u2212n candidates with on_ring = false. The append position is the link index e. For stored endpoints [u,v], arc 2e runs from u to v and arc 2e+1 runs from v to u.",
+      "basis": "parameter",
+      "evidence": "The computation uses metro_sites and nodes, specifically their count, IDs, angles and xy coordinates. The ratio 22/15 uses the reported Atlanta edge and node counts. The ring, candidate priorities and tie breaks are the generator\u2019s synthetic construction."
+    },
+    {
+      "field": "traffic_data[].demand_endpoints",
+      "rule": "Enumerate every ordered pair [u,v] of node IDs in increasing u and then increasing v, skipping u = v. Make one demand per pair. Keep this order in traffic_data even after ranking demands to assign volumes.",
+      "basis": "parameter",
+      "evidence": "The endpoint list is determined by the IDs in nodes, whose count depends on metro_sites. Including every distinct ordered pair is an assumed traffic pattern."
+    },
+    {
+      "field": "traffic_data[].demand_volumes",
+      "rule": "For each ordered pair [u,v], compute score = sending[u]\u00b7receiving[v]/(1 + distance(u,v)/500), using the same distance rule as network_topology. Sort demand indices by increasing (score, [u,v]). Initialize every volume to 0.0. Let D be the number of demands and assign percentile p = 100r/(D\u22121) to the demand at zero-based rank r. The (percentile, milli-unit volume) knots in order are [(0,28),(5,47),(15,55),(25,65),(40,92),(55,147),(75,256),(90,998),(95,3792),(100,8000)]. Start with the first interval and advance only while p exceeds its right endpoint. For the enclosing knots (x,lo) and (z,hi), set width = (z\u2212x)(D\u22121) and overwrite the demand\u2019s volume with round((lo\u00b7width + (hi\u2212lo)\u00b7(100r\u2212x(D\u22121)))/width)/1000. Python round uses nearest-integer rounding with ties to even.",
+      "basis": "fitted",
+      "evidence": "The supplied atlanta-ip mixed-binary coefficient magnitudes have minimum 0.028, p05 0.046, p25 0.092, median 0.256, p75 0.998 and p95 3.792. Frequent magnitudes include 0.047, 0.055, 0.065, 0.092 and 0.147. The knots use selected magnitudes from those statistics as traffic proxies. The gravity score, intermediate percentile placements, interpolation and upper endpoint of 8.000 are assumptions. The coefficient statistics do not identify original demand volumes."
+    },
+    {
+      "field": "operating_states",
+      "rule": "Return null first for intact service, followed by each node ID in ascending order as a separate single-node failure. In the intact state, retain every demand and both directions of every link. In the state for failed node v, skip each demand whose source or destination is v, retain every other demand, and exclude both directed arcs of every link incident to v.",
+      "basis": "assumed",
+      "evidence": "The instance description specifies the restoration requirement. The intact state, exhaustive enumeration of failed nodes in ID order, incident-arc removal and surviving-endpoint service rule are the generator\u2019s assumptions for implementing it. \"path restoration for single node failures\" https://miplib.zib.de/instance_details_atlanta-ip.html"
+    },
+    {
+      "field": "feasibility_witness.w_{a}",
+      "rule": "Before processing any state, assign an integer weight to each directed arc a of link e = floor(a/2). Use n+2 for every non-ring link. Use 1 for ring links, except that both arcs of link e = 0 receive weight 2 when n is even. Store the weights once and reuse them for every destination and state. The ring has odd total weight under this rule, so the two intact ring routes between distinct nodes have different weights. After a single node failure the surviving ring is a path. In either state a surviving ring route costs less than one non-ring arc.",
+      "basis": "parameter",
+      "evidence": "The planted weights are deterministic functions of the count of nodes, the order of network_topology and its on_ring flags. The weight values and parity adjustment are generator assumptions used to plant unique shortest routes."
+    },
+    {
+      "field": "hop_limits",
+      "rule": "Process operating_states in order. Let m = n in normal service and m = n\u22121 after a failure. Initialize the state\u2019s row to null for every demand and its directed arc loads to zero. Skip demands with a failed endpoint. Group the rest by destination t, processing destinations by ID and demands within each group in traffic_data order. Exclude arcs incident to the failed node and arcs leaving t. Compute next hops by reverse Dijkstra from t with the planted weights. Start with distance zero at t, infinity elsewhere and all next hops unset. Process incoming arcs in arc-ID order, pop heap entries by (distance, node ID), skip stale entries and replace a next hop only for a strictly shorter distance. For each demand, follow next hops from its source to t to obtain path P. Set its entry to min(m\u22121, |P| + int(hop_allowance)); failed-endpoint entries retain null. During the same traversal, add the arcs of P to the destination\u2019s used-arc set and add round(1000\u00b7demand_volumes) to the load of each directed arc on P. If a next hop is missing or tracing fails to reach t within the n loop checks, generation raises ValueError. There is no redraw or fallback route.",
+      "basis": "parameter",
+      "evidence": "The limits use hop_allowance, nodes, network_topology, traffic_data endpoints, operating_states and the planted weights. The planted path supplies the hop count and the surviving node count supplies the simple-path cap."
+    },
+    {
+      "field": "feasibility_witness.b_{o}_{t}_{a}",
+      "rule": "Start a fresh empty used-arc set for each processed state o and destination t. After tracing all surviving demands to t as described for hop_limits, store 1 for each active arc a in the union of their paths and 0 for every other active arc in that destination block. Emit keys only for destinations with surviving demands and for arcs surviving the failure whose tail differs from t.",
+      "basis": "parameter",
+      "evidence": "These indicators are determined by operating_states, traffic_data endpoints, network_topology and the routes under feasibility_witness.w_{a}. The same planted paths determine the forwarding indicators, hop limits and capacity-sizing loads."
+    },
+    {
+      "field": "capacity_options",
+      "rule": "Initialize peak = 0 before the state loop. In each state, start every directed arc load at zero. For each surviving demand, add round(1000\u00b7demand_volumes) milli-units to each directed arc on its planted path. After processing all destinations in the state, update peak to the larger of its previous value and the maximum directed arc load in that state. After the last state, set base = floor((peak+63)/64) in milli-units. Give every physical link the same ordered menu base\u00b7[2,4,8,16,32,64]/1000 in traffic units, available separately in each direction. The largest option covers the busiest planted direction across all states.",
+      "basis": "assumed",
+      "evidence": "The supplied publication passage describes artificial levels \u201csimilar to the STM-hierarchy\u201d and \u201cscaled according to the demand values in the data sets.\u201d The global peak under the planted routing, upward rounding of peak/64, six multipliers and use of an identical menu on every link are the generator\u2019s numerical assumptions. The instance description confirms the finite bidirected menu structure. \"a finite set of link\ncapacities for each bidirected link\" https://miplib.zib.de/instance_details_atlanta-ip.html"
+    },
+    {
+      "field": "feasibility_witness.y_{e}_{k}",
+      "rule": "For every physical link e, set the indicator for the last capacity option to 1 and every earlier option indicator to 0. This plants the largest option on every link, including links with zero planted traffic.",
+      "basis": "parameter",
+      "evidence": "The indicators use the order and length of each menu in capacity_options. Its last entry covers every directed load used to size the menu."
+    },
+    {
+      "field": "installation_costs",
+      "rule": "Copy the ordered price list [1,2,3,5,9,17] once per physical link, matching prices to capacity_options by index. Each price covers installation for both directions. There is no distance multiplier, random price draw or adjustment after sizing.",
+      "basis": "fitted",
+      "evidence": "The supplied atlanta-ip objective statistics list each of 1, 2, 3, 5, 9 and 17 exactly 22 times. Using those values in increasing capacity order on every link is the generator\u2019s inferred price schedule."
+    }
+  ],
+  "data_fidelity": {
+    "objective": {
+      "zero": 0.0,
+      "integral": 0.9958,
+      "negative": 0.0,
+      "decades": 5.9722
+    },
+    "matrix": {
+      "zero": 0.0,
+      "integral": 0.6112,
+      "negative": 0.2202,
+      "decades": 2.7276
+    },
+    "rhs": {
+      "zero": 0.1666,
+      "integral": 0.6893,
+      "negative": 0.5369,
+      "decades": 3.4545
+    },
+    "upper_bounds": {
+      "zero": 0.0086,
+      "integral": 0.572,
+      "negative": 0.0,
+      "decades": 0.9554
+    }
+  },
+  "level": {
+    "level": 1,
+    "reason": "Eight fixed hubs and randomly placed metro sites form a ring in geographic order, with extra links chosen by hub priority and distance. Random sending and receiving activity and the distance between sites rank the demands for volume, and reference routes in the intact network and after each single-site failure set the hop limits and capacity sizes."
+  }
+}

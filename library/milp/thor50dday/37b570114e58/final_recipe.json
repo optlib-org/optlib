@@ -1,0 +1,163 @@
+{
+  "problem": {
+    "title": "Steiner tree problem in graphs",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance thor50dday (Steiner tree problem in graphs). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://opus4.kobv.de/opus4-zib/files/6017/scipjack_ZIBreport.pdf",
+      "https://en.wikipedia.org/wiki/Steiner_tree_problem",
+      "https://git.zib.de/api/v4/projects/925/repository/files/Daniel_Rehfeldt%2Fmodels%2Fthor50dday.stp/raw?ref=master"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "thor50dday"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Steiner tree in an undirected graph",
+    "title": "Minimum-distance Steiner tree on a complete graph of cities",
+    "formulation_summary": "Let V be the cities, E the undirected edges, T the terminals, n = |V|, and r the first terminal. For each edge, create both directed arcs except the direction entering r. Call the resulting arc set A. Orient the selected tree away from r. Each included nonroot city has one parent and consumes one unit of flow. This enforces a connected, acyclic tree for every feasible integer solution, including when edge costs are zero.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "binary",
+        "description": "For (i,j) in A, 1 exactly when city i is the parent of city j in the selected tree."
+      },
+      {
+        "name": "f",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "continuous",
+        "description": "For (i,j) in A, flow from i to j in units of included nonroot cities, bounded between 0 and n−1."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_{(i,j) in A} distances[e(i,j)] x[i,j], where e(i,j) is the position of the unordered edge {i,j} in graph. Each selected edge contributes its kilometre cost once."
+    },
+    "constraints": [
+      {
+        "name": "parent",
+        "indices": [
+          "v"
+        ],
+        "expression": "For each v != r, let p(v) = sum_{i:(i,v) in A} x[i,v]. Impose p(v) = 1 for v in T and p(v) <= 1 otherwise. The expression p(v) is an abbreviation for this sum.",
+        "optional": false
+      },
+      {
+        "name": "capacity",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "expression": "f[i,j] <= (n−1) x[i,j] for each (i,j) in A.",
+        "optional": false
+      },
+      {
+        "name": "balance",
+        "indices": [
+          "v"
+        ],
+        "expression": "sum_{i:(i,v) in A} f[i,v] − sum_{j:(v,j) in A} f[v,j] = p(v) for each v != r.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "num_vertices": "Number of cities, a unitless integer n.",
+      "num_edges": "Number of undirected edges, a unitless integer equal to n(n−1)/2.",
+      "num_terminals": "Number of designated cities, a unitless integer t.",
+      "vertices": "City identifiers 1 through n in vertex order.",
+      "locations": "One record per city in vertex order, containing its synthetic regional centre name, longitude and latitude in degrees, and final planar x and y coordinates in kilometres.",
+      "graph": "List of unordered city identifier pairs [i,j], i < j, in lexicographic order. Each pair occurs once.",
+      "distances": "Nonnegative integer kilometre cost for each edge in graph order, obtained from its endpoint locations.",
+      "terminals": "Distinct required city identifiers in increasing order, 1 through t.",
+      "feasibility_witness": "Flat map from exact variable names to numeric values for the planted terminal star, including every binary variable.",
+      "solution_fields": {
+        "selected_edges": "The sole solution field. Binary list in graph order. A 1 includes that edge. The tree vertices are the terminals and the endpoints of included edges."
+      },
+      "solution_mapping": "Export an edge as selected if either available orientation has x greater than 0.5. To import a tree, traverse its selected edges from r, set each parent-to-child x to 1 and every other x to 0. A continuous completion assigns each selected arc the number of vertices in its child's subtree, including the child. The solution_fields and solution_mapping entries describe the interface and are not generated data keys."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_vertices",
+        "type": "integer",
+        "default": 74,
+        "minimum": 8,
+        "maximum": 592,
+        "role": "size",
+        "description": "Number of cities in the geographical scenario. The number of terminals scales with it. At 231 cities the recipe gives exactly 50 terminals and 26,565 edges."
+      }
+    ],
+    "data_recipe": [
+      "1. Set n from the profile and create the ordered city identifiers 1 through n. [parameter: num_vertices]",
+      "2. Set t = max(2, floor(50n/231 + 0.5)) and designate cities 1 through t. Reserve the star from city 1 to cities 2 through t as the feasibility witness before placing the cities. [fitted: 50 terminals among 231 vertices, numbered 1 through 50 in the reference STP file]",
+      "3. Place synthetic cities around regional centres. Use Paris, Cairo, Nairobi, Delhi, Beijing, Canberra, Washington DC and Brasilia, with approximate centre coordinates (longitude, latitude) of (2,49), (31,30), (37,−1), (77,29), (116,40), (149,−35), (−77,39) and (−48,−16) degrees. For a terminal, choose Paris with probability 0.6 and otherwise choose uniformly among the other centres. For an optional city, choose uniformly among all eight. Add independent uniform offsets of ±9 degrees longitude and ±6 degrees latitude. Retain the chosen centre and resulting geographical coordinates. [assumed: regional clusters represent concentrations of capitals, and a higher European terminal share models the mix of short and intercontinental terminal links visible in the STP excerpt]",
+      "4. Form preliminary planar coordinates (65 times longitude, 111 times latitude). Apply a common scale to both axes: if D is the largest pairwise planar separation and M the median separation, use the smaller of 19931/D and 7821/M, omitting ratios with zero denominators and using scale 1 if both vanish. Store the scaled locations in kilometres. [fitted: the reference's maximum distance is 19,931 km and its median is 7,821 km, used to calibrate geographical extent while preserving the relative geometry]",
+      "5. Enumerate every unordered pair of distinct cities and compute its Euclidean distance from the stored planar coordinates. Set num_edges to the resulting list length. [source: \"First, the three X instances include complete graphs with Euclidean distances corresponding to geographical locations (in Berlin, Brazil, and worldwide).\" https://opus4.kobv.de/opus4-zib/files/6017/scipjack_ZIBreport.pdf]",
+      "6. Record each distance to the nearest whole kilometre, rounding half upwards. Both arc orientations inherit this single stored cost. [fitted: all 53,130 nonzero reference objective coefficients are positive integral kilometre values, with two orientations per undirected edge]",
+      "7. Materialize the witness using the generated graph and terminal identifiers. Set x_1_j and f_1_j to 1 for every nonroot terminal j. Set every other existing x and f to 0. Each leaf receives and consumes one unit. [assumed: completeness guarantees the terminal star for every placement, and its construction uses no cost information]"
+    ],
+    "boundary_conditions": [
+      "This is a static design problem. The root has no incoming arc. Its outgoing flow equals the number of included nonroot vertices by summing their balance equations.",
+      "Each nonroot terminal must have a parent. An optional city with a parent consumes one unit and may be a leaf or a branch. An optional city without a parent receives and sends zero flow.",
+      "Every selected arc is the unique incoming arc of its head and must carry at least one unit by balance there. A directed cycle would use the unique parent of each cycle vertex internally, leaving no incoming flow to supply their positive total consumption. Thus parent chains terminate at r. Conversely, subtree sizes satisfy balance and capacity for every legal tree."
+    ],
+    "assumptions": {
+      "source_supported": "The SCIP-Jack report defines a minimum-cost tree spanning all terminals in a connected undirected graph with nonnegative rational costs. Section 2.1 describes complete geographical graphs with Euclidean distances in the X experiments. MIPLIB identifies worldwide cities and kilometre costs for thor50dday. The STP file gives the graph dimensions and terminal identifiers.",
+      "user_specified": "Generate new instances, preserve every tree requirement, and expose edge selection as the only application decision. Synthetic data and documented model inferences are permitted.",
+      "synthetic_data": "Regional centres, sampling weights, offsets, planar projection, scale calibration and rounding specify the synthetic geography. The terminal proportion extends the observed reference count to other sizes.",
+      "inferred_model": "The rooted parent and flow formulation is an exact construction. Charging one flow unit to every included nonroot city also certifies connectivity of optional leaves. Its capacity n−1 follows from the largest possible subtree."
+    },
+    "evidence_links": [
+      "https://opus4.kobv.de/opus4-zib/files/6017/scipjack_ZIBreport.pdf",
+      "https://miplib.zib.de/instance_details_thor50dday.html",
+      "https://git.zib.de/api/v4/projects/925/repository/files/Daniel_Rehfeldt%2Fmodels%2Fthor50dday.stp/raw?ref=master"
+    ],
+    "limitations": [
+      "The supplied excerpts identify the geographical benchmark and expose reference edge costs. The original city coordinates and the projection used to obtain those costs were not recovered. Synthetic instances can have different distance quantiles.",
+      "The reference matrix statistics are consistent with a terminal-flow capacity of 49. The constructed MILP uses a different capacity because optional vertices also consume flow.",
+      "At the default size the formulation has 5,329 binary variables, 5,329 continuous variables and 5,475 rows. The explicit witness certifies feasibility. Standalone SCIP time to first incumbent at this setting has not been measured."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_vertices",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of cities in the geographical scenario. The number of terminals scales with it. At 231 cities the recipe gives exactly 50 terminals and 26,565 edges.",
+      "default": 74,
+      "minimum": 8,
+      "maximum": 592,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "37b570114e5841c152d7d93f8f120c5252068dc54638ed344b0819fa529116e6",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/thor50dday/37b570114e58/config.json --generator library/milp/thor50dday/37b570114e58/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

@@ -1,0 +1,109 @@
+{
+  "id": "single-row-facility-layout/633b640546ee",
+  "family_id": "single-row-facility-layout",
+  "version": "633b640546ee",
+  "collection": "miqp",
+  "title": "Single-row facility layout problem (SRFLP)",
+  "miplib_instance": null,
+  "description": "Arrange n facilities of given lengths on a line to minimize sum c_ij * d_ij, the traffic-weighted centre-to-centre distances. Written as a quadratic linear ordering problem: binary ordering variables x_ij with transitivity rows, distances expressed through products of ordering variables. QPLIB_3803 (faclay20h, Heragu-Kusiak 20 departments): 190 = C(20,2) binaries, 2280 rows. The benchmark instance QPLIB_3803 of Hans Mittelmann's Binary Non-Convex QPLIB benchmark is an instance of this problem; its data: Instance data: Heragu and Kusiak 20-department set (lengths and traffic intensities), derived by modifying Nugent et al. QAP flow data. For new instances: positive integer facility lengths l_i and nonnegative traffic c_ij (the literature also uses randomly generated N25/N30 sets).",
+  "formulation_summary": "Choose a left-to-right order for n departments. One binary decision per unordered pair fixes their relative order. Two linear inequalities per triple exclude both directed cycles, so every feasible assignment represents exactly one permutation. At the H20 size, this gives 190 binary variables and 2,280 linear rows. The objective measures centre-to-centre distances directly from the order.",
+  "problem_class": "location",
+  "tags": [],
+  "created_utc": "2026-11-26T18:13:29.031275+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "633b640546ee15f09591dc85fcd2f5e31af46d1cfdff85d88fcc4b17152745d3",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "num_facilities",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of departments in the plant. It determines the number of lengths, pairwise decisions, and transitivity triples.",
+      "default": 14,
+      "minimum": 6,
+      "maximum": 160,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "num_facilities": 20
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "hard": 2
+    },
+    "diversity": "near_duplicates",
+    "fidelity": null,
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 190,
+        "constraints": 2280,
+        "nonzeros": 6840,
+        "integer_variables": 190,
+        "quadratic_nonzeros": 2466
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://www.lancaster.ac.uk/staff/letchfoa/articles/2013-srflp.pdf",
+    "relation": "problem_class",
+    "title": "A polyhedral approach to the single row facility layout problem",
+    "authors": [
+      "Andr\u00e9 R. S. Amaral",
+      "Adam N. Letchford"
+    ],
+    "year": 2013
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "num_facilities",
+      "rule": "Convert profile['num_facilities'] to an integer n. Return n and use facility IDs 1 through n in ascending order.",
+      "basis": "parameter",
+      "evidence": "The profile parameter num_facilities determines n and the facility IDs."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Before any random draw, enumerate every pair 1 \u2264 i < j \u2264 n in lexicographic order. Set the dictionary entry named x_i_j, with the decimal IDs substituted for i and j, to 1. This plants the ascending facility order. For every i < j < k, the transitivity expression x_i_j + x_j_k \u2212 x_i_k equals 1, within its required interval [0, 1]. The witness assigns only the ordering variables. All subsequent data generation is independent of this assignment.",
+      "basis": "parameter",
+      "evidence": "num_facilities determines the pair keys. Each value is the fixed integer 1."
+    },
+    {
+      "field": "facility_lengths",
+      "rule": "Initialize one Python random.Random stream with seed. In ascending facility ID order, draw one integer uniformly from {2, 3, \u2026, 12} for each facility. Store the draw for facility i at list index i \u2212 1. Repeated lengths are allowed. The same stream continues into product_plans.",
+      "basis": "assumed",
+      "evidence": "The problem statement requires positive integer lengths. The inclusive bounds and discrete uniform distribution are synthetic choices in the generator."
+    },
+    {
+      "field": "production_cells",
+      "rule": "Set g = max(1, floor(n/4)). In ascending facility ID order, assign facility i to cell 1 + ((i \u2212 1) mod g) and store that ID at list index i \u2212 1. For use in plan sampling, form each cell h's member list in ascending order as h, h + g, h + 2g, \u2026 up to n.",
+      "basis": "parameter",
+      "evidence": "num_facilities determines g, production_cells and the member lists through the fixed divisor 4 and the cyclic assignment."
+    },
+    {
+      "field": "product_plans",
+      "rule": "First determine the plan count. Let P = n(n \u2212 1)/2. For each cell h, let s_h be its member count and C_h = s_h(s_h \u2212 1)/2. The cross-cell class contains P \u2212 \u03a3_h C_h pairs, each with per-plan probability 1/P of appearing as a consecutive transfer. The within-cell class for h contains C_h pairs, each with probability 1/P + s_h/(n C_h). For a trial count m, compute the expected number of untouched pairs M(m) using math.fsum over class terms count \u00d7 (1 \u2212 probability)^m, starting with the cross-cell class and then visiting cells in ascending ID order. Binary-search the inclusive interval from low = 1 to high = 2P. While low < high, set m = floor((low + high)/2). If 190 M(m) \u2264 49 P, set high = m. Otherwise set low = m + 1. Generate exactly low plans. For each plan, continue the random stream by drawing uniformly from {0, 1}. On 0, set cell = 0, scope = 'plant' and use all facility IDs as the population. On 1, choose one entry uniformly from the full production_cells list, set cell to that entry and scope to 'cell', and use that cell's member list. Thus conditional on cell scope, cell h has probability s_h/n. Next draw operations as an ordered uniform sample of three distinct facilities without replacement from the chosen population. Then draw batches uniformly from {1, 2, \u2026, 6}. Append the record in generation order. Each new plan starts with the full applicable population, so routes may recur across plans.",
+      "basis": "assumed",
+      "evidence": "The cell structure, route and batch distributions, and expected untouched-pair threshold 49/190 are synthetic modeling choices. The source material gives no original-instance measurement establishing that threshold."
+    },
+    {
+      "field": "traffic_intensities",
+      "rule": "After generating all plans, initialize one integer zero for every unordered facility pair in lexicographic order. For each plan in generation order with operations [a, b, c] and batches B, add B to the entry for {a, b}, then add B to the entry for {b, c}. For either update, sort the two IDs as i < j and use zero-based index floor((i \u2212 1)(2n \u2212 i)/2) + j \u2212 i \u2212 1. Both travel directions accumulate in the same entry. The plan contributes only its two consecutive transfers. Pairs never traversed retain zero.",
+      "basis": "parameter",
+      "evidence": "num_facilities determines the list length and pair indices. The operations and batches fields of product_plans determine every increment."
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 1,
+    "reason": "Departments have random integer lengths from 2 to 12 and are assigned to production cells in rotation. Each product plan visits three distinct departments drawn from one cell or from the whole plant, and its random batch count of 1 to 6 adds traffic between consecutive stops, in either direction; pairs that no plan connects have zero traffic."
+  }
+}

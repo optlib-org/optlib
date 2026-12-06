@@ -1,0 +1,101 @@
+{
+  "semantic_checks": [
+    "The feasible set is exactly the set of symmetric positive semidefinite matrices of order 3n with every diagonal pose block equal to I₃. PSD and the unit diagonal also imply |Z_ab| ≤ 1 through the two-coordinate principal minors.",
+    "Each stored measurement contributes once. L0127–L0132 convert both 1-based pose IDs to 0-based block slices and read the rotation and its weight using the same edge index.",
+    "The objective minimizes tr(QZ) with zero constant. Both measurement types enter with their specified weights. On a tree, translation elimination cancels the entire translation term for every observed displacement.",
+    "The identity matrix I_(3n) is a strictly feasible example of rank 3n. Its admission is required by Problem 7, which imposes neither a rank-three condition nor a determinant condition. Loop-closure indicators are input draws. The SDP requires no integer variables, capacities, or big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Z is positive semidefinite and has order dn.",
+      "executable_code": "L0119–L0120: `d, n = data['dimension'], data['pose_count']` and `order = d * n`. L0166: `return {'sense': 'minimize', 'matrices': [{'name': 'Z', 'size': order}], 'scalars': [],`",
+      "reason": "The model schema assigns the symmetric PSD domain to the single declared matrix. L0112 sets d to 3."
+    },
+    {
+      "requirement": "Every pose, including the first and last, has an identity diagonal block.",
+      "executable_code": "L0159–L0165: `for i in range(n):`, `for a in range(d):`, `for b in range(a, d):`, `value = float(a == b)`, `'terms': [[['Z', d * i + a, d * i + b], 1.0]],`, `'lower': value, 'upper': value})`.",
+      "reason": "For each i from 0 through n−1, equal lower and upper bounds fix three diagonal entries to 1 and three upper off-diagonal entries to 0. Matrix symmetry fixes the lower triangle. In particular, the last block covers indices 3n−3 through 3n−1."
+    },
+    {
+      "requirement": "The simulated trajectory starts at the origin and ends at the final traversal site with the incoming heading. Absolute initial and terminal poses remain free in estimation.",
+      "executable_code": "L0076–L0077 construct `layer` and `positions` with `for z in range(s)` and `(layer if z % 2 == 0 else reversed(layer))`. L0079–L0080: `headings = np.diff(positions, axis=0).tolist()` and `headings.append(headings[-1])`. L0158–L0167 return only the block equalities and Z.",
+      "reason": "The first site is [0,0,0]. The last site is the final entry of the ordered top layer, and its frame uses the final displacement. These are simulation conditions. Neither endpoint is anchored by an absolute position or attitude constraint in the SDP."
+    },
+    {
+      "requirement": "The measurement graph is connected, simple, and consistently oriented.",
+      "executable_code": "L0094–L0098 enumerate positive-axis neighbors using `if coordinate + 1 < s:`, select edges with `if abs(i - j) == 1 or rng.random() < probability:`, and store `edges.append([min(i, j), max(i, j)])`.",
+      "reason": "Each lattice adjacency is visited once. Consecutive traversal sites are adjacent, so the retained odometry edges form a spanning path. An included loop closure adds one observation in the earlier pose's frame."
+    },
+    {
+      "requirement": "Assemble the rotational connection Laplacian with the observed rotation in the tail-to-head block.",
+      "executable_code": "L0132–L0136: `weighted_rotation = kappa * np.asarray(data['relative_rotations'][e])`, `Q[si, si] += kappa * identity`, `Q[sj, sj] += kappa * identity`, `Q[si, sj] -= weighted_rotation`, `Q[sj, si] -= weighted_rotation.T`.",
+      "reason": "The four updates give the two weighted diagonal blocks and the correctly oriented transpose pair in equation (14)."
+    },
+    {
+      "requirement": "Eliminate translations while retaining the weighted cycle-space contribution.",
+      "executable_code": "L0140–L0143 add τ to both endpoint diagonals of H and subtract τ at both cross entries. L0144–L0149 include `B[i, si] += tau * t`, `B[j, si] -= tau * t`, `Q[si, si] += tau * np.outer(t, t)`, `reduced_B = B[:-1]`, and `Q -= reduced_B.T @ np.linalg.solve(H[:-1, :-1], reduced_B)`.",
+      "reason": "The endpoint signs give H=AΩAᵀ and B=AΩT for T's negative tail displacement. The outer product supplies TᵀΩT. Removing the last incidence row preserves the weighted kernel and gives an invertible reduced H. The subtraction therefore implements the projector in equation (24c). L0123 tests `data['measurement_count'] > n - 1`. When false, connectivity implies a tree, whose weighted incidence kernel is zero."
+    },
+    {
+      "requirement": "Encode the trace objective once per symmetric entry.",
+      "executable_code": "L0150: `Q = 0.5 * (Q + Q.T)`. L0153–L0156 use `for b in range(a, order):` and `terms.append([['Z', a, b], value if a == b else 2.0 * value])`. L0166–L0167 set `'sense': 'minimize'` and `'constant': 0.0`.",
+      "reason": "Each diagonal coefficient appears once. Doubling each strict upper-triangle coefficient accounts for both entries in the trace."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies three-dimensional synthetic cubes with side lengths 3 through 7.",
+    "The specification supplies one-meter spacing, the alternating traversal, path-aligned body frames, immediate lattice adjacency as the sensing neighborhood, and earlier-to-later edge orientation. These are documented construction choices.",
+    "The seeded graph and noisy measurements are synthetic. L0032–L0067 implement the documented numerical approximation to the Langevin angle draw. L0101–L0110 add Gaussian noise in the tail frame and right-multiply the true relative rotation by the sampled rotation."
+  ],
+  "notes": "Dropping the last incidence row affects only the translation elimination. All coordinates of the last pose remain in Z. The latent poses determine the synthetic observations and impose no additional restrictions on the estimated Gram matrix.",
+  "source_alignment": "The supplied excerpts support the measurement convention and noise law in equation (10), rotation blocks in (14), translation projection in (22)–(24), and the feasible set and minimization objective in Problem 7, equation (33). Section 5.1 supports sequential odometry and probabilistic nearby loop closures.",
+  "harness_checked_notes": [
+    "This was a static semantic review. No solver run, SDPA roundtrip, feasibility-witness validation, or runtime measurement was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The SE-Sync semidefinite relaxation minimizes tr(QZ) over symmetric positive semidefinite matrices Z with one identity diagonal block per pose, where Q combines the rotational measurements with the translation cost after eliminating the unknown positions.",
+    "checks": [
+      {
+        "requirement": "Generate a rectilinear traversal of a three-dimensional cube with s poses per side.",
+        "executable_code": "L0076–L0078 visit every lattice site once. Reversing alternate rows makes each row transition a unit step in y. Reversing alternate layers makes each layer transition a unit step in z. This gives n = s³ for every requested s from 3 through 7. L0079–L0088 construct a right-handed orthonormal frame from each unit heading and a perpendicular reference axis. Unit spacing and the heading-based frames are synthetic choices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Include all odometry edges and sample nearby nonsequential edges with probability p_LC on a connected simple graph.",
+        "executable_code": "L0085 and L0091–L0098 enumerate each positive-axis lattice neighbor once and store the smaller traversal ID first. Every sequential pair is a lattice neighbor and passes abs(i - j) == 1. Every other enumerated pair is included when rng.random() < probability. Thus p_LC = 0 gives the spanning path and p_LC = 1 gives all face-neighbor pairs. Face adjacency is the generator's interpretation of nearby. L0111–L0115 use the resulting edge count for both weight arrays.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Observe each relative transform in the tail frame with Gaussian translation noise and right-multiplied isotropic Langevin rotation noise.",
+        "executable_code": "L0101–L0110 compute R_iᵀ(p_j − p_i) plus three independent Gaussian coordinates of variance 1/τ, and (R_iᵀR_j) times a sampled rotation. L0032–L0061 numerically invert the angle distribution with density proportional to u exp(−4κu), where u = sin²(θ/2). The factor u is the SO(3) Haar angle density up to normalization, and tr(R) = 3 − 4u gives the Langevin weight. L0062–L0067 sample a uniform sphere axis and apply Rodrigues' formula. The angle inversion uses finite quadrature and bisection precision.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use the full positive semidefinite cone and fix every diagonal pose block to I_d.",
+        "executable_code": "L0119–L0121 and L0166 declare one matrix Z of order dn in the returned SDP representation. This check interprets its matrix declaration as a symmetric PSD variable. L0159–L0165 iterate over every pose and every upper-triangular entry of its diagonal block, setting both bounds to 1 when a = b and to 0 otherwise. For d = 3 these are six equalities per pose. Symmetry fixes the lower triangle. The model imposes no rank bound.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Include the rotational connection Laplacian of every measurement.",
+        "executable_code": "L0127–L0136 iterate over the entire stored edge array. For edge (i,j), the updates add κI_d to blocks (i,i) and (j,j), −κR̃_ij to (i,j), and −κR̃_ijᵀ to (j,i). These are the blocks required by equation (14).",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Include exactly the translation cost that survives elimination, for graphs both with and without cycles.",
+        "executable_code": "With A negative at the tail and positive at the head, and T containing −t̃ᵀ in the tail block, L0137–L0146 accumulate H = AΩAᵀ, B = AΩT, and TᵀΩT. L0147–L0149 subtract B_rᵀH_r⁻¹B_r after deleting the last pose row from B and the corresponding row and column from H. Connectivity and positive precisions make H_r invertible. The reduced weighted incidence matrix has the same row space as the full one, so the difference is TᵀΩ¹ᐟ²ΠΩ¹ᐟ²T. When L0123 is false, the connected graph has exactly n − 1 edges. Its weighted incidence matrix has zero kernel, so skipping the translation updates gives the required zero contribution.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize tr(QZ) with its full measurement dependence.",
+        "executable_code": "L0150–L0156 symmetrize Q, visit its entire upper triangle, and emit Q_aa for diagonal entries and 2Q_ab for off-diagonal entries. L0166–L0167 minimize this sum, which equals tr(QZ) for symmetric Z. The objective can vary on the feasible set. For example, with p_LC = 0 the graph is a tree, and recursively setting R_j = R_i R̃_ij along the path gives a feasible Gram matrix with cost zero. The feasible identity matrix instead has cost 2d times the sum of the positive edge concentrations. The zero-cost Gram matrix depends on the measured rotations. All products used to construct Q involve data, so there are no binary products or logical linearizations to verify.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

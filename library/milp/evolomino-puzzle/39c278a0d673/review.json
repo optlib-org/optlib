@@ -1,0 +1,109 @@
+{
+  "semantic_checks": [
+    "The model implements bounded integer feasibility. L0328–L0342 declare x, y, b and t binary, N integer in [0, region size], and f and F integer in [0, board area]. L0447–L0448 apply those domains and bounds. L0499 minimizes the constant zero, so every feasible placement is optimal.",
+    "L0309–L0322 decode one-based row-major cell IDs, preserve tail-to-tip path order and derive neighbors in board coordinates. L0038–L0055 exclude shaded cells, foreign paths and connected groups of marked squares anchored to foreign paths. Each arrow gets its own region, allowing overlap.",
+    "All seven specified solution fields are represented. L0356–L0374 decode dense occupancy and sparse nonzero records, including signed translations. L0377–L0385 restore omitted entries as zero and encode the displacement offsets used in variable names."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Respect initial clues and assign each occupied cell to exactly one block.",
+      "executable_code": "L0329: yield 'x', (i,), 'B', int(state == 'square'), int(state != 'shaded'). L0468: members[i].append(y). L0498: row('partition', (i,), v['x', i] == _sum(members[i])). L0438 returns zero for an empty list.",
+      "reason": "The bounds fix pre-drawn squares to one and shaded cells to zero. The partition equality covers every board cell, including those outside all regions. With zero arrows it forces the entire board empty."
+    },
+    {
+      "requirement": "Activate the first two positions, enforce the block limit and give each active block exactly one anchor on its own arrow.",
+      "executable_code": "L0331: for k in range(1, (len(path) + 1) // 2 + 1):. L0332: yield 'b', (a, k), 'B', int(k <= 2), 1. L0460–L0462 impose n == _sum([v['y', a, k, i] for i in cells]), n <= len(cells) * b, and b == _sum([v['y', a, k, i] for i in path if i in near]).",
+      "reason": "There are exactly ceil(path length/2) positions. An active position has one path member, and the region excludes foreign arrows. An inactive position has size zero and hence no members."
+    },
+    {
+      "requirement": "Space and order anchors, with active positions forming a prefix.",
+      "executable_code": "L0455–L0456 apply v['x', i] + v['x', j] <= 1 to zip(path, path[1:]). L0479 imposes b <= v['b', a, k - 1]. L0480–L0485 combine current memberships in path[:h] with the predecessor membership at path[h] and bound their sum by one.",
+      "reason": "Spacing includes the pair ending at the tip. The order rows exclude every earlier anchor for the successor, and partition excludes reuse of the predecessor's anchor. Together they enforce strictly increasing path positions."
+    },
+    {
+      "requirement": "Orthogonally adjacent occupied cells belong to the same block, including on the board boundary.",
+      "executable_code": "L0315 builds neighbors with [_id(v, c) for v in _near(u) if v in board]. L0469–L0470 impose y + v['x', j] <= 1 + v.get(('y', a, k, j), 0) for j in neighbors[i].",
+      "reason": "An occupied neighbor of a member must belong to that block. Zero membership outside its region also prevents contact across region boundaries. Coordinate-based adjacency retains horizontal edges on the last row and vertical edges on the last column without row wraparound."
+    },
+    {
+      "requirement": "Supply the block size at its anchor and consume one unit at every member of a connected block.",
+      "executable_code": "L0463 equates total path supply to n. L0465 bounds each supply by area times its membership. L0471–L0473 bound each directed flow at both endpoints. L0476 imposes v.get(('F', a, k, i), 0) + _sum(incoming) - _sum(outgoing) == y.",
+      "reason": "Only the unique anchor can supply flow. Summing balances over a disconnected component without the anchor would give zero net supply equal to its positive member count. Conversely, routing subtree sizes away from the anchor supplies every connected block within the area bound. Inactive blocks have zero supply and zero edge flow."
+    },
+    {
+      "requirement": "Each active successor contains a translate of its predecessor plus exactly one square.",
+      "executable_code": "L0321 derives shifts from path cells to regional cells with abs(x - h) + abs(y - w) > 1. L0486–L0488 enforce both signs of the size difference and equate the translation sum to b. L0491–L0496 check both destination coordinates and impose v['y', a, k - 1, i] + t <= 1 + dst.",
+      "reason": "One selected displacement applies to every predecessor member. An invalid target has dst equal to zero, excluding that displacement if the originating cell is occupied. Translation is injective, and exact size growth leaves one additional member. The translated anchor may land off the path."
+    },
+    {
+      "requirement": "Handle the first block, final active block and unused terminal positions.",
+      "executable_code": "L0340–L0342 create translation variables only when k >= 2. L0477–L0478 skip predecessor rows for k == 1. L0479 and L0486–L0488 reference k - 1 within the loop bounded at L0457.",
+      "reason": "Block one has no incoming evolution. The last active block satisfies its own anchor, connectivity and applicable predecessor requirements, with no obligation to produce a successor. If a following position is inactive, its translation sum is zero. Its size is zero and the relaxed growth bound is sufficient even at predecessor size equal to board area, since the absolute difference is then area + 1."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification interprets a pre-drawn group as anchored to another arrow when connected marked cells reach a marked cell on that arrow. L0038–L0055 implement this interpretation.",
+    "The rectangular benchmark threshold, walk probabilities, fill targets, retry budgets and clue probabilities are documented synthetic generator choices."
+  ],
+  "notes": "Neighbor inheritance implements separation together with partition. The combined embedding inequality implements both destination validity and translated membership. Multiple admissible translations or flow routings can witness the same square placement.",
+  "source_alignment": "The executable constraints agree with the supplied puzzle rules on page 2 and the ILP in Section 2, pages 3–10. Boundary separation follows the explicit problem definition. The balance equation enforces the stated net consumption of one unit at the source as well as at every other member.",
+  "harness_checked_notes": [
+    "This was a static semantic audit. Witness feasibility, seed reproducibility, MPS roundtrip, generated instance size and solver runtime were not independently executed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Evolomino is a feasibility puzzle in which the occupied white cells form orthogonally connected components, each component contains exactly one arrow square, and each arrow encounters at least two components in order, with each successor containing a translated copy of its predecessor plus one square.",
+    "checks": [
+      {
+        "requirement": "Generate a rectangular clue board and ordered arrows using the prescribed walk, fill target and rollback rule.",
+        "executable_code": "L0416–L0432 enumerate the rectangle row by row and encode cell (i,j) as 1 + i*num_columns + j using L0304–L0305. L0147–L0162 choose an unvisited free orthogonal neighbor with equal weights on the first step and weight 3 for continuing straight thereafter, stopping when stuck or on a Bernoulli trial. L0165–L0185 start from an empty board, choose a random start with a free neighbor, reject short walks, and commit only after block placement succeeds. The fill increment is path length plus the sum of block sizes. A failure consumes one retry and removes the last committed arrow and its blocks if present. L0282–L0290 keep path cells white in both clue-generation branches.",
+        "verdict": "Pass. The paths and board have the required structure. The numeric weights, densities, minimum lengths and retry budgets are synthetic parameter choices."
+      },
+      {
+        "requirement": "Plant separated, connected blocks with a bias toward early initial anchors and geometric continuation after two blocks.",
+        "executable_code": "L0123–L0143 rank initial path index h by descending U^(h+1), favoring smaller h, and try connected first shapes containing the selected anchor. L0109–L0121 test a 0.55 stopping probability once two blocks exist. Otherwise they try later anchors at least two path positions ahead. L0065–L0082 add each possible orthogonal boundary cell and try each cell of the enlarged shape as its alignment point. L0116–L0119 allow only the chosen anchor on the path, remove the placed shape and its orthogonal neighbors from the next placement room, and resume the candidate loop when recursion fails. L0170–L0178 also protect earlier arrows and blocks.",
+        "verdict": "Pass. The first-block size choices and stopping probability are inferred generation parameters. They do not restrict the blocks that build_model can select on the resulting clues."
+      },
+      {
+        "requirement": "Carve small puzzles while preserving a unique square placement, and preserve a solution during random clue removal and shading on larger boards.",
+        "executable_code": "L0422–L0426 choose uniqueness carving when both dimensions are at most 14. L0271–L0280 independently partition all cells and shuffle both parts. Their concatenation is a uniformly random cell order by symmetry. L0290 initially fixes every planted square and shades empty off-path cells. Only empty arrow cells are initially open. An additional block using just those cells would have to be a singleton, since each block has exactly one arrow square. Such a singleton cannot precede the planted sequence: its first block either has size one already or has size two with its anchor at path index 0 or 1 (L0123–L0136). L0293–L0300 erase a square clue only after testing its cell empty, and erase shading only after testing its cell occupied. Given uniqueness before the trial, every newly admitted placement must flip that cell. L0188–L0267 search anchor choices, connected shapes, forward or reverse one-cell evolutions, and compatible assignments across arrows. For q anchors and first size s, the size bounds at L0203–L0206 use total occupancy q*s + q*(q-1)/2, mandatory coverage and available room. On larger boards L0281–L0288 randomly retain planted clues and shade only outside the planted squares and arrow paths.",
+        "verdict": "Pass. The recursive alternative-placement search implements the same square-placement exclusion test as the specified ILP infeasibility check. Multiple flow or translation witnesses for one placement do not affect the result."
+      },
+      {
+        "requirement": "Respect cell clues, assign every square to exactly one block, and preserve every possible member cell in its arrow's candidate region.",
+        "executable_code": "L0328–L0329 give binary x bounds [1,1] for a square clue, [0,0] for shading and [0,1] for other white cells. L0038–L0055 flood-fill from each arrow through free cells after excluding foreign paths and marked components connected by marked cells to a marked foreign anchor. Those components must belong to the foreign anchor's block. Every legal member remains reachable through its own block. L0466–L0468 and L0497–L0498 equate x at every board cell to the sum of all its binary memberships. If x is zero, all memberships are zero. If x is one, exactly one membership is one. An empty sum fixes x to zero.",
+        "verdict": "Pass. Membership is determined from the supplied board and paths independently of the planted witness."
+      },
+      {
+        "requirement": "Give every arrow an ordered prefix of two through ceil(L/2) active blocks, with one arrow square per active block and no consecutive occupied path cells.",
+        "executable_code": "L0330–L0335 allocate (L+1)//2 slots and fix the first two activation bits to one. L0454–L0456 cap the occupancy sum at one for every consecutive path pair. L0460–L0462 set N to the membership count, cap it at region size times b, and set the own-path membership sum equal to b. With b=0 the slot is empty. With b=1 it contains exactly one own-path square, and its region excludes foreign paths. L0479 forbids the activation pair (previous,current)=(0,1) and allows (0,0), (1,0) and (1,1). For each path index h after the first, L0480–L0485 add the current slot's earlier-anchor sum to the previous slot's membership at h and cap the result at one. If the previous anchor is at h, no earlier current anchor is possible. Otherwise the row follows from the one-anchor bound. Equal positions are excluded by cell partition.",
+        "verdict": "Pass. These rows enforce the count, spacing and strict direction of the blocks along every generated arrow."
+      },
+      {
+        "requirement": "Adjacent occupied cells must share a block, including along the board boundary.",
+        "executable_code": "L0315 forms the actual in-board orthogonal neighbors of every cell. For every candidate membership y_i and every such neighbor j, L0469–L0470 impose y_i + x_j <= 1 + y_j, taking an absent y_j as zero. Inputs (y_i,x_j)=(1,1) force y_j=1. Inputs (1,0), (0,1) and (0,0) impose no additional membership. Cell partition already fixes y_j=0 when x_j=0.",
+        "verdict": "Pass. The loop includes horizontal pairs on the last row and vertical pairs on the last column, without wrapping across rows."
+      },
+      {
+        "requirement": "Every block must be connected, with its unique arrow square supplying one flow unit per member.",
+        "executable_code": "L0334–L0339 create nonnegative integer flow on every directed regional neighbor pair and supply at every path cell. L0463–L0465 make total supply equal N and cap each supply by board area times membership. An absent or unselected anchor supplies zero. The unique selected anchor must therefore supply N. L0471–L0473 cap each edge flow separately at each endpoint. Endpoint memberships (0,0), (0,1) and (1,0) force zero flow, while (1,1) allows up to board area. L0474–L0476 make local supply plus incoming minus outgoing equal the membership bit. Summing over a disconnected member component without the anchor would give zero on the left and a positive cell count on the right. Conversely, a tree rooted at the anchor can send each child its subtree size, within the area bound.",
+        "verdict": "Pass. The flow rows enforce connectivity for every slot and admit a witness for every connected block."
+      },
+      {
+        "requirement": "Every active successor must contain a single translated copy of its predecessor and exactly one additional square.",
+        "executable_code": "L0486–L0487 impose both signs of the size difference. When b=1 they force N_current=N_previous+1. When b=0 the current size is zero and the absolute difference is N_previous+1, at most area+1, exactly the relaxation used. L0321 enumerates every offset from a path cell to a region cell with Manhattan length greater than one. Every legal embedding moves the predecessor's anchor to such a cell: zero displacement would overlap blocks and a unit displacement would make them touch. L0488 selects one offset for b=1 and none for b=0. For every offset and every predecessor candidate cell, L0489–L0496 impose y_previous+t <= 1+y_destination with a zero destination outside the board or region. Inputs (1,1) require an occupied destination and forbid an invalid destination. Inputs (1,0), (0,1) and (0,0) impose no destination requirement. The common offset is injective, so the size equality leaves exactly one additional square.",
+        "verdict": "Pass. The formulation covers all legal translations and member cells, preserves orientation, and uses a sufficient inactive-slot bound."
+      },
+      {
+        "requirement": "Find any feasible placement with the specified cell decisions and auxiliary witnesses.",
+        "executable_code": "L0441–L0448 build the variables from the board and arrows. L0499 sets the entire objective to zero. L0356–L0385 encode the cell decisions and the six auxiliary families, reversing the translation-index offset on export. L0433 stores the planted witness separately, and L0441–L0499 do not use it to fix decisions or select constraint rows.",
+        "verdict": "Pass. Every feasible placement has the required equal objective value."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

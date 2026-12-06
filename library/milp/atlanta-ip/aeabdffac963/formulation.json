@@ -1,0 +1,360 @@
+{
+  "generator_sha256": "aeabdffac963a8048f5f18b550df75c5272094d8d9a3cdf65314da099a5bb7d3",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T17:57:07+00:00",
+  "title": "Network capacity planning with shortest paths under router failures",
+  "summary": "Choose at most one capacity option per link using $y_{e,k}$ and set directed routing weights $w_{a}$ to minimize installation cost $\\sum_{e\\in E}\\sum_{k\\in K}c_{e,k}y_{e,k}$. In normal operation and after any single router fails, the same weights must route each surviving demand $q_{o,t,v}$ along a unique shortest path within its hop limit $g_{o,t,v}$. Total traffic in each direction must fit the installed capacity $\\sum_{k\\in K}C_{\\ell_{a},k}y_{\\ell_{a},k}$.",
+  "formulation_summary": "Each physical link can receive one capacity option, purchased once for both directions, while each direction has its own integer routing weight. In each operating state, flows are grouped by destination, and each router forwards all traffic for that destination through a single next hop. Distance constraints make the selected path uniquely shortest among installed, surviving links, and hop bounds limit its length from each origin. The objective minimizes installation cost subject to a separate capacity limit for each direction in each state.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{e in E} sum_{k in K} installation_costs[e,k] * y[e,k]"
+  },
+  "variables": [
+    {
+      "name": "y",
+      "indices": [
+        "e",
+        "k"
+      ],
+      "type": "binary",
+      "description": "One if capacity option k is installed on physical link e. The choice applies to both directions in every state."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "a"
+      ],
+      "type": "integer",
+      "description": "Routing weight of directed arc a in A, from 1 through W. It is shared across states and has no routing effect if the link is uninstalled."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "o",
+        "t",
+        "a"
+      ],
+      "type": "binary",
+      "description": "One if traffic to destination t uses arc a in state o. Defined for t in V[o] and a in A[o,t]."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "o",
+        "t",
+        "a"
+      ],
+      "type": "continuous",
+      "description": "Aggregate traffic rate to destination t on arc a in state o, between zero and Q[o,t]. Defined for t in V[o] and a in A[o,t]."
+    },
+    {
+      "name": "p",
+      "indices": [
+        "o",
+        "t",
+        "v"
+      ],
+      "type": "continuous",
+      "description": "Weighted distance from v to destination t in state o. Defined for t and v in V[o], bounded between zero and B[o], and fixed to zero at t."
+    },
+    {
+      "name": "h",
+      "indices": [
+        "o",
+        "t",
+        "v"
+      ],
+      "type": "continuous",
+      "description": "Upper bound on the remaining hop count from v to t in state o. Defined for t and v in V[o], bounded between zero and H[o,t,v], and fixed to zero at t."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "installation",
+      "indices": [
+        "e"
+      ],
+      "expression": "sum_{k in K} y[e,k] <= 1 for e in E",
+      "optional": false
+    },
+    {
+      "name": "forwarding",
+      "indices": [
+        "o",
+        "t",
+        "u"
+      ],
+      "expression": "R[o,t,u] <= 1 for o in O, t in V[o], u in V[o] other than t",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "o",
+        "t",
+        "v"
+      ],
+      "expression": "sum_{a in A[o,t] with tail(a) = v} f[o,t,a] - sum_{a in A[o,t] with head(a) = v} f[o,t,a] = q[o,t,v] for o in O, t and v in V[o]",
+      "optional": false
+    },
+    {
+      "name": "activation",
+      "indices": [
+        "o",
+        "t",
+        "a"
+      ],
+      "expression": "f[o,t,a] <= Q[o,t] * b[o,t,a] for o in O, t in V[o], a in A[o,t]",
+      "optional": false
+    },
+    {
+      "name": "usage",
+      "indices": [
+        "o",
+        "t",
+        "a"
+      ],
+      "expression": "f[o,t,a] >= L[o,t] * b[o,t,a] for o in O, t in V[o], a in A[o,t]",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "o",
+        "a"
+      ],
+      "expression": "sum_{t in V[o] with a in A[o,t]} f[o,t,a] <= sum_{k in K} capacity_options[e(a),k] * y[e(a),k] for o in O, a in A[o]",
+      "optional": false
+    },
+    {
+      "name": "metric",
+      "indices": [
+        "o",
+        "t",
+        "a"
+      ],
+      "expression": "p[o,t,u] - p[o,t,v] <= w[a] - (R[o,t,u] - b[o,t,a]) + (B[o] + 1) * (1 - Y[e(a)]) for o in O, t in V[o], a = (u,v) in A[o,t]",
+      "optional": false
+    },
+    {
+      "name": "distance",
+      "indices": [
+        "o",
+        "t",
+        "a"
+      ],
+      "expression": "p[o,t,u] - p[o,t,v] >= w[a] - (B[o] + W) * (1 - b[o,t,a]) for o in O, t in V[o], a = (u,v) in A[o,t]",
+      "optional": false
+    },
+    {
+      "name": "hops",
+      "indices": [
+        "o",
+        "t",
+        "a"
+      ],
+      "expression": "h[o,t,u] - h[o,t,v] >= 1 - m[o] * (1 - b[o,t,a]) for o in O, t in V[o], a = (u,v) in A[o,t]",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the supplied Atlanta reference dimensions of 15 sites and 22 links to set the link density. Geography, traffic, capacity menus, prices and hop limits are synthetic. Set n = 8 + metro_sites, where metro_sites is an integer from 0 to 40 with default 5. Number the sites from 0 through n - 1. For hub i from 0 through 7, set the angle to 2\u03c0i/8 and the radius to 500 km. For each metro site, independently choose one of the eight hubs uniformly, add a uniform angular offset from -0.20 to 0.20 radians to its angle modulo 2\u03c0, and draw a radius uniformly from 460 to 540 km. Its east and north coordinates are radius times cosine and sine of its angle, respectively. Draw independent sending and receiving activities uniformly from 2 to 5 for each hub and from 0.5 to 2 for each metro site. The seed controls these draws. 2. 2. Sort sites by angle, breaking ties by site identifier. Join consecutive sites and close the ring, numbering its links in traversal order starting at zero. Among remaining unordered site pairs, take hub-to-hub pairs first, then pairs involving a metro site. Within each group, sort by increasing distance, breaking ties by the smaller and then the larger endpoint identifier. Use Euclidean distance in km. For hubs u and v, compute it as 1000 * sin(\u03c0 * min(g, 8 - g) / 8), where g = abs(u - v). Add pairs in this order until the physical link set E contains floor(22n/15) links. Each link e has two arcs in A. Arc 2e runs from the smaller endpoint to the larger, and arc 2e + 1 runs in reverse. For arc a, e(a) is its physical link, tail(a) its origin and head(a) its endpoint. 3. 3. Create one demand for every ordered pair of distinct sites, giving D = n * (n - 1) demands. Rank pairs (s,t) by increasing sending activity at s times receiving activity at t divided by (1 + distance(s,t)/500), breaking ties by s and then t. At zero-based rank r, use percentile 100r/(D - 1). Linearly interpolate the rate in thousandths between the percentile and rate pairs (0,28), (5,47), (15,55), (25,65), (40,92), (55,147), (75,256), (90,998), (95,3792) and (100,8000). Round to the nearest integer, with half ties rounded to even, then divide by 1000. Demand rates range from 0.028 to 8. 4. 4. Create n + 1 states O. State 0 has all sites operating. State v + 1 removes site v, its incident arcs and every demand with v as an endpoint. V[o] is the surviving site set, m[o] its size and A[o] the surviving arc set. For each destination t in V[o], A[o,t] contains the arcs in A[o] whose tail differs from t. Q[o,t] is the sum of surviving demand rates to t, and L[o,t] is the smallest such rate. For v other than t, q[o,t,v] is the rate originating at v for t. Set q[o,t,t] = -Q[o,t]. 5. 5. Compute reference shortest paths to derive hop limits and capacity options. For this calculation, give both directions of every ring link weight 1, except that ring link 0 gets weight 2 in both directions when n is even. Give every chord weight n + 2 in both directions. In each state, find the shortest path for each surviving demand using these weights. Set hop_limits[o,d] to the smaller of m[o] - 1 and that path's arc count plus hop_allowance, an integer from 0 to 6 with default 1. A demand with a failed endpoint has a null limit. Set H[o,t,t] = 0. For v other than t, H[o,t,v] is the minimum of m[o] - 1 and the applicable hop limits from v to t. 6. 6. Within each state, sum the reference path loads on each directed arc using integer thousandths of a traffic unit. Let P be the largest such sum over all states and directions, and set base = ceil(P/64)/1000. Every link has six options K = {0,1,2,3,4,5}. In that order, capacity_options[e,k] equals base times 2, 4, 8, 16, 32 or 64, available separately in each direction. The corresponding one-time installation_costs[e,k] are 1, 2, 3, 5, 9 and 17. 7. 7. For the routing formulation, set W = 65535 and B[o] = (m[o] - 1) * W. Two sums abbreviate the row expressions. Y[e] = sum_{k in K} y[e,k] indicates installation, and R[o,t,u] = sum_{a in A[o,t] with tail(a) = u} b[o,t,a] counts selected next hops.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{e \\in E} \\sum_{k \\in K} c_{e,k} y_{e,k}",
+    "variables": {
+      "y": {
+        "symbol": "y_{e,k}",
+        "domain": "y_{e,k} \\in \\{0,1\\}",
+        "forall": "e \\in E,\\ k \\in K"
+      },
+      "w": {
+        "symbol": "w_{a}",
+        "domain": "w_{a} \\in \\{1,\\ldots,U\\}",
+        "forall": "a \\in A"
+      },
+      "b": {
+        "symbol": "b_{o,t,a}",
+        "domain": "b_{o,t,a} \\in \\{0,1\\}",
+        "forall": "o \\in O,\\ t \\in V_{o},\\ a \\in A_{o,t}"
+      },
+      "f": {
+        "symbol": "f_{o,t,a}",
+        "domain": "0 \\le f_{o,t,a} \\le Q_{o,t}",
+        "forall": "o \\in O,\\ t \\in V_{o},\\ a \\in A_{o,t}"
+      },
+      "p": {
+        "symbol": "p_{o,t,v}",
+        "domain": "0 \\le p_{o,t,v} \\le D_{o},\\quad p_{o,t,t} = 0",
+        "forall": "o \\in O,\\ t \\in V_{o},\\ v \\in V_{o}"
+      },
+      "h": {
+        "symbol": "h_{o,t,v}",
+        "domain": "0 \\le h_{o,t,v} \\le g_{o,t,v},\\quad h_{o,t,t} = 0",
+        "forall": "o \\in O,\\ t \\in V_{o},\\ v \\in V_{o}"
+      }
+    },
+    "constraints": {
+      "installation": {
+        "rows": [
+          "\\sum_{k \\in K} y_{e,k} \\le 1"
+        ],
+        "forall": "e \\in E",
+        "condition": ""
+      },
+      "forwarding": {
+        "rows": [
+          "\\sum_{a \\in A_{o,t}\\,\\text{ with }\\,\\alpha_{a}=u} b_{o,t,a} \\le 1"
+        ],
+        "forall": "o \\in O,\\ t \\in V_{o},\\ u \\in V_{o} \\setminus \\{t\\}",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "\\sum_{a \\in A_{o,t}\\,\\text{ with }\\,\\alpha_{a}=v} f_{o,t,a} - \\sum_{a \\in A_{o,t}\\,\\text{ with }\\,\\beta_{a}=v} f_{o,t,a} = q_{o,t,v}"
+        ],
+        "forall": "o \\in O,\\ t \\in V_{o},\\ v \\in V_{o}",
+        "condition": ""
+      },
+      "activation": {
+        "rows": [
+          "f_{o,t,a} \\le Q_{o,t} b_{o,t,a}"
+        ],
+        "forall": "o \\in O,\\ t \\in V_{o},\\ a \\in A_{o,t}",
+        "condition": ""
+      },
+      "usage": {
+        "rows": [
+          "f_{o,t,a} \\ge L_{o,t} b_{o,t,a}"
+        ],
+        "forall": "o \\in O,\\ t \\in V_{o},\\ a \\in A_{o,t}",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "\\sum_{t \\in V_{o}\\,\\text{ with }\\,a \\in A_{o,t}} f_{o,t,a} \\le \\sum_{k \\in K} C_{\\ell_{a},k} y_{\\ell_{a},k}"
+        ],
+        "forall": "o \\in O,\\ a \\in A_{o}",
+        "condition": ""
+      },
+      "metric": {
+        "rows": [
+          "p_{o,t,u} - p_{o,t,v} \\le w_{a} - \\left(\\sum_{j \\in A_{o,t}\\,\\text{ with }\\,\\alpha_{j}=u} b_{o,t,j} - b_{o,t,a}\\right) + (D_{o}+1)\\left(1-\\sum_{k \\in K} y_{\\ell_{a},k}\\right)"
+        ],
+        "forall": "o \\in O,\\ t \\in V_{o},\\ a=(u,v) \\in A_{o,t}",
+        "condition": ""
+      },
+      "distance": {
+        "rows": [
+          "p_{o,t,u} - p_{o,t,v} \\ge w_{a} - (D_{o}+U)(1-b_{o,t,a})"
+        ],
+        "forall": "o \\in O,\\ t \\in V_{o},\\ a=(u,v) \\in A_{o,t}",
+        "condition": ""
+      },
+      "hops": {
+        "rows": [
+          "h_{o,t,u} - h_{o,t,v} \\ge 1 - m_{o}(1-b_{o,t,a})"
+        ],
+        "forall": "o \\in O,\\ t \\in V_{o},\\ a=(u,v) \\in A_{o,t}",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "E",
+        "meaning": "Physical links",
+        "field": "network_topology"
+      },
+      {
+        "symbol": "K",
+        "meaning": "Capacity options available on each link",
+        "field": "capacity_options"
+      },
+      {
+        "symbol": "c_{e,k}",
+        "meaning": "One-time cost of installing option k on link e",
+        "field": "installation_costs"
+      },
+      {
+        "symbol": "U",
+        "meaning": "Maximum routing weight, fixed at 65535 by the formulation",
+        "field": ""
+      },
+      {
+        "symbol": "A",
+        "meaning": "Directed arcs of the physical network",
+        "field": "network_topology"
+      },
+      {
+        "symbol": "O",
+        "meaning": "Operating states",
+        "field": "operating_states"
+      },
+      {
+        "symbol": "V_{o}",
+        "meaning": "Sites surviving in state o",
+        "field": "operating_states"
+      },
+      {
+        "symbol": "A_{o,t}",
+        "meaning": "Surviving arcs in state o whose tail differs from destination t",
+        "field": ""
+      },
+      {
+        "symbol": "Q_{o,t}",
+        "meaning": "Sum of surviving demand rates to destination t in state o",
+        "field": ""
+      },
+      {
+        "symbol": "D_{o}",
+        "meaning": "Maximum routing weight times the number of surviving sites minus one, with the subtraction applied to the site count",
+        "field": ""
+      },
+      {
+        "symbol": "g_{o,t,v}",
+        "meaning": "Minimum of the applicable hop limits from v to t and the surviving site count minus one in state o, zero at the destination",
+        "field": ""
+      },
+      {
+        "symbol": "\\alpha_{a}",
+        "meaning": "Tail of directed arc a",
+        "field": "network_topology"
+      },
+      {
+        "symbol": "\\beta_{a}",
+        "meaning": "Head of directed arc a",
+        "field": "network_topology"
+      },
+      {
+        "symbol": "q_{o,t,v}",
+        "meaning": "Demand rate from v to t in state o, or the negative total surviving rate to t when v equals t",
+        "field": ""
+      },
+      {
+        "symbol": "L_{o,t}",
+        "meaning": "Smallest surviving demand rate to destination t in state o",
+        "field": ""
+      },
+      {
+        "symbol": "C_{e,k}",
+        "meaning": "Capacity provided in each direction by option k on link e",
+        "field": "capacity_options"
+      },
+      {
+        "symbol": "\\ell_{a}",
+        "meaning": "Physical link underlying directed arc a",
+        "field": "network_topology"
+      },
+      {
+        "symbol": "A_{o}",
+        "meaning": "Network arcs with both endpoints surviving in state o",
+        "field": ""
+      },
+      {
+        "symbol": "m_{o}",
+        "meaning": "Number of surviving sites in state o",
+        "field": ""
+      }
+    ]
+  }
+}

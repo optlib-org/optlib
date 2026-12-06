@@ -1,0 +1,245 @@
+{
+  "ready": true,
+  "family": "Physician rostering with pairwise workload equalization",
+  "title": "Physician scheduling for hospitalist, radiology and kidney specialist groups",
+  "formulation_summary": "Schedule one physician group over a calendar quarter. The default uses the FMCH hospitalist case. Staffing, compatibility, entered assignments, conditional duties, consecutive-day blocks and individual shift counts share the same assignment decisions. Five workload rules compare physicians over the complete horizon. Section 3 of the paper studies a relaxation for deriving cuts. Section 4 describes the additional rules used in scheduling.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "p",
+        "d",
+        "a"
+      ],
+      "type": "binary",
+      "description": "One when physician p receives assignment a on date d. Create only for eligible physicians and existing assignment dates. Fix entered assignments to one."
+    },
+    {
+      "name": "work",
+      "indices": [
+        "r",
+        "p",
+        "d"
+      ],
+      "type": "binary",
+      "description": "One when p holds any assignment counted by block rule r on applicable date d."
+    },
+    {
+      "name": "load",
+      "indices": [
+        "r",
+        "p"
+      ],
+      "type": "continuous",
+      "description": "Weighted workload of physician p in comparison group r, bounded from zero to the sum of eligible in-scope weights."
+    },
+    {
+      "name": "v",
+      "indices": [
+        "r",
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Relaxation in the rule's units for soft rule or bound r at occurrence i. Lower bound zero. Upper bound is the largest possible positive row deficit from the variable bounds, taking the maximum across rows sharing an occurrence."
+    },
+    {
+      "name": "cost",
+      "indices": [],
+      "type": "continuous",
+      "description": "Total penalty, bounded between zero and the sum of penalty times relaxation upper bound over all soft occurrences."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "cost"
+  },
+  "constraints": [
+    {
+      "name": "coverage",
+      "indices": [
+        "a",
+        "d"
+      ],
+      "expression": "For each existing assignment date, sum_p x[p,d,a] + V >= minimum_staff[a,d].",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "a",
+        "d"
+      ],
+      "expression": "For each existing assignment date, sum_p x[p,d,a] <= maximum_staff[a,d].",
+      "optional": false
+    },
+    {
+      "name": "compatibility",
+      "indices": [
+        "r",
+        "p",
+        "d"
+      ],
+      "expression": "For each applicable incompatible pair (a,b) with both decisions present, x[p,d,a]+x[p,d,b] <= 1+V.",
+      "optional": false
+    },
+    {
+      "name": "accounting",
+      "indices": [
+        "r",
+        "p"
+      ],
+      "expression": "load[r,p] = sum_(a,d in scope r) assignment_weights[r,a,d] x[p,d,a].",
+      "optional": false
+    },
+    {
+      "name": "equalization",
+      "indices": [
+        "r",
+        "p",
+        "q"
+      ],
+      "expression": "load[r,p]-load[r,q] <= equalization_tolerance[r]+V for every ordered pair p != q in group r.",
+      "optional": false
+    },
+    {
+      "name": "conditional",
+      "indices": [
+        "r",
+        "p",
+        "d",
+        "j"
+      ],
+      "expression": "For branch clause j let B be its activation literal (trigger or complement), C the sum of its target decisions, and K their number. Required choice: C+V >= B. Forbidden choices: C <= K(1-B)+V. Apply only to in-horizon clause dates.",
+      "optional": false
+    },
+    {
+      "name": "membership",
+      "indices": [
+        "r",
+        "p",
+        "d",
+        "j"
+      ],
+      "expression": "For scoped block assignments indexed by j, work[r,p,d] >= x[p,d,a_j]; the aggregate row work[r,p,d] <= sum_j x[p,d,a_j] completes the OR. Use distinct member and aggregate row suffixes.",
+      "optional": false
+    },
+    {
+      "name": "continuity",
+      "indices": [
+        "r",
+        "p",
+        "t",
+        "k"
+      ],
+      "expression": "Within each contiguous scope segment write y_d=work[r,p,d], padded by zeros. For start t and 1 <= k < L with t+k-1 in the segment, V >= (L-k)(sum_(d=t..t+k-1)y_d-k+1-y_(t-1)-y_(t+k)). One occurrence per candidate start, shared over k. Exactly a maximal run of length k<L activates its missing-day charge.",
+      "optional": false
+    },
+    {
+      "name": "duration",
+      "indices": [
+        "r",
+        "p",
+        "d"
+      ],
+      "expression": "For each in-segment window ending at d of length U+1, sum_(h=d-U..d)y_h <= U+V. A run of length n incurs max(0,n-U) excess days.",
+      "optional": false
+    },
+    {
+      "name": "quota",
+      "indices": [
+        "r",
+        "j"
+      ],
+      "expression": "For the specified physician let N=sum x over the rule's assignments and date window. For each supplied bound j impose N+V >= lower or N-V <= upper.",
+      "optional": false
+    },
+    {
+      "name": "valuation",
+      "indices": [],
+      "expression": "cost = sum_(r,i) rule_penalties[r] v[r,i].",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "physicians": "Ordered physician IDs.",
+    "assignments": "Ordered assignment IDs identifying service and duty, including Vacation.",
+    "dates": "Ordered consecutive ISO calendar dates.",
+    "fte_percentage": "Contract percentage by physician.",
+    "eligible": "Boolean [physician][assignment].",
+    "assignment_exists": "Boolean [assignment][date].",
+    "minimum_staff": "Requested physicians [assignment][date], zero outside occurrence dates.",
+    "maximum_staff": "Permitted physicians [assignment][date], zero outside occurrence dates.",
+    "incompatible_pairs": "Records with two assignment IDs, applicable dates and rule ID.",
+    "entered_assignments": "Fixed [physician,date,assignment] records.",
+    "equalization_rules": "Rule ID, physician group, assignment IDs and applicable dates.",
+    "assignment_weights": "Workload units [equalization rule][assignment][date], zero outside scope.",
+    "equalization_tolerance": "Allowed workload difference by equalization rule.",
+    "conditional_rules": "Rule ID, physicians, anchor dates, trigger assignment, day offset and polarity, and true/false lists of required-one or forbidden-all clauses with target assignments and offsets.",
+    "block_rules": "Physicians, assignments, dates, minimum and maximum run lengths in days and their bound IDs.",
+    "numeric_rules": "Physician, counted assignments, date window, supplied lower/upper shift counts and bound IDs.",
+    "rule_is_hard": "Boolean by stable rule or bound ID, including staffing bounds and compatibility.",
+    "rule_penalties": "Positive objective units per unit of violation by soft rule or bound ID.",
+    "feasibility_witness": "Flat numeric mapping for every x and work variable using its exact model name."
+  },
+  "parameter_schema": [
+    {
+      "name": "physician_count",
+      "type": "integer",
+      "default": 36,
+      "minimum": 6,
+      "maximum": 288,
+      "role": "size",
+      "description": "Number of physicians. The number of staffed services grows with the roster."
+    },
+    {
+      "name": "specialty",
+      "type": "integer",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 2,
+      "role": "data",
+      "description": "0 hospitalist, 1 radiology, 2 kidney specialist. The latter two use synthetic specialty policies."
+    },
+    {
+      "name": "entered_fraction",
+      "type": "number",
+      "default": 0.15,
+      "minimum": 0.0,
+      "maximum": 0.6,
+      "role": "difficulty",
+      "description": "Fraction of preliminary clinical assignments fixed before optimization. Higher values restrict rescheduling."
+    }
+  ],
+  "data_recipe": [
+    "1. Create physician_count physicians. Use a calendar quarter by default and retain the quarter when scaling the roster. [source: \"FMCH is a hospitalist group that schedules 36 providers on several assignments every three months (quarterly).\" https://campus.kennesaw.edu/colleges-departments/coles/research/docs/fall-2017/fall17-05.pdf]",
+    "2. Use April–June 2024. Shuffle physicians into max(1,floor(physician_count/8)) balanced service teams. Give each service four duties. For hospitalists use Day, Night, Admitting and Swing; for radiology use daytime reading, overnight reading, procedures and late reading; for kidney specialists use inpatient consults, night call, dialysis rounds and clinic. Add group-wide Vacation. The first two duties exist daily, the others on weekdays. [assumed: teams provide continuous inpatient coverage with additional weekday services]",
+    "3. All team members qualify for their daytime duty and Vacation. Independently shuffle each team's members for each remaining duty and credential the first ceil(3n/4) of n. Draw FTE uniformly from 60, 80 and 100 percent. Reserve one Monday–Friday leave week wholly within each month, choosing the week and physician uniformly. Vacation exists on those dates and the approved records are fixed. [assumed: service credentials, part-time contracts and approved leave supply the missing personnel data]",
+    "4. Set minimum staff to zero for Admitting and Swing and one for every other existing assignment. Apply the analogous pattern to the four specialty duties in their listed order. Set every existing maximum to one except designated double-cover occasions with maximum two. [source: \"All of the assignments require at least one provider to work it except for the Admitting and Swing assignments, which can be left unfilled. All of the shifts can be worked by at most one physician, except for a certain number of days where two providers can be assigned.\" https://campus.kennesaw.edu/colleges-departments/coles/research/docs/fall-2017/fall17-05.pdf]",
+    "5. Designate one randomly chosen weekday per service per month for daytime double coverage. Make all same-day assignment pairs incompatible and hard. Construct a preliminary roster by reserving leave first, then filling overnight and daytime duty in that order with uniformly chosen eligible, unused team members. Each team has at least six members, so both choices exist even during leave. Enter a uniformly sampled floor(entered_fraction times clinical roster size) of these clinical records. [assumed: occasional overlap supports handoffs; partial advance bookings preserve a feasible roster]",
+    "6. Create four comparisons across physicians credentialed for the corresponding service duty and a fifth across physicians credentialed for weekend-capable duties, counting those duties over the complete quarter. Use tolerances 4 Admitting, 6 Day, 3 Night, 4 Swing and 4 weekend-capable; transfer by duty correspondence for synthetic specialties. [source: \"Equalization rules consider the complete scheduling period and diﬀerent sets of physicians\" and \"Equalize allocation of shifts that can be worked on weekends allowing for a diﬀerence of at most 4 between personnel.\" https://digitalcommons.kennesaw.edu/cgi/viewcontent.cgi?article=5245&context=facpubs]",
+    "7. Give each counted shift weight one. [source: \"the most common requirement is to equalize assignments with the same weight, particularly 1\" https://campus.kennesaw.edu/colleges-departments/coles/research/docs/fall-2017/fall17-05.pdf]",
+    "8. After overnight work forbid clinical assignments the next day. For one randomly designated overnight-qualified physician per team, require daytime or overnight duty on Mondays off Vacation; on Mondays on Vacation forbid both. Apply 5–7 day blocks to daytime duty. Set monthly clinical quotas per physician to floor(12 FTE/100) through ceil(15 FTE/100). Make coverage minima, comparisons, clauses, block bounds and quotas soft. [assumed: explicit specialty-policy choices using the paper's conditional, continuity and monthly-count examples]",
+    "9. Use penalties in the documented FMCH range. [source: \"The penalty ranges from 1,000 to 1,000,000, with a larger penalty indicating a higher cost for violating the corresponding rule.\" https://digitalcommons.kennesaw.edu/cgi/viewcontent.cgi?article=5245&context=facpubs]",
+    "10. Assign 1000000 to coverage, 100000 to conditional duties, 10000 to block and quota bounds, and 1000 to equalization. Export the preliminary roster as x and derive work by membership. It satisfies every hard requirement; finite soft deficits complete the witness. [assumed: the service prioritizes coverage and recovery after night duty]"
+  ],
+  "boundary_conditions": [
+    "Absent x terms evaluate to zero. Entered assignments remain fixed throughout optimization. Unassigned physician-days are allowed. Staffing and workloads count exactly the selected assignments.",
+    "Each maximal block is evaluated within its contiguous date segment, including runs touching either endpoint. Zero padding represents the closed-segment convention. The last modeled day may be worked. Conditional duties have no out-of-horizon targets.",
+    "V denotes the matching v for a soft occurrence and zero for a hard one. Number occurrences lexicographically within each rule or bound, preserving ordered physician pairs. At minimum penalty each relaxation equals its positive deficit."
+  ],
+  "assumptions": {
+    "source_supported": "Sparse assignment decisions, hard maximum demand, weighted ordered-pair comparisons, the five FMCH tolerances, quarterly scheduling, daily exclusivity and repeated penalties.",
+    "user_specified": "Generate synthetic instances of the stated scheduling problem and use physiciansched3-3 as the size reference.",
+    "synthetic_data": "Service teams, credentials, contracts, calendar, leave, entered clinical records, double-cover dates and specialty-specific duty correspondences.",
+    "inferred_model": "Closed block boundaries, per-day block deficits, conditional violation units, FTE quota formula and exact priority assignments. The solution fields are physician_assignment (binary values on legal triples) and rule_violation (relaxation by soft occurrence). Decode x and v directly; on encoding recover work by OR, load by weighted counting and cost by valuation."
+  },
+  "evidence_links": [
+    "https://digitalcommons.kennesaw.edu/cgi/viewcontent.cgi?article=5245&context=facpubs",
+    "https://campus.kennesaw.edu/colleges-departments/coles/research/docs/fall-2017/fall17-05.pdf",
+    "https://miplib.zib.de/instance_details_physiciansched3-3.html"
+  ],
+  "limitations": [
+    "The retrieved evidence identifies the benchmark family but does not establish which client supplied physiciansched3-3. Exact credentials, entered shifts and client rule settings remain unrecovered.",
+    "The default has 36 physicians, four services and 91 dates. Model size and time to a SCIP incumbent remain unmeasured. The construction supplies a feasible integer witness for every profile."
+  ]
+}

@@ -1,0 +1,160 @@
+{
+  "generator_sha256": "8556cdef86515367d0d76d65d910435787248dddae824ab9b3c83fdb6822e37b",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-25T17:33:06+00:00",
+  "title": "Continuous-time project selection and scheduling",
+  "summary": "Choose which projects to select ($x_{j}$) and their continuous start times ($s_{j}$) to maximize total selected value $\\sum_{j \\in J} w_{j} x_{j}$. Each selected project $j$ must start on or after its release date $r_{j}$, run uninterrupted for $p_{j}$ time units, and finish by its deadline $d_{j}$. The shared resource can handle only one project at a time.",
+  "formulation_summary": "Each project has a binary selection variable and a continuous start time. Release and deadline rows place each selected project within its time window and set each omitted project's start and modeled duration to zero. The formulation uses one binary order variable and two inequalities for each unordered pair to prevent overlap. The objective maximizes the sum of the selected projects' values.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{j in J} w[j] * x[j]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "j"
+      ],
+      "type": "binary",
+      "description": "For j in J, 1 selects project j and earns its value, and 0 omits it."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "For j in J, the start time of project j in time units, bounded by 0 and H inclusive. An omitted project has start time zero."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For i and j in J with i < j, 1 requires i to finish by the start of j, and 0 requires j to finish by the start of i. An omitted project starts and finishes at zero."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "release",
+      "indices": [
+        "j"
+      ],
+      "expression": "s[j] >= r[j] * x[j] for j in J",
+      "optional": false
+    },
+    {
+      "name": "deadline",
+      "indices": [
+        "j"
+      ],
+      "expression": "s[j] <= (d[j] - p[j]) * x[j] for j in J",
+      "optional": false
+    },
+    {
+      "name": "forward",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "s[i] + p[i] * x[i] <= s[j] + H * (1 - y[i,j]) for i, j in J with i < j",
+      "optional": false
+    },
+    {
+      "name": "reverse",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "s[j] + p[j] * x[j] <= s[i] + H * y[i,j] for i, j in J with i < j",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set n to num_projects, an integer from 2 through 272 with default 34. Create the ordered project set J = {0, ..., n - 1}. All projects share one continuously available resource. There are n * (n - 1) / 2 unordered pairs, indexed by i < j. Use the seed for all draws, drawing each group of attributes in project order before moving to the next group. 2. 2. For each project j, draw its uninterrupted duration p[j] independently and uniformly from the integers 1 through 100. The duration determines the latest permitted start and contributes p[j] * x[j] to the modeled finish time. 3. 3. Set R to release_factor, an integer from 1 through 20 with default 5. Draw each release date r[j] independently and uniformly from the integers 0 through n * R inclusive. It gives the earliest start for a selected project. 4. 4. Set D to due_factor, an integer from 1 through 20 with default 5. For each j, independently draw integer slack uniformly from 0 through n * D inclusive. Add it to r[j] + p[j] to obtain the deadline d[j]. The latest start for a selected project is d[j] - p[j]. These synthetic timing draws follow the distributions attributed to Detienne in the specification. 5. 5. Draw each project's value independently of the timing data and other projects' values. Draw u uniformly from [0, 1) and linearly interpolate a magnitude between adjacent (probability, magnitude) points: (0, 0.00079254), (0.05, 0.0477162), (0.25, 0.249569), (0.50, 0.511621), (0.75, 0.745266), (0.95, 0.938597), (1, 0.980936). Multiply by 100000 and round to the nearest integer, with ties to even. The resulting w[j] ranges from 79 through 98094 and is the objective coefficient for selecting j. The interpolation and scale are synthetic choices based on reference value quantiles. 6. 6. Compute H = max_{j in J} d[j]. Use H as the upper bound for every start time and as the coefficient that relaxes one of the two ordering inequalities for each pair.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{j \\in J} w_{j} x_{j}",
+    "variables": {
+      "x": {
+        "symbol": "x_{j}",
+        "domain": "x_{j} \\in \\{0,1\\}",
+        "forall": "j \\in J"
+      },
+      "s": {
+        "symbol": "s_{j}",
+        "domain": "0 \\le s_{j} \\le H",
+        "forall": "j \\in J"
+      },
+      "y": {
+        "symbol": "y_{i,j}",
+        "domain": "y_{i,j} \\in \\{0,1\\}",
+        "forall": "i,j \\in J \\text{ with } i < j"
+      }
+    },
+    "constraints": {
+      "release": {
+        "rows": [
+          "s_{j} \\ge r_{j} x_{j}"
+        ],
+        "forall": "j \\in J",
+        "condition": ""
+      },
+      "deadline": {
+        "rows": [
+          "s_{j} \\le (d_{j} - p_{j}) x_{j}"
+        ],
+        "forall": "j \\in J",
+        "condition": ""
+      },
+      "forward": {
+        "rows": [
+          "s_{i} + p_{i} x_{i} \\le s_{j} + H (1 - y_{i,j})"
+        ],
+        "forall": "i,j \\in J \\text{ with } i < j",
+        "condition": ""
+      },
+      "reverse": {
+        "rows": [
+          "s_{j} + p_{j} x_{j} \\le s_{i} + H y_{i,j}"
+        ],
+        "forall": "i,j \\in J \\text{ with } i < j",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "J",
+        "meaning": "Ordered set of projects",
+        "field": "projects"
+      },
+      {
+        "symbol": "w_{j}",
+        "meaning": "Value of project j",
+        "field": "project_values"
+      },
+      {
+        "symbol": "H",
+        "meaning": "Scheduling horizon computed as the maximum project due date",
+        "field": ""
+      },
+      {
+        "symbol": "r_{j}",
+        "meaning": "Release date of project j",
+        "field": "release_dates"
+      },
+      {
+        "symbol": "d_{j}",
+        "meaning": "Due date of project j",
+        "field": "due_dates"
+      },
+      {
+        "symbol": "p_{j}",
+        "meaning": "Processing time of project j",
+        "field": "processing_times"
+      }
+    ]
+  }
+}

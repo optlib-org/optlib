@@ -1,0 +1,120 @@
+{
+  "semantic_checks": [
+    "The model minimizes electricity cost in GBP over all K periods. Each pump contributes its own power multiplied by the current tariff and the period duration.",
+    "Pump status, pipe segment selection and pump facet selection are binary. Hydraulic and power variables are continuous with finite bounds. Pipe flow and tank net inflow can take either sign.",
+    "The model creates K tank heads and K net inflows per tank. The first head is fixed, the first inflow enters network balance only, and each subsequent inflow updates its own period’s head through period K.",
+    "The solution mappings cover all thirteen required fields. L0406–L0418 and L0424–L0430 use matching entity, segment or facet, and time indices. A pipe with m breakpoints has m−1 segment rows."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use prescribed reservoir heads and conserve flow at every junction.",
+      "executable_code": "L0297 sets `heads = {node: data['reservoir_heads'][i][k] for i, node in enumerate(reservoirs)}`. L0322–L0323 and L0350–L0351 append negative flow at each origin or suction and positive flow at each destination or discharge. L0383 enforces `quicksum(terms) == data['nodal_demands'][j][k]`.",
+      "reason": "The pipe-loss and pump-gain rows read the same endpoint heads. Every generated junction has incident terms, including the shared header, where flows from all stations enter one balance."
+    },
+    {
+      "requirement": "Select exactly one pipe interval and enforce its signed headloss.",
+      "executable_code": "L0084 and L0088–L0090 compute the secant of `resistance * abs(flow) * flow`. L0328–L0331 create binary b and impose `w >= lo * b` and `w <= hi * b`. L0334–L0337 enforce `quicksum(selectors) == 1`, `flow == quicksum(flows)` and `quicksum(drops) == heads[origin] - heads[dest]`.",
+      "reason": "Inactive intervals contribute zero flow and zero intercept. The selected interval contains the total flow and contributes its affine loss, including for reverse flow."
+    },
+    {
+      "requirement": "Link each pump’s status, discharge and speed to its selected triangular facet.",
+      "executable_code": "L0344 and L0355 create binary on and y. L0356–L0362 bound facet contributions and enforce `nx * z + ns * r <= rhs * y` for every edge. L0367–L0369 enforce `quicksum(selectors) == on`, `flow == quicksum(flows)` and `speed == quicksum(speeds)`.",
+      "reason": "L0105–L0114 orient all three edge inequalities using the determinant sign. A running pump selects one triangle with the specified speed and flow bounds. An idle pump has zero facet selections, discharge and speed."
+    },
+    {
+      "requirement": "Enforce the selected head plane when running and permit the full endpoint head difference when idle.",
+      "executable_code": "L0105–L0114 derive the plane through the three vertices. L0366 accumulates `a * z + b * r + c * y`. L0370–L0374 bound the gain residual between `dlo * (1 - on)` and `dhi * (1 - on)`.",
+      "reason": "Both sides become zero when running. When idle, the plane contribution vanishes and the bounds span discharge lower minus suction upper through discharge upper minus suction lower. The endpoint intervals are valid because L0268–L0272 and L0307–L0316 expand an anchored head interval along a pipe path by the maximum absolute loss on each pipe."
+    },
+    {
+      "requirement": "Apply the individual power tangent, minimize energy cost and respect activation priority.",
+      "executable_code": "L0132–L0134 return `slope, 3 * value - nominal * slope, -2 * value`. L0375 enforces `power == mq * flow + ms * speed + intercept * on`. L0376 accumulates `data['step_hours'] * data['electricity_tariffs'][k] * power`, and L0400 minimizes the sum. L0378–L0379 impose `running[pump_index[lower]] <= running[pump_index[higher]]` for adjacent group members.",
+      "reason": "The tangent is evaluated at nominal efficiency flow and unit speed. Idle power is zero. The power upper bound at L0282 covers every active triangle because an affine function attains its maximum at a vertex. The priority inequality permits the higher-priority pump to run alone."
+    },
+    {
+      "requirement": "Bound every tank observation, fix the initial head and enforce the storage transitions through the final period.",
+      "executable_code": "L0296 iterates `for k in range(data['num_time_steps']):`. L0302–L0306 bound and record each tank head. L0386–L0388 bind signed net inflow to incident flow. Under `if k == 0:`, L0390 sets `heads[node] == data['tank_elevations'][a] + data['initial_tank_levels'][a]`. Otherwise L0392–L0393 enforce `volume == 3.6 * data['step_hours'] * net`.",
+      "reason": "Every head, including the first and last, is bounded by elevation plus the specified depth limits. Volume uses πD²/4 from L0080 times current head minus previous head. The last iteration includes the final inflow. Its signed capacity bound covers the sum of incident flow magnitudes."
+    },
+    {
+      "requirement": "Apply the signed terminal upper limit and each prescribed terminal target.",
+      "executable_code": "L0395: `change = history[-1] - history[0]`\nL0396: `row('terminal', (a,), change <= data['terminal_change_limits'][a])`\nL0397: `target = data['target_terminal_changes'][a]`\nL0398: `if target is not None:`\nL0399: `    row('target', (a,), change == target)`",
+      "reason": "Every generated scenario fixes the final head to the initial head plus its signed target. The explicit null check enforces the default zero target. A null target would retain the signed upper limit and final storage transition."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic hydraulic inputs and larger networks. The shared header, 205 m reservoir head, pipe geometries, pump ratings, demand phases, tariff prices and usable tank depths are documented synthetic choices.",
+    "The formulation uses individual pump speeds and a four-facet head surface per pump. Scaling the facet offsets and power intercept by their activation variables implements the specified conditional equations."
+  ],
+  "notes": "A flow exactly at a shared pipe breakpoint or a pump operating point on a shared facet edge can use either adjoining selector. Both choices give the same hydraulic value. The generation witness does not constrain the optimized trajectory.",
+  "source_alignment": "The supplied excerpts support the storage indexing in Eqs. 9–10, individual power tangent in Eqs. 11–17, pipe and pump approximations in Eqs. 18–30, and cost, priority and tank bounds in Eqs. 31–35. Section 3 supplies the case-study parameters and prescribed terminal changes. The code enforces both the printed signed inequality in Eq. 33 and the scenario-specific equality.",
+  "harness_checked_notes": [
+    "This was a static semantic audit. Witness completion, reproducibility, model size, MPS roundtrip and SCIP incumbent timing were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Schedule each variable-speed pump’s status and speed to minimize time-of-use electricity cost while meeting junction demands, satisfying piecewise-linear pipe and pump hydraulics, respecting pump priority, and enforcing tank storage, depth, and terminal-level constraints.",
+    "checks": [
+      {
+        "requirement": "Generate the 81 case-study scenarios and the reference network.",
+        "executable_code": "L0195–L0198 use the four base-three digits of the scenario index to select elevation, terminal change, mean demand, and diameter. Indices 0 through 80 cover each combination exactly once. Default index 40 gives 230 m, 0 m, 42.70 L/s, and 15 m. L0201–L0204, L0210, and L0216–L0251 create one shared fixed-head reservoir and header, then one tank, one customer, four directed pipes, and two pumps with common endpoints and identical curves per station. The default has 24 one-hour periods and an initial depth of 2.5 m. The reservoir head, pipe geometry, demand waveform, and tariff prices are synthetic. L0219–L0225 subtract the sampled waveform mean before scaling, so the customer’s horizon mean equals the selected scenario demand.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Derive signed pipe breakpoints from a simulated operating state and cover the observed flows.",
+        "executable_code": "L0211–L0212 and L0252–L0253 construct a tank trajectory and use demand plus tank inflow as station supply. L0137–L0139 and L0148–L0151 compute the corresponding heads from nonlinear signed pipe losses and recover the speed that supplies the required lift with two pumps sharing flow equally. The common tank-pipe geometry and tank trajectory give all stations the same header head. L0093–L0098 and L0156–L0160 take each pipe’s first operating-flow magnitude as its inner breakpoint. The outer magnitude is at least 1.25 times every observed magnitude. For three segments the coordinates are exactly [−outer, −inner, inner, outer]. The other supported counts subdivide the outer intervals symmetrically and insert zero for even counts.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Construct the four pump head facets around the nominal maximum-efficiency point.",
+        "executable_code": "With runout Q and shutoff head H, L0117–L0126 generate the head law H(s²−(q/Q)²). At each speed limit the outer vertices are at q=0 and q=sQ, with heights Hs² and zero. Each successive boundary pair, including the closing pair, is joined to (Q/2, 1, 0.75H). This interior point makes all four projected triangles nondegenerate. The nominal efficiency flow also agrees with the synthetic power curve. Writing x=q/Q, efficiency at speed one is proportional to x(1−x²)/(0.2x³+0.85x+1.05). Its derivative has the sign of (1−2x)(1+x)² on [0,1], so efficiency peaks at x=0.5, the value stored at L0249.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply prescribed reservoir heads and conserve flow at every junction and time step.",
+        "executable_code": "For every k at L0296–L0299, each reservoir endpoint receives its prescribed head for that period. L0318–L0323 subtract pipe flow at its origin and add it at its destination. L0340–L0351 do the same at pump suction and discharge. L0380–L0383 equate the resulting sum to each junction’s demand. Every generated junction has incident terms, including the shared header, so the guard skips no required balance.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Select exactly one pipe segment and enforce its signed affine headloss.",
+        "executable_code": "L0083–L0090 and L0265–L0275 calculate the secant through the two endpoint values of R|q|q for every adjacent breakpoint pair. For every pipe and period, L0325–L0337 impose lo·b ≤ w ≤ hi·b. With b=0, w and the intercept contribution are zero, including on negative-flow intervals. With b=1, w lies in that interval and contributes slope·w+intercept. The binary sum equals one, excluding both an empty selection and multiple selections. The sum of w equals pipe flow, and the sum of contributions equals origin head minus destination head.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Select one triangular pump facet when on, zero facets when off, and enforce the selected head plane.",
+        "executable_code": "L0101–L0114 solve the plane through each facet’s three vertices and orient all three edge inequalities using the signed determinant. For every pump and period, L0353–L0369 set the sum of facet binaries equal to the on binary. An off pump therefore has every y=0. Each inactive facet forces z=r=0, contributes zero lift, and satisfies all three edge rows at equality. An on pump has exactly one y=1. Its r lies in [smin,smax], its z lies in [0,cap], and the three edge inequalities restrict (z,r) to the selected triangle. The sums recover pump flow and speed. At L0370–L0374, on=1 makes both residual bounds zero, forcing discharge head minus suction head to the selected plane height. With on=0 the rows allow the entire endpoint head-difference range.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use the individual pump’s nominal power tangent when on and zero power when off.",
+        "executable_code": "For the nominal-speed power polynomial F and efficiency flow q₀, L0130–L0134 return F′(q₀), 3F(q₀)−q₀F′(q₀), and −2F(q₀). These are the flow slope, speed slope, and intercept of the tangent to s³F(q/s) at (q₀,1). L0375 adds the intercept exactly when on=1. When on=0, flow and speed are already zero and the intercept term vanishes, forcing power to zero. L0277–L0283 and L0346–L0348 bound power above by the maximum of zero and the tangent values at every facet vertex. An affine function attains its maximum on a triangle at a vertex, so this bound covers every selected facet.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Keep derived hydraulic bounds valid for every generated component.",
+        "executable_code": "L0265–L0275 bound each pipe’s absolute head drop by R·cap², where cap covers both signed flow endpoints. Every secant value lies between its endpoint ordinates. Starting from reservoir and tank head bounds, L0297–L0316 widen the interval by that valid drop along each traversed pipe. Every generated suction junction has a pipe path to the reservoir, and the header, discharge junctions, and customers have pipe paths to a tank. Thus the propagated intervals contain all feasible junction heads. L0371–L0374 use opposite endpoints of these intervals for the off-state head difference. L0268–L0274, L0279–L0285, and L0384–L0388 bound net tank inflow by the sum of incident flow capacities, which covers every signed incident sum.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce cylindrical storage, depth bounds, the signed terminal limit, and any prescribed terminal target.",
+        "executable_code": "L0300–L0306 bound each tank head by elevation plus its period-specific minimum and maximum depths. L0384–L0393 equate net inflow to signed incident flow at every period. At zero-based k=0 they fix initial head to elevation plus initial depth. At k=1 through K−1 they impose (πD²/4)(h[k]−h[k−1]) = 3.6·step_hours·net[k], using L0079–L0080. This is exactly the specified transition range from published period 2 through K. L0394–L0399 impose final minus initial head ≤ the signed limit and equality to the target whenever supplied. Elevation cancels in the difference, so the equality also enforces the prescribed depth change.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply activation priority to every adjacent pair of identical parallel pumps in every period.",
+        "executable_code": "L0241–L0251 append the two pump identifiers in group order. Inside the full period loop, L0377–L0379 visit consecutive identifiers in every group and impose lower ≤ higher. The allowed status pairs are (0,0), (0,1), and (1,1). The row excludes exactly (1,0).",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize total pumping electricity cost across all pumps and periods.",
+        "executable_code": "Inside the full period and pump loops, L0376 adds step_hours·tariff[k]·power[p,k] once per pump-period. L0400 minimizes their sum in GBP. The objective can vary on a generated instance. In the default case the first period can use the constructed two-pump operating state, or both pumps can be off while the tank supplies the customer through reverse tank-pipe flow. The pipe domain covers that withdrawal. Both choices permit the same later schedule because the first tank head is fixed and the first storage transition uses the second period’s inflow. The first choice incurs positive first-period pumping cost and the second incurs zero. Keeping every pump off for the whole default horizon would violate the zero terminal change because the tank would continue supplying positive demand.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

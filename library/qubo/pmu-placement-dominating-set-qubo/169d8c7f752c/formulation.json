@@ -1,0 +1,70 @@
+{
+  "generator_sha256": "169d8c7f752c29677e165141cf5ce9a2ae45a4bd5099c131e5cc3a855122f32f",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T06:09:01+00:00",
+  "title": "Optimal phasor measurement unit placement for full grid observability",
+  "summary": "The model minimizes the number of phasor measurement units installed, with $x_{i}=1$ if a unit is placed at bus $i \\in V$. Each bus $i$ needs at least one unit in $N_{i}$, which includes the bus itself and its neighbors. With surplus bits $z_{i,\\mu}$ chosen optimally, the quadratic penalty adds two per unobserved bus, so every optimal placement covers the grid.",
+  "formulation_summary": "The model is an unconstrained binary quadratic formulation of minimum dominating set on a synthetic transmission grid. Placement bits select buses for installation, and surplus bits at each bus encode how many installed units observe it beyond the first. For any fixed placement, choosing the best surplus bits makes the objective equal to the installation count plus twice the number of unobserved buses. Installing a unit at an unobserved bus therefore improves the objective, so every optimum observes the entire grid.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{i in V} x_i + 2 * sum_{i in V} (sum_{j in N[i]} x_j - 1 - sum_{mu in M_i} 2^mu * z_{i,mu})^2"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i"
+      ],
+      "type": "binary",
+      "description": "For each bus i in V, equals one if a phasor measurement unit is installed there and zero otherwise."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "i",
+        "mu"
+      ],
+      "type": "binary",
+      "description": "For each bus i in V and bit position mu in M_i, contributes 2^mu to the encoded surplus when set to one. At zero penalty, the surplus equals the number of installed units observing bus i minus one."
+    }
+  ],
+  "constraints": [],
+  "data_recipe": "1. 1. Set n to the integer size parameter num_buses, which ranges from 3 to 2400 and defaults to 300. Create the bus set V = {0, ..., n - 1}. Lay out the buses in identifier order in rows of width w = ceil(sqrt(n)). Bus i has row r = floor(i / w) and column c = i mod w. 2. 2. Generate synthetic bus locations in kilometres. For each bus in identifier order, draw independent east and north offsets uniformly from [-8, 8] using the supplied seed. Set east = 25*c + 30*floor(c / 4) + east offset and north = 25*r + 30*floor(r / 4) + north offset. This gives nominal spacing of 25 km within groups of four rows or columns and 55 km across group boundaries. 3. 3. Form the candidate set C from all unordered pairs of occupied sites one horizontal, vertical or diagonal grid step apart. Label each pair (i, j) with i < j and compute its Euclidean length from the generated coordinates. Sort candidates by increasing length, breaking ties by i and then j. 4. 4. Scan C in that order, retaining a branch whenever its endpoints are in different connected components. This builds a spanning tree with n - 1 branches. The target branch count is min(|C|, floor((409*n + 150) / 300)), based on the reported density of 409 branches for 300 buses. Add the shortest skipped candidates until the target is reached, then sort the retained pairs by their endpoint identifiers. The coordinates determine the branch selection, and every retained branch provides the same observation relationship regardless of length. 5. 5. For each bus i, form N[i] from i and all its distinct branch neighbors, and set d_i = |N[i]| - 1. Use k_i = ceil(log2(d_i + 1)) surplus bits with positions M_i = {0, ..., k_i - 1}. This bit count represents every surplus from zero through d_i. In the squared residual, each placement in N[i] has coefficient one, the coverage requirement is one, and the surplus bit at position mu is subtracted with weight 2^mu. Each installation costs one and every squared residual has multiplier two.",
+  "changes": [
+    "The code expands the squared residuals and writes each installation cost as a squared placement bit. This gives the specified objective value for every binary assignment."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in V} x_{i} + 2\\sum_{i \\in V} \\left(\\sum_{j \\in N_{i}} x_{j} - 1 - \\sum_{\\mu \\in M_{i}} 2^{\\mu} z_{i,\\mu}\\right)^{2}",
+    "variables": {
+      "x": {
+        "symbol": "x_{i}",
+        "domain": "x_{i} \\in \\{0,1\\}",
+        "forall": "i \\in V"
+      },
+      "z": {
+        "symbol": "z_{i,\\mu}",
+        "domain": "z_{i,\\mu} \\in \\{0,1\\}",
+        "forall": "i \\in V,\\ \\mu \\in M_{i}"
+      }
+    },
+    "constraints": {},
+    "symbols": [
+      {
+        "symbol": "V",
+        "meaning": "Bus identifiers from zero through one less than the bus count",
+        "field": "num_buses"
+      },
+      {
+        "symbol": "N_{i}",
+        "meaning": "Bus i and its distinct neighbors derived from the branch endpoints",
+        "field": ""
+      },
+      {
+        "symbol": "M_{i}",
+        "meaning": "Zero-based surplus bit positions for bus i, with bit count equal to the ceiling of the base-two logarithm of its closed neighborhood size",
+        "field": ""
+      }
+    ]
+  }
+}

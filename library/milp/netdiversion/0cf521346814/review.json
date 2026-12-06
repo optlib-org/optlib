@@ -1,0 +1,92 @@
+{
+  "semantic_checks": [
+    "The model represents exactly the inclusion-minimal directed source-to-sink cuts containing the designated arc and avoiding protected arcs. Minimality holds for every feasible binary cut, independently of its weight.",
+    "Arc IDs preserve direction throughout separation, flow balance, objective evaluation and solution decoding. Reverse arcs have distinct decisions.",
+    "All variables have finite bounds. Cut and partition decisions are binary. The continuous count equals the integer cut cardinality, and continuous flow suffices to certify restoration paths.",
+    "The objective minimizes the full mathematical cut weight. Subtracting the fixed diversion-arc weight gives the physical deletion cost."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Select the diversion arc and exclude every protected arc.",
+      "executable_code": "L0138–L0141 read the diversion ID and protected IDs and create each binary x with lb=int(a == diversion), ub=int(a not in protected).",
+      "reason": "The diversion is eligible, so its bounds are [1,1]. Each protected arc has bounds [0,0]. Every other arc has bounds [0,1]."
+    },
+    {
+      "requirement": "Deleting all selected arcs disconnects the distinct terminals.",
+      "executable_code": "L0142 fixes the binary partition bounds with lb=int(v == source), ub=int(v != sink). L0149–L0150 apply x[a] >= z[u] - z[v] to every ordered arc.",
+      "reason": "The source has label one and the sink has label zero. Every directed source-to-sink path has a first transition from one to zero, whose arc must be selected."
+    },
+    {
+      "requirement": "Supply the cut cardinality at the source, absorb it at the sink and conserve flow at every intermediate vertex.",
+      "executable_code": "L0144–L0145 impose 1 <= k <= m and k == pyscipopt.quicksum(x). L0147–L0148 append -k at the source and +k at the sink. L0152–L0156 append +f[a] at the tail and -f[a] at the head, then set each nonempty balance sum to zero.",
+      "reason": "Net outflow equals k at the source, -k at the sink and zero at each intermediate vertex. An isolated intermediate vertex has identically zero balance. This static graph has no initial or final period states."
+    },
+    {
+      "requirement": "Restoring any single selected arc restores a directed source-to-sink path.",
+      "executable_code": "L0143 bounds each continuous f[a] between zero and m. L0151 imposes f[a] <= m - (m - 1) * x[a]. L0145 and L0147–L0156 require flow of value k equal to the number of selected arcs.",
+      "reason": "Let S contain the vertices labeled one. Every arc leaving S is selected. Net flow out of S is k, and there are at most k outgoing arcs, each with capacity one. Equality forces exactly k outgoing arcs, one unit on each, and zero returning flow. Thus the outgoing arcs are exactly the selected arcs. In a flow decomposition, each belongs to a source-to-sink path crossing S once. Conversely, for a minimal cut, choose one restoration path per selected arc. Their sum carries one unit on each selected arc and at most k <= m on every other arc."
+    },
+    {
+      "requirement": "Minimize the sum of selected arc weights, including the diversion arc.",
+      "executable_code": "L0157 forms weight * x[a] for every arc ID outside protected. L0158 calls model.setObjective(pyscipopt.quicksum(costs), 'minimize').",
+      "reason": "Each eligible selected arc contributes its own weight once. The fixed diversion arc contributes its weight, and protected null weights never enter arithmetic."
+    },
+    {
+      "requirement": "Expose cut_arcs as the sole solution field and represent every feasible cut.",
+      "executable_code": "L0163 decodes x in arc ID order. L0170–L0176 traverse unselected arcs from the source in their forward direction. L0177–L0179 return all x and z values.",
+      "reason": "For a feasible cut, the reachable set contains the source and excludes the sink. Every arc leaving it is selected, so these labels satisfy separation. The restoration paths provide a feasible completion for the continuous variables."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification adopts near-square dimensions, row-major vertex IDs, lexicographic arc IDs, outward source arcs and inward sink arcs as synthetic conventions. L0087–L0102 implement them.",
+    "The independent directed cost draws and restriction of the diversion draw to positions covered by the constructive witness are documented synthetic choices. L0105–L0116 and L0119–L0124 implement them.",
+    "The bounded aggregate-flow certificate is the specification's inferred formulation. Its upper bound m follows from using at most one simple restoration path per selected arc."
+  ],
+  "notes": "Restoring the diversion arc leaves at least one path by inclusion-minimality. Every surviving path uses that arc because deleting it again disconnects the terminals.",
+  "source_alignment": "Cullenbine's abstract and Section 3.2 support the positive-weight directed singleton problem and minimum-weight minimal-cut objective. Erken's grid excerpts on PDF pages 44–46 support the lattice, terminal protection and weight regimes. The problem definition specifies the full cut as the priced decision. MIPLIB supplies the benchmark reference.",
+  "harness_checked_notes": [
+    "L0059–L0079 construct the witness by placing one unit on each selected boundary arc and accumulating endpoint counts on the two side trees. The returned mapping includes x, z, f and k.",
+    "This was a static semantic audit. No solver run, MPS roundtrip or incumbent timing was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Directed network diversion minimizes the total weight of an inclusion-minimal directed source-to-sink cut that contains the designated diversion arc and excludes every protected terminal arc.",
+    "checks": [
+      {
+        "requirement": "Generate the rectangular directed grid and identify every protected arc.",
+        "executable_code": "L0085–L0102 compute H = floor(sqrt(target)) and L = ceil(target/H), assign lattice IDs 0 through HL−1, and give the source and sink distinct IDs HL and HL+1. The loop adds both directions of every horizontal and vertical lattice adjacency, one arc from the source to each westernmost vertex, and one arc from each easternmost vertex to the sink. After sorting, L0105–L0108 record every terminal arc by its final index. L0125–L0128 return HL+2 vertices and the actual arc count.",
+        "verdict": "Pass. The topology follows the specified grid, with the synthetic terminal directions represented explicitly."
+      },
+      {
+        "requirement": "Generate the specified weights and draw one eligible diversion arc.",
+        "executable_code": "L0119–L0124 assign None to every terminal arc. Each other arc receives an inclusive uniform integer draw from 1 through 5 in weighted mode or the value 1 in unweighted mode. L0105–L0116 skip terminal arcs and choose uniformly from a restricted candidate list. In zero-based coordinates, it contains every eastward arc, vertical arcs in columns 1 through L−2, and westward arcs whose tails lie in rows 1 through H−2 and columns 2 through L−2.",
+        "verdict": "Pass. The weights follow the stated rule. The candidate list implements the synthetic restriction acknowledged in the diversion-arc generation rule. It affects the designation draw only."
+      },
+      {
+        "requirement": "Include the diversion arc, exclude protected arcs, and intersect every directed source-to-sink path.",
+        "executable_code": "L0141 fixes the diversion membership to 1 and each protected membership to 0. L0142 fixes the source label to 1 and the sink label to 0. For every directed arc (u,v), L0149–L0150 impose x ≥ z[u]−z[v]. For endpoint labels (1,0) this forces x=1. For (0,0), (0,1), and (1,1) the row alone permits either membership. Every source-to-sink path has a first transition from 1 to 0, so deleting the selected arcs breaks every such path.",
+        "verdict": "Pass. The separation argument covers all directed paths using one row per input arc."
+      },
+      {
+        "requirement": "Restoring any one selected arc must restore a directed source-to-sink path.",
+        "executable_code": "L0143–L0148 and L0152–L0156 require nonnegative flow of value k, where k is the number of selected arcs. L0151 gives an unselected arc capacity m and a selected arc capacity 1. Let F be all arcs from label 1 to label 0. Every member of F is selected. Summing balances over the vertices labeled 1 gives k = forward flow − reverse flow ≤ forward flow ≤ |F| ≤ k. Equality forces every selected arc to belong to F and carry one unit, and forces zero reverse flow across the partition. A positive-flow cycle therefore cannot contain a selected arc. In a flow decomposition, each selected arc lies on a source-to-sink path that crosses the partition exactly once. Restoring that arc alone restores its path.",
+        "verdict": "Pass. The flow and separation rows together force x=1 exactly for endpoint labels (1,0), and x=0 for each of the other three cases. This enforces inclusion-minimality for every selected arc, including the diversion arc."
+      },
+      {
+        "requirement": "Represent every valid minimal cut without losing solutions to a flow bound.",
+        "executable_code": "For any valid cut C, assign x to its membership vector and label the vertices reachable from the source after deletion by 1. Every arc leaving that reachable set belongs to C, as L0150 requires. For each a in C, minimality provides a simple source-to-sink path after restoring a alone. Send one unit along each such path. Each selected arc carries exactly one unit, and each unselected arc carries at most |C|. Thus k=|C| and these flows satisfy L0143–L0156 because 1 ≤ |C| ≤ m.",
+        "verdict": "Pass. The capacity m suffices for every valid cut. L0149 builds the rows over the complete arc list, independently of the generated feasibility witness."
+      },
+      {
+        "requirement": "Minimize the weight of the mathematical cut, including the designated arc, and report its membership in arc order.",
+        "executable_code": "L0157–L0158 minimize the sum of weight[a] times x[a] over all unprotected arcs. This includes the fixed diversion arc, and every omitted arc has x=0. L0162–L0163 return one membership value per arc in index order. The objective can vary even with the graph, weights, and diversion fixed. On a generated 4-by-4 unit-weight grid with diversion 0→1, taking just column 0 of the lattice on the source side gives a minimal cut of weight 4. Adding column 1 in the bottom three rows gives another minimal cut containing 0→1, with four eastward crossings and one upward crossing, of weight 5. In both partitions each row connects its source-side vertices to the source and its sink-side vertices to the sink.",
+        "verdict": "Pass. The objective distinguishes feasible cuts by their full selected weight, and the reported decisions identify those same arcs."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "ready": true,
+  "family": "Strictly convex, bound-constrained continuous quadratic program",
+  "title": "Elastic-plastic torsion of a square bar with a half-domain obstacle (NOBNDTOR)",
+  "formulation_summary": "Use a uniform P by P grid with P = 2Q. Let I contain the nodes (i,j) with 2 ≤ i,j ≤ P−1. Choose one height per interior node and substitute zero at every boundary node. At the benchmark size P = 200, the grid has 40,000 nodes, including 796 boundary nodes. Of the 39,204 interior heights, 19,602 have two-sided obstacle bounds and 19,602 are free. There are zero constraint rows.",
+  "variables": [
+    {
+      "name": "v",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Height at interior node (i,j), in side-length units. For 2 ≤ i ≤ Q, the height ranges over all real numbers. For Q+1 ≤ i ≤ P−1, its bounds are −d[i,j] and d[i,j], where d[i,j] = h min(i−1,P−i,j−1,P−j). The variable name uses the one-based grid indices, as in v_2_2."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "Σ_{u∈I} [(1/4) Σ_{w∈N(u)} (v[u] − V[w])² + linear_coefficient · v[u]], where N(i,j) = {(i−1,j),(i+1,j),(i,j−1),(i,j+1)}, V[w] = v[w] for interior w, and V[w] = 0 on the boundary. Each interior-to-interior edge contributes (1/2)(v[u]−v[w])² in total. Each interior-to-boundary edge contributes (1/4)v[u]². In the Hessian, adjacent interior nodes have entry −1 and node u has diagonal 4−b[u]/2, where b[u] counts its boundary neighbors. The objective constant is zero."
+  },
+  "constraints": [],
+  "data_schema": {
+    "grid_size": "Integer P, the number of nodes along one side including both endpoints.",
+    "force_constant": "Scalar c = 5, the uniform force coefficient in the normalized energy.",
+    "grid_spacing": "Scalar h, the distance between adjacent axial nodes in side-length units.",
+    "grid_nodes": "P by P list. Entry [i−1][j−1] holds the coordinate pair [(i−1)h,(j−1)h] of the one-based node (i,j), in side-length units.",
+    "height_bounds": "P by P list in the same order as grid_nodes. Each entry holds the lower and upper height limits in side-length units. The SIF pair [−1e21,1e21] encodes a free height and translates to unbounded solver limits on both sides.",
+    "linear_coefficient": "Scalar −c h², the normalized energy per unit height multiplying every interior decision.",
+    "feasibility_witness": "Flat dictionary assigning zero to every interior variable by its exact model name."
+  },
+  "parameter_schema": [
+    {
+      "name": "Q",
+      "type": "integer",
+      "default": 100,
+      "minimum": 2,
+      "maximum": 800,
+      "role": "size",
+      "description": "Half the number of nodes per side. Every integer gives an even grid size P = 2Q and (2Q−2)² interior decisions. Q = 2 gives four decisions. Q = 100 reproduces the requested benchmark."
+    }
+  ],
+  "data_recipe": [
+    "1. Read Q and set grid_size to 2Q. [source: \"Q is half the number of discretized points along the X axis\" https://bitbucket.org/optrove/sif/raw/master/NOBNDTOR.SIF]",
+    "2. Set grid_spacing to 1/(P−1). Populate grid_nodes with the P² corners of the mesh, using coordinates ((i−1)h,(j−1)h) for 1 ≤ i,j ≤ P. [source: \"The square is discretized into (px-1)(py-1) little squares.\" https://bitbucket.org/optrove/sif/raw/master/NOBNDTOR.SIF]",
+    "3. Set force_constant to 5. [source: \"RE C                   5.0\" https://bitbucket.org/optrove/sif/raw/master/NOBNDTOR.SIF]",
+    "4. Compute linear_coefficient as −c h². [source: \"R* H2        H                        H\\n R* C0        H2                       C\\n RM LC        C0        -1.0\" https://bitbucket.org/optrove/sif/raw/master/NOBNDTOR.SIF]",
+    "5. Set both height bounds to zero wherever i or j is 1 or P, including all four corners. [source: \"XX NOBNDTOR  X(1,J)    0.0\" and \"XX NOBNDTOR  X(I,P)    0.0\" https://bitbucket.org/optrove/sif/raw/master/NOBNDTOR.SIF]",
+    "6. At interior nodes with 2 ≤ i ≤ Q, record the free-height sentinel pair [−1e21,1e21] across the entire row. [source: \"RE UPPL                1.0D+21\" and \"RE UPPM                1.0D+21\" and \"RE UPPR                1.0D+21\" https://bitbucket.org/optrove/sif/raw/master/NOBNDTOR.SIF]",
+    "7. At interior nodes with Q+1 ≤ i ≤ P−1, calculate d as the minimum of the four perpendicular distances to the edges. Record [−d,d]. [source: \"Define the upper and lower bounds from the distance to the\" and \"DO I         Q+1                      P-1\" and \"RM LOWM      UPPM      -1.0\" https://bitbucket.org/optrove/sif/raw/master/NOBNDTOR.SIF]",
+    "8. Record the zero-height feasibility witness. Every obstacle interval contains zero, and the witness extends to the prescribed zero boundary. All fields are identical across seeds for a fixed Q. [assumed: zero is a deterministic feasible certificate for every grid size]"
+  ],
+  "boundary_conditions": {
+    "spatial": "V[1,j] = V[P,j] = V[i,1] = V[i,P] = 0 on all four edges. These fixed values enter the energy wherever an interior node touches the boundary.",
+    "initial_and_final_state": "The problem is static. The SIF starting point is a solver initialization. It imposes no condition on the chosen interior heights.",
+    "conservation_laws": "There are no conservation equations.",
+    "indicators": "There are no indicator variables. The first grid index i determines which interior heights have obstacle bounds."
+  },
+  "assumptions": {
+    "source_supported": [
+      "NOBNDTOR specifies the force, mesh, bounds and four squared axial differences per interior node. The fixed boundary anchors the connected grid, so the quadratic energy is positive definite on the interior heights and the minimum is finite and unique.",
+      "The QPLIB statistics agree with the reduced grid counts. At P = 200 the objective has 39,204 square terms and 2 × 198 × 197 adjacent-node products, totaling 117,216 distinct quadratic terms."
+    ],
+    "user_specified": [
+      "Use the P = 200 instance as the default and eliminate all fixed boundary heights.",
+      "The sole solution field is interior_heights. Entry [i−2][j−2] of this (P−2) by (P−2) list is the value of v_i_j. Reading or assigning those entries gives the two solution mappings."
+    ],
+    "synthetic_data": [],
+    "inferred_model": [
+      "The profile extends the SIF grid rule to every integer Q from 2 through 800. The JSON indexing and witness format are representation choices. All physical coefficients and obstacle limits follow the deterministic SIF rules."
+    ]
+  },
+  "evidence_links": [
+    "https://bitbucket.org/optrove/sif/raw/master/NOBNDTOR.SIF",
+    "https://raw.githubusercontent.com/ralna/QPLIB/master/CUTEst/QPLIB_summary",
+    "https://qplib.zib.de/QPLIB_8790.html"
+  ],
+  "limitations": [
+    "The default reproduces the requested benchmark dimensions. Solver runtime at that size has not been measured here.",
+    "The QPLIB page supplies structural statistics and a solution-point objective value. The objective normalization specified here follows the retrieved NOBNDTOR SIF and the supplied problem definition."
+  ]
+}

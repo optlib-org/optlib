@@ -1,0 +1,89 @@
+{
+  "ready": true,
+  "family": "Quadratic shortest path problem",
+  "title": "Quadratic shortest path on a directed square grid",
+  "formulation_summary": "Choose one path from s to t. Each selected arc incurs its linear cost, and each stored pair incurs one additional charge when both arcs are selected, however far apart they occur on the path. The default synthetic instance matches QPLIB_7144 in four counts: 220 binary arc variables, 121 node balances, 440 balance coefficients and 21,692 distinct quadratic terms. Its objective is indefinite because any stored pair with charge w > 0 gives a two-arc principal Hessian block with eigenvalues +w and −w.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "e"
+      ],
+      "type": "binary",
+      "description": "For each zero-based arc ID e, x_e is 1 if the path uses arc e and 0 otherwise. The sole solution field is selected_arcs, the list of these bits in arcs order. Entry e maps directly to and from model variable x_e."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "Σ_e linear_costs[e] x_e + Σ_[e,f,w]∈quadratic_costs w x_e x_f. Each record has e < f and stores the full charge w = q[e,f] + q[f,e] in the paper's ordered notation."
+  },
+  "constraints": [
+    {
+      "name": "balance",
+      "indices": [
+        "v"
+      ],
+      "expression": "For every node ID v, Σ_{e: tail(e)=v} x_e − Σ_{e: head(e)=v} x_e = b_v, where b_s = 1, b_t = −1 and b_v = 0 at every other node. Build one equality per node, including the target.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "grid_graph": "Outgoing adjacency list of the directed grid represented by nodes and arcs. Entry v lists the arc IDs whose tail is node v, in arc ID order.",
+    "grid_side": "Integer n, the number of nodes along each side.",
+    "nodes": "List of [row, column] grid coordinates in row-major order. The zero-based ID of [r,c] is rn+c.",
+    "arcs": "List of [tail_node, head_node] records, with endpoints given as node IDs. The zero-based list position is the arc ID.",
+    "source_node": "Integer node ID at which the path starts.",
+    "target_node": "Integer node ID at which the path ends.",
+    "linear_costs": "Entry e is the integer cost in objective units for using arc e.",
+    "quadratic_costs": "List of unique [first_arc_id, second_arc_id, cost] records in lexicographic arc-pair order. The cost is the total charge in objective units for using both arcs. An absent pair contributes zero.",
+    "feasibility_witness": "Flat dictionary with one entry named x_e for every arc ID e, giving its integer selection bit on a feasible path."
+  },
+  "parameter_schema": [
+    {
+      "name": "node_budget",
+      "type": "integer",
+      "default": 121,
+      "minimum": 9,
+      "maximum": 1024,
+      "role": "size",
+      "description": "Maximum number of grid nodes. Use the largest complete square grid within the budget, so n = floor(sqrt(node_budget)). Perfect-square budgets select an exact size. The range spans 3×3 through 32×32 and includes every reported benchmark grid size."
+    }
+  ],
+  "data_recipe": [
+    "1. Set grid_side to the integer square root of node_budget. [parameter: node_budget]",
+    "2. Construct a square grid with grid_side nodes per side. [source: \"we use the random instances with |V| = 100, 121, 144, 169, 196, 225 on grid graphs generated in [4].\" https://optimization-online.org/wp-content/uploads/2015/02/4772.pdf]",
+    "3. Visit nodes in the required row-major order. At each node append the arc to its right neighbor, then the arc to its lower neighbor, whenever that neighbor exists. Derive grid_graph from the resulting arcs. Set s to the upper-left corner and t to the lower-right corner. [assumed: this orientation and these terminals give a reachable acyclic grid with exactly the stated 2n(n−1) directed arcs]",
+    "4. Before drawing costs, construct a witness that follows the top row to the right boundary and then the right boundary to t. Mark its arc IDs using the stored endpoints and assign zero to every other arc. [assumed: the boundary path exists at every supported size and is chosen independently of costs]",
+    "5. For m arcs there are N = m(m−1)/2 unordered distinct pairs. Set K to the nearest integer to N × 21692/24090. Using the supplied seed, sample K distinct pairs uniformly without replacement from all N pairs, including nonconsecutive arcs. [fitted: QPLIB_7144 has 21,692 quadratic terms among 24,090 possible distinct pairs and zero square terms]",
+    "6. Draw one independent uniform integer from 1 through 10 for each arc in ID order and one for each sampled pair in lexicographic order. Store each pair draw as its full charge. [source: \"The linear and quadratic costs are generated uniformly at random in{1,..., 10}.\" https://optimization-online.org/wp-content/uploads/2015/02/4772.pdf]"
+  ],
+  "boundary_conditions": [
+    "Initially the path leaves s on exactly one arc. At t it arrives on exactly one arc. The grid has no arc entering s or leaving t.",
+    "Every intermediate node conserves flow. Each arc increases row + column by one, so a binary unit flow consists of one path of exactly 2(n−1) arcs. This also verifies the witness: each internal witness node has one arrival and one departure."
+  ],
+  "assumptions": {
+    "source_supported": [
+      "Rostami et al., Section 5, evaluates the general QSPP on random grids and identifies the unordered pair charge as the sum of the two ordered coefficients. The half-charge redistribution described there serves the lower-bound calculations.",
+      "QPLIB reports 220 binary variables, 121 linear rows, 21,692 quadratic terms, zero square terms and an indefinite objective. MINLPLib reports matching primal and dual bounds of 813 for the archived instance."
+    ],
+    "user_specified": [
+      "Use a square grid with row-major coordinates, binary arc selections, one balance per node and a single charge per stored pair. Synthetic data are permitted."
+    ],
+    "synthetic_data": [
+      "The sampled arc costs, interacting pair identities and pair charges constitute a new instance. The pair count at the default size matches the archive exactly."
+    ],
+    "inferred_model": [
+      "The synthetic grid uses rightward and downward arcs between immediate neighbors and opposite-corner terminals. Arc IDs follow the stated traversal order.",
+      "The synthetic support is uniform conditional on its fitted count. The inclusion fraction is held constant across sizes, and positive charges are drawn independently."
+    ]
+  },
+  "evidence_links": [
+    "https://optimization-online.org/wp-content/uploads/2015/02/4772.pdf",
+    "https://www.minlplib.org/qspp_0_11_0_1_10_1.html",
+    "https://qplib.zib.de/QPLIB_7144.html"
+  ],
+  "limitations": [
+    "The retrieved excerpts establish the benchmark formulation and counts but do not recover the complete original arc ordering, pair support and cost realization. The reported optimum of 813 applies to the archived instance.",
+    "The default reproduces the benchmark dimensions and interaction count. Its solve time under the validation solver remains unmeasured."
+  ]
+}

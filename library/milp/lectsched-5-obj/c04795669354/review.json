@@ -1,0 +1,96 @@
+{
+  "semantic_checks": [
+    "Every feasible model assignment gives each labeled lecture exactly one period and one room. Every feasible timetable can be encoded because each course has at most one lecture in any period.",
+    "The objective minimizes one unit per unordered pair of courses with a common student per period in which both meet. The indicator is exact for every feasible solution, including nonoptimal ones.",
+    "All four variable families are binary with explicit bounds of zero and one. Every model row and the objective are linear. Their coefficients have magnitude at most one, and the objective lies between zero and period_count times the number of distinct enrolled pairs."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Schedule every lecture exactly once.",
+      "executable_code": "L0082–L0085 iterate over data['lectures'] and all periods, create binary x[lecture, t], and impose quicksum(x[lecture, t] for t in periods) == 1.",
+      "reason": "Exactly one period is selected for each lecture identifier."
+    },
+    {
+      "requirement": "Lectures of the same course occupy distinct periods.",
+      "executable_code": "L0087–L0090 create binary a[c, t] and impose quicksum(x[lecture, t] for lecture in meetings) == a[c, t].",
+      "reason": "Two lectures of course c in period t would require a[c, t] to equal two. A single scheduled lecture forces it to one."
+    },
+    {
+      "requirement": "Each scheduled lecture occupies one room, and each room hosts at most one lecture per period.",
+      "executable_code": "L0091–L0093 impose quicksum(y[c, t, r] for r in rooms) == a[c, t] with binary y. L0095–L0097 impose quicksum(y[c, t, r] for c in range(len(courses))) <= 1 for every t and r.",
+      "reason": "The unique lecture of an active course receives one room. An inactive course uses zero rooms. A room may stand empty, and two courses cannot share it in the same period."
+    },
+    {
+      "requirement": "Count each enrolled pair once per simultaneous period and minimize the total.",
+      "executable_code": "L0026–L0029 accumulate itertools.combinations(sorted(set(courses)), 2) in a set. L0100–L0107 create one binary z per resulting pair and period, impose z >= a[c, t] + a[d, t] - 1, z <= a[c, t], and z <= a[d, t], then append z once. L0108 calls model.setObjective(quicksum(penalties), 'minimize').",
+      "reason": "Sorting and set union remove pair order and enrollment multiplicity. Both courses meeting forces z to one. Either course being absent forces z to zero. Three simultaneous courses whose three pairs have common students incur three units."
+    },
+    {
+      "requirement": "Both ends of the teaching week are available on equal terms, with no interweek carryover.",
+      "executable_code": "L0036 sets period_count = 20. L0076 sets periods = range(data['period_count']). L0083, L0088, L0095 and L0101 iterate over that full range.",
+      "reason": "Period 0 and period 19 each receive lecture choices, course and room links, occupancy limits and overlap indicators. All links concern a single period. There is no state requiring an initial or terminal value."
+    },
+    {
+      "requirement": "Preserve the period and room identifiers of individual lectures in both solution mappings.",
+      "executable_code": "L0043–L0046 give lectures consecutive zero-based identifiers. L0115–L0122 read the selected x and the room selected by y for that lecture's course and period. L0131–L0144 encode x, a, y and z from lecture_period and lecture_room.",
+      "reason": "For a feasible timetable, each course writes at most one room into room_at[t]. Decoding therefore recovers the original room even when different lectures of a course use different rooms."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification sets the unit penalty per distinct enrolled pair and period. The number of students sharing the pair does not change its weight.",
+    "The program structure, lecture loads, student groups, elective choices and room supply are synthetic. The 20-period calendar follows the five-day, four-slot ITC toy example.",
+    "The documented model assumption makes every room and period available to every lecture. Room capacity in this formulation means one lecture per room-period."
+  ],
+  "notes": "The planted timetable at L0048–L0052 determines room supply and provides a witness. The assignment rows at L0082–L0093 leave every lecture free to choose its period and room.",
+  "source_alignment": "Schaerf, section 1.1, describes minimizing overlaps between lectures of courses with common students. The ITC-2007 report, sections 3–3.1, supports weekly scheduling, distinct periods within each course, room assignment and room exclusivity. Its curriculum and teacher rules belong to its separate competition problem. The retrieved MIPLIB entry confirms the broad overlap-minimization objective but gives no exact penalty formula. The unit weights are established by the supplied specification.",
+  "harness_checked_notes": [
+    "L0048–L0052 assign lecture k to period k modulo 20 and room floor(k/20), giving each lecture a distinct room-period. Each course has at most four consecutive lecture identifiers, so its planted periods remain distinct across a wrap. L0070 encodes the witness after enrollments are final.",
+    "This was a static semantic review. No harness or solver run was performed, so time to first incumbent and MPS roundtrip results remain unverified here."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Assign every university lecture to exactly one room and period, with at most one lecture per course and per room in each period, while minimizing the number of unordered course pairs that share a student and meet in the same period, counted once per period.",
+    "checks": [
+      {
+        "requirement": "Generate fixed lecture sets for courses, valid student enrollments, and the room and period domains.",
+        "executable_code": "L0036–L0046 fix 20 periods and shuffle seven course loads totaling 22 lectures per program. Each course receives a consecutive block starting immediately after the preceding block, so the course lists partition the lecture identifiers. L0048–L0052 give ceil(number of lectures / 20) rooms. L0053–L0069 generate 42 students per program, each with four distinct home courses and a fifth course drawn from another program or from the remaining home courses. These counts and enrollment choices are synthetic.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Assign every lecture to exactly one period and schedule each course at most once per period.",
+        "executable_code": "L0076 and L0082–L0085 create one binary x per lecture and period and set its sum over all periods to one for each lecture. At L0087–L0090, the sum of x over every lecture of course c in period t equals binary a[c,t]. Zero lectures force a=0, one forces a=1, and two or more violate the equality.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Assign exactly one room to each scheduled lecture and prevent double booking.",
+        "executable_code": "L0077 and L0091–L0093 create a binary y for every course, period, and room and set its sum over rooms to a[c,t]. When a=0 every room entry is zero. When a=1 exactly one room entry is one, and L0090 identifies the unique lecture using it. L0095–L0097 sum y over all courses for every period and room and cap that sum at one.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Include every unordered pair of courses with a common student exactly once.",
+        "executable_code": "L0025–L0029 take every two-course combination from each student's sorted distinct courses and union those combinations across all students. A pair enters the set exactly when at least one student takes both courses. L0100–L0101 visit every resulting pair in every period.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Force the overlap indicator to equal simultaneous attendance of both courses in the period.",
+        "executable_code": "L0103–L0106 impose binary z with a[c,t]+a[d,t]−1 ≤ z, z ≤ a[c,t], and z ≤ a[d,t]. For inputs (1,1) the lower bound forces z=1. For (0,1) the first upper bound forces z=0. For (1,0) the second forces z=0. For (0,0) both force z=0. Each forced value satisfies all three rows.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize one unit per overlapping course pair and period, with a score that can vary across feasible schedules.",
+        "executable_code": "L0100–L0108 append each pair-period indicator once and minimize their unweighted sum. For one generated program, L0057–L0065 make every course pair share a student because every pair among seven cyclically ordered courses lies in some block of four consecutive courses. The timetable at L0048–L0052 has two double-booked periods in distinct rooms and scores 2. Moving lecture 2 from period 2 to room 1 in period 10 raises the score to 3. Period 10 initially contains only lecture 10, and lectures 2 and 10 belong to different courses because each course occupies at most four consecutive identifiers.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent every legal timetable and recover its lecture-level room and period assignments.",
+        "executable_code": "For any legal timetable, L0131–L0144 set the selected lecture periods, the rooms used by each active course, and the products of the course activity indicators. These values satisfy all rows at L0082–L0106. Conversely, L0115–L0122 recover each lecture's unique period from x and its unique room from y. The consecutive identifiers at L0043–L0046 make direct indexing valid. L0074–L0109 use the full generated room and period ranges and impose no placements from the feasibility witness.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

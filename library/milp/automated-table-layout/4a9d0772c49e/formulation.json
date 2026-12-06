@@ -1,0 +1,273 @@
+{
+  "generator_sha256": "4a9d0772c49ead8eb3f303a6f8e9059f2e2159af0cc0477ca19f976ce9bef700",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T12:58:08+00:00",
+  "title": "Minimum-height table layout with word wrapping",
+  "summary": "Choose one text wrapping for each cell $(r,c)$ using $x_{r,c,k}$ to minimize the total table height $\\sum_{r \\in R}\\sum_{h \\in H_{r}} h b_{r,h}$. The tallest selected wrapping in each row determines its height, and the widest selected wrapping in each column determines its width $y_c$. The columns must fit side by side within the page width $P$, so $\\sum_{c \\in C} y_c \\le P$.",
+  "formulation_summary": "The mixed-integer model selects one wrapping per cell and one height per row, minimizing the sum of the selected row heights. Every cell must fit its row height, and at least one chosen wrapping in each row must attain that height. Each column must accommodate both the selected width of every cell and its minimum compatible width at the selected row height. One designated cell per column attains the column width, and the sum of the column widths must fit the page.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{r in R} sum_{h in H[r]} h * b[r,h]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "r",
+        "c",
+        "k"
+      ],
+      "type": "binary",
+      "description": "Equals one when cell (r,c) uses wrapping k from K[r,c]."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "r",
+        "h"
+      ],
+      "type": "binary",
+      "description": "Equals one when row r has height h in H[r], measured in lines."
+    },
+    {
+      "name": "width",
+      "indices": [
+        "c"
+      ],
+      "type": "continuous",
+      "description": "Width of column c in character positions, with lower bound zero and upper bound U[c]."
+    },
+    {
+      "name": "a",
+      "indices": [
+        "r",
+        "c"
+      ],
+      "type": "binary",
+      "description": "Equals one when row r is designated as attaining the width of column c. Any one of the tied widest cells may be designated."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "choose",
+      "indices": [
+        "r",
+        "c"
+      ],
+      "expression": "sum_{k in K[r,c]} x[r,c,k] = 1",
+      "optional": false
+    },
+    {
+      "name": "rowlevel",
+      "indices": [
+        "r"
+      ],
+      "expression": "sum_{h in H[r]} b[r,h] = 1",
+      "optional": false
+    },
+    {
+      "name": "heightfit",
+      "indices": [
+        "r",
+        "c"
+      ],
+      "expression": "sum_{k in K[r,c]} d[r,c,k] * x[r,c,k] <= sum_{h in H[r]} h * b[r,h]",
+      "optional": false
+    },
+    {
+      "name": "heightattain",
+      "indices": [
+        "r",
+        "h"
+      ],
+      "expression": "sum_{c in C} sum_{k in K[r,c] with d[r,c,k] = h} x[r,c,k] >= b[r,h] for h in H[r]",
+      "optional": false
+    },
+    {
+      "name": "minimumwidth",
+      "indices": [
+        "r",
+        "c"
+      ],
+      "expression": "width[c] >= sum_{h in H[r]} m[r,c,h] * b[r,h]",
+      "optional": false
+    },
+    {
+      "name": "widthfit",
+      "indices": [
+        "r",
+        "c"
+      ],
+      "expression": "width[c] >= sum_{k in K[r,c]} w[r,c,k] * x[r,c,k]",
+      "optional": false
+    },
+    {
+      "name": "designate",
+      "indices": [
+        "c"
+      ],
+      "expression": "sum_{r in R} a[r,c] = 1",
+      "optional": false
+    },
+    {
+      "name": "widthattain",
+      "indices": [
+        "r",
+        "c"
+      ],
+      "expression": "width[c] <= sum_{k in K[r,c]} w[r,c,k] * x[r,c,k] + (U[c] - l[r,c]) * (1 - a[r,c])",
+      "optional": false
+    },
+    {
+      "name": "page",
+      "indices": [],
+      "expression": "sum_{c in C} width[c] <= page_width",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set num_rows and num_columns to table_size, an integer from 2 through 40 with default 5. The row set R and column set C each run from zero through table_size minus one. Use seed for all random draws, processing rows in order and generating each cell's text and wrappings before moving to the next column. 2. 2. Generate synthetic cell_texts. For each row, draw a shared base word count uniformly from the integers 72 through 104. For each cell in that row, independently add a uniform integer from 0 through 48, giving 72 through 152 words in total. Draw each word independently with replacement, with equal probability for each of the 12 words in its column's vocabulary. Starting at column zero, the four vocabularies repeat in this order. Materials uses tin, iron, zinc, steel, brass, copper, nickel, silica, resin, clay, carbon, alloy. Processing uses cut, mill, drill, grind, press, roll, cast, weld, polish, anneal, bend, deburr. Inspection uses test, gauge, probe, sample, scan, verify, inspect, measure, record, review, check, audit. Delivery uses pack, crate, label, ship, load, truck, rail, route, depot, freight, dispatch, deliver. 3. 3. For each cell, assume monospaced letters, one space between adjacent words on a line, no hyphenation and unit line height. Let F be the single-line width, equal to the total letter count plus the number of words minus one. Try every integer line limit from the longest word length through F. At each limit, fill each line with the longest prefix of remaining words that fits, preserving word order. The resulting rectangle's width is its longest printed line and its height is its line count. Keep the rectangle at the narrowest limit. At larger limits, keep a candidate only if its printed width equals the limit and its height is strictly less than the narrowest rectangle's height. 4. 4. Set the number of listed wrappings per cell to configurations_per_cell, an integer from 3 through 8 with default 6. Reserve the narrowest and single-line rectangles. Of the remaining s = configurations_per_cell - 2 slots, assign the sole slot to the compact or expanded width interval with equal probability if s = 1. Otherwise draw the compact slot count uniformly from the integers 1 through s - 1. Assign the remaining slots to the expanded interval. 5. 5. Let p equal the total letter count plus the word count, divided by the word count. Use target widths from 2 * p through 9 * p for compact slots and from 0.20 * F through 0.82 * F for expanded slots. Divide each occupied interval into as many equal bands as it has slots. Process compact bands first, then expanded bands, in increasing order within each interval. Draw a target uniformly from each band, including its lower endpoint and excluding its upper endpoint. From all candidates whose height has not yet been selected, take the one nearest the target in width, breaking ties toward the smaller width. Sort the selected rectangles by increasing width. Their zero-based positions form K[r,c], and cell_configurations stores each rectangle's width w[r,c,k] and height d[r,c,k]. 6. 6. For each cell, let l[r,c] be its smallest listed width. For each column, let U[c] be the largest listed width over all its cells and wrappings, equivalently its largest single-line width. Compute L = sum_{c in C} max_{r in R} l[r,c] and B = sum_{c in C} U[c]. Set page_width = L + floor(page_fraction * (B - L)), where page_fraction ranges from 0 through 1 with default 0.35. 7. 7. When building the model, derive H[r] from the listed heights in row r. Keep each distinct height h at or above the largest of the cells' minimum listed heights, so every cell has a wrapping that fits. Every generated cell includes a single-line wrapping, so this keeps all distinct listed heights in that row. For each h in H[r], set m[r,c,h] to the smallest w[r,c,k] among wrappings with d[r,c,k] <= h.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{r \\in R} \\sum_{h \\in H_{r}} h b_{r,h}",
+    "variables": {
+      "x": {
+        "symbol": "x_{r,c,k}",
+        "domain": "x_{r,c,k} \\in \\{0,1\\}",
+        "forall": "r \\in R,\\ c \\in C,\\ k \\in K_{r,c}"
+      },
+      "b": {
+        "symbol": "b_{r,h}",
+        "domain": "b_{r,h} \\in \\{0,1\\}",
+        "forall": "r \\in R,\\ h \\in H_{r}"
+      },
+      "width": {
+        "symbol": "y_{c}",
+        "domain": "0 \\le y_{c} \\le U_{c}",
+        "forall": "c \\in C"
+      },
+      "a": {
+        "symbol": "a_{r,c}",
+        "domain": "a_{r,c} \\in \\{0,1\\}",
+        "forall": "r \\in R,\\ c \\in C"
+      }
+    },
+    "constraints": {
+      "choose": {
+        "rows": [
+          "\\sum_{k \\in K_{r,c}} x_{r,c,k} = 1"
+        ],
+        "forall": "r \\in R,\\ c \\in C",
+        "condition": ""
+      },
+      "rowlevel": {
+        "rows": [
+          "\\sum_{h \\in H_{r}} b_{r,h} = 1"
+        ],
+        "forall": "r \\in R",
+        "condition": ""
+      },
+      "heightfit": {
+        "rows": [
+          "\\sum_{k \\in K_{r,c}} d_{r,c,k} x_{r,c,k} \\le \\sum_{h \\in H_{r}} h b_{r,h}"
+        ],
+        "forall": "r \\in R,\\ c \\in C",
+        "condition": ""
+      },
+      "heightattain": {
+        "rows": [
+          "\\sum_{c \\in C} \\sum_{k \\in K_{r,c} \\text{ with } d_{r,c,k} = h} x_{r,c,k} \\ge b_{r,h}"
+        ],
+        "forall": "r \\in R,\\ h \\in H_{r}",
+        "condition": ""
+      },
+      "minimumwidth": {
+        "rows": [
+          "y_{c} \\ge \\sum_{h \\in H_{r}} m_{r,c,h} b_{r,h}"
+        ],
+        "forall": "r \\in R,\\ c \\in C",
+        "condition": ""
+      },
+      "widthfit": {
+        "rows": [
+          "y_{c} \\ge \\sum_{k \\in K_{r,c}} w_{r,c,k} x_{r,c,k}"
+        ],
+        "forall": "r \\in R,\\ c \\in C",
+        "condition": ""
+      },
+      "designate": {
+        "rows": [
+          "\\sum_{r \\in R} a_{r,c} = 1"
+        ],
+        "forall": "c \\in C",
+        "condition": ""
+      },
+      "widthattain": {
+        "rows": [
+          "y_{c} \\le \\sum_{k \\in K_{r,c}} w_{r,c,k} x_{r,c,k} + (U_{c} - \\ell_{r,c})(1 - a_{r,c})"
+        ],
+        "forall": "r \\in R,\\ c \\in C",
+        "condition": ""
+      },
+      "page": {
+        "rows": [
+          "\\sum_{c \\in C} y_{c} \\le P"
+        ],
+        "forall": "",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "R",
+        "meaning": "Zero-based row indices",
+        "field": "num_rows"
+      },
+      {
+        "symbol": "H_{r}",
+        "meaning": "Distinct listed heights in the row at which every cell has a wrapping that fits",
+        "field": ""
+      },
+      {
+        "symbol": "C",
+        "meaning": "Zero-based column indices",
+        "field": "num_columns"
+      },
+      {
+        "symbol": "K_{r,c}",
+        "meaning": "Zero-based indices of the cell's listed wrappings",
+        "field": "cell_configurations"
+      },
+      {
+        "symbol": "U_{c}",
+        "meaning": "Largest listed wrapping width in the column",
+        "field": ""
+      },
+      {
+        "symbol": "d_{r,c,k}",
+        "meaning": "Wrapping height in lines",
+        "field": "cell_configurations"
+      },
+      {
+        "symbol": "m_{r,c,h}",
+        "meaning": "Smallest listed cell width among wrappings that fit within the indexed height",
+        "field": ""
+      },
+      {
+        "symbol": "w_{r,c,k}",
+        "meaning": "Wrapping width in character positions",
+        "field": "cell_configurations"
+      },
+      {
+        "symbol": "\\ell_{r,c}",
+        "meaning": "Smallest listed wrapping width in the cell",
+        "field": ""
+      },
+      {
+        "symbol": "P",
+        "meaning": "Page width in character positions",
+        "field": "page_width"
+      }
+    ]
+  }
+}

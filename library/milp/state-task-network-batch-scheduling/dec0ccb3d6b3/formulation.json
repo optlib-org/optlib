@@ -1,0 +1,235 @@
+{
+  "generator_sha256": "dec0ccb3d6b327b384b030b86570c7547c22d1facfebcd0243dcb242186f0a93",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T01:49:46+00:00",
+  "title": "State-task network scheduling for multipurpose batch plants",
+  "summary": "Choose batch starts $x_{i,j,t}$ on eligible task and unit pairs $(i,j) \\in E$ and size each batch within $\\underline{b}_{i,j} \\le b_{i,j,t} \\le \\bar{b}_{i,j}$. Maximize the final product stock value $\\sum_{k \\in K} v_{k} s_{k,H}$ minus the cost $c_{i,j}$ of each start. Batches must finish by $H$ without overlapping in any unit, while material stocks $s_{k,t}$ satisfy flow balances and storage bounds $\\underline{s}_{k} \\le s_{k,t} \\le \\bar{s}_{k}$.",
+  "formulation_summary": "The discrete-time mixed-integer linear model chooses batch starts and sizes, with the number of executions left free as requested. Each start consumes its inputs immediately and occupies one eligible unit until completion, when its outputs become available for other batches starting at that same time. Batch-size limits, stock bounds, and the requirement to finish by the final grid point restrict the schedule. The objective values final product stocks and deducts the cost of every start.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{k in K} value[k] * s[k,H] - sum_{(i,j) in E} sum_{t in T} cost[i,j] * x[i,j,t]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j",
+        "t"
+      ],
+      "type": "binary",
+      "description": "For (i,j) in E and t in T, equals one if task i starts in unit j at t. Its upper bound is zero whenever t + p[i,j] > H."
+    },
+    {
+      "name": "b",
+      "indices": [
+        "i",
+        "j",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "For (i,j) in E and t in T, the batch quantity charged to task i in unit j at t. Its bounds are zero and batch_max[i,j]."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "k",
+        "t"
+      ],
+      "type": "continuous",
+      "description": "For k in K and t in T, the stock of material k after all completions and starts at t. Its bounds are stock_min[k] and stock_max[k]."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "occupancy",
+      "indices": [
+        "j",
+        "t"
+      ],
+      "expression": "sum_{i: (i,j) in E} sum_{u in T: u <= t < u + p[i,j]} x[i,j,u] <= 1 for j in J and t in T",
+      "optional": false
+    },
+    {
+      "name": "minload",
+      "indices": [
+        "i",
+        "j",
+        "t"
+      ],
+      "expression": "b[i,j,t] >= batch_min[i,j] * x[i,j,t] for (i,j) in E and t in T",
+      "optional": false
+    },
+    {
+      "name": "maxload",
+      "indices": [
+        "i",
+        "j",
+        "t"
+      ],
+      "expression": "b[i,j,t] <= batch_max[i,j] * x[i,j,t] for (i,j) in E and t in T",
+      "optional": false
+    },
+    {
+      "name": "initial",
+      "indices": [
+        "k"
+      ],
+      "expression": "s[k,0] = stock_initial[k] - sum_{(i,j) in E} consume[i,k] * b[i,j,0] for k in K",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "k",
+        "t"
+      ],
+      "expression": "s[k,t] = s[k,t-1] + sum_{(i,j) in E: p[i,j] <= t} produce[i,k] * b[i,j,t-p[i,j]] - sum_{(i,j) in E} consume[i,k] * b[i,j,t] for k in K and t in T with t >= 1",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Select the time grid using the integer parameter grid_id, which ranges from 0 to 20 and defaults to 0. A positive value selects that grid directly. For zero, write the seed as 4q + r with 0 <= r < 4. Shuffle the ordered IDs [16,17,18,19] with a pseudorandom generator seeded by q, then take the entry at zero-based position r. Each aligned block of four seeds uses each of these grids once. 2. 2. For grid IDs 1 through 20 in order, the fixed pairs (H, time_step_hours) are (1,120), (2,60), (3,40), (4,30), (5,24), (6,20), (7,17), (8,15), (9,13), (10,12), (12,10), (13,9), (15,8), (17,7), (20,6), (24,5), (30,4), (40,3), (60,2), and (120,1). Use the listed hours per interval directly. The time set T = {0,...,H} has num_time_points = H + 1 points. 3. 3. Use five tasks in order: mixing T1, reactions T2 through T4, and separation T5. The integer parameter reactor_count ranges from 1 to 16 and defaults to 2, the reference fleet size. Let J index the reactor_count + 2 units in numerical identifier order. Always include mixer U1, reactor U2, and separator U4. Include reactor U3 when reactor_count is at least two. For each reactor beyond the second, add U5 onward in sequence. The eligible set E contains T1 on U1, each of T2 through T4 on every reactor, and T5 on U4. Its 3 * reactor_count + 2 pairs are ordered by zero-based task position i, then unit position j. 4. 4. Let K index nine states in numerical order, using zero-based positions k. S1 through S3 are feeds, S4 through S7 are intermediates, and S8 and S9 are products. The fixed recipe for each unit of batch defines input fractions consume[i,k] and output fractions produce[i,k]. T1 consumes 1 S1 and produces 1 S4. T2 consumes 0.5 S2 and 0.5 S3 and produces 1 S5. T3 consumes 0.4 S4 and 0.6 S5 and produces 0.6 S6 and 0.4 S8. T4 consumes 0.8 S6 and 0.2 S3 and produces 1 S7. T5 consumes 1 S7 and produces 0.1 S6 and 0.9 S9, returning S6 to the shared stock. All unlisted fractions are zero. 5. 5. Set batch_min[i,j] to 10 for every eligible pair. Set batch_max[i,j] to the capacity of unit j. The fixed reference capacities are 100 for U1, 50 for U2, 80 for U3 when present, and 200 for U4. For each added reactor, draw one synthetic integer capacity uniformly from 50 through 80 inclusive, in unit order, using a separate pseudorandom generator initialized with the original seed. Use that capacity for all three reactions on the reactor. 6. 6. Assign T1 a processing time of 30 minutes and a fixed start cost of 10. Assign T5 90 minutes and a fixed start cost of 20. For each reaction, the reference tuples (minutes at capacity 50, minutes at capacity 80, cost at capacity 50, cost at capacity 80) are (30,90,15,30) for T2, (60,150,5,25) for T3, and (60,300,5,20) for T4. For a reactor of capacity C, use weight (C - 50) / 30 on the capacity-80 endpoint and the remaining weight on the capacity-50 endpoint for both minutes and cost[i,j]. This interpolation supplies the synthetic operating data for added reactors and gives whole minutes at every allowed capacity. Physical processing time in hours is minutes / 60. The duration p[i,j] is the ceiling of minutes / (60 * time_step_hours), computed in integer minutes. 7. 7. All units share the same stocks and tanks for every reactor_count. Set stock_initial[k] to 4000 for each feed and zero for every other state. Set stock_min[k] to zero throughout. Set stock_max[k] to 150 for S5, 500 for S6, 1000 for S7, and 4000 for each remaining state. Set the terminal unit value value[k] to 3 for S8, 4 for S9, and zero for S1 through S7.",
+  "changes": [
+    "With grid_id equal to zero, the generator selects grids without replacement within each aligned block of four seeds. The specification described a uniform draw for each seed."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{k \\in K} v_{k} s_{k,H} - \\sum_{(i,j) \\in E} \\sum_{t \\in T} c_{i,j} x_{i,j,t}",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,j,t}",
+        "domain": "x_{i,j,t} \\in \\{0,1\\},\\quad x_{i,j,t} = 0 \\text{ if } t + p_{i,j} > H",
+        "forall": "(i,j) \\in E,\\ t \\in T"
+      },
+      "b": {
+        "symbol": "b_{i,j,t}",
+        "domain": "0 \\le b_{i,j,t} \\le \\bar{b}_{i,j}",
+        "forall": "(i,j) \\in E,\\ t \\in T"
+      },
+      "s": {
+        "symbol": "s_{k,t}",
+        "domain": "\\underline{s}_{k} \\le s_{k,t} \\le \\bar{s}_{k}",
+        "forall": "k \\in K,\\ t \\in T"
+      }
+    },
+    "constraints": {
+      "occupancy": {
+        "rows": [
+          "\\sum_{\\substack{i \\in I \\\\ (i,j) \\in E}} \\sum_{\\substack{u \\in T \\\\ u \\le t < u + p_{i,j}}} x_{i,j,u} \\le 1"
+        ],
+        "forall": "j \\in J,\\ t \\in T",
+        "condition": ""
+      },
+      "minload": {
+        "rows": [
+          "b_{i,j,t} \\ge \\underline{b}_{i,j} x_{i,j,t}"
+        ],
+        "forall": "(i,j) \\in E,\\ t \\in T",
+        "condition": ""
+      },
+      "maxload": {
+        "rows": [
+          "b_{i,j,t} \\le \\bar{b}_{i,j} x_{i,j,t}"
+        ],
+        "forall": "(i,j) \\in E,\\ t \\in T",
+        "condition": ""
+      },
+      "initial": {
+        "rows": [
+          "s_{k,0} = a_{k} - \\sum_{(i,j) \\in E} \\alpha_{i,k} b_{i,j,0}"
+        ],
+        "forall": "k \\in K",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "s_{k,t} = s_{k,t-1} + \\sum_{\\substack{(i,j) \\in E \\\\ p_{i,j} \\le t}} \\beta_{i,k} b_{i,j,t-p_{i,j}} - \\sum_{(i,j) \\in E} \\alpha_{i,k} b_{i,j,t}"
+        ],
+        "forall": "k \\in K,\\ t \\in T \\text{ with } t \\ge 1",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "K",
+        "meaning": "Material states",
+        "field": "states"
+      },
+      {
+        "symbol": "v_{k}",
+        "meaning": "Terminal value per unit of material",
+        "field": "product_values"
+      },
+      {
+        "symbol": "H",
+        "meaning": "Final grid index, one less than the number of time points",
+        "field": ""
+      },
+      {
+        "symbol": "E",
+        "meaning": "Eligible task and unit pairs",
+        "field": "eligible_task_units"
+      },
+      {
+        "symbol": "T",
+        "meaning": "Integer grid indices from zero through the final grid index",
+        "field": ""
+      },
+      {
+        "symbol": "c_{i,j}",
+        "meaning": "Cost per task start on the unit",
+        "field": "execution_costs"
+      },
+      {
+        "symbol": "p_{i,j}",
+        "meaning": "Processing duration in grid intervals",
+        "field": "processing_times"
+      },
+      {
+        "symbol": "\\bar{b}_{i,j}",
+        "meaning": "Maximum batch size",
+        "field": "max_batch_sizes"
+      },
+      {
+        "symbol": "\\underline{s}_{k}",
+        "meaning": "Minimum material stock",
+        "field": "min_stocks"
+      },
+      {
+        "symbol": "\\bar{s}_{k}",
+        "meaning": "Maximum material stock",
+        "field": "max_stocks"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Tasks",
+        "field": "tasks"
+      },
+      {
+        "symbol": "J",
+        "meaning": "Processing units",
+        "field": "units"
+      },
+      {
+        "symbol": "\\underline{b}_{i,j}",
+        "meaning": "Minimum batch size per start",
+        "field": "min_batch_sizes"
+      },
+      {
+        "symbol": "a_{k}",
+        "meaning": "Material stock before the first starts",
+        "field": "initial_stocks"
+      },
+      {
+        "symbol": "\\alpha_{i,k}",
+        "meaning": "Material consumed per unit of batch at start",
+        "field": "input_fractions"
+      },
+      {
+        "symbol": "\\beta_{i,k}",
+        "meaning": "Material produced per unit of batch at completion",
+        "field": "output_fractions"
+      }
+    ]
+  }
+}

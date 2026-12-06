@@ -1,0 +1,129 @@
+{
+  "id": "crystal-lattice-atom-allocation/ed3f8995827b",
+  "family_id": "crystal-lattice-atom-allocation",
+  "version": "ed3f8995827b",
+  "collection": "miqp",
+  "title": "Periodic lattice atom allocation for crystal structure prediction (Gusev et al.)",
+  "miplib_instance": null,
+  "description": "Crystal structure prediction as the allocation of the ions of a given composition to a grid of candidate positions in the unit cell: the n = g^3 positions have fractional coordinates (i/g, j/g, k/g), the chemical elements T = {t_1, ..., t_k} have stoichiometry c (the number of ions of each element in the cell), and binary X^t_p = 1 places an ion of element t at position p. Following the integer programming formulation of Gusev et al. (Nature 2023), Gerolymatos, Brubaker, Schuetz and Gusev (Crystal structure prediction using graph neural combinatorial optimization, 2026, Section 3) minimize the total interaction energy E = sum over positions p1, p2 and elements t1, t2 of alpha^(t1 t2)_(p1 p2) X^t1_p1 X^t2_p2 (Eq. (1)), where the pairwise contribution of two ions at two positions, the Ewald-summed electrostatic interaction of point charges plus a two-body Buckingham (or Lennard-Jones) repulsion, is computed independently of the other ions, subject to exclusivity (at most one ion per position, with a void column making each row of the allocation matrix sum to 1) and stoichiometry (exactly c_t ions of element t) (Eq. (2)): a mixed-integer QP with binary variables and assignment constraints. Data: Their compositions (Table 1), with no symmetry constraint (space group P1): SrTiO3 with Z = 1 (5 ions, cell parameter 3.9 Å) on g = 4 (64 positions) and g = 8 (512 positions), SrTiO3 with Z = 8 (40 ions, 7.8 Å) and Z = 27 (135 ions, 11.7 Å), Y2O3 (80 ions, 10.7 Å), Y2Ti2O7 (88 ions, 10.2 Å), MgAl2O4 (56 ions, 8.2 Å) and Ca3Al2Si3O12 (160 ions, 11.9 Å), each with g = 8; the force-field parameters are those of Gusev et al. Synthetic choices: formal ionic charges, Buckingham parameters A, rho, C per ion pair from the interatomic potential literature, the Ewald sum over the periodic images of the cubic cell, and small compositions (5 to 40 ions) on g = 4 to 8.",
+  "formulation_summary": "Assign one element or a void to each of the g³ sites in a fixed periodic cell. Element counts are exact. Every pair of occupied sites contributes to the energy, including interactions across cell boundaries. Section 6.1 uses P1 for the computational benchmark. The sparse graphs used for neural message passing do not restrict the energy sum.",
+  "problem_class": "engineering",
+  "tags": [],
+  "created_utc": "2026-12-04T02:01:11.907454+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "ed3f8995827b31b8332f2460fa8cb4fa87dc7b9f3012e0b79aa90086e1b07af1",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "site_budget",
+      "type": "integer",
+      "role": "size",
+      "description": "Maximum number of candidate sites. Use the largest integer g satisfying g³≤site_budget so the cell always has a complete cubic grid. Budgets 64 and 512 reproduce the two published grid sizes.",
+      "default": 64,
+      "minimum": 8,
+      "maximum": 512,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "site_budget": 64
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "hard": 2
+    },
+    "diversity": "ok",
+    "fidelity": null,
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 256,
+        "constraints": 67,
+        "nonzeros": 448,
+        "integer_variables": 256,
+        "quadratic_nonzeros": 18144
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://arxiv.org/pdf/2604.23921",
+    "relation": "other",
+    "title": "Crystal Structure Prediction Using Graph Neural Combinatorial Optimization",
+    "authors": [
+      "Stavros Gerolymatos",
+      "J. Kyle Brubaker",
+      "Martin J. A. Schuetz",
+      "Vladimir V. Gusev"
+    ],
+    "year": 2026
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "grid_resolution",
+      "rule": "Convert site_budget to an integer B. Start g at 1 and increment it while (g + 1)³ ≤ B. Return the final g. For every permitted site_budget, this is the largest integer g satisfying g³ ≤ B.",
+      "basis": "parameter",
+      "evidence": "The only input to this computation is site_budget."
+    },
+    {
+      "field": [
+        "elements",
+        "formula_counts",
+        "formula_units",
+        "cell_edge_angstrom"
+      ],
+      "rule": "Initialize the pseudorandom generator with seed. Build an ordered catalogue of (formula, Z, cubic edge in Å) records: (SrTiO3, 1, 3.9), (SrTiO3, 8, 7.8), (SrTiO3, 27, 11.7), (Y2O3, 16, 10.7), (Y2Ti2O7, 8, 10.2), (MgAl2O4, 8, 8.2), (Ca3Al2Si3O12, 8, 11.9). Collect the formulas already represented at Z = 1. Scan the original records in order. On the first encounter with a formula still lacking a single-unit record, append (formula, 1, edge/Z^(1/3)) and mark that formula as represented. Then parse every catalogue formula from left to right. Each element symbol consists of its first character and all immediately following lowercase letters. Read the following run of digits as its integer count, using 1 for an empty run. Preserve symbol order. Compute N = Z × sum(counts) and retain the record exactly when N ≤ grid_resolution³ and either grid_resolution = 8 or N ≤ 40. Uniformly shuffle the retained records with the seeded generator and take the first. Return its symbol list as elements, count list as formula_counts, Z as formula_units, and edge as cell_edge_angstrom. All four fields come from the same draw. The code indexes the first record directly, with no retry or empty-list fallback.",
+      "basis": "assumed",
+      "evidence": "Table 1 supplies the reference compositions, cell edges and ion totals. For the non-SrTiO3 formulas, dividing the tabulated ion total by the sum of the formula counts gives the reference Z. The volume-preserving single-unit additions, eligibility test and uniform selection among eligible records are generator assumptions. Each eligible record has equal probability, so a formula with several eligible records receives correspondingly more probability. https://arxiv.org/pdf/2604.23921"
+    },
+    {
+      "field": "stoichiometry",
+      "rule": "Use formula_units and formula_counts from the same randomly selected catalogue record. For each species index t in formula order, set stoichiometry[t] = formula_units × formula_counts[t]. There is no additional draw.",
+      "basis": "assumed",
+      "evidence": "site_budget determines which catalogue records are eligible. The assumed uniform draw selects the record that supplies both factors, so the species totals can vary at a fixed site_budget."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Let g = grid_resolution and k = len(elements). In increasing species-index order, append stoichiometry[t] copies of each label t, then append g³ − sum(stoichiometry) copies of void label k. Shuffle the entire list using the same pseudorandom generator, continuing from the catalogue shuffle. This gives a uniform permutation of the multiset because each distinct label sequence has the same number of permutations of its repeated copies. For each zero-based site p and label l from 0 through k, return a dictionary entry named x_{p}_{l}, substituting the decimal indices, with integer value 1 if the shuffled label at p equals l and 0 otherwise. The planted allocation has exactly one label per site and the prescribed total for each ion species. It requires no rejection or repair. No other returned field depends on the witness.",
+      "basis": "assumed",
+      "evidence": "The problem statement requires exclusivity and exact stoichiometry. The generator chooses a seeded multiset shuffle to construct a feasible allocation. Its energy plays no part in the draw."
+    },
+    {
+      "field": "fractional_positions",
+      "rule": "Let g = grid_resolution. Enumerate all g³ integer triples (i, j, h) with each coordinate running from 0 through g − 1, with i outermost, j next and h changing fastest. For each triple in that order, return [i/g, j/g, h/g] at zero-based site index p = (i × g + j) × g + h. Site 0 is [0, 0, 0] and site 1 is [0, 0, 1/g]. The energy tensor uses the same ordered triples.",
+      "basis": "assumed",
+      "evidence": "The source establishes the complete grid and its per-side count. The problem statement specifies the fractional-coordinate formula. The generator starts each axis at zero and chooses the order of the sites, which fixes the position at each array index. The source-supported part is \"all g3 lattice positions\nare unique, where g defines the number of lattice positions per side of the unit cell\" https://arxiv.org/pdf/2604.23921"
+    },
+    {
+      "field": "ionic_charges",
+      "rule": "Look up each symbol in elements in its returned order. Assign Sr +2, Ti +4, Y +3, Mg +2, Al +3, Ca +2, Si +4 and O −2 in elementary-charge units. Return one charge per species. The lookup has no default and the void receives no entry.",
+      "basis": "assumed",
+      "evidence": "The problem statement permits synthetic formal ionic charges. The executable lookup fixes these values for every selected cell, and the source passage does not give the numerical charge table."
+    },
+    {
+      "field": "buckingham_parameters",
+      "rule": "Enumerate t from 0 through len(elements) − 1 and, for each t, enumerate u from t through len(elements) − 1. If elements[t] is O, look up the triple (A, rho, C) by elements[u]. Otherwise, if elements[u] is O, look it up by elements[t]. The lookup triples are O (22764, 0.149, 27.88), Sr (1952, 0.337, 0), Ti (754, 0.387, 0), Y (1345, 0.349, 0), Mg (1429, 0.295, 0), Al (1460, 0.299, 0), Ca (2152, 0.309, 0) and Si (1284, 0.321, 10.66). When neither species is O, use (0, 1, 0), giving zero Buckingham interaction. Append one record with keys t, u, A, rho and C for every unordered pair, including equal species. The respective parameter units are eV, Å and eV·Å⁶.",
+      "basis": "assumed",
+      "evidence": "The paper refers to the Gusev et al. force field. The generator uses a fixed synthetic oxygen-pair table and a nonoxygen fallback. The source material does not establish that these numerical triples reproduce the referenced force field."
+    },
+    {
+      "field": "pair_energy_coefficients",
+      "rule": "Compute each ion-pair contribution independently of the other ions. Let g = grid_resolution, L = cell_edge_angstrom and η = 5/L. First build reciprocal modes. Set b = 2π/L, K = 16η and H = floor(K/b). Enumerate integer triples v in [−H,H]³ in lexicographic order. Compute s = b²(v₁² + v₂² + v₃²), retain exactly 0 < s ≤ K², and store v with weight wᵥ = (4π/L³) exp(−s/(4η²))/s. Next tabulate c[a] = cos(2πa/g) for a = 0,…,g−1. Compute a species-pair block for every integer offset d in {0,…,floor(g/2)}³. For each block, set R = 8/η and M = ceil(max(R,12)/L + 0.5). Enumerate integer image triples m in [−M,M]³ in lexicographic order. Compute D = ‖d + gm‖², skip D = 0, and set r = L√D/g. If r ≤ R, append erfc(ηr)/r to the real-space terms. Independently, if r ≤ 12 Å, append r to the Buckingham radii, retaining multiplicities. Sum the reciprocal terms wᵥ c[(v·d) mod g] using math.fsum. Set G to math.fsum of the real-space terms plus that reciprocal sum minus π/(L³η²). For d = (0,0,0), also subtract 2η/√π from G. Initialize the species block to zeros. Visit each buckingham_parameters record (t,u,A,rho,C). At zero offset, skip t ≠ u, leaving those entries zero. For every remaining record, start S at zero. If A or C is nonzero, set S to math.fsum of A exp(−r/rho) − C/r⁶ over the retained Buckingham radii. With qₜ and qᵤ from ionic_charges, write 0.5 × (14.39964548 qₜqᵤ G + S) in eV to both [t][u] and [u][t]. Finally, for each ordered pair of grid sites p and q, take the absolute difference a of their integer coordinates on each axis and replace it by min(a,g−a). Use the resulting three-component offset to select the precomputed block for [p][q]. The returned tensor is indexed [p][q][t][u] and has no void entries.",
+      "basis": "assumed",
+      "evidence": "The problem statement specifies periodic Ewald electrostatics and permits Buckingham interactions. The numerical prescription is assumed on the source material, including η = 5/L, the reciprocal cutoff 16η, the real-space cutoff 8/η, the 12 Å Buckingham cutoff, the constant term −π/(L³η²), the on-site self correction −2η/√π, the electrostatic conversion factor 14.39964548 and the factor 0.5 applied to the combined energy. The source supports independent pair evaluation: \"each possible ion pair allocation can be computed independently\" https://arxiv.org/pdf/2604.23921"
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 2,
+    "reason": "A chemical formula, a number of formula units and a cubic cell size are drawn together from a catalogue of entries that fit the grid, which fixes the count of each ion. Every element can occupy every grid site, and the energy of every site pair follows from its periodic geometry, the formal ionic charges and fixed Buckingham parameters."
+  },
+  "withdrawn": "Seeds 1 and 2 write the same model: the generator draws no data from the seed. Withdrawn on 2026-12-06 under the triviality criteria of library/triviality.json, until a new version replaces it."
+}

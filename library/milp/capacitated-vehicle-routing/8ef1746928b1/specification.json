@@ -1,0 +1,120 @@
+{
+  "ready": true,
+  "family": "Capacitated vehicle routing problem",
+  "title": "Single-depot capacitated vehicle routing on synthetic Uchoa X instances",
+  "formulation_summary": "Let C={1,...,n}, V={0}∪C, and A={(i,j)∈V² | i≠j}. Node 0 is the depot. Write q_i=demands[i−1], Q=vehicle_capacity and c_ij=travel_costs[i][j]. Select directed legs on the complete graph. Each customer has one arrival and one departure. A bounded cumulative-delivery variable enforces capacity and excludes disconnected customer cycles. The number of routes is the number of selected departures from node 0. Table 11 illustrates why this count must be free: X-n101-k25 has Kmin=25 and a reported optimal solution using 26 routes.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For (i,j)∈A, one if a route travels directly from i to j. A singleton route uses both x_0_i and x_i_0."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "For i∈C, a cumulative-delivery label in [q_i,Q] load units. The actual total delivered through i on its route is a valid label."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "Σ_{(i,j)∈A} c_ij x_ij"
+  },
+  "constraints": [
+    {
+      "name": "arrival",
+      "indices": [
+        "j"
+      ],
+      "expression": "Σ_{i∈V, i≠j} x_ij = 1 for j∈C.",
+      "optional": false
+    },
+    {
+      "name": "departure",
+      "indices": [
+        "i"
+      ],
+      "expression": "Σ_{j∈V, j≠i} x_ij = 1 for i∈C.",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "u_j ≥ u_i + q_j − Q(1−x_ij) for distinct i,j∈C.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_customers": "Integer n counting customers, excluding the depot.",
+    "coordinates": "Integer coordinates[node][axis] in grid units, ordered x then y. Node 0 is the depot. All n+1 points are distinct.",
+    "demands": "Positive integer delivery quantities in load units. Entry i−1 belongs to customer i.",
+    "vehicle_capacity": "Positive integer Q in load units, common to every route.",
+    "travel_costs": "Symmetric integer matrix indexed by origin then destination, in rounded grid units, with zero diagonal.",
+    "depot_positioning": "Depot category: central, eccentric or random.",
+    "customer_positioning": "Customer category: random, clustered or random-clustered.",
+    "demand_distribution": "Demand category: U, 1-10, 5-10, 1-100, 50-100, Q or SL.",
+    "target_route_size": "Real-valued target r in customers per route for the ratio n/Kmin.",
+    "feasibility_witness": "Flat mapping of every binary variable name x_i_j to its singleton-route value."
+  },
+  "parameter_schema": [
+    {
+      "name": "customer_tens",
+      "type": "integer",
+      "default": 5,
+      "minimum": 2,
+      "maximum": 100,
+      "role": "size",
+      "description": "Number of groups of ten customers. This scales the delivery population from 20 to 1000 and permits exact half-cluster and 70% splits."
+    },
+    {
+      "name": "batch_rank",
+      "type": "integer",
+      "default": 1,
+      "minimum": 1,
+      "maximum": 100,
+      "role": "data",
+      "description": "One-based position in a synthetic 100-instance attribute plan. Use a common seed and increasing ranks in customer-count order when generating a batch."
+    }
+  ],
+  "data_recipe": [
+    "1. Set n=10·customer_tens. Reserve one depot-to-customer-to-depot route per customer as the feasibility witness. [parameter: customer_tens]",
+    "2. Select position k=batch_rank in the common seeded attribute plan. [parameter: batch_rank]",
+    "3. Independently concatenate fresh uniform permutations of each category list until 100 positions are filled. Take entry k from each list. [source: \"Another random permutation gives the values for the next 3 instances and so on. A similar scheme is used for obtaining the values for the customer positioning and demand distribution attributes.\" https://optimization-online.org/wp-content/uploads/2014/10/4597.pdf]",
+    "4. Draw 100 triangular values with minimum 3, mode 6 and maximum 25. Sort into five groups of 20, shuffle within each group and deal cyclically from groups 1 through 5. Store the value dealt at k without rounding. [source: \"The 100 values of r were partitioned in quintiles\" and \"The k-th instance receives an r from the ((k− 1) mod 5) + 1 quintile.\" https://optimization-online.org/wp-content/uploads/2014/10/4597.pdf]",
+    "5. Use the inclusive integer grid [0,1000]². Place the central depot at (500,500), the eccentric depot at (0,0), or the random depot uniformly on the grid. Exclude occupied points from every subsequent draw. [source: \"Central (C) – depot in the center of the grid, point (500,500). Eccentric (E) – depot in the corner of the grid, point (0,0). Random (R) – depot in a random point of the grid.\" https://optimization-online.org/wp-content/uploads/2014/10/4597.pdf]",
+    "6. For random positioning draw uniformly without replacement. For clustered positioning take S uniform on integers 3 through 8 and draw S uniform seed customers. Draw remaining points without replacement with weight Σ_s exp(−||p−s||₂/40), using unrounded distances to the original seeds. A weighted sample can be obtained in one grid pass by taking the smallest independent exponential clocks with those rates. For random-clustered positioning apply this scheme to n/2 customers including the seeds, then draw the other half uniformly from vacant points. [source: \"the probability for a point p in the grid to receive a customer is proportional to\" the sum of exponential seed weights, and \"Half of the customers are clustered by the above described scheme, the remaining customers are randomly positioned.\" https://optimization-online.org/wp-content/uploads/2014/10/4597.pdf]",
+    "7. U assigns one unit everywhere. Each numeric interval assigns discrete uniform integers on its inclusive endpoints. Q assigns uniform integers 1–50 in even quadrants and 51–100 in odd quadrants about (500,500). SL assigns uniform integers 1–10 to 70–95% of customers and 50–100 to the remainder. [source: \"Depending on Quadrant (Q) – demands taken from UD[1,50] if customer is in an even quadrant\" and \"Most demands (70% to 95% of the customers) are taken from UD[1,10], the remaining demands are taken from UD[50,100].\" https://optimization-online.org/wp-content/uploads/2014/10/4597.pdf]",
+    "8. Number quadrants counterclockwise starting at northeast, assigning equality to east or north. For SL choose a uniformly random subset of m small customers. Draw m uniformly among integers in [0.70n,0.95n] satisfying ceil(r·(100(n−m)+B(m))/n)≥100, where B(m)=11 floor(m/2)+(m mod 2). The choice m=0.70n always qualifies. [assumed: axis ties and the SL count law require conventions, and this count admits a feasible uniform-marginal demand draw]",
+    "9. To retain uniform demand marginals and guarantee individual deliverability, construct equally likely columns, with column count the least common multiple of the active interval lengths. Independently permute each customer's interval and cycle it across columns. If every column satisfies max(q)≤ceil(r·sum(q)/n), select one uniformly. Otherwise replace the entire table using step 10 before selecting a uniform column. Test the table before selecting its column to preserve each customer's uniform distribution. [assumed: independent draws can produce an oversized delivery under the prescribed capacity formula]",
+    "10. In a single interval, pair customers with complementary uniform values summing to its endpoints. For SL give large customers a common uniform H and pair small customers to sum to 11, with any leftover small customer uniform. Their total is at least (n−m)H+B(m), sufficient by step 8 for every H≤100. For mixed Q quadrants, cycle t uniformly over 1–50 and give high customers 50+t. In each triple of low customers give one t and a complementary uniform pair summing to 51. Give leftover lows t. Each triple totals 51+t, and one high customer's surplus above (50+t)/3 covers both possible leftover deficits. Randomize customer order within groups. Use the single-interval rule if only one quadrant parity occurs. [assumed: this bounded fallback preserves each named uniform law and the singleton witness for every seed]",
+    "11. Set Q=ceil(r·sum(q)/n). Set witness x_i_j=1 exactly on depot departures and returns and zero elsewhere. The singleton labels u_i=q_i satisfy all rows. [source: \"This causes the instance capacity to be defined as\" Q=⌈r Σ_i q_i/n⌉ https://optimization-online.org/wp-content/uploads/2014/10/4597.pdf]",
+    "12. Compute each leg cost as floor(||coordinates[i]−coordinates[j]||₂+0.5) and mirror it. Sum the already rounded legs when evaluating a route. [source: \"the euclidean distances are rounded to the nearest integer\" https://optimization-online.org/wp-content/uploads/2014/10/4597.pdf]"
+  ],
+  "boundary_conditions": [
+    "Each nonempty route starts at node 0 with its assigned deliveries and returns to node 0 after serving its last customer. Physical remaining load decreases by q_i at each visit and reaches zero after the last delivery. The cumulative-delivery label can end at the route demand.",
+    "Customer degree equations imply equal depot arrivals and departures. Positive q_i makes a customer-only directed cycle impossible by summing its capacity rows. Route demands therefore form a packing into Q-capacity bins, implying at least Kmin routes without computing Kmin.",
+    "The sole solution field is routes, an unordered collection of ordered customer-ID lists. Decode by following each selected depot departure until its return. Encode by marking both depot legs and every consecutive customer leg, setting all other binaries to zero. Route-prefix demand totals supply continuous labels if needed."
+  ],
+  "assumptions": {
+    "source_supported": "Sections 3.3 and 4 establish the rounded-leg objective and variable route count used in the computational benchmark.",
+    "user_specified": "Construct a bounded linear mixed-integer model, permit synthetic instances and preserve every feasible route collection.",
+    "synthetic_data": "The seed produces fresh attribute plans, locations and demands. The size grid, axis ties, within-category demand coupling and SL count selection are synthetic conventions.",
+    "inferred_model": "The directed-arc cumulative-delivery formulation is an exact compact encoding. Routes are optimization decisions, so the data generator supplies locations and demands and the model can choose any legal customer order."
+  },
+  "evidence_links": [
+    "https://optimization-online.org/wp-content/uploads/2014/10/4597.pdf"
+  ],
+  "limitations": [
+    "Generated instances reproduce the specified attribute rules with the documented feasibility coupling. Their coordinates and demands do not identify published X instances.",
+    "The 50-customer default has an explicit feasible witness. SCIP incumbent timing under the configured solve limit has not been measured."
+  ]
+}

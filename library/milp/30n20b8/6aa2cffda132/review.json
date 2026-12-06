@@ -1,0 +1,105 @@
+{
+  "semantic_checks": [
+    "Every feasible model assignment selects one uninterrupted execution per job. Its mode determines both the duration and the crew charged to the job’s trade.",
+    "Conversely, every schedule satisfying the specification can be encoded by selecting its legal placements and copying its staffing decisions. The start, finish, precedence and capacity rows then hold, and the objective equals its hiring cost.",
+    "The last occupied slot is checked even for a job with no successors. Two jobs may hand workers over at a shared finish/start time. Jobs overlapping for even one slot must fit within the same trade headcount.",
+    "All decision variables have finite bounds and binary or integer domains. The constraints and minimization objective are linear."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Time starts at zero. Jobs without predecessors are released at zero and may wait for a legal start.",
+      "executable_code": "L0079: for t in range(max(0, opening), last + 1):\nL0135: s = [model.addVar(name=f's_{j}', vtype='I', lb=0, ub=deadline) for j in jobs]\nL0156: for i, j in data['precedence_arcs']:",
+      "reason": "No placement begins before zero or before its shift opens. Only input arcs impose predecessor finish times, so a source job may take any otherwise feasible placement."
+    },
+    {
+      "requirement": "Enumerate every mode and integer start whose entire execution fits one shift of the assigned trade and ends by T.",
+      "executable_code": "L0073: deadline = math.floor(data['time_horizon'])\nL0074: shifts = data['availability_periods'][data['job_resources'][j]]\nL0075: for m in range(data['mode_counts'][j]):\nL0076: duration = data['durations'][j][m]\nL0077: for opening, closing in shifts:\nL0078: last = min(closing, deadline) - duration\nL0079: for t in range(max(0, opening), last + 1):\nL0080: yield m, t",
+      "reason": "The inclusive last start admits completion exactly at shift close or at an integral deadline. Flooring a half-integral deadline preserves every legal integer finish."
+    },
+    {
+      "requirement": "Choose exactly one placement and fix both endpoints for every job, including terminal jobs.",
+      "executable_code": "L0142: x = model.addVar(name=f'x_{j}_{m}_{t}', vtype='B', lb=0, ub=1)\nL0143: end = t + data['durations'][j][m]\nL0144: choices.append(x)\nL0145: starts.append(t * x)\nL0146: finishes.append(end * x)\nL0151: model.addCons(total(choices) == 1, name=f'assignment_{j}')\nL0152: model.addCons(s[j] == total(starts), name=f'start_{j}')\nL0153: model.addCons(f[j] == total(finishes), name=f'finish_{j}')",
+      "reason": "The unique selected binary determines the integer start and finish. L0135–L0136 also bound both endpoints between zero and the floored deadline for every job. If the placement set is empty, L0155 imposes s[j] <= -1, contradicting its lower bound as required."
+    },
+    {
+      "requirement": "Enforce finish-to-start precedence on every directed input arc.",
+      "executable_code": "L0156: for i, j in data['precedence_arcs']:\nL0157: model.addCons(f[i] <= s[j], name=f'precedence_{i}_{j}')",
+      "reason": "The successor can start exactly when its predecessor finishes. The arc endpoints determine the direction even when the predecessor has the larger job identifier."
+    },
+    {
+      "requirement": "Charge concurrent demand over [start, finish) to one fixed, bounded integer capacity per trade.",
+      "executable_code": "L0133: upper[data['job_resources'][j]] += max(data['resource_units'][j])\nL0134: cap = [model.addVar(name=f'cap_{k}', vtype='I', lb=0, ub=upper[k]) for k in trades]\nL0139: k = data['job_resources'][j]\nL0147: crew = data['resource_units'][j][m] * x\nL0148: for u in range(t, end):\nL0149: occupancy[k][u].append(crew)\nL0159: for u, terms in enumerate(occupancy[k]):\nL0160: if terms:\nL0161: model.addCons(total(terms) <= cap[k], name=f'capacity_{k}_{u}')",
+      "reason": "Every placement contributes through end−1. At end its workers are reusable. Each occupied slot is checked against the same cap[k], whose upper bound sums the largest crew of each job of that trade. Empty slots have zero demand. No terminal staffing balance is required."
+    },
+    {
+      "requirement": "Minimize project hiring cost and preserve the staffing supplied in a solution, including spare capacity.",
+      "executable_code": "L0162: model.setObjective(total(data['unit_costs'][k] * cap[k] for k in trades), 'minimize')\nL0173:             'resource_capacities': [int(round(values[f'cap_{k}'])) for k in range(data['num_resources'])]}\nL0177:     values = {f'cap_{k}': c for k, c in enumerate(solution['resource_capacities'])}",
+      "reason": "Each hired worker is priced once for the project. Both mappings retain the chosen headcount. L0168–L0172 decode the selected placement, and L0178–L0184 reconstruct its endpoints and every placement binary."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification requires integer starts, the finite per-trade staffing bound and hiring rates of 51 and 100. The supplied excerpts establish the per-unit cost objective but do not identify those two rates.",
+    "The additional arc sampling law, depth-balanced trade assignment, uniform distinct duration draws, scaling outside the published sizes and default choice of C3 are synthetic construction choices. The deadline passes use unrestricted staffing."
+  ],
+  "notes": "L0044 considers every earlier job in the shuffled chain interleaving and excludes existing backbone arcs. This implements the amended recipe and permits additional arcs between jobs at the same original chain depth.",
+  "source_alignment": "Section 2 of both retrieved papers supports single-trade nonpreemptive jobs, one selected mode, finish-to-start precedence, shift containment, half-open activity intervals and minimum total resource availability cost. The 2015 paper’s Section 5.1 supports averaging fastest- and slowest-mode earliest-start makespans. The specification selects the time-indexed formulation used in the computational comparison. The MIPLIB variable counts and objective 302 describe the reference instance only.",
+  "harness_checked_notes": [
+    "This was a static review. Witness acceptance, generated instance sizes, MPS roundtrip and time to a SCIP incumbent were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Multi-mode resource leveling chooses one integer start and one execution mode for every non-preemptable job, respects finish-to-start precedences, working shifts and a fixed deadline, and minimizes the cost of renewable resource capacities sufficient to cover simultaneous demand.",
+    "checks": [
+      {
+        "requirement": "Each job uses one resource type and has three modes with increasing demand and decreasing duration.",
+        "executable_code": "L0090-L0103 assign one trade identifier per job, set every mode count to three, and pair demands [1, 2, 3] with three distinct integers sampled from 5 through 12 in descending order. L0138-L0149 use the same job-level trade for every mode. The trade assignments and unit costs [51, 100] are synthetic inputs.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Build a precedence DAG from the specified chains and randomly selected additional arcs.",
+        "executable_code": "L0035-L0045 connect each job j >= W to predecessor j-W, producing W chains whose lengths differ by at most one. The shuffled chain identifiers interleave the chains while preserving their internal order. Every additional arc is sampled without replacement from earlier to later jobs in that order, excluding the existing chain arcs. L0087-L0089 give five chains and 60 arcs for 30 jobs, and six chains and either 70 or 100 arcs for 50 jobs.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Generate the five two-resource working calendars.",
+        "executable_code": "L0031 and L0105-L0114 generate shifts [a, a+shift] at starts separated by shift+gap. The first trade starts at zero. The triples (shift, gap, second-trade offset) are (60,60,0), (60,20,40), (60,60,60), (20,5,0) and (20,5,10). Each gap is positive, and every shift opening before the deadline is included.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Set the deadline to the average of the all-fast and all-slow earliest-start makespans.",
+        "executable_code": "L0049-L0069 process jobs in topological order. Each release is the maximum predecessor finish, initially zero. The job starts at the later of release and its trade's first opening if it fits in the current shift, or at the next opening otherwise. Every generated duration is at most 12 and every shift is at least 20, so that next opening always fits. L0108-L0111 take the maximum finish in each of modes 2 and 0 and average the two makespans.",
+        "verdict": "Pass. With capacity chosen by the model, independent ready jobs may overlap, so processing them in topological order gives each its earliest calendar-feasible start."
+      },
+      {
+        "requirement": "Choose exactly one legal start and mode per job, with uninterrupted execution inside one shift and completion by the deadline.",
+        "executable_code": "L0072-L0080 enumerate every mode and every integer t from the nonnegative shift opening through min(closing, floor(horizon)) minus duration, inclusive. L0141-L0155 create one binary per such pair and require their sum to equal one. A selected pair contributes t and t+duration to the linked start and finish. Each unselected pair contributes zero to both. If a job has no placement, L0135 and L0155 make the model infeasible.",
+        "verdict": "Pass. The enumeration includes completion exactly at a shift end or integer deadline. Flooring a half-integral deadline preserves every integer completion."
+      },
+      {
+        "requirement": "Enforce finish-to-start precedence for every input arc.",
+        "executable_code": "L0152-L0153 link each job's start and finish to its selected placement. L0156-L0157 iterate over the entire generated arc list and impose f[i] <= s[j] for each pair, allowing a successor to start exactly when its predecessor finishes.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Cover every active job's demand at every time with the capacity of its assigned resource.",
+        "executable_code": "L0137-L0149 allocate a bucket for every trade and integer slot before the deadline. A placement with binary value one contributes its full mode demand at slots t through end-1 of its own trade. A placement with value zero contributes zero, and neither placement contributes outside that interval. L0158-L0161 bound each nonempty bucket sum by the same trade capacity. Empty buckets satisfy the inequality through cap[k] >= 0 at L0134.",
+        "verdict": "Pass. Demand is constant between consecutive integer times. The rows therefore cover every possible overlap, including the handoff when one job finishes as another starts."
+      },
+      {
+        "requirement": "Derived capacity bounds must preserve every schedule and every optimal capacity choice.",
+        "executable_code": "L0131-L0134 bound each nonnegative integer capacity by the sum of the maximum mode demands of all jobs assigned to that trade. Since each job selects exactly one placement, its contribution in any slot is at most its own maximum. The generated unit costs at L0103 are strictly positive.",
+        "verdict": "Pass. Any capacity above the bound can be reduced to the bound for the identical schedule at strictly lower cost, as permitted by the review's idle-capacity rule."
+      },
+      {
+        "requirement": "Minimize total capacity cost with a nonconstant objective and no universally optimal fixed solution.",
+        "executable_code": "L0162 minimizes exactly 51 times trade 0 capacity plus 100 times trade 1 capacity. For 30 jobs, L0035 and L0087 give five precedence chains, so at most five jobs can be active at once. Peak demand per trade is therefore at most 15. L0091-L0103 assign at least 12 jobs to each trade, giving each a capacity upper bound of at least 36. Raising either capacity by one from the peak preserves feasibility and changes the objective. Across generated instances, L0037-L0045 can select either orientation of an arc between jobs 0 and 1, so a single fixed start vector cannot satisfy every instance.",
+        "verdict": "Pass. For any fixed schedule, the cheapest capacities equal its two peak demands."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

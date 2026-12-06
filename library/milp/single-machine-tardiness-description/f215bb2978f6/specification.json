@@ -1,0 +1,160 @@
+{
+  "ready": true,
+  "family": "1|r_j|Σw_jT_j",
+  "title": "Single-machine weighted tardiness with release dates",
+  "formulation_summary": "Each job j occupies one uninterrupted interval [s[j], s[j]+p[j]). One binary decision per unordered pair orders the two intervals on the machine. Let P = Σ_j p[j], H = max_j r[j] + P, L[j] = r[j]+p[j]-d[j], and U[j] = H-d[j]. Thus L[j] and U[j] bound completion time minus due date. The tardiness rows give the exact penalty for every represented schedule, including schedules with intentional idle time.",
+  "variables": [
+    {
+      "name": "s",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Start time of job j, in time units, bounded by r[j] ≤ s[j] ≤ H-p[j]."
+    },
+    {
+      "name": "before",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For i < j, 1 means i finishes before or at the start of j. A value of 0 means j finishes before or at the start of i."
+    },
+    {
+      "name": "late",
+      "indices": [
+        "j"
+      ],
+      "type": "binary",
+      "description": "Selects the tardy branch when 1 and the on-time branch when 0. Either value is valid when completion equals the due date."
+    },
+    {
+      "name": "t",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Tardiness of job j in time units, bounded by 0 ≤ t[j] ≤ max(0,U[j])."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "Σ_j w[j] t[j]"
+  },
+  "constraints": [
+    {
+      "name": "forward",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "s[i]+p[i] ≤ s[j]+(H-r[j])(1-before[i,j]) for i < j",
+      "optional": false
+    },
+    {
+      "name": "reverse",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "s[j]+p[j] ≤ s[i]+(H-r[i])before[i,j] for i < j",
+      "optional": false
+    },
+    {
+      "name": "delay",
+      "indices": [
+        "j"
+      ],
+      "expression": "t[j] ≥ s[j]+p[j]-d[j]",
+      "optional": false
+    },
+    {
+      "name": "ontime",
+      "indices": [
+        "j"
+      ],
+      "expression": "t[j] ≤ max(0,U[j]) late[j]",
+      "optional": false
+    },
+    {
+      "name": "penalty",
+      "indices": [
+        "j"
+      ],
+      "expression": "t[j] ≤ s[j]+p[j]-d[j]+max(0,-L[j])(1-late[j])",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "DATA_FIELDS": {
+      "num_jobs": "Number of independent jobs, measured in jobs.",
+      "jobs": "Ordered list of unique integer job identifiers 0 through num_jobs-1. Position j identifies the same job in every job array.",
+      "processing_times": "processing_times[j] is the uninterrupted duration p[j] of job j, in time units.",
+      "release_dates": "release_dates[j] is the earliest permitted start r[j] of job j, in time units from the common origin.",
+      "due_dates": "due_dates[j] is the due date d[j] of job j, in time units from the common origin. Completion at this time incurs zero penalty.",
+      "weights": "weights[j] is the positive penalty w[j] per time unit of tardiness for job j, in objective units per time unit."
+    },
+    "SOLUTION_FIELDS": {
+      "start_times": "One real-valued start time per job in job index order, in time units from the common origin."
+    },
+    "solution_mapping": "Decode start_times[j] directly from s_j. To encode a feasible schedule within H, use its supplied starts without shifting them. Set before_i_j to 1 exactly when start_times[i] < start_times[j], late_j to 1 exactly when completion exceeds d[j], and t_j to max(0,start_times[j]+p[j]-d[j]).",
+    "feasibility_witness": "Flat map from each exact indexed variable name to its numeric value for the serial schedule specified in the recipe."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_jobs",
+      "type": "integer",
+      "default": 20,
+      "minimum": 2,
+      "maximum": 250,
+      "role": "size",
+      "description": "Number of jobs sharing the machine. The default matches a size in the retrieved exact-scheduling study."
+    },
+    {
+      "name": "pi1",
+      "type": "number",
+      "default": 0.5,
+      "minimum": 0,
+      "maximum": 1.5,
+      "role": "difficulty",
+      "description": "Release-window width as a fraction of total processing time. Zero releases every job at the origin. Larger values spread arrivals over a longer interval."
+    },
+    {
+      "name": "pi2",
+      "type": "number",
+      "default": 0.25,
+      "minimum": 0,
+      "maximum": 1,
+      "role": "difficulty",
+      "description": "Maximum due-date slack as a fraction of total processing time. Smaller values tighten due dates relative to each job's earliest completion."
+    }
+  ],
+  "data_recipe": [
+    "1. Create num_jobs independent jobs on one machine. Assign consecutive identifiers in list order and use that order as the witness sequence before sampling any attributes. [parameter: num_jobs]",
+    "2. Independently draw each p[j] uniformly from the integers 1 through 10 and compute P as their sum. [source: \"pi are uniformly distributed on [1, 10].\" https://hal.science/hal-00155576/document]",
+    "3. Conditional on P, draw r[j] uniformly on the real interval [0,pi1·P] and slack[j] uniformly on [0,pi2·P], independently across jobs and draws. A zero-width interval yields zero. Store r[j] and d[j] = r[j]+p[j]+slack[j], which preserves the sampled slack through d[j]-r[j]-p[j]. [source: \"ri are uniformly distributed on [0, π1 ∑ pi] and di− (ri + pi) are uniformly distributed on [0, π2 ∑ pi].\" https://hal.science/hal-00155576/document]",
+    "4. Independently draw each w[j] uniformly from the integers 1 through 10. [source: \"In the weighted case, wi are uniformly distributed on [1, 10].\" https://hal.science/hal-00155576/document]",
+    "5. Construct the witness in identifier order. Starting with machine availability zero, set each start to the larger of its release and current availability, then advance availability to its completion. Encode all variables using the solution mapping. Every job starts after release and after its predecessor finishes, and the last completion is at most H. [assumed: identifier order gives a feasible sequence without selecting jobs by cost or changing their sampled attributes]"
+  ],
+  "boundary_conditions": [
+    "At time zero the machine is free and every job is unscheduled. It may idle before the first job or between jobs, including while a released job waits.",
+    "Every job has exactly one start and consumes exactly p[j] units of machine time. Total occupied time is P. The half-open intervals allow one job to start at the instant another finishes.",
+    "All jobs finish by H in the bounded model. For any feasible sequence, moving each job to its earliest release-feasible start after its predecessor can only decrease completion times. Even starting that sequence at the latest release would finish by H. The bound therefore preserves the optimal value.",
+    "The final job may finish anywhere within the horizon. Its tardiness is charged by the same rule as every other job."
+  ],
+  "assumptions": {
+    "source_supported": "The jobs are independent, processing durations are positive integers, weights are positive, and the machine permits idle time and forbids preemption. Section 5 of Jouglet et al. couples both release and slack windows to the same realized P. The weighted-tardiness experiments use each job's own release and processing time to form its due date.",
+    "user_specified": "Use the weighted-tardiness objective, allow synthetic instances, expose job count as a size parameter, and represent a solution solely by real-valued start_times.",
+    "synthetic_data": "Use independent uniform draws conditional on the shared P. Interpret the weight interval as discrete and the release and slack intervals as continuous. The profile defaults and ranges are generator choices.",
+    "inferred_model": "The pairwise disjunctions, horizon, and exact linearization of tardiness implement the scheduling definition. The source's dominance rules and search procedures impose no additional schedule requirements."
+  },
+  "evidence_links": [
+    "https://hal.science/hal-00155576/document",
+    "https://repository.bilkent.edu.tr/server/api/core/bitstreams/e69fe3dd-5e0e-4209-b863-1c4674b2619d/content"
+  ],
+  "limitations": [
+    "The supplied Section 5 excerpt specifies the uniform laws and reports twelve parameter combinations, but ends before listing their values. The declared parameter ranges support synthetic experiments.",
+    "The default has 190 pair-order binaries and an explicit feasible witness. Time to SCIP's first incumbent under the configured solve limit is unmeasured."
+  ]
+}

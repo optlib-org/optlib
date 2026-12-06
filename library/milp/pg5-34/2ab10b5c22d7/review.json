@@ -1,0 +1,82 @@
+{
+  "semantic_checks": [
+    "Every customer has one binary recipient indicator, and every customer-product pair has one continuous fill fraction in [0,1]. The positive additional customer count ensures N > M.",
+    "Inventory is enforced separately for each product. Customer qualification sums physical units across products and includes shipments exactly at the 60% threshold.",
+    "The objective minimizes negative total reward. Each recipient earns one fixed reward, and each order line earns its full-demand revenue multiplied by the fraction filled.",
+    "The solution mappings preserve both decisions. L0089–L0091 decode recipient indicators and shipped units. L0097–L0100 encode the same indicators and divide each shipment by its own positive demand."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each recipient decision is binary, and each shipment lies between zero and its order-line demand.",
+      "executable_code": "L0067: w = [model.addVar(name=f'w_{i}', vtype='B', lb=0, ub=1) for i in customers]\nL0068–L0069: x = [[model.addVar(name=f'x_{i}_{j}', vtype='C', lb=0, ub=1) for j in products]\n         for i in customers]",
+      "reason": "For every i,j, the shipped quantity D[i,j] x[i,j] lies in [0,D[i,j]]. L0053 gives every demand a positive value."
+    },
+    {
+      "requirement": "Each product starts with I[j] units. Its final stock must be nonnegative and may be positive.",
+      "executable_code": "L0070–L0072: for j in products:\n        used = quicksum(demand[i][j] * x[i][j] for i in customers)\n        model.addCons(used <= data['inventory'][j], name=f'inventory_{j}')",
+      "reason": "The right-hand side fixes the available initial stock. Subtracting the sum of all shipments of product j gives its final stock. The inequality enforces a nonnegative remainder, and the all-zero shipment leaves the entire initial stock unused."
+    },
+    {
+      "requirement": "An inactive customer receives zero. An active customer receives at least 60% of its total requested units.",
+      "executable_code": "L0057: 'min_fill_fraction': 0.6,\nL0073–L0077: for i in customers:\n        requested = sum(demand[i])\n        shipped = quicksum(demand[i][j] * x[i][j] for j in products)\n        model.addCons(shipped >= data['min_fill_fraction'] * requested * w[i], name=f'minimum_{i}')\n        model.addCons(shipped <= requested * w[i], name=f'activation_{i}')",
+      "reason": "At w[i] = 0, activation bounds a sum of nonnegative quantities by zero, forcing every line to zero. At w[i] = 1, the lower bound is 0.6 times total demand. The upper bound is the sum of the individual line capacities, so it excludes no shipment allowed by those capacities."
+    },
+    {
+      "requirement": "Minimize the negative of the fixed rewards and proportional line revenues in equation (10a).",
+      "executable_code": "L0078–L0081: fixed = quicksum(data['fixed_reward'][i] * w[i] for i in customers)\n    revenue = quicksum(data['full_demand_revenue'][i][j] * x[i][j]\n                       for i in customers for j in products)\n    model.setObjective(-fixed - revenue, 'minimize')",
+      "reason": "Substituting x[i][j] = S[i,j] / D[i,j] gives exactly equation (10a), including both signs and the minimization direction."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic inputs. The generator uses seeded continuous uniform draws. Independence across draws and inventory interpolation or scaling outside the published size pairs are documented sampling assumptions.",
+    "The specification adopts demand fractions and one aggregate activation row per customer. Positive demands make the quantity-to-fraction conversion reversible, and binary recipient indicators make aggregate activation exact for shipment decisions."
+  ],
+  "notes": "Aggregate activation can allow additional points in the LP relaxation when a recipient indicator is fractional. L0067 excludes those points from the MILP. All variables have finite bounds, and every constraint and objective term is linear.",
+  "source_alignment": "The model preserves the fully coupled primal formulation in Section IV.A, equations (10a–e), of the supplied Vujanic et al. excerpt. Section IV.B gives the 0.6 threshold and test ranges, and Table I gives the five inventory intervals. The MIPLIB excerpt supplies the pg5_34 structural reference.",
+  "harness_checked_notes": [
+    "By inspection, L0048 and L0058 supply zero for every binary recipient variable. Zero continuous fractions complete that witness in all three constraint families.",
+    "At the declared defaults, the loop bounds imply 100 binary variables, 2,500 continuous variables, 225 rows and 7,700 matrix nonzeros, matching the retrieved pg5_34 statistics.",
+    "This was a static semantic review. Harness execution and SCIP incumbent timing were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The multiproduct partial shipment model chooses recipients and continuous shipment quantities to maximize fixed shipment rewards plus proportional fill revenue, subject to product inventories, individual demand caps, and a minimum aggregate fill for each recipient.",
+    "checks": [
+      {
+        "requirement": "Generate the customer and product counts, demands, rewards, and minimum fill fraction specified in Section IV.",
+        "executable_code": "L0006–L0009 and L0045–L0057 set M to num_products and N to M plus at least one additional customer. The default is (N,M) = (100,25). The nested draws produce one uniform [1,100] demand and one uniform [1,15] full-demand revenue per customer-product pair. A separate draw gives each customer a uniform [1,100] fixed reward. The shared minimum fill fraction is 0.6.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Draw each product's inventory uniformly over the interval prescribed for its size pair in Table I.",
+        "executable_code": "L0027–L0041 and L0049–L0056 compute two endpoints and draw once per product. At the five specified pairs, the endpoint calculation returns [1000,2500], [4000,5000], [7000,8500], [8500,9500], and [14500,15500], respectively. Each listed customer count identifies exactly one table row. For unlisted pairs, the customer-count-based scaling is a synthetic assumption.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Represent a binary recipient decision and a continuous shipment quantity for every customer-product pair.",
+        "executable_code": "L0064–L0069 create one binary w[i] per customer and one continuous x[i,j] in [0,1] per pair. L0085–L0101 convert between x[i,j] and shipped units S[i,j] = D[i,j] * x[i,j]. Every generated D[i,j] is at least 1 (L0053), so division by D[i,j] recovers the unique fill fraction for every legal quantity.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce the inventory limit for every product, as in equation (10b).",
+        "executable_code": "L0070–L0072 iterate over every product j and sum D[i,j] * x[i,j] over every customer i. Each sum measures shipped units of that product and is capped by its own inventory[j].",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce the recipient minimum and every conditional demand cap in equations (10c)–(10e).",
+        "executable_code": "For every customer, L0073–L0077 bound total shipped units between 0.6 * sum(D[i]) * w[i] and sum(D[i]) * w[i]. When w[i] = 0, the upper bound is zero. Every summand is nonnegative, so each product shipment is zero. When w[i] = 1, the lower bound requires 60% of aggregate demand, and x[i,j] <= 1 independently caps each shipment at D[i,j]. Those individual caps already imply the aggregate upper bound. Thus L0077 enforces activation exactly in both binary cases.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize negative fixed rewards and negative proportional fill revenue, as in equation (10a), with an optimum that can depend on the instance.",
+        "executable_code": "L0078–L0081 minimize the negative of one K[i] * w[i] term per customer plus one r[i,j] * x[i,j] term per pair, with both reward components negated. Since x[i,j] = S[i,j] / D[i,j], full delivery earns r[i,j] and partial delivery earns the corresponding fraction. At the default size, filling one customer is always feasible and strictly improves on shipping nothing. If all demands are below 2, filling everyone is feasible and uniquely optimal because rewards are positive. If all demands exceed 90, filling everyone violates each product's inventory limit. Both demand ranges are within the generator's support.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "generator_sha256": "3710ce7a7a1f129e6113ad5ac8677787ab3b0b71709ee1b68bedd7d42db9963b",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T05:29:07+00:00",
+  "title": "Precedence-constrained knapsack for open-pit mining",
+  "summary": "For each block $b \\in B$, the binary decision $x_{b}$ specifies whether to extract the whole block in one period, maximizing total net value $\\sum_{b \\in B} v_{b} x_{b}$. Each pair $(p,b) \\in A$ requires extraction of the overlying block $p$ whenever block $b$ is selected. For each of the eight resources $r \\in R$, the selected blocks\u2019 combined workload $\\sum_{b \\in B} a_{r,b} x_{b}$ must stay within capacity $c_{r}$.",
+  "formulation_summary": "A binary decision selects each block for extraction at its predetermined plant or dump destination. The objective maximizes the sum of the selected blocks\u2019 signed net values. One precedence row per overlying neighbor enforces access, and eight knapsack rows limit the workload of the same extraction decisions. Interpreting the eight resources as separately budgeted workloads is a modeling assumption.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{b in B} block_values[b] * x_b"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "b"
+      ],
+      "type": "binary",
+      "description": "For each block b in B, x_b is 1 if the whole block is extracted during the period and 0 if it stays in place."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "precedence",
+      "indices": [
+        "p",
+        "b"
+      ],
+      "expression": "x_b <= x_p for each (p,b) in precedence_arcs",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "r"
+      ],
+      "expression": "sum_{b in B with resource_use[r,b] > 0} resource_use[r,b] * x_b <= resource_capacities[r] for each r in R",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set K to surface_columns, an integer from 9 to 5000 with default 625. Use ten benches, giving num_blocks = N = 10*K and block set B = {0,...,N-1}. Set num_resources to 8 and R = {0,...,7}. Throughout the recipe, round means rounding to the nearest integer with ties to even. 2. 2. Construct a synthetic footprint of width W = ceil(sqrt(K)) and height H = ceil(K/W). At each depth z from 0 through 9, fill the first K footprint cells in row-major order. For cell c from 0 through K-1, block b = z*K+c has block_coordinates[b] = [c mod W, floor(c/W), z]. Depth zero is the surface. The default footprint is 25 by 25, giving 6250 blocks. 3. 3. For each block b at coordinates [x,y,z] with z > 0, add (p,b) to precedence_arcs for every existing block p at depth z-1 whose horizontal coordinates differ from x and y by at most one in each direction. This applies the nine-block access pattern described in the specification, clipped to the actual footprint. At the default size it produces 47961 arcs. 4. 4. Use the seed to generate a synthetic survey. Place nodes every four block widths along each horizontal axis, from zero through the first multiple of four at or beyond W-1 or H-1 respectively. Use depths 0, 3, 6 and 9. In depth, then y, then x order, store each node\u2019s coordinates and ten independent uniform readings on [0,1) in survey. Trilinearly interpolate each reading at the integer block centers. The fields represent mineralization, drilling resistance and the workloads for resources 0 through 7. Break all ranking ties by increasing block ID. 5. 5. Sort blocks by increasing mineralization. Set M = round(38*N/6250) and D = round(0.4261*(N-M)). Classify the first D blocks as barren, the next M as marginal and the rest as economic. Define Q by linear interpolation through the percentile\u2013magnitude pairs (0,1), (5,8), (25,37), (50,90), (75,175), (95,319) and (100,477). Within a group of size g, use percentile u = 100*rank/(g-1) for a zero-based rank, or u = 50 for a singleton. The class proportions and magnitude curve are synthetic calibration choices. 6. 6. Assign every block 100 tonnes. Barren blocks contain only waste and zero payable mineral. Rank them by increasing drilling resistance and assign extraction cost round(Q(u)), from 1 to 477 monetary units. Marginal and economic blocks contain only ore and cost 32 units each to extract. Marginal blocks contain 57/9 kilograms of payable mineral before recovery. Rank economic blocks by increasing mineralization and assign (57+Q(u))/9 kilograms, from 58/9 to 534/9. 7. 7. Compute recovered sales as nine monetary units per kilogram of contained payable mineral. Fix the destination to the plant if sales exceed the processing charge of 25 units, and to the dump otherwise. Store ore tonnes, waste tonnes, contained kilograms, extraction cost and destination in block_economics. At the plant, block_values[b] is rounded sales net of processing and extraction costs, with rounding applied to the final net amount. At the dump it is the negative extraction cost. These objective coefficients range from -477 to -1 for barren blocks, equal zero for marginal blocks and range from 1 to 477 for economic blocks. 8. 8. For each r in R, rank all blocks by increasing interpolated workload reading for that resource. For a block of total tonnage T and zero-based rank k, set resource_use[r,b] = round(4094*T*k/(100*(N-1))). Since T is 100 for every block, each row spans integer workloads from 0 to 4094. Zero coefficients are omitted from the capacity row. 9. 9. Set every resource_capacities[r] to round(2144000*(N/6250)*capacity_scale). The numeric parameter capacity_scale ranges from 0.35 to 2.5 with default 1.0 and scales all eight budgets together. At the default size and scale, each budget is 2144000 workload units.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{b \\in B} v_{b} x_{b}",
+    "variables": {
+      "x": {
+        "symbol": "x_{b}",
+        "domain": "x_{b} \\in \\{0,1\\}",
+        "forall": "b \\in B"
+      }
+    },
+    "constraints": {
+      "precedence": {
+        "rows": [
+          "x_{b} \\le x_{p}"
+        ],
+        "forall": "(p,b) \\in A",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "\\sum_{b \\in B \\text{ with } a_{r,b} > 0} a_{r,b} x_{b} \\le c_{r}"
+        ],
+        "forall": "r \\in R",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "B",
+        "meaning": "Set of blocks indexed from zero",
+        "field": "num_blocks"
+      },
+      {
+        "symbol": "v_{b}",
+        "meaning": "Signed net value of extracting block b",
+        "field": "block_values"
+      },
+      {
+        "symbol": "A",
+        "meaning": "Ordered pairs from each required overlying block to its dependent block",
+        "field": "precedence_arcs"
+      },
+      {
+        "symbol": "a_{r,b}",
+        "meaning": "Workload on resource r from extracting block b",
+        "field": "resource_use"
+      },
+      {
+        "symbol": "c_{r}",
+        "meaning": "Workload capacity of resource r",
+        "field": "resource_capacities"
+      },
+      {
+        "symbol": "R",
+        "meaning": "Set of resources indexed from zero",
+        "field": "num_resources"
+      }
+    ]
+  }
+}

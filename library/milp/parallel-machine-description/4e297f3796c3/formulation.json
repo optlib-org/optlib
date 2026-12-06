@@ -1,0 +1,174 @@
+{
+  "generator_sha256": "4e297f3796c3cc9f854ca515e9a8d0a5758d0e92087a093ff2229172524288dc",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-25T18:27:59+00:00",
+  "title": "Unrelated parallel machine scheduling with sequence-dependent setups",
+  "summary": "Assign each job $j\\in J$ to exactly one machine $m\\in M$ and choose its immediate predecessor $i$ using $x_{m,i,j}$ to minimize total weighted completion time $\\sum_{j\\in J} w_{j}c_{j}$. Each machine handles one job at a time. The duration $q_{m,i,j}$ combines the processing time of $j$ on $m$ with the setup time from $i$ to $j$ on $m$, with zero setup when $i=d$ marks the start of a sequence.",
+  "formulation_summary": "Binary predecessor decisions assign every job exactly once and form one sequence on each used machine. Each machine can start at most one sequence, and a job can have a successor only on its assigned machine. Paired timing inequalities fix each completion time to its predecessor's completion time plus setup and processing time, starting from zero with no initial setup. Positive processing times rule out cycles, and the objective minimizes total weighted completion time.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{j in J} job_weights[j] * c[j]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "m",
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For m in M and (i,j) in A, equals one if j immediately follows i on machine m. When i = d, it equals one if j starts the sequence on m."
+    },
+    {
+      "name": "c",
+      "indices": [
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Completion time of job j in J, measured from time zero and bounded between 0 and H inclusive. The dummy clock c[d] is the constant zero."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "assign",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_{m in M} sum_{i in P(j)} x[m,i,j] = 1 for each j in J.",
+      "optional": false
+    },
+    {
+      "name": "first",
+      "indices": [
+        "m"
+      ],
+      "expression": "sum_{j in J} x[m,d,j] <= 1 for each m in M.",
+      "optional": false
+    },
+    {
+      "name": "continuity",
+      "indices": [
+        "m",
+        "j"
+      ],
+      "expression": "sum_{k in J, k != j} x[m,j,k] <= sum_{i in P(j)} x[m,i,j] for each m in M and j in J when num_jobs >= 2. The family is empty when num_jobs = 1.",
+      "optional": true
+    },
+    {
+      "name": "earliest",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "c[j] - c[i] >= sum_{m in M} q[m,i,j] * x[m,i,j] - H * (1 - sum_{m in M} x[m,i,j]) for each (i,j) in A.",
+      "optional": false
+    },
+    {
+      "name": "latest",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "c[j] - c[i] <= sum_{m in M} q[m,i,j] * x[m,i,j] + H * (1 - sum_{m in M} x[m,i,j]) for each (i,j) in A.",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set n = num_jobs (default 8, integer range 1 through 64) and b = num_machines (default 2, integer range 1 through 16). Create jobs J = {0,...,n-1} and machines M = {0,...,b-1}. Every machine can process every job. Let d = n be the dummy predecessor, P(j) be all members of J other than j together with d, and A = {(i,j) | j in J and i in P(j)}. 2. 2. Use the seed for all synthetic draws. For each job j, independently draw material[j] uniformly from {0,1,2}, quantity[j] uniformly from the integers 20 through 100 pieces, residue[j] uniformly from the integers 1 through 12 cleaning units, and job_weights[j] uniformly from the integers 1 through 10. The weight multiplies the job's completion time in the objective. 3. 3. For each machine m, independently draw rates[m,f] for each material f uniformly from the integers 1 through 6 pieces per time unit, cleaning_rate[m] uniformly from the integers 1 through 4 cleaning units per time unit, and tooling_times[m,f] for each material f uniformly from the integers 2 through 15 time units. 4. 4. For each machine m and job j, set processing_times[m,j] = ceil(quantity[j] / rates[m,material[j]]). For distinct jobs i and j, set setup_times[m,i,j] = ceil(residue[i] / cleaning_rate[m]). If their materials differ, add tooling_times[m,material[j]] to this setup. Set each unused diagonal entry setup_times[m,j,j] to zero. 5. 5. For each machine m and arc (i,j) in A, use duration q[m,i,j] = processing_times[m,j] for i = d and q[m,i,j] = processing_times[m,j] + setup_times[m,i,j] otherwise. Compute H = max_{m in M} (sum_{j in J} max_{i in P(j)} q[m,i,j]). This horizon bounds completion times and gives the allowance in both timing inequalities for an unselected arc.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{j \\in J} w_{j} c_{j}",
+    "variables": {
+      "x": {
+        "symbol": "x_{m,i,j}",
+        "domain": "x_{m,i,j} \\in \\{0,1\\}",
+        "forall": "m \\in M,\\ (i,j) \\in A"
+      },
+      "c": {
+        "symbol": "c_{j}",
+        "domain": "0 \\le c_{j} \\le H",
+        "forall": "j \\in J"
+      }
+    },
+    "constraints": {
+      "assign": {
+        "rows": [
+          "\\sum_{m \\in M} \\sum_{i \\in P_{j}} x_{m,i,j} = 1"
+        ],
+        "forall": "j \\in J",
+        "condition": ""
+      },
+      "first": {
+        "rows": [
+          "\\sum_{j \\in J} x_{m,d,j} \\le 1"
+        ],
+        "forall": "m \\in M",
+        "condition": ""
+      },
+      "continuity": {
+        "rows": [
+          "\\sum_{k \\in J \\setminus \\{j\\}} x_{m,j,k} \\le \\sum_{i \\in P_{j}} x_{m,i,j}"
+        ],
+        "forall": "m \\in M,\\ j \\in J",
+        "condition": "when $\\lvert J \\rvert \\ge 2$"
+      },
+      "earliest": {
+        "rows": [
+          "c_{j} - \\sum_{k \\in J \\cap \\{i\\}} c_{k} \\ge \\sum_{m \\in M} q_{m,i,j} x_{m,i,j} - H \\left(1 - \\sum_{m \\in M} x_{m,i,j}\\right)"
+        ],
+        "forall": "(i,j) \\in A",
+        "condition": ""
+      },
+      "latest": {
+        "rows": [
+          "c_{j} - \\sum_{k \\in J \\cap \\{i\\}} c_{k} \\le \\sum_{m \\in M} q_{m,i,j} x_{m,i,j} + H \\left(1 - \\sum_{m \\in M} x_{m,i,j}\\right)"
+        ],
+        "forall": "(i,j) \\in A",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "J",
+        "meaning": "Jobs indexed from zero through the job count minus one",
+        "field": "num_jobs"
+      },
+      {
+        "symbol": "w_{j}",
+        "meaning": "Completion-time weight of job j",
+        "field": "job_weights"
+      },
+      {
+        "symbol": "M",
+        "meaning": "Machines indexed from zero through the machine count minus one",
+        "field": "num_machines"
+      },
+      {
+        "symbol": "A",
+        "meaning": "Ordered pairs of an eligible predecessor and its successor job",
+        "field": ""
+      },
+      {
+        "symbol": "H",
+        "meaning": "Maximum over machines of the sum, over jobs, of each job's longest incoming arc duration on that machine",
+        "field": ""
+      },
+      {
+        "symbol": "P_{j}",
+        "meaning": "All jobs except job j, together with the dummy predecessor",
+        "field": ""
+      },
+      {
+        "symbol": "d",
+        "meaning": "Dummy predecessor index equal to the job count",
+        "field": "num_jobs"
+      },
+      {
+        "symbol": "q_{m,i,j}",
+        "meaning": "Processing time of job j on machine m plus setup time from i to j on that machine, with zero setup for the dummy predecessor",
+        "field": ""
+      }
+    ]
+  }
+}

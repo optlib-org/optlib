@@ -1,0 +1,126 @@
+{
+  "generator_sha256": "bf6d7cb9e892283246d635db49e48d9c96574268b686b2f525f36cb4dd65071a",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T02:08:25+00:00",
+  "title": "Multi-period open-pit mine production scheduling",
+  "summary": "Choose whether each block $i \\in I$ has been mined by the end of each period $t \\in P$, as recorded by $x_{i,t}$, to maximize discounted net cash flow. Extracting block $i$ in period $t$ earns $v_{i,t}$ and requires every predecessor $j \\in S_i$ to be mined by that period\u2019s end. Rock moved and ore milled must each stay within the corresponding tonnage limit $C_{t,a}$ for $a \\in A$.",
+  "formulation_summary": "The supplied specification attributes the cumulative extraction formulation and the rock and ore limits to Bley and coauthors. A binary variable records whether each block has been mined by the end of each period. Its increase from one period to the next earns the block's discounted cash flow and consumes capacity in the extraction period. Extraction is optional, and each required overlying block must be mined by the end of the period in which the block below it is extracted.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "sum_{i in I, t in P} v[i,t] * (x[i,t] - x[i,t-1]), with x[i,0] = 0"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "type": "binary",
+      "description": "For block i in I and period t in P, equals one if the block has been extracted by the end of t and zero otherwise. The initial status x[i,0] is the constant zero."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "persistence",
+      "indices": [
+        "i",
+        "t"
+      ],
+      "expression": "x[i,t-1] <= x[i,t] for i in I and t in P with t >= 2",
+      "optional": false
+    },
+    {
+      "name": "slope",
+      "indices": [
+        "i",
+        "j",
+        "t"
+      ],
+      "expression": "x[i,t] <= x[j,t] for i in I, j in S[i] and t in P",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "t",
+        "a"
+      ],
+      "expression": "sum_{i in I} m[i,a] * (x[i,t] - x[i,t-1]) <= C[t,a] for t in P and a in A, with x[i,0] = 0",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set N = num_blocks, an integer from 20 to 920 with default 115, and let I = {1,...,N} be the block IDs. Use T = 10 periods of 1.5 years each, P = {1,...,10}, and tonnage attributes A = {0,1}, with 0 for all rock moved and 1 for ore sent to the mill. The supplied specification identifies the 15-year horizon and the two attributes as source-supported. The requested instances use synthetic pit geometry, geology and economics, with all random draws controlled by the seed. 2. 2. Construct three benches of square cells, each 5 metres high and sqrt(23000/N) metres wide. Let R = floor(sqrt(N)) + 2. Order integer coordinate pairs in [-R,R] on each axis by increasing squared distance to the origin, breaking ties by x then y. For each candidate deep cell in that order, include its position and four cardinal neighbours on the middle bench, and apply the same expansion to those middle cells on the surface. Count distinct cells on each bench. Stop before the first addition that would exceed N, then add missing surface cells in the same radial order until there are N blocks. 3. 3. Number blocks by depth from surface to bottom, then by increasing x and y within each bench. Depth is 0, 1 or 2. Under the assumed exposure rule, S[i] is empty for a surface block. For each deeper block, S[i] contains the five IDs on the bench immediately above at the same position and its four cardinal neighbours. At the default size this gives 290 predecessor pairs, 2,900 slope rows, 1,035 persistence rows and 20 capacity rows. 4. 4. Draw a synthetic elliptical mineralized lens. For each horizontal axis, let L be the smallest surface coordinate minus 0.5 and H the largest plus 0.5, with span D = H - L. Draw the centre coordinate uniformly from [L + 0.25D, L + 0.75D] and the radius uniformly from [0.25D, 0.5D]. For a block at (x,y) and depth d, draw a uniform perturbation e in [-0.15,0.15]. Its score is -((x - centre_x)/radius_x)^2 - ((y - centre_y)/radius_y)^2 + 0.15d + e. 5. 5. Divide each cell into four equal horizontal quarters. Within each bench of B blocks, order blocks by decreasing squared distance to the origin, breaking ties by increasing ID. A block at zero-based position r has 1 + floor(4r/B) occupied quarters, taken first in increasing x then y order. Draw one density per block from 2.692, 2.864 and 2.896 tonnes per cubic metre with probabilities 0.2, 0.7 and 0.1, respectively. 6. 6. Rank all blocks by increasing geological score, breaking ties by increasing ID. Give occupied quarters in the lowest floor(4N/115) blocks a gold grade of zero and those in the next max(1,floor(N/115)) blocks a grade of 0.30 grams per tonne. For every remaining block with zero-based rank k, draw a separate uniform factor f in [0.85,1.15] for each occupied quarter and set its grade to (0.65 + 9 * (k/(N-1))^2) * f grams per tonne. Unoccupied quarters have grade zero. 7. 7. Each quarter has volume 115000/(4N) cubic metres. For rock tonnage m[i,0], multiply this volume by block density and the number of occupied quarters. For ore tonnage m[i,1], count only occupied quarters with grade at least 0.25 grams per tonne. Round each block total once to the nearest whole tonne, rounding halves up. Both attribute totals are positive across every generated pit. 8. 8. Compute contained gold as rounded ore tonnes times the mean grade of qualifying quarters, or zero grams if none qualify. Value gold at 60 dollars per gram with 90 percent recovery. Subtract 5 dollars per rock tonne and 15 dollars per ore tonne. Under the assumed period-end discounting rule, v[i,t] is this net cash flow divided by 1.10^(1.5t). 9. 9. Size equipment using a synthetic bench-first schedule. Let M[a] = sum_{i in I} m[i,a]. In increasing block ID order, give block i weight w[i] = (m[i,0]/M[0] + m[i,1]/M[1])/2. Assign it to period 1 + floor(T * (sum_{j < i} w[j] + w[i]/2)), using exact shares. Sum the assigned tonnes by period and attribute, and let peak[a] be the largest period load for attribute a. Set C[t,a] = ceil((1 + capacity_margin) * peak[a]) in every period, using the exact decimal value of capacity_margin, which ranges from 0 to 0.3 and defaults to 0.02.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{i \\in I}\\sum_{t \\in P} v_{i,t}\\left(x_{i,t} - x_{i,t-1}\\right)",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,t}",
+        "domain": "x_{i,t} \\in \\{0,1\\}",
+        "forall": "i \\in I,\\ t \\in P"
+      }
+    },
+    "constraints": {
+      "persistence": {
+        "rows": [
+          "x_{i,t-1} \\le x_{i,t}"
+        ],
+        "forall": "i \\in I,\\ t \\in P \\text{ with } t \\ge 2",
+        "condition": ""
+      },
+      "slope": {
+        "rows": [
+          "x_{i,t} \\le x_{j,t}"
+        ],
+        "forall": "i \\in I,\\ j \\in S_{i},\\ t \\in P",
+        "condition": ""
+      },
+      "capacity": {
+        "rows": [
+          "\\sum_{i \\in I} m_{i,a}\\left(x_{i,t} - x_{i,t-1}\\right) \\le C_{t,a}"
+        ],
+        "forall": "t \\in P,\\ a \\in A",
+        "condition": "In the objective and capacity rows, the initial extraction status is the fixed value $x_{i,0}=0$ for every $i \\in I$."
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Set of block IDs",
+        "field": "blocks"
+      },
+      {
+        "symbol": "P",
+        "meaning": "Set of periods numbered from one through the number of periods",
+        "field": "num_periods"
+      },
+      {
+        "symbol": "v_{i,t}",
+        "meaning": "Discounted cash flow from extracting block i in period t",
+        "field": "discounted_cash_flows"
+      },
+      {
+        "symbol": "S_{i}",
+        "meaning": "Set of immediate predecessor blocks of block i",
+        "field": "immediate_predecessors"
+      },
+      {
+        "symbol": "m_{i,a}",
+        "meaning": "Tonnes of attribute a in block i",
+        "field": "block_tonnages"
+      },
+      {
+        "symbol": "C_{t,a}",
+        "meaning": "Tonnage limit for attribute a in period t",
+        "field": "period_capacities"
+      },
+      {
+        "symbol": "A",
+        "meaning": "Set of tonnage attribute indices, 0 for rock moved and 1 for ore milled",
+        "field": "attribute_names"
+      }
+    ]
+  }
+}

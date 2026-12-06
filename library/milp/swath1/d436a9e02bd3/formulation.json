@@ -1,0 +1,188 @@
+{
+  "generator_sha256": "d436a9e02bd3e7f0157b804eb14c6467d3ad71661b21c57678bc0ed40b232bb5",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T18:55:47+00:00",
+  "title": "Shortest radar surveillance tour",
+  "summary": "The mission starts at the base, images each swath exactly once, and returns to the base. The planner selects directed arcs $x_{i,p,j,q}$ from the available transitions $A$, choosing both the visit order $u_{i}$ and one of four directed traversals for each imaging swath. The objective is to minimize the total distance $z$ traveled along and between swaths.",
+  "formulation_summary": "Binary arc decisions define the route, and binary successor decisions record which swath follows each visit. Each swath, including the base, receives exactly one selected arc. Flow balance at each node makes the incoming and outgoing arcs use the same traversal, and order constraints rule out cycles that omit the base. The objective minimizes the sum of the selected arc lengths.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "z"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "p",
+        "j",
+        "q"
+      ],
+      "type": "binary",
+      "description": "For each arc (i,p,j,q) in A, equals one if the route goes from node p of swath i to node q of swath j."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For each ordered pair (i,j) in P, equals one if swath j immediately follows swath i."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Visit order for each i in S. The base value is fixed at zero, and imaging swath values range from 1 to N."
+    },
+    {
+      "name": "z",
+      "indices": [],
+      "type": "continuous",
+      "description": "Total tour distance in synthetic distance units, bounded below by zero and above by (N+1) times the largest supplied arc length."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "enter",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_{i,p,q: (i,p,j,q) in A} x[i,p,j,q] = 1 for each j in S",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "i",
+        "p"
+      ],
+      "expression": "sum_{j,q: (j,q,i,p) in A} x[j,q,i,p] - sum_{j,q: (i,p,j,q) in A} x[i,p,j,q] = 0 for each i in S and p in V_i",
+      "optional": false
+    },
+    {
+      "name": "link",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "y[i,j] = sum_{p,q: (i,p,j,q) in A} x[i,p,j,q] for each (i,j) in P",
+      "optional": false
+    },
+    {
+      "name": "order",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "u[i] - u[j] + N * y[i,j] <= N - 1 for each (i,j) in P with i != 0 and j != 0",
+      "optional": false
+    },
+    {
+      "name": "distance",
+      "indices": [],
+      "expression": "z = sum_{(i,p,j,q) in A} arc_lengths[i,p,j,q] * x[i,p,j,q]",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set N to swath_count, an integer from 6 to 160 with default 20. Following the base and node structure described in the supplied specification, form S = {0,...,N}, with swath_ids labeled s0 through sN. The base has node set V_0 = {1}, and each imaging swath has V_i = {1,2,3,4}. Store the 4N+1 valid_nodes in swath order and then node order, using labels n1 through n4. 2. 2. Use the instance seed for all random draws. Draw one uniform permutation of the imaging swaths. At each imaging swath, independently draw an ordered pair of distinct nodes uniformly without replacement. Reserve the transitions of two routes through the same permutation, each starting and ending at the base. One route uses the first node at every swath, and the other uses the second. These reserved transitions are part of the synthetic arc availability rule. 3. 3. Build synthetic geometry in common distance units. Give the base center (0,0), length zero, width zero, and angle zero. Set K = ceil(sqrt(N)) and C = ceil(sqrt(K)). Assign imaging swath i to lattice cell k = (i-1) mod K, with nominal center (45 * ((k mod C) + 0.5), 45 * (floor(k/C) + 0.5)). For each swath, independently add a uniform offset from [-8,8] to each center coordinate. Draw full length uniformly from [2,6], full width uniformly from [0.5,1.5], and angle uniformly from [0,pi) radians counterclockwise from the positive horizontal axis. Store the resulting center, length, width, and angle. 4. 4. Interpret the four nodes as directed rectangle edges, an inferred rule for computing synthetic distances. In local longitudinal and lateral coordinates, node 1 runs from (-length/2,+width/2) to (+length/2,+width/2), and node 2 reverses it. Node 3 runs from (-length/2,-width/2) to (+length/2,-width/2), and node 4 reverses it. Rotate each entry and exit by the swath angle and translate by its center. The base entry and exit both lie at (0,0). 5. 5. Set d to arcs_per_node, an integer from 3 to 16 with default 16. For each origin swath, rank all other members of S by squared Euclidean center distance, breaking ties by lower swath index. For each origin node, retain all its reserved destinations, then sample uniformly without replacement from the nodes of the six nearest other swaths, excluding already reserved destinations, until the origin has exactly d outgoing arcs. A reserved destination can lie outside those six swaths. 6. 6. For each retained arc (i,p,j,q), set arc_lengths[i,p,j,q] to the full length of swath i plus the Euclidean distance from the exit of node p to the entry of node q. The origin length charges each imaging traversal once, and the transfer distance includes travel to and from the base. Store only the retained arcs. Their nonzero entries form A, of size (4N+1) * d. Define P as the ordered swath pairs (i,j) represented in A.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "z",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,p,j,q}",
+        "domain": "x_{i,p,j,q} \\in \\{0,1\\}",
+        "forall": "(i,p,j,q) \\in A"
+      },
+      "y": {
+        "symbol": "y_{i,j}",
+        "domain": "y_{i,j} \\in \\{0,1\\}",
+        "forall": "(i,j) \\in P"
+      },
+      "u": {
+        "symbol": "u_{i}",
+        "domain": "u_{i} \\in \\begin{cases} \\{0\\} & i = 0 \\\\ [1,N] & i \\ne 0 \\end{cases}",
+        "forall": "i \\in S"
+      },
+      "z": {
+        "symbol": "z",
+        "domain": "0 \\le z \\le (N+1) \\max_{(i,p,j,q) \\in A} d_{i,p,j,q}",
+        "forall": ""
+      }
+    },
+    "constraints": {
+      "enter": {
+        "rows": [
+          "\\sum_{\\substack{i,p,q \\\\ (i,p,j,q) \\in A}} x_{i,p,j,q} = 1"
+        ],
+        "forall": "j \\in S",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "\\sum_{\\substack{j,q \\\\ (j,q,i,p) \\in A}} x_{j,q,i,p} - \\sum_{\\substack{j,q \\\\ (i,p,j,q) \\in A}} x_{i,p,j,q} = 0"
+        ],
+        "forall": "i \\in S,\\ p \\in V_{i}",
+        "condition": ""
+      },
+      "link": {
+        "rows": [
+          "y_{i,j} = \\sum_{\\substack{p,q \\\\ (i,p,j,q) \\in A}} x_{i,p,j,q}"
+        ],
+        "forall": "(i,j) \\in P",
+        "condition": ""
+      },
+      "order": {
+        "rows": [
+          "u_{i} - u_{j} + N y_{i,j} \\le N - 1"
+        ],
+        "forall": "(i,j) \\in P \\text{ with } i \\ne 0 \\text{ and } j \\ne 0",
+        "condition": ""
+      },
+      "distance": {
+        "rows": [
+          "z = \\sum_{(i,p,j,q) \\in A} d_{i,p,j,q} x_{i,p,j,q}"
+        ],
+        "forall": "",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "A",
+        "meaning": "Directed arcs given by the keys of the stored arc lengths",
+        "field": "arc_lengths"
+      },
+      {
+        "symbol": "P",
+        "meaning": "Ordered swath pairs represented by at least one arc in A",
+        "field": ""
+      },
+      {
+        "symbol": "N",
+        "meaning": "Number of imaging swaths",
+        "field": "swath_count"
+      },
+      {
+        "symbol": "S",
+        "meaning": "Swath indices, including base index zero",
+        "field": "swath_ids"
+      },
+      {
+        "symbol": "d_{i,p,j,q}",
+        "meaning": "Length of the arc from node p of swath i to node q of swath j",
+        "field": "arc_lengths"
+      },
+      {
+        "symbol": "V_{i}",
+        "meaning": "Valid nodes of swath i",
+        "field": "valid_nodes"
+      }
+    ]
+  }
+}

@@ -1,0 +1,141 @@
+{
+  "problem": {
+    "title": "Traffic flow optimization by route assignment as a QUBO (Neukart et al.)",
+    "description": "Given a set of cars, each with up to three proposed routes from its source to its destination (its current route and alternatives), each route a list of road segments, assign every car exactly one route so that the total congestion over all road segments is least. Neukart, Von Dollen, Compostella, Seidel, Yarkoni and Parney (Traffic flow optimization using a quantum annealer, 2017, Section 2.2) use a binary variable q_ij for car i taking route j and minimize Obj = sum_{s in S} cost(s) + lambda sum_i (sum_j q_ij - 1)^2, where cost(s) = (sum of q_ij over the car-route pairs whose route contains segment s)^2 is the congestion of road segment s, quadratic in the number of cars on it, and the penalty lambda is the largest number of times any car appears in the segment cost terms, which makes violating the one-route condition cost more than raising the occupancy of every route by one. The model uses the binary variables alone, with no other variables and no constraints, every penalty in the objective. A car with a single proposed route keeps it: its variable is fixed to 1 and its quadratic terms with other cars become linear terms of their variables, so it still counts in the congestion. As the QP contract requires, the quadratic objective is set with set_nonlinear_objective; the objective variable and the epigraph row that this recipe adds only carry the objective, which the harness reads back as the quadratic form in the binaries, and are not variables or constraints of the QUBO. Data: The paper uses the T-Drive trajectory data of Beijing taxis (Microsoft Research): 418 cars traveling to or from the city center and Beijing airport, mapped onto the OSMnx road graph of Beijing; each car gets its current route and the two simple paths from its source to its destination most dissimilar (Jaccard index) to the current route and to each other, which gives 1254 binary variables. Synthetic stand-in: a street graph (a grid or a random planar road network), cars with source and destination nodes drawn so that many cars share corridors, the shortest path as the current route and two dissimilar simple paths as alternatives; hundreds to thousands of cars.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://arxiv.org/pdf/1708.01625"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "traffic_route_assignment_qubo",
+    "title": "Traffic flow optimization by route assignment as a QUBO (Neukart et al.)",
+    "formulation_summary": "Model one assignment interval. Each car has an ordered list of one to three proposed routes. Its first route is its current route. Two selected routes interact once for every road segment they share. Section 4 evaluates the Section 2.2 QUBO on 418 cars with 1,254 logical variables. The threshold of ten cars on a segment is an experimental reporting metric and does not enter the objective.",
+    "variables": [
+      {
+        "name": "q",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "binary",
+        "description": "For each car i with at least two proposals, q_i_j equals 1 when car i selects proposal j and 0 otherwise. For a car with one proposal, substitute the constant 1 before building the objective."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "Let R_ij be the set of distinct segment IDs in proposal j of car i, M the cars with multiple proposals, and f_s the number of single-proposal cars whose route contains s. Set lambda = max_i sum_j |R_ij| before substituting fixed selections. Define L_s = f_s + sum_{i in M} sum_{j: s in R_ij} q_i_j. Minimize sum_s L_s^2 + lambda sum_{i in M} (sum_j q_i_j - 1)^2. Keep the constant sum_s f_s^2 + lambda |M|. In particular, fixed traffic adds 2 f_s to the linear coefficient of each free proposal containing s. Submit the complete expression once with set_nonlinear_objective."
+    },
+    "constraints": [],
+    "data_schema": {
+      "num_cars": "Number of cars in the interval. Car IDs run from 0 through num_cars - 1.",
+      "num_nodes": "Number of road junctions and street endpoints, with contiguous zero-based node IDs.",
+      "num_segments": "Number of road segments, with contiguous zero-based segment IDs.",
+      "road_segments": "road_segments[s] is the pair of endpoint node IDs for street segment s. Synthetic streets use travel order [tail, head]. Parallel streets retain distinct IDs.",
+      "car_sources": "car_sources[i] is the node where car i starts.",
+      "car_destinations": "car_destinations[i] is the node where car i finishes.",
+      "candidate_routes": "candidate_routes[i][j] is a list of segment IDs in traversal order from car i's source to its destination. Position zero in the proposal list holds the current route.",
+      "feasibility_witness": "Flat mapping for the synthetic instance. Assign every free q_i_0 the value 1 and every other free q_i_j the value 0.",
+      "solution_fields": {
+        "route_selected": "The sole solution field. route_selected[i][j] is the binary selection for proposal j of car i. Decode free bits directly and restore [1] for a single-proposal car. The inverse mapping assigns each free q_i_j its corresponding entry."
+      }
+    },
+    "parameter_schema": [
+      {
+        "name": "num_cars",
+        "type": "integer",
+        "default": 418,
+        "minimum": 4,
+        "maximum": 3344,
+        "role": "size",
+        "description": "Cars in the assignment interval. The synthetic street network expands with the number of pickup and arrival districts."
+      },
+      {
+        "name": "cars_per_district",
+        "type": "integer",
+        "default": 12,
+        "minimum": 3,
+        "maximum": 12,
+        "role": "difficulty",
+        "description": "Maximum cars sharing a district's direct crossing. Increasing it concentrates demand on the crossings and their neighboring arterials."
+      }
+    ],
+    "data_recipe": [
+      "1. Use num_cars taxis. The default reproduces the benchmark fleet size. [source: \"Of the 10,357 cars in the dataset, we select 418 of those that are traveling to or from the city center and the Beijing airport.\" https://arxiv.org/pdf/1708.01625]",
+      "2. The reference graph and trajectories have distinct origins. The graph extraction rule is: [source: \"Extract the road graph from the Beijing city map using OSMnx. This returns lists of segments and nodes with IDs.\" https://arxiv.org/pdf/1708.01625]",
+      "3. For the synthetic graph, make ceil(num_cars / cars_per_district) neighboring districts in a planar strip representing travel toward the airport. Give each district a city-side junction A, an airport-side junction D and one direct street A→D. Along each district boundary, including both outer boundaries, build a one-way arterial of one to three segments, drawing the length uniformly. Each adjacent district has an entry street from its A to the arterial entrance and an exit street from the arterial end to its D. Give each entry two parallel streets with distinct IDs. Use fresh internal nodes for each arterial. Index the completed graph by node and segment ID. [assumed: a strip of direct crossings and shared arterial approaches supplies a planar substitute for the Beijing extract and keeps exhaustive simple-path selection tractable]",
+      "4. Shuffle car IDs with the supplied seed and distribute them round-robin over the districts. For each car, attach a private directed pickup street chain ending at its A and a private arrival chain starting at its D. Draw each chain length independently and uniformly from five to nine segments. Use fresh nodes throughout each chain. The outer endpoints are the car's source and destination, already located at road nodes. [assumed: distinct neighborhood approaches represent dispersed endpoints while concentrating trips on common crossings]",
+      "5. For reference trajectories, use the paper's GPS interpolation and map matching to recover the current route. [source: \"We required every car to transmit its GPS coordinates in intervals of 1 to 5 seconds. Because not all cars in the dataset provide transmission data at this rate, we enriched the dataset by interpolating between GPS points.\" https://arxiv.org/pdf/1708.01625]",
+      "6. For synthetic cars, take the shortest directed path by segment count as the current route. It traverses the district's direct crossing. Its endpoints implement the source's snapping rule exactly for synthetic endpoints already on nodes. [source: \"Map the source and destination to their nearest nodes in the road graph.\" https://arxiv.org/pdf/1708.01625]",
+      "7. Enumerate all simple paths for each car. Keep the current route and select up to two distinct alternatives jointly using segment-set Jaccard dissimilarity. [source: \"We selected two simple paths that are most dissimilar to the original route, and to each other, and proposed these as alternates, along with the original route. To do this we used the Jaccard similarity index.\" https://arxiv.org/pdf/1708.01625]",
+      "8. For two alternatives, maximize the sum of the three pairwise distances, with distance 1 - |intersection|/|union|. Select uniformly among maximizing pairs using seeded randomness and stable enumeration by segment ID. Store the chosen alternatives in lexicographic segment-list order. With only one alternative, keep it. With none, keep the current route alone. Record the current-route witness. [assumed: the sum specifies how to aggregate the three dissimilarities, and seeded tie resolution preserves equivalent street choices]"
+    ],
+    "boundary_conditions": [
+      "Each proposed path begins at the specified source, ends at the specified destination, and visits each node at most once. One selected path contributes one departure at its source, one arrival at its destination, and equal arrivals and departures at each intermediate node.",
+      "Each selected car-route pair contributes one car per distinct segment it contains. Parallel streets have separate occupancies. A fixed-route car contributes throughout its path.",
+      "This is one static assignment interval. There is no initial queue, terminal occupancy target, or transfer of traffic into another interval."
+    ],
+    "assumptions": {
+      "source_supported": "Equations 2–4 specify the squared assignment penalty and squared segment loads. Section 2.2 substitutes single-route selections. Sections 3–4 identify the logical size and the congestion metric used in the experiment.",
+      "user_specified": "Use a binary-only unconstrained QUBO and retain the paper's penalty rule. Synthetic streets and shortest-path current routes are authorized. The objective recipe's internal epigraph is outside the declared QUBO families.",
+      "synthetic_data": "The directed street strip, district demand, pickup and arrival chains, and arterial lengths are generated. The synthetic fleet travels toward the airport. The returned graph, endpoints and ordered routes retain the sampled instance.",
+      "inferred_model": "Count an appearance in a segment cost once per car-route pair in that cost, including separate appearances when two proposals of the same car share the segment. Use the sum of pairwise Jaccard distances to choose the alternatives."
+    },
+    "evidence_links": [
+      "https://arxiv.org/pdf/1708.01625",
+      "https://www.microsoft.com/en-us/research/publication/t-drive-trajectory-data-sample/"
+    ],
+    "limitations": [
+      "The retrieved material identifies the Beijing data sources and preprocessing procedure. It does not supply the benchmark's mapped 418-car route lists or coefficient matrix. The synthetic recipe substitutes for the map and GPS inputs. Default solver runtime has not been measured.",
+      "The stated lambda does not guarantee one selection per car on arbitrary road data. The synthetic construction guarantees it over the declared ranges. Removing an extra selection decreases the penalty and cannot increase congestion. For an unassigned car with P private segments, adding its current route raises congestion by at most P + 23, since at most 11 other cars can occupy its direct crossing. Its three proposals contribute at least 3P + 7 appearances to lambda. Since P is at least 10, assigning the missing car strictly improves the objective."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "cars_per_district",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Maximum cars sharing a district's direct crossing. Increasing it concentrates demand on the crossings and their neighboring arterials.",
+      "default": 12,
+      "minimum": 3,
+      "maximum": 12,
+      "adjustable": true
+    },
+    {
+      "name": "num_cars",
+      "type": "integer",
+      "role": "size",
+      "description": "Cars in the assignment interval. The synthetic street network expands with the number of pickup and arrival districts.",
+      "default": 418,
+      "minimum": 4,
+      "maximum": 3344,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "30e0d2eee93852b8f4a91f175c03be02ccb2144c896992a4e9784b73301ba880",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "inconclusive",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/qubo/traffic-route-congestion-qubo/30e0d2eee938/config.json --generator library/qubo/traffic-route-congestion-qubo/30e0d2eee938/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

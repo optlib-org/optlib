@@ -1,0 +1,184 @@
+{
+  "generator_sha256": "884e3ea37418c284ef95efaa2e07f77522f33aa1625b3f12de7ac00978ffe317",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T17:02:51+00:00",
+  "title": "Land parcel selection for red-cockaded woodpecker conservation",
+  "summary": "Choose which available parcels $p \\in A$ to buy upfront ($y_{p}=1$) within budget $b$ to maximize the final count of occupied territories $\\sum_{r \\in R} x_{s,H,r}$ averaged over scenarios $s \\in S$. After the shared initial census $i_{r}$, a territory is occupied ($x_{s,t,r}=1$) exactly when its parcel $q_{r}$ is conserved and a sampled survival or dispersal connection reaches it from a territory occupied the previous year.",
+  "formulation_summary": "One binary purchase decision per available parcel applies to every year and scenario. The objective maximizes the mean final count of occupied territories, subject to the acquisition budget. After the initial census, a territory is occupied exactly when its parcel is already owned or purchased and at least one sampled survival or dispersal edge reaches it from an occupied territory in the previous year. This rule forces the continuous occupancy variables to zero or one for every integer purchase plan.",
+  "objective": {
+    "sense": "maximize",
+    "expression": "(1 / S) * sum_{s in Scenarios} sum_{r in Territories} x[s,H,r]"
+  },
+  "variables": [
+    {
+      "name": "y",
+      "indices": [
+        "p"
+      ],
+      "type": "binary",
+      "description": "For p in Available, equals one if parcel p is purchased at year zero, conserving all of its territories for the full horizon."
+    },
+    {
+      "name": "x",
+      "indices": [
+        "s",
+        "t",
+        "r"
+      ],
+      "type": "continuous",
+      "description": "Occupancy of territory r in scenario s at census t, for s in Scenarios, t from 0 through H, and r in Territories. Bounds are zero and one, with one denoting occupancy."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "budget",
+      "indices": [],
+      "expression": "sum_{p in Available} parcel_costs[p] * y[p] <= budget",
+      "optional": false
+    },
+    {
+      "name": "census",
+      "indices": [
+        "s",
+        "r"
+      ],
+      "expression": "x[s,0,r] = initially_occupied[r] for s in Scenarios and r in Territories",
+      "optional": false
+    },
+    {
+      "name": "ownership",
+      "indices": [
+        "s",
+        "t",
+        "r"
+      ],
+      "expression": "x[s,t,r] <= y[p(r)] for s in Scenarios, t = 1,...,H, and r in Territories with p(r) in Available",
+      "optional": false
+    },
+    {
+      "name": "arrival",
+      "indices": [
+        "s",
+        "t",
+        "r"
+      ],
+      "expression": "x[s,t,r] <= sum_{u in D[s,t,r]} x[s,t-1,u] for s in Scenarios, t = 1,...,H, and r in Territories. An empty sum is zero.",
+      "optional": false
+    },
+    {
+      "name": "colonization",
+      "indices": [
+        "s",
+        "t",
+        "u",
+        "r"
+      ],
+      "expression": "x[s,t,r] >= x[s,t-1,u] + a[p(r)] - 1 for s in Scenarios, t = 1,...,H, r in Territories, and u in D[s,t,r]. The family is empty if no edges are sampled in any year of any scenario.",
+      "optional": true
+    }
+  ],
+  "data_recipe": "1. 1. Use the supplied seed for all random draws. Set P = num_parcels, an integer from 6 to 512 with default 64. Number parcels from 0 to P-1. Set R = round(411 * P / 146) and Territories = {0,...,R-1}, preserving the study's territory-to-parcel ratio up to rounding. Set S = num_scenarios = 10, Scenarios = {0,...,S-1}, and H = planning_horizon = 20 annual transitions. All scenarios have equal weight. Rounding throughout is to the nearest integer, with exact ties going to the even integer. 2. 2. Build a synthetic rectangular grid with C = ceil(sqrt(P)) columns and ceil(P / C) rows. Starting at zero on each axis, draw each column width and each row height independently and uniformly from 0.8 to 2.0 kilometers. Cumulative widths and heights give block_bounds. Assign parcels west to east within rows and south to north across rows, leaving any unused space at the east end of the last row. 3. 3. Select ceil(P / 5) parcels uniformly without replacement for pine_stands and put a stand at each selected block center. Divide every block into four rows and four columns of equal cells. Set each cell's land_cover from its center's Euclidean distance to the nearest stand. Use pine at distances up to 1 kilometer, mixed forest above 1 through 2 kilometers, and other cover beyond 2 kilometers. 4. 4. Assign the first P territories one per parcel in parcel order. For each remaining territory, draw a parcel independently with probability proportional to its area times its mean cell weight. Cell weights are 4 for pine, 2 for mixed forest, and 1 for other cover. For every territory, draw a cell in its assigned parcel in proportion to these same weights. On each axis independently, draw a coordinate uniformly from the midpoints of 2^32 equal subdivisions of that cell's span. Record territory_locations, determine parcel_territories from the block containing each point, and let p(r) denote the parcel containing territory r. Set territory_distances[u,r] to the Euclidean distance in kilometers between the two points. 5. 5. Score pine, mixed forest, and other cover as 9, 5, and 1, respectively. For each territory, average the scores in its cell and all cells touching it by a side or corner within the same block. Round the mean to obtain base_suitability. To obtain habitat_suitability, choose uniformly among the changes of minus one or plus one that keep the resulting score between 0 and 9 inclusive. 6. 6. Shuffle the territories uniformly, then rank them by decreasing habitat_suitability, preserving shuffled order within ties. Keep the first ceil(R / 4) as candidates. Draw ceil(P / 50) distinct cluster_centers uniformly from the candidates. Put the centers first, followed by the remaining candidates in increasing distance to their nearest center, preserving candidate order for equal distances. Set initially_occupied[r] to one for the first max(1, round(0.06 * R)) territories on this list and zero for all others. Set initially_owned[p] to one exactly when the parcel contains an initially occupied territory. Available is the set of parcels with initially_owned[p] = 0. In the formulation, a[p] equals one on owned parcels and y[p] on available parcels. 7. 7. Set parcel_costs[p] to zero on owned parcels. Sort the M available parcels by increasing area, breaking ties by increasing parcel identifier. For rank k starting at zero, compute percentile 100 * k / (M - 1). Linearly interpolate the cost at that percentile through the fixed percentile-cost pairs (0, 1107080), (5, 2886440), (25, 4847330), (50, 6643780), (75, 8600250), (95, 10358100), and (100, 10986600), then round to integer cost units. This synthetic valuation uses the reference instance's cost quantiles. Set budget = budget_fraction * sum_{p in Available} parcel_costs[p] without rounding. The parameter budget_fraction ranges from 0 to 0.5 with default 0.1. 8. 8. For distinct territories u and r at distance d <= 4 kilometers, set dispersal_probabilities[u,r] = 0.32 * exp(-d / 0.8) * habitat_suitability[r] / 9. Set all other entries, including the diagonal, to zero. This synthetic dispersal rule uses the destination's habitat score. The separate parameter survival_probability ranges from 0.65 to 0.8 with default 0.75. 9. 9. For every scenario and annual transition, independently sample a self-edge at each territory with probability survival_probability and each positive-probability directed dispersal edge with probability dispersal_probabilities[u,r]. Store the realized edges in scenario_transitions before any purchase decisions. For arrival census t from 1 through H, D[s,t,r] is the set of origins with a sampled edge into territory r in scenario s from census t-1. Every purchase plan is evaluated on these same edges.",
+  "changes": [
+    "Within-cell locations use a discrete uniform draw on each axis over 2^32 interior midpoints, refining the specification's uniform interior placement."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\frac{1}{\\lvert S\\rvert}\\sum_{s \\in S}\\sum_{r \\in R} x_{s,H,r}",
+    "variables": {
+      "y": {
+        "symbol": "y_{p}",
+        "domain": "y_{p} \\in \\{0,1\\}",
+        "forall": "p \\in A"
+      },
+      "x": {
+        "symbol": "x_{s,t,r}",
+        "domain": "0 \\le x_{s,t,r} \\le 1",
+        "forall": "s \\in S,\\ t \\in \\{0,\\ldots,H\\},\\ r \\in R"
+      }
+    },
+    "constraints": {
+      "budget": {
+        "rows": [
+          "\\sum_{p \\in A} c_{p} y_{p} \\le b"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "census": {
+        "rows": [
+          "x_{s,0,r} = i_{r}"
+        ],
+        "forall": "s \\in S,\\ r \\in R",
+        "condition": ""
+      },
+      "ownership": {
+        "rows": [
+          "x_{s,t,r} \\le y_{q_{r}}"
+        ],
+        "forall": "s \\in S,\\ t \\in \\{1,\\ldots,H\\},\\ r \\in R \\text{ with } q_{r} \\in A",
+        "condition": ""
+      },
+      "arrival": {
+        "rows": [
+          "x_{s,t,r} \\le \\sum_{u \\in D_{s,t,r}} x_{s,t-1,u}"
+        ],
+        "forall": "s \\in S,\\ t \\in \\{1,\\ldots,H\\},\\ r \\in R",
+        "condition": ""
+      },
+      "colonization": {
+        "rows": [
+          "x_{s,t,r} \\ge x_{s,t-1,u} + \\begin{cases} y_{q_{r}} - 1 & q_{r} \\in A \\\\ 0 & q_{r} \\notin A \\end{cases}"
+        ],
+        "forall": "s \\in S,\\ t \\in \\{1,\\ldots,H\\},\\ r \\in R,\\ u \\in D_{s,t,r}",
+        "condition": "This family has rows only when at least one survival or dispersal edge is sampled."
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "S",
+        "meaning": "Scenario indices from zero through the scenario count minus one",
+        "field": "num_scenarios"
+      },
+      {
+        "symbol": "R",
+        "meaning": "Territory indices from zero through the territory count minus one",
+        "field": "num_territories"
+      },
+      {
+        "symbol": "H",
+        "meaning": "Number of annual transitions",
+        "field": "planning_horizon"
+      },
+      {
+        "symbol": "A",
+        "meaning": "Parcels whose initial ownership indicator is zero",
+        "field": ""
+      },
+      {
+        "symbol": "c_{p}",
+        "meaning": "Purchase cost of parcel p",
+        "field": "parcel_costs"
+      },
+      {
+        "symbol": "b",
+        "meaning": "Acquisition budget",
+        "field": "budget"
+      },
+      {
+        "symbol": "i_{r}",
+        "meaning": "Initial occupancy indicator for territory r",
+        "field": "initially_occupied"
+      },
+      {
+        "symbol": "q_{r}",
+        "meaning": "Parcel containing territory r",
+        "field": "parcel_territories"
+      },
+      {
+        "symbol": "D_{s,t,r}",
+        "meaning": "Origins of sampled edges reaching territory r at census t in scenario s",
+        "field": "scenario_transitions"
+      }
+    ]
+  }
+}

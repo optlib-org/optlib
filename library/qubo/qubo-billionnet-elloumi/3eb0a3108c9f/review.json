@@ -1,0 +1,76 @@
+{
+  "semantic_checks": [
+    "The feasible decision set is exactly {0,1}ⁿ. Both solution mappings preserve every coordinate, including the first and last.",
+    "For every binary assignment, the objective equals xᵀQx with zero constant. Each diagonal coefficient appears once, and each active unordered pair contributes twice its stored coefficient when both endpoints are selected.",
+    "Every objective variable has finite bounds. The linearized diagonal leaves the Hessian diagonal zero. An active pair with coefficient c gives a principal block with eigenvalues +2|c| and −2|c|, so the quadratic form is indefinite. The specified generator guarantees an active pair because the largest possible first skip is 348 and the smallest supported triangle contains 496 pairs.",
+    "There are no initial or terminal conditions. The problem has no time index, flow balances, capacities, linking constraints, or big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Every binary vector of length n is feasible.",
+      "executable_code": "L0072–L0073: x = [model.addVar(name=f'x_{i}', vtype='B', lb=0, ub=1)\n         for i in range(1, data['n'] + 1)]",
+      "reason": "The loop creates one independently bounded binary decision for every label from 1 through n. L0074–L0081 only construct and register the objective and return the model. No application constraint restricts any combination of decisions."
+    },
+    {
+      "requirement": "Maximize the symmetric quadratic objective using the stated indices and signs.",
+      "executable_code": "L0074–L0080: linear = quicksum(c * x[i] for i, c in enumerate(data['diagonal_coefficients']))\n    interactions = quicksum(\n        2 * c * x[i] * x[j - 1]\n        for i, row in enumerate(data['off_diagonal_nonzeros'])\n        for j, c in zip(row, data['off_diagonal_coefficients'][i])\n    )\n    set_nonlinear_objective(model, linear + interactions, 'maximize')",
+      "reason": "The enumerated row i is already a list position. The stored column j is a one-based label, so j−1 selects its endpoint. L0053 and L0057–L0058 place the same diagonal and pair coefficients in q. The factor of two accounts for both symmetric matrix entries, and xᵢ² equals xᵢ on the binary domain."
+    },
+    {
+      "requirement": "The sole solution field x lists all decisions in ascending label order.",
+      "executable_code": "L0085: return {'x': [int(round(values[f'x_{i}'])) for i in range(1, data['n'] + 1)]}\nL0089: return {f'x_{i}': solution['x'][i - 1] for i in range(1, data['n'] + 1)}",
+      "reason": "On binary assignments the mappings are inverses. Entry zero corresponds to x_1 and entry n−1 to x_n."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic realizations. The generator draws Q directly in the maximization convention. The coefficient laws are symmetric under negation.",
+    "The specification interprets density as the probability of an active pair and conditions its coefficient draw on being nonzero. It documents geometric skipping as the implementation of support sampling."
+  ],
+  "notes": "Reading the sparse coefficients in build_model preserves every entry of the generated dense matrix. L0051 initializes inactive entries to zero, and L0057–L0058 store each active value in both representations. The published count of 2,123 pairs and solution value of 13,067 describe QPLIB_5881. Synthetic realizations can have different counts and values.",
+  "source_alignment": "The supplied Biq Mac excerpts establish the symmetric binary quadratic model, the be120.3 size and density, and the integer coefficient ranges. The QPLIB_5881 excerpt reports 120 binary variables, zero constraints, a maximization objective, and zero square terms. The implementation follows the problem definition’s maximization convention. Biq Mac Table 4 reports −13,067 for be120.3.1 under minimization, consistent with negating a published matrix when converting it to maximization.",
+  "harness_checked_notes": [
+    "L0047 and L0066 return a zero assignment for every named binary decision. Substitution gives objective zero for every generated matrix.",
+    "This was a static semantic review. No harness run, QPS roundtrip, or solve-time measurement was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Billionnet–Elloumi unconstrained binary quadratic program maximizes xᵀQx for a symmetric integer matrix Q, with every vector in {0,1}ⁿ feasible.",
+    "checks": [
+      {
+        "requirement": "Every binary vector is feasible.",
+        "executable_code": "L0072–L0073 create one binary variable for each label from 1 through n. L0074–L0080 form the objective. For maximization, the PySCIPOpt recipe represents it with an auxiliary objective variable bounded above by the quadratic expression. For every binary x, that variable can equal xᵀQx, so the projected feasible set contains all 2ⁿ vectors. The zero witness from L0047 is never used to fix a decision.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Maximize the full quadratic form with the diagonal counted once and each unordered off-diagonal pair counted twice.",
+        "executable_code": "L0074 adds Qᵢᵢxᵢ for every diagonal entry, which equals Qᵢᵢxᵢ² on the binary domain. L0075–L0079 visit every stored upper-triangle pair once. For inputs (0,0), (0,1), (1,0), and (1,1), the direct product contributes 0, 0, 0, and 2Qᵢⱼ, respectively. This accounts for both symmetric matrix entries. L0080 maximizes their sum with the diagonal terms. The signed coefficients come from the generated matrix, so the objective depends on the instance.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Each unordered pair has probability d of receiving a nonzero coefficient.",
+        "executable_code": "At d = 1, L0027–L0028 include every upper-triangle pair. For d < 1, the gap G computed at L0031 and L0037 satisfies P(G ≥ k) = (1−d)ᵏ for integer k ≥ 0. It counts skipped pairs before the next active pair. L0033–L0039 walk rows of width n−i−1 and carry the remaining gap into the next row, preserving the Bernoulli selection law across row boundaries.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Build a symmetric integer matrix with uniform diagonal coefficients and uniform nonzero values on active pairs.",
+        "executable_code": "L0048 draws each diagonal uniformly from the 201 integers in [−100,100]. L0055–L0056 map the 100 equally likely draws from −50 through 49 one-to-one onto −50 through −1 and 1 through 50. L0051–L0058 start with an n-by-n zero matrix, install the diagonal, and write each active value to both symmetric positions. The same loop appends that value to the coefficient row consumed by the objective.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Support the be120.3 default and the ten seeded realizations of each published class.",
+        "executable_code": "L0007–L0010 declare n as a size parameter and default to n = 120 and d = 0.3. L0043–L0049 generate one synthetic realization per call using the supplied seed, and L0065 returns that seed unchanged. Calling the generator with seeds 1 through 10 produces the specified class series. Selection of those ten calls is external to the single-instance function.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent a solution as the length-n binary vector in variable order.",
+        "executable_code": "L0084–L0085 read x_1 through x_n in ascending order. L0088–L0089 map list position i−1 back to x_i for every label from 1 through n, preserving every binary assignment.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "ready": true,
+  "family": "Maximum variance unfolding by semidefinite embedding",
+  "title": "Maximum variance unfolding of a Swiss roll point cloud",
+  "formulation_summary": "Given N Euclidean points, form one clique from each point and its k nearest other points. Let E be the union of the clique edges. Find a centered positive semidefinite Gram matrix K that maximizes trace(K) while reproducing the input squared distance on every edge of E. The embedding dimension is determined by the solution.",
+  "variables": {
+    "gram_matrix": "K is one real symmetric positive semidefinite matrix of order N. K[i,j] is the inner product of embedded points i and j, in squared coordinate units. There are no scalar decision variables."
+  },
+  "objective": {
+    "sense": "maximize",
+    "expression": "trace(K) = Σ_i K[i,i]",
+    "interpretation": "The trace is the sum of squared distances from the embedded centroid. The total variance per point is trace(K)/N. Use coefficient 1.0 on each diagonal entry and constant 0.0."
+  },
+  "constraints": [
+    {
+      "name": "center",
+      "expression": "Σ_i K[i,i] + 2 Σ_{i<j} K[i,j] = 0",
+      "meaning": "This single equality is the sum over all ordered entries. For a Gram matrix its left side is the squared norm of the sum of the embedded points."
+    },
+    {
+      "name": "dist_i_j",
+      "expression": "K[i,i] + K[j,j] − 2K[i,j] = edge_squared_distances[e] for every edge_pairs[e] = [i,j]",
+      "meaning": "Emit one equality per distinct unordered edge, with the point indices in its name. Neighbor-to-neighbor edges preserve the angles at the clique center through the law of cosines."
+    }
+  ],
+  "data_schema": {
+    "num_points": "Integer N, the number of input points and order of K.",
+    "input_dimension": "Integer D, the number of Euclidean coordinates per input point. D is 8 for the synthetic Swiss roll.",
+    "points": "points[i][a] is centered coordinate a of point i in a common length unit. The first three coordinates describe the roll and the last five are noise coordinates.",
+    "num_neighbors": "Integer k, the number of other points selected at each center before clique completion.",
+    "edge_pairs": "edge_pairs[e] is the zero-based pair [i,j] with i<j for neighborhood edge e. The list is distinct and lexicographically ordered.",
+    "edge_squared_distances": "edge_squared_distances[e] is the squared Euclidean distance between the two input points in edge_pairs[e], in squared coordinate units."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_points",
+      "type": "integer",
+      "default": 400,
+      "minimum": 128,
+      "maximum": 3200,
+      "role": "size",
+      "description": "Number of points sampled on the roll. The reference benchmark has 800."
+    },
+    {
+      "name": "num_neighbors",
+      "type": "integer",
+      "default": 4,
+      "minimum": 4,
+      "maximum": 8,
+      "role": "difficulty",
+      "description": "Number of nearest other points per center. Increasing k on a fixed cloud retains the existing cliques' edges and can add distance equalities."
+    }
+  ],
+  "data_recipe": [
+    "1. Set N to the requested point count. [parameter: num_points]",
+    "2. Set k to the requested neighborhood size. [parameter: num_neighbors]",
+    "3. Independently draw a roll parameter t uniformly on [3π/2,9π/2] and a height h uniformly on [0,22] for each point. Its spatial coordinates are (t cos t, h, t sin t). [fitted: the task supplies the Swiss roll equation, angular interval and approximate height span of 22. Independent uniform sampling within those ranges is assumed]",
+    "4. Set D=8 and append five low-variance Gaussian coordinates to each spatial point. [source: \"The inputs to the algorithm had D= 8 dimensions, consisting of the three dimensions shown in the figure, plus five extra dimensions\" and \"filled with low variance Gaussian noise.\" https://web.archive.org/web/20060104172432id_/http://www.seas.upenn.edu:80/~kilianw/sde/]",
+    "5. Use independent mean-zero Gaussian draws with standard deviation 0.01 length units. For reproducible finite-precision draws, use Box–Muller with independent uniforms on the midpoints of 32-bit equal-width bins of (0,1). Subtract each of the eight column means and retain the resulting coordinates as points. [assumed: the noise scale and sampling precision are unspecified. Column centering implements the user-specified coordinate convention and preserves distances]",
+    "6. For every point i, rank all other points by squared distance in all eight coordinates, breaking ties by increasing point index. Join every unordered pair in the set containing i and its first k neighbors. Take the union across centers, canonicalize each pair as i<j and sort. Use this same derivation from points and k when building the SDP. [source: \"pars.angles=1 does preserve angles in local neighborhood (default)\" https://web.archive.org/web/20060108050737id_/http://www.seas.upenn.edu:80/~kilianw/sde/download.htm]",
+    "7. If the union is disconnected, replace the spatial sampling once with a connected sampling grid on the same roll. Let L be the spiral arc length, the integral of √(1+t²) over the specified t interval. Use R=round(√(22N/L)) equally spaced height levels including the endpoints and C=ceil(N/R) equally spaced spiral arc-length positions including the endpoints. Invert the monotone arc-length function by fixed-iteration bisection. Take the first N sites in height-major order, keep each point's five noise coordinates, recenter and rebuild the actual cliques. Across the specified sizes the horizontal and vertical grid neighbors lie among the four nearest at these noise amplitudes, and the partial final row touches the preceding row. [assumed: this bounded fallback keeps the specified k and supplies a connected surface sample for every seed]",
+    "8. For every final edge in sorted order, store the sum of squared differences of its endpoints across all eight coordinates. The edge count follows from the cloud. [source: \"Returns the distance matrix DD of the column vectors of X. DD(i,j)=sum((X(:,i)-X(:,j)).^2);\" https://web.archive.org/web/20060108050737id_/http://www.seas.upenn.edu:80/~kilianw/sde/download.htm]"
+  ],
+  "boundary_conditions": {
+    "initial_state": "None. The point cloud is static.",
+    "final_state": "None. The embedding has a zero centroid and free orientation.",
+    "conservation_laws": "Every clique-edge squared distance is preserved exactly. There are no temporal balances or flow conservation laws.",
+    "indicators": "None. Neighborhood membership is determined from the input coordinates before optimization.",
+    "feasibility_and_boundedness": "The Gram matrix of the centered input points is a feasible witness. In a connected edge graph, the length of any edge path bounds the embedded distance between its endpoints. Thus every pairwise distance is bounded, and centering gives trace(K) = (1/N) Σ_{i<j} ||y_i−y_j||² for embedded points y_i."
+  },
+  "assumptions": {
+    "source_supported": "The benchmark README identifies swissroll as an SDP generated by sde.m. The article reports 800 Swiss roll inputs with three spatial and five low-variance Gaussian coordinates. The software documentation gives the squared-distance formula, local angle preservation and disabled slack as the default.",
+    "user_specified": "The reference swissroll uses k=4, five-point cliques and 3379 distinct distance equalities. The user reports that the rebuilt reference edge set matches the file and squared distances agree to 1e-13. The requested objective is the unscaled trace with exact distance equalities.",
+    "synthetic_data": "The recipe generates new coordinates on the specified Swiss roll. The sampling law, numerical noise scale and connected fallback are synthetic choices.",
+    "inferred_model": "Point index resolves distance ties, and lexicographic order aligns edges with their distances. No rank cap is imposed on K. The leading eigenvectors may be used after optimization to display the embedding."
+  },
+  "evidence_links": [
+    "https://web.archive.org/web/20060104172432id_/http://www.seas.upenn.edu:80/~kilianw/sde/",
+    "https://web.archive.org/web/20060104164824id_/http://www.seas.upenn.edu:80/~kilianw/sde/datasets.htm",
+    "https://web.archive.org/web/20060108050737id_/http://www.seas.upenn.edu:80/~kilianw/sde/download.htm",
+    "https://plato.asu.edu/ftp/sdp/00README"
+  ],
+  "limitations": [
+    "The retrieved dataset page lists Swiss Roll. The supplied evidence does not include the numerical contents of SwissRoll.mat or the benchmark file. The 3379-edge count and 1e-13 agreement apply to the user-reported reference reconstruction. A synthetic 800-point cloud has its own edge count and distances.",
+    "The user identifies inc_600 and inc_1200 as separate slack-model instances. Their underlying point data are unspecified. This specification covers the exact-distance swissroll task.",
+    "The 400-point default targets a solve lasting several seconds. Its COPT runtime has not been measured."
+  ]
+}

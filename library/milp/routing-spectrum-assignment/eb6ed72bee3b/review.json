@@ -1,0 +1,101 @@
+{
+  "semantic_checks": [
+    "Each demand occurrence has its own index. Each physical fiber retains its edge identifier, so opposite traversals share capacity while parallel fibers have independent spectra.",
+    "Every feasible model solution selects exactly one simple origin-to-destination path per demand. Every reach-feasible simple path survives traversal filtering and admits ranks equal to its traversal depths.",
+    "Each demand selects one channel of exactly its requested width. Its first and last slots are inclusive, and the same channel applies on every selected fiber.",
+    "The integer objective equals the highest occupied slot in every feasible assignment, including assignments with tied maxima. The model minimizes it."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Preserve every traversal that can belong to a reach-feasible path.",
+      "executable_code": "L0037–L0048 compute undirected shortest distances. L0059 tests `if distance[origin][u] + length + distance[v][dest] <= reach:` for each physical edge and direction enumerated at L0055–L0058.",
+      "reason": "The shortest prefix and suffix distances lower-bound the corresponding portions of any path through u→v. The test uses the individual fiber's length, including when another fiber has the same endpoints."
+    },
+    {
+      "requirement": "Serve every demand from its specified origin to its specified destination, selecting precisely one simple path.",
+      "executable_code": "L0142 sets `lb=0, ub=0 if v == origin else n - 1`. L0146 creates binary x. L0148–L0149 append `x` at u and `-x` at v. L0152 sets `rhs = int(v == origin) - int(v == dest)`, and L0154 enforces `total(net[v]) == rhs`. L0150 enforces `ranks[v] >= ranks[u] + 1 - n * (1 - x)`.",
+      "reason": "The origin has net outflow one and rank zero. The destination has net inflow one. Every intermediate node has zero net flow. Strict rank increase excludes attached and disconnected cycles, leaving exactly one path in an integral unit flow. With x zero, the rank inequality is inactive even at ranks n−1 and zero. The destination requires no fixed rank. There is no temporal terminal state."
+    },
+    {
+      "requirement": "Respect the total transmission reach.",
+      "executable_code": "L0157 sums directions separately for each fiber. L0158 forms `data['edge_length_km'][e - 1] * use`, and L0160 enforces `total(length_terms) <= data['transmission_reach_km'][k - 1]`.",
+      "reason": "Both directions of one fiber cannot be selected together because their rank inequalities would contradict each other. The sum therefore charges the length of each selected fiber exactly once and permits equality at the reach limit."
+    },
+    {
+      "requirement": "Assign one continuous, contiguous channel within slots 1 through S.",
+      "executable_code": "L0064 returns `range(1, data['num_slots'] - data['requested_slots'][k - 1] + 2)`. L0161 creates binary start indicators. L0164 enforces `total(z) == 1`, L0165 enforces `first[k] == total(s * var for s, var in enumerate(z, 1))`, and L0168 sets `last[k] = first[k] + data['requested_slots'][k - 1] - 1`.",
+      "reason": "The final available start is S−w+1, which puts the final occupied slot exactly at S. The one-hot equality makes the continuous first-slot variable integral. Demand-only indexing gives every traversal the same interval."
+    },
+    {
+      "requirement": "Allow at most one demand per slot on each physical fiber.",
+      "executable_code": "L0175–L0177 enumerate each demand pair and common eligible fiber with binary b. L0178 sets `idle = 2 - used[k][e] - used[h][e]`. L0179 uses `last[k] + 1 <= first[h] + slots * (idle + 1 - b)`, and L0180 uses `last[h] + 1 <= first[k] + slots * (idle + b)`.",
+      "reason": "On a shared selected fiber, idle is zero and b activates exactly one ordering. Adjacent blocks are permitted. An inactive inequality receives at least S slots of slack, sufficient because the largest possible last+1 is S+1 and the smallest first is 1. A pair can use the same ordering on every shared fiber because its channels are fixed along both routes."
+    },
+    {
+      "requirement": "Minimize the exact highest occupied slot.",
+      "executable_code": "L0138 creates integer p with `lb=1, ub=slots`. L0169 creates a binary marker per demand. L0171–L0173 enforce `peak >= last[k]`, `peak <= last[k] + slots * (1 - marker)`, and `total(markers) == 1`. L0181 calls `model.setObjective(peak, 'minimize')`.",
+      "reason": "Every last slot lower-bounds p, and the designated demand forces equality. Any maximizer can be designated when several tie. Every demand traverses at least one fiber, so its last slot is occupied."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task selects mandatory service, objective O3, and the general n6s9 traffic variant without reverse-demand coupling.",
+    "The corridor topology, coordinates, traffic weights, balanced width batches, reach allowances, and spectrum sizing are documented synthetic choices.",
+    "Directed flow with ranks, first-slot indicators, pairwise interval ordering, and a designated maximizer are documented formulation choices."
+  ],
+  "notes": "The solution mappings preserve the two application decisions. L0218–L0233 walk the selected physical fibers from the origin and consume each exactly once. L0194–L0211 encode their directions and the supplied starts. L0238–L0245 recover one binary entry per demand and physical fiber and the unique selected start. No model violation was identified.",
+  "source_alignment": "The implementation matches the lightpath requirements and O3 in Section II of the supplied Hadhbi–Kerivin–Wagler excerpts, the mandatory-service specialization in Section III, and the uncoupled n6s9 variant reported in Section V.",
+  "harness_checked_notes": [
+    "This was a static semantic audit. No harness or solver run was performed, so witness acceptance, MPS roundtrip, runtime, and incumbent discovery time are unverified here."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Route every demand on one simple path within its transmission reach and assign it a fixed block of the requested number of consecutive slots, with disjoint blocks on shared physical edges, minimizing the highest occupied slot position.",
+    "checks": [
+      {
+        "requirement": "Generate a connected, loopless optical network with positive fiber lengths and a common spectrum.",
+        "executable_code": "L0073–L0084 join successive pairs of nodes by two side edges, add a rung within each pair and one diagonal per cell, and attach any final odd node to both nodes of the preceding pair. This gives a planar graph that stays connected after removal of any one node. Coordinate jitter of at most 8 km per coordinate leaves the endpoints of every fiber distinct, so rounded lengths are positive. L0122–L0127 assign one slot count to the entire network, at least as large as the highest slot of the generated assignment.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate random demand occurrences with distinct endpoints, positive reaches and widths from the selected traffic alphabet.",
+        "executable_code": "L0085–L0104 draw an origin and a destination using degree weights. The destination pool contains other nodes within three hops. Repeated draws remain separate demand occurrences. L0093–L0097 shuffle widths 1 through width_cap in batches, with width_cap from 3 through 9 at L0009. This uses the documented n6s9 width alphabet. L0105–L0112 construct a shortest path and add 40 through 160 km to its length for the reach. The endpoint weighting, batching and reach margin are synthetic choices. The definition permits traffic without reverse-demand pairing.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Retain every traversal that can belong to a reach-feasible path.",
+        "executable_code": "L0032–L0049 compute undirected shortest distances. L0052–L0060 examine both directions of every physical edge and retain u→v when distance(origin,u) + length(e) + distance(v,destination) is within reach. For any feasible path using that traversal, its prefix and suffix are at least as long as the respective shortest distances, so the traversal passes. L0135–L0147 build the route choices from this test over the physical graph. The paths planted during generation do not limit those choices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Select precisely one simple origin-to-destination path for every demand.",
+        "executable_code": "L0140–L0156 impose outgoing minus incoming flow of +1 at the origin, −1 at the destination and 0 elsewhere. For x=1, L0150 requires the head rank to exceed the tail rank by at least one, excluding all directed cycles, including using both directions of one fiber. For x=0, the right side is at most (n−1)+1−n=0, so the row permits every allowed pair of ranks. An acyclic integral unit flow consists of one path: removing an origin-to-destination path leaves a balanced acyclic flow, which must be empty. Conversely, every simple path fits the rank bounds by assigning hop depths from 0 through at most n−1.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Count the length of each selected physical edge once and enforce each demand’s reach.",
+        "executable_code": "L0145–L0150 and L0157 sum the selected directions separately for each physical edge identifier. The sum is 0 when neither direction is selected and 1 when either direction is selected. Selecting both would require each endpoint to rank above the other. L0158–L0160 multiply these indicators by the corresponding fiber lengths and bound their sum by that demand’s reach. L0238–L0243 recover the same physical-edge indicators in the solution.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Assign exactly one in-range block of the requested width and preserve it along the route.",
+        "executable_code": "For width w and spectrum size S, L0063–L0064 enumerate every first slot from 1 through S−w+1 inclusive. L0161–L0168 select exactly one binary start indicator. If the indicator for s is 1, all others are 0 and first equals s. An indicator equal to 0 contributes nothing. Thus first is integral despite its continuous declaration, and last=first+w−1 is at most S. L0178–L0180 use these same demand-level endpoints on every shared edge, and L0244 returns the selected start.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Exclude precisely the overlapping blocks on every shared fiber, including opposite-direction traversals.",
+        "executable_code": "L0174–L0180 visit every unordered demand pair and every physical edge eligible for both. If both use the edge, idle=0. With b=1 the rows require last[k]+1≤first[h], and with b=0 they require last[h]+1≤first[k]. In each case the other row has slack allowance S. If only k uses the edge or only h uses it, idle=1. If neither uses it, idle=2. In all three cases both rows have an allowance of at least S for either value of b, enough because last+1−first is at most S. One b per pair suffices on all shared edges because both blocks are fixed along their routes. An edge omitted from the intersection cannot be used by both demands.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize O3, the actual highest occupied slot position.",
+        "executable_code": "L0138 and L0168–L0173 bound p between 1 and S and impose p≥last[k] for every demand. A marker of 1 also imposes p≤last[k], forcing equality. A marker of 0 gives p≤last[k]+S, which is redundant. Exactly one marker is 1, and any demand tied for the maximum can be chosen. Every demand uses at least one edge, so p equals the highest occupied slot. L0181 minimizes p alone. The objective can vary even on one generated instance: with two demands, width_cap=3 and full headroom, L0093–L0097 give two distinct widths totaling at most 5, and L0123–L0124 supply at least 6 slots. Placing the two blocks consecutively from slot 1 on their generated paths, then shifting both up one slot, gives two feasible assignments whose peaks differ by one.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

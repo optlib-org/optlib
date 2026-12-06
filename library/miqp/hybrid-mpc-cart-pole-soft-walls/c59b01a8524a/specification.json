@@ -1,0 +1,224 @@
+{
+  "ready": true,
+  "family": "Hybrid model predictive control with unilateral compliant contact",
+  "title": "Cart-pole push recovery between two soft walls",
+  "formulation_summary": "One instance is one control update. Let x=(p,θ,v,ω), t=0,…,T−1, and i=2,3 denote the left and right walls. Set ε₂=−1 and ε₃=1. At each stage define δᵢ=εᵢ(p−lθ)−d, rᵢ=εᵢ(v−lω), and sᵢ=κδᵢ+νrᵢ. These are affine expressions. With state bounds b, use Lδ=−b₀−lb₁−d, Uδ=b₀+lb₁−d, Ur=b₂+lb₃, Ls=κLδ−νUr, and Us=κUδ+νUr. The MIQP has 7T+4 continuous and 4T binary decisions, giving 144 continuous and 80 binary decisions at T=20.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "t",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Predicted state at t=0,…,T, component j=0,…,3 in (p,θ,v,ω) order, with bounds [−bⱼ,bⱼ]. The terminal set implies these bounds at T."
+    },
+    {
+      "name": "u",
+      "indices": [
+        "t"
+      ],
+      "type": "continuous",
+      "description": "Actuated cart force in N, positive rightward, bounded by ±cart_force_limit."
+    },
+    {
+      "name": "w",
+      "indices": [
+        "t",
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Wall reaction magnitude in N, in [0,Us]."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "t",
+        "i"
+      ],
+      "type": "binary",
+      "description": "Penetration sign selector. One selects δᵢ≥0 and zero selects δᵢ≤0."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "t",
+        "i"
+      ],
+      "type": "binary",
+      "description": "Spring-damper force sign selector. One selects sᵢ≥0 and zero selects sᵢ≤0."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "Σ_{t=0}^{T−1}(x[t]ᵀx[t]+u[t]²)+x[T]ᵀP x[T]. Let A,B be the Euler state and cart-input matrices from the dynamics with w₂=w₃=0. P is the stabilizing symmetric solution P=I+AᵀPA−AᵀPB(1+BᵀPB)⁻¹BᵀPA. Set K=(1+BᵀPB)⁻¹BᵀPA and F=A−BK. Only the actuated force has an input cost."
+  },
+  "constraints": [
+    {
+      "name": "initial",
+      "indices": [
+        "j"
+      ],
+      "expression": "x[0,j]=current_state[j].",
+      "optional": false
+    },
+    {
+      "name": "dynamics",
+      "indices": [
+        "t",
+        "j"
+      ],
+      "expression": "x[t+1,j]=x[t,j]+h fⱼ, where f=(v,ω,(m_p g θ+u[t])/m_c,((m_c+m_p)gθ+u[t])/(m_c l)+(w[t,3]−w[t,2])/(m_p l)), evaluated at x[t].",
+      "optional": false
+    },
+    {
+      "name": "penetration",
+      "indices": [
+        "t",
+        "i",
+        "q"
+      ],
+      "expression": "Row q=0 is δᵢ≥Lδ(1−z[t,i]). Row q=1 is δᵢ≤Uδ z[t,i].",
+      "optional": false
+    },
+    {
+      "name": "forcebranch",
+      "indices": [
+        "t",
+        "i",
+        "q"
+      ],
+      "expression": "Row q=0 is sᵢ≥Ls(1−y[t,i]). Row q=1 is sᵢ≤Us y[t,i].",
+      "optional": false
+    },
+    {
+      "name": "contact",
+      "indices": [
+        "t",
+        "i",
+        "q"
+      ],
+      "expression": "Rows q=0,1 respectively impose w[t,i]≤Us z[t,i] and w[t,i]≤Us y[t,i].",
+      "optional": false
+    },
+    {
+      "name": "reaction",
+      "indices": [
+        "t",
+        "i",
+        "q"
+      ],
+      "expression": "Row q=0 is w[t,i]−sᵢ≥νUr(z[t,i]−1). Row q=1 is w[t,i]−sᵢ≤Ls(y[t,i]−1).",
+      "optional": false
+    },
+    {
+      "name": "terminal",
+      "indices": [
+        "k",
+        "a"
+      ],
+      "expression": "Hₐ Fᵏ x[T]≤cₐ for k=0,…,m−1. The twelve rows Hξ≤c express |ξⱼ|≤bⱼ, |Kξ|≤cart_force_limit and |ξ₀−lξ₁|≤d. Compute the finite, sufficient m as specified in boundary_conditions.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "horizon": "Integer T in sampling intervals.",
+    "current_state": "Measured [p,θ,v,ω] at the current sampling instant, in m, rad, m/s and rad/s.",
+    "cart_mass": "Cart mass m_c=1 kg.",
+    "pole_mass": "Pole mass m_p=1 kg.",
+    "gravity": "Acceleration g=10 m/s².",
+    "pole_length": "Pole length l=1 m.",
+    "sample_time": "Euler interval h=0.05 s.",
+    "wall_half_distance": "Distance d in m from the centre to each wall.",
+    "wall_stiffness": "Spring stiffness κ in N/m, common to both walls.",
+    "wall_damping": "Damping coefficient ν in N·s/m, common to both walls.",
+    "state_bounds": "Absolute component limits b=(d,π/10,1,1), in current_state order and units.",
+    "cart_force_limit": "Absolute cart-force limit of 1 N.",
+    "noise_scale": "Dimensionless disturbance multiplier c.",
+    "model_error": "Array of 50 four-component additive plant errors, indexed by applied trial step and then by current_state component, with matching units.",
+    "feasibility_witness": "For a constructed feasible start, flat mapping from each z_t_i and y_t_i to its integer value."
+  },
+  "parameter_schema": [
+    {
+      "name": "horizon",
+      "type": "integer",
+      "default": 20,
+      "minimum": 2,
+      "maximum": 160,
+      "role": "size",
+      "description": "Number of predicted force and contact decisions per wall in time. The benchmark comparison range is 20–60."
+    },
+    {
+      "name": "wall_half_distance",
+      "type": "number",
+      "default": 0.5,
+      "minimum": 0.4,
+      "maximum": 0.6,
+      "role": "difficulty",
+      "description": "Track half-width in m. Reducing it tightens cart travel and moves both contact surfaces inward."
+    },
+    {
+      "name": "wall_stiffness",
+      "type": "number",
+      "default": 100,
+      "minimum": 80,
+      "maximum": 120,
+      "role": "data",
+      "description": "Common wall stiffness in N/m."
+    },
+    {
+      "name": "wall_damping",
+      "type": "number",
+      "default": 10,
+      "minimum": 8,
+      "maximum": 12,
+      "role": "data",
+      "description": "Common wall damping in N·s/m."
+    },
+    {
+      "name": "noise_level",
+      "type": "integer",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 3,
+      "role": "data",
+      "description": "Index into the ordered trial scales (0,0.001,0.003,0.01)."
+    },
+    {
+      "name": "published_push",
+      "type": "boolean",
+      "default": false,
+      "minimum": false,
+      "maximum": true,
+      "role": "data",
+      "description": "Start at the published push measurement when true. Otherwise construct a seeded feasible initial measurement."
+    }
+  ],
+  "data_recipe": [
+    "1. Set T, install the two walls at −d and +d, and assign their common stiffness and damping. Use the fixed physical constants and component limits in data_schema. [parameter: horizon, wall_half_distance, wall_stiffness, wall_damping]",
+    "2. Choose the indexed trial noise scale. [parameter: noise_level]",
+    "3. For each of the 50 applied steps, independently draw error component j from N(0,(c bⱼ)²), with exact zeros at c=0. Retain the draws without clipping. [source: \"At each time τ we draw the ith entry of the error eτ ... normal distribution with zero mean and standard deviation σi = cx¯i\" https://arxiv.org/pdf/1910.08251]",
+    "4. For the published trial initialize current_state=(0,0,1,0). For a synthetic start use steps 5–6. [parameter: published_push]",
+    "5. For a synthetic feasible trajectory, draw a terminal direction componentwise uniformly in the state box. Scale it along its ray to a uniformly chosen 60–95% of the distance to the terminal-set boundary. Use zero for a zero direction. This gives a feasible endpoint with a contact-free feedback continuation. [assumed: radial sampling explores recoverable poses and velocities while retaining terminal margin]",
+    "6. Prepend up to min(T,20) legal plant steps. At each attempt draw one cart force uniformly within its limit. For each of the three physical modes (free, left loaded, right loaded), invert its affine Euler step for the predecessor, skipping singular inverses. Keep only predecessors satisfying all state bounds and contact inequalities with the proposed force and mode. Choose the first valid predecessor in that order, or finish the prefix if none qualifies. Its earliest state becomes current_state. Extend the trajectory from its original endpoint with u=−Kx and zero reactions to make exactly T stages. Record all witness bits directly from this trajectory, choosing a compatible branch at ties. [assumed: backward construction samples admissible pushes without requiring a feasibility solve or weakening contact]",
+    "7. In a closed-loop trial, after each solved instance use its first predicted successor plus model_error[τ] as the next current_state, retain the plant and horizon, and formulate the next MIQP. A standalone generator call supplies the initial instance and disturbance sequence. Subsequent measurements depend on the actual optimized actions. [source: \"Then, at time step τ +1, the new current state xτ +1 is measured and problem (2) is solved in a receding-horizon fashion.\" https://arxiv.org/pdf/1910.08251]"
+  ],
+  "boundary_conditions": [
+    "The initial measurement fixes all four components. Each predicted transition obeys the four nominal Euler balances with zero disturbance. Cart actuation and wall reactions make mechanical energy and momentum open-system quantities.",
+    "At δᵢ=0 either penetration branch is available subject to the other rows. In particular, if sᵢ>0 there, (zᵢ,wᵢ) may be (0,0) or (1,sᵢ). At sᵢ=0 either force branch is available and wᵢ=0. Preserve the indicators returned by the solution.",
+    "For the exact terminal set, take any positive m with Σⱼ |(HₐFᵐ)ⱼ|bⱼ≤cₐ for every row a. Such an m exists because F is Schur stable and all cₐ are positive. Fᵐ maps the whole state box into Hξ≤c, hence maps that admissible set into itself. Checking the first m iterates therefore covers every future iterate. The terminal state can be nonzero."
+  ],
+  "assumptions": {
+    "source_supported": "The retrieved MPC formulation fixes the current state, uses nominal open-loop predictions, and applies the first optimized action. The supplied Section IX problem definition specifies the contact inequalities, Riccati penalty, invariant terminal set and Gaussian trial rule.",
+    "user_specified": "Keep one cart, one pole and two walls. The physical entity counts are fixed by the problem. Horizon is its scalable decision dimension. The solution fields are exactly state, cart_force, wall_force, penetration_indicator and force_indicator, mapped respectively to x,u,w,z,y. Wall arrays use left then right order. Both solution mappings preserve all five arrays.",
+    "synthetic_data": "Wall parameter ranges and the feasible-start distribution are synthetic. Published nominal settings and the published initial push remain selectable.",
+    "inferred_model": "Use the finite matrix-power certificate for the maximal invariant set. Compute the stabilizing P from the discrete Riccati equation to numerical convergence and derive terminal rows from the plant inside model construction."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/1910.08251"
+  ],
+  "limitations": [
+    "The default matches the reported T=20 model dimensions. Its solve time has not been measured.",
+    "The study reports 100 feasible noisy trajectories per scale. Gaussian disturbances can produce infeasible subsequent measurements. Shortened horizons and modified plants can also make the published push infeasible. The synthetic witness certifies its constructed starting instance only."
+  ]
+}

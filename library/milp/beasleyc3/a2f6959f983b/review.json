@@ -1,0 +1,89 @@
+{
+  "semantic_checks": [
+    "Each undirected edge yields two independently selectable directed arcs. Opening both incurs two charges. An open arc may carry zero flow.",
+    "The root exports exactly t−1 units net, each other terminal retains exactly one unit, and every nonterminal has zero net inflow. A receiving terminal may forward surplus inflow.",
+    "Every flow variable is continuous and bounded. The opening constraint uses total positive demand as its upper bound, which is 82 units at the default size.",
+    "The network is static. There are no initial or final time states. All vertices, including the root and every receiving terminal, have an enforced balance equation.",
+    "Both solution mappings use the same arc order and preserve opening decisions independently of continuous flow values."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Create one binary opening decision and one bounded continuous flow per directed orientation.",
+      "executable_code": "L0103: arcs.extend([[u, v], [v, u]])\nL0117: limit = data['num_terminals'] - 1\nL0120: for a, (tail, head) in enumerate(data['arcs']):\nL0121:     y = model.addVar(name=f'y_{a}', vtype='B', lb=0, ub=1)\nL0122:     x = model.addVar(name=f'x_{a}', vtype='C', lb=0, ub=limit)",
+      "reason": "Edge e receives consecutive arc indices 2e and 2e+1. Each orientation has its own variable pair and the specified domains."
+    },
+    {
+      "requirement": "Enforce the signed net inflow at the root, every receiving terminal and every nonterminal.",
+      "executable_code": "L0095: root = terminals[0]\nL0096: demands = [0] * n\nL0097: demands[root] = -(t - 1)\nL0098: for v in terminals[1:]:\nL0099:     demands[v] = 1\nL0123: balance_terms[head].append(x)\nL0124: balance_terms[tail].append(-x)\nL0127: for v, terms in enumerate(balance_terms):\nL0128:     if terms:\nL0129:         model.addCons(pyscipopt.quicksum(terms) == data['node_demands'][v], name=f'balance_{v}')",
+      "reason": "Every arc contributes positively at its head and negatively at its tail. The distinct terminal IDs at L0092–L0095 give total signed demand zero. The spanning tree constructed at L0036–L0046 and included in the edges at L0061–L0063 gives every generated vertex incident arcs, so every balance row is added."
+    },
+    {
+      "requirement": "A closed arc carries zero flow. An open arc may carry any amount from zero through total positive demand, subject to balance.",
+      "executable_code": "L0125: model.addCons(x <= limit * y, name=f'link_{a}')",
+      "reason": "With the bounds at L0121–L0122, setting y to zero forces x to zero. Setting y to one permits the full interval [0, t−1]."
+    },
+    {
+      "requirement": "Minimize fixed opening charges plus variable flow costs, with zero unit flow costs for this specialization.",
+      "executable_code": "L0104: fixed_costs.extend([edge_costs[e], edge_costs[e]])\nL0109: 'unit_flow_costs': [0] * len(arcs)\nL0126: costs.append(data['fixed_costs'][a] * y + data['unit_flow_costs'][a] * x)\nL0130: model.setObjective(pyscipopt.quicksum(costs), 'minimize')",
+      "reason": "The objective charges each open orientation its underlying edge cost exactly once, including when it carries zero flow."
+    },
+    {
+      "requirement": "Preserve each feasible opening and flow decision in both solution mappings.",
+      "executable_code": "L0135: indices = range(len(data['arcs']))\nL0137: 'arc_open': [int(round(values[f'y_{a}'])) for a in indices],\nL0138: 'arc_flow': [float(values[f'x_{a}']) for a in indices]\nL0144: for a in range(len(data['arcs'])):\nL0145:     values[f'y_{a}'] = solution['arc_open'][a]\nL0146:     values[f'x_{a}'] = solution['arc_flow'][a]",
+      "reason": "Both mappings cover every arc, including the last. Only the binary solver value is rounded. Fractional flow and unused open orientations survive the round trip."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The connected graph sampler, proportional size scaling, terminal selection and root selection are documented synthetic choices.",
+    "SteinLib supports the edge-weight range from 1 to 10. The specific probability masses at L0030 belong to the supplied recipe. The retrieved excerpts do not establish those frequencies.",
+    "The specification requires preservation of every feasible opening and flow decision under equations (2)–(4), including openings unused by the flow."
+  ],
+  "notes": "Summing the balance rows over vertices unreachable from the root rules out a disconnected receiving terminal. That set has no positive inflow from reachable vertices, so its net inflow cannot satisfy a positive total demand. Conversely, opening an unused reverse arc preserves feasibility and incurs its stated cost. The incoming-arc limit discussed in Section 5 would exclude such feasible decisions at vertices that already have an incoming opening.",
+  "source_alignment": "The implementation matches Ortega and Wolsey’s equations (1)–(4) and their Section 5 Steiner construction. Annex A records one source, 82 demand nodes, 82 units of demand and zero variable costs for beasleyC3. SteinLib records 500 vertices, 625 undirected edges and 83 terminals. The reported optimum of 754 applies to the original graph.",
+  "harness_checked_notes": [
+    "At the default size, the code implies 1,250 binary variables, 1,250 continuous variables, 1,750 rows and 5,000 matrix nonzeros, matching the retrieved MIPLIB dimensions.",
+    "L0077–L0081 construct an all-open witness with each parent-to-child flow equal to the number of receiving terminals in the child’s subtree. A child retains its own demand and forwards the remainder. The root’s children receive t−1 units in total.",
+    "This review inspected the supplied code. Harness execution and SCIP time to an independently discovered incumbent were not verified."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The beasleyC3 fixed-charge network flow problem opens directed orientations of weighted undirected edges at minimum total opening cost and routes one unit from a root terminal to each other terminal, with flow conserved at every vertex and bounded by total demand on each open arc.",
+    "checks": [
+      {
+        "requirement": "Generate a sparse random undirected graph with edge weights from 1 through 10.",
+        "executable_code": "L0035–L0047 connect each vertex after the first in a shuffled order to one earlier vertex, producing a spanning tree. L0050–L0064 sample distinct ranks among the remaining vertex pairs, skip the tree ranks, and decode each rank into endpoints u < v. With m = floor(625n/500) at L0087, the result has exactly m distinct edges and average degree at most 2.5. L0030 and L0090–L0091 use ten positive sampling masses, so every integer cost from 1 through 10 is possible.",
+        "verdict": "Pass. The graph and weight range follow the Series C rule. The spanning-tree sampling method and the probabilities within that range are synthetic choices."
+      },
+      {
+        "requirement": "Choose distinct terminals and one root, and assign the signed demands of the Steiner instance.",
+        "executable_code": "L0088 and L0092–L0099 take t vertices from a shuffled permutation, choose the first as root, initialize every demand to zero, assign the root −(t−1), and assign each of the other t−1 terminals +1. Thus positive demand totals t−1 and signed demand sums to zero. At the L0008 default of 500 vertices, L0087–L0088 give 625 edges and 83 terminals.",
+        "verdict": "Pass. The default matches the reference dimensions, and the generated demands implement the specified root-to-terminal deliveries."
+      },
+      {
+        "requirement": "Give each edge two consecutive directed orientations with the edge's opening cost and zero unit flow cost.",
+        "executable_code": "L0102–L0104 append [u,v] and [v,u] consecutively for every edge e and append edge_costs[e] twice in the same order. L0105–L0109 retain the endpoints, edge costs, terminals, root, demands, and directed arrays, with one zero unit cost per arc.",
+        "verdict": "Pass. Both orientations and their costs can be recovered directly from each underlying edge."
+      },
+      {
+        "requirement": "Enforce the specified flow balance at every vertex using all incident arcs.",
+        "executable_code": "L0118–L0124 create one term list per vertex and visit every directed arc, adding +x at its head and −x at its tail. L0127–L0129 equate each nonempty list's sum to that vertex's signed demand. Every generated vertex belongs to the spanning tree from L0036–L0046, so the nonempty-list test passes at every vertex.",
+        "verdict": "Pass. These equalities impose net outflow t−1 at the root, net inflow one at each receiving terminal, and zero net inflow everywhere else, as in Ortega and Wolsey, equation (2)."
+      },
+      {
+        "requirement": "Use a binary opening decision and a nonnegative continuous flow on every directed arc, with the specified forcing bound.",
+        "executable_code": "L0117 and L0120–L0125 set U=t−1 and create binary y and continuous x in [0,U] for each arc, with x ≤ U·y. If y=0, the row and lower bound force x=0. If y=1, the row permits the full interval [0,U], including zero. The explicit upper bound on x is already implied in both cases. L0134–L0146 map both decisions in directed arc order.",
+        "verdict": "Pass. U equals total positive demand on every generated instance. Each arc has the domain and forcing row in equations (3)–(4), and opposite orientations have independent opening decisions."
+      },
+      {
+        "requirement": "Minimize fixed opening charges plus variable flow costs over every directed arc, with costs and terminal choices affecting the optimization.",
+        "executable_code": "L0120, L0126, and L0130 minimize the sum of fixed_costs[a]·y_a + unit_flow_costs[a]·x_a over all arcs. L0091 and L0102–L0109 make this one positive charge per open orientation. To see that the objective varies on feasible solutions, route one unit along the spanning tree from the root to each receiving terminal and open only the orientations carrying flow. Opening the unused reverse of any used arc preserves all balances and raises the objective by its edge cost. Changing which terminal is root changes the required net outflow, so one fixed flow cannot solve every generated instance.",
+        "verdict": "Pass. The objective is equation (1) specialized to zero unit flow costs. L0115–L0131 impose only the arc domains, forcing rows, and vertex balances."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

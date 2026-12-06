@@ -1,0 +1,93 @@
+{
+  "ready": true,
+  "family": "Locally optimal approximate experimental design for implicit ternary liquid–liquid equilibria",
+  "title": "A- and E-optimal design of ternary NRTL equilibrium experiments by semidefinite programming",
+  "formulation_summary": "At fixed temperature and pressure, construct the full ternary composition grid and identify the feeds on physical two-phase tie lines. Each eligible feed defines one experiment with four measured equilibrium fractions. A single continuous effort weight multiplies all four contributions from that experiment. Equilibrium calculations and differentiation precede the SDP, so every elemental information matrix is fixed during optimization.",
+  "variables": {
+    "design_weights": "w_i in [0,1] for each eligible feed i, in candidate_grid_indices order. This is the solution field. A positive value selects the experiment and gives its fraction of total effort.",
+    "information": "Four symmetric PSD matrices B_pj and one symmetric PSD matrix M, each of order d, where d is the number of estimated parameters.",
+    "criterion_auxiliaries": "For A, use one PSD matrix Q of order 2d and denote its lower-right principal block by X. For E, use one free scalar t and one PSD matrix S of order d."
+  },
+  "objective": {
+    "A": "Minimize the sum of the last d diagonal entries of Q. With the block equalities below this gives tr(M⁻¹), with infinite loss for singular M.",
+    "E": "Minimize −t. At optimum t equals the smallest eigenvalue of M."
+  },
+  "constraints": [
+    "Total effort is Σ_i w_i = 1.",
+    "For each phase p, measured component j and upper-triangular parameter pair k,l, impose B_pj[k,l] = Σ_i w_i H[i,p,j,k,l].",
+    "For each k ≤ l, impose M[k,l] = Σ_p Σ_j B_pj[k,l]. Each of the four coefficients is one.",
+    "For A, fix the upper-left block of Q to M and its entire upper-right d-by-d block to the identity. Symmetry supplies the lower-left block. The lower-right block is free within Q ⪰ 0.",
+    "For E, impose S[k,l] = M[k,l] − t δ_kl for k ≤ l. Matrix-entry equalities use the displayed coefficients once per entry."
+  ],
+  "data_schema": {
+    "component_names": "Three species names in the source's component order. All stored array indices are zero-based.",
+    "tau": "tau[a][b] is the nominal dimensionless directional interaction from component a to b.",
+    "alpha": "alpha[a][b] is the nominal dimensionless symmetric non-randomness parameter for components a and b.",
+    "estimated_parameters": "Ordered records [matrix_name,a,b] identifying each dimensionless parameter coordinate. One alpha record varies both symmetric entries together.",
+    "criterion": "Design criterion, A or E.",
+    "grid_step": "Common dimensionless feed-fraction interval 1/m.",
+    "initial_mixtures": "initial_mixtures[g][j] is component j's fraction in full-grid feed g.",
+    "candidate_grid_indices": "candidate_grid_indices[i] is the full-grid index of eligible experiment i, in increasing grid order.",
+    "phase_compositions": "phase_compositions[i][p][j] is component j's equilibrium fraction in phase p of experiment i, for all three components.",
+    "sensitivities": "sensitivities[i][p][j][k] is the derivative of measured fraction j in phase p with respect to coordinate k at fixed feed i. The component axis contains the first two components.",
+    "elemental_information": "elemental_information[i][p][j][k][l] is the normalized Fisher information entry for coordinates k,l from that single measured fraction, with unit information weight."
+  },
+  "parameter_schema": [
+    {
+      "name": "grid_subdivisions",
+      "type": "integer",
+      "default": 25,
+      "minimum": 6,
+      "maximum": 200,
+      "role": "size",
+      "description": "Number m of equal intervals per composition axis. The full grid has 28 feeds at the minimum, 351 at the default and 20,301 at the maximum. Values 10 and 50 give the requested 66- and 1,326-feed grids."
+    },
+    {
+      "name": "example",
+      "type": "integer",
+      "default": 3,
+      "minimum": 1,
+      "maximum": 3,
+      "role": "data",
+      "description": "Paper example selecting the chemical system, nominal parameters and estimated coordinates."
+    },
+    {
+      "name": "criterion",
+      "type": "string",
+      "default": "A",
+      "minimum": null,
+      "maximum": null,
+      "role": "other",
+      "description": "Allowed values are A and E."
+    }
+  ],
+  "data_recipe": [
+    "1. Select the nominal system. Examples 1 and 3 use water, toluene, aniline. In off-diagonal row order (12,13,21,23,31,32), τ is (7.77063,4.81462,4.93035,1.59806,1.27932,0.03509). In unordered pair order (12,13,23), α is (0.2485,0.3412,0.3000). Example 2 uses water, trichloroethylene, acetone, with τ (5.98775,1.38800,3.60977,−0.19920,0.75701,−0.20102) and α (0.2485,0.3000,0.3000). Use zero diagonals and reflect α across its diagonal. The numerical constants are the matrices in Sections 4.1 and 4.2. [source: \"The matrices τ and α are, respectively,\" https://eprints.lse.ac.uk/102500/1/Optimal.pdf]",
+    "2. Estimate the six directional τ coordinates in the order above. Append the three symmetric α coordinates only in Example 3. [source: \"The main difference is that the dimension of the FIM increases from six to nine.\" https://eprints.lse.ac.uk/102500/1/Optimal.pdf]",
+    "3. Store the selected design criterion. [parameter: criterion]",
+    "4. Set m to grid_subdivisions. Enumerate integer pairs (a,b) in lexicographic order with a,b ≥ 0 and a+b ≤ m. Store z=(a/m,b/m,(m−a−b)/m) and grid_step=1/m. Integer numerators preserve the binary faces exactly. [source: \"An equal step ∆z is used for both and all the points satisfy the condition z1 + z2≤ 1.\" https://eprints.lse.ac.uk/102500/1/Optimal.pdf]",
+    "5. Evaluate Appendix A at each phase composition x. Define G_ab=exp(−α_ab τ_ab), D_b=Σ_a x_a G_ab and C_b=Σ_a x_a τ_ab G_ab/D_b. Then ln γ_a=C_a+Σ_b x_b G_ab(τ_ab−C_b)/D_b. [source: \"The activity coefﬁcients γi(yp, θ), i∈ JcK, are modeled by the NRTL model presented in Appendix A.\" https://eprints.lse.ac.uk/102500/1/Optimal.pdf]",
+    "6. For every feed, determine coexistence from the coupled equations. For endpoints u,v impose u_jγ_j(u)=v_jγ_j(v) for all three species, Σu=Σv=1, and z₂=f u₂+(1−f)v₂ with f=(z₁−v₁)/(u₁−v₁), using source component numbering. Retain the physical distinct endpoints when the common f lies in [0,1]. [source: \"The nonlinear algebraic equations in Equation (1) are solved for each candidate mixture z using a Newton–Krylov–Armijo algorithm.\" https://eprints.lse.ac.uk/102500/1/Optimal.pdf]",
+    "7. Resolve the physical branch deterministically. Start from stable binary coexistence on the water/component-2 edge and trace the coexistence branch by continuation. Bracket the tie line containing each feed and refine its endpoints against the equilibrium equations. Select stable coexistence by the supporting common tangent of the dimensionless mixing Gibbs energy Σ_j x_j ln(x_jγ_j), restricted to the active face. Handle binary feeds on their edge with absent fractions exactly zero. Store the water-richer phase first. A failed local Newton iteration requires further bracketing or refinement before classifying the feed. [assumed: continuation and a stability test distinguish physical coexistence from the homogeneous root, which also satisfies iso-fugacity]",
+    "8. At each retained solution, differentiate the same residual g at fixed z. Compute both Jacobians by forward automatic differentiation and solve g_y Y=−g_θ with all parameter columns. Differentiate a symmetric α pair jointly. On binary faces use the equivalent reduced equations and restore the identically zero absent-species derivatives. Extract the first two component rows of each phase. [source: \"Both derivatives in Equation (12) ( ∂gm(y1,y2,z,θ) ∂yp,j and ∂gm(y1,y2,z,θ) ∂θi ) are determined via automatic differentiation using ADiMat code [64].\" https://eprints.lse.ac.uk/102500/1/Optimal.pdf]",
+    "9. For each measured row s form H[k,l]=s[k]s[l], retaining four separate matrices per experiment as in Equation (15). [source: \"Afterwards, the sensitivity is used to construct local FIMs and the SDP problem representing the approximate optimal design is solved using an interior point-based solver.\" https://eprints.lse.ac.uk/102500/1/Optimal.pdf]"
+  ],
+  "boundary_conditions": [
+    "The initial state of each experiment is its specified feed. Its final state is the equilibrium pair at the same temperature and pressure. Every composition is nonnegative and sums to one. One phase fraction f conserves every component through z=f u+(1−f)v.",
+    "Pure vertices and homogeneous feeds have no eligible distinct phase pair. Binary feeds remain eligible wherever their edge admits stable coexistence. Distinct feeds on the same tie line retain separate indices.",
+    "Experiments have no temporal coupling. Effort is conserved across candidates. The indicator of selection is w_i>0."
+  ],
+  "assumptions": {
+    "source_supported": "Sections 3 and 4 use four independent, equally weighted responses per experiment, nominal NRTL parameters and common design weights for all responses. Equations (17) and (18) retain the coupling in (16b)–(16f).",
+    "user_specified": "Use the full triangular grid count, retain physical two-phase experiments, and offer A and E for each example. The generator is deterministic for each profile across all harness seeds.",
+    "synthetic_data": "Additional grid resolutions generate calculated equilibrium experiments from the documented chemical systems. All sensitivities and information entries derive from those experiments.",
+    "inferred_model": "Use a vertex-anchored grid, lexicographic feed order, water-rich-first phase labels and stable-branch continuation. Uniform positive effort on all eligible feeds gives a feasible weight vector. For A, finite feasibility is equivalent to the stacked measured sensitivity rows spanning all d coordinates. This can be checked before optimization without adding prior information."
+  },
+  "evidence_links": [
+    "https://eprints.lse.ac.uk/102500/1/Optimal.pdf"
+  ],
+  "limitations": [
+    "Section 4 reports 66 mixtures at step 0.10, while its support tables include coordinates such as 0.45 and 0.05. The declared vertex-anchored convention reproduces the stated full-grid count. Exact reproduction of the tabulated weights or objective values is therefore not a validation target.",
+    "The default resolution is a proposed timing profile. COPT runtime, numerical conditioning and sensitivity rank across the declared grid range have not been measured here."
+  ]
+}

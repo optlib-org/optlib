@@ -1,0 +1,172 @@
+{
+  "problem": {
+    "title": "Uncapacitated facility location with separable quadratic transportation costs",
+    "description": "Open facilities (binary y_i, i = 1..40) and split each of 80 customers' demand among open facilities (x_ij >= 0, sum_i x_ij = 1, x_ij <= y_i) to minimize fixed opening costs sum f_i y_i plus quadratic transportation costs sum c_ij x_ij^2. 3240 variables (40 binary), 3280 linear constraints. The benchmark instance QPLIB_3694 of Hans Mittelmann's Convex Discrete QPLIB benchmark is an instance of this problem; its data: Instances of Guenluek, Lee and Weismantel (IBM Research Report RC24213, 2007), also used by Guenluek and Linderoth (Math. Prog. 124, 2010); the random cost recipe is given in those papers and was not verified here.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. The benchmark instance QPLIB_3694 has 3,240 variables, 40 of them binary and 3,280 linear constraints. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://www.minlplib.org/squfl040-080.html",
+      "https://qplib.zib.de/QPLIB_3694.html"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Separable quadratic uncapacitated facility location (SQUFL)",
+    "title": "Uncapacitated facility location with separable quadratic transportation costs",
+    "formulation_summary": "Choose which facilities to open and how to split each customer's unit demand among them. Each open facility incurs one fixed cost. Each facility–customer pair incurs a cost proportional to the square of its own shipment. With m facilities and n customers, the model has m binary decisions, mn continuous decisions, n demand equalities and mn opening links. At the 40-by-80 default, this gives 3,240 variables and 3,280 linear rows.",
+    "variables": [
+      {
+        "name": "y",
+        "indices": [
+          "i"
+        ],
+        "type": "binary",
+        "description": "Equals 1 when facility i is open and 0 when closed. An open facility may serve any number of customers, including zero."
+      },
+      {
+        "name": "x",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "continuous",
+        "description": "Fraction of customer j's unit demand shipped by facility i. Give x an explicit lower bound of zero. The opening link implies an upper bound of one, matching the benchmark's single explicit bound on each shipment."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_i opening_costs[i] * y[i] + sum_i sum_j quadratic_shipping_costs[i,j] * x[i,j]^2"
+    },
+    "constraints": [
+      {
+        "name": "demand",
+        "indices": [
+          "j"
+        ],
+        "expression": "sum_i x[i,j] = customer_demands[j] for each customer j, where customer_demands[j] = 1.",
+        "optional": false
+      },
+      {
+        "name": "link",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "expression": "x[i,j] <= y[i] for each facility i and customer j.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "indexing": "Mathematical IDs and model-name suffixes run from 1 through m or n. JSON lists store IDs in ascending order, so ID k occupies position k-1. Every pair array has facilities as rows and customers as columns.",
+      "DATA_FIELDS": {
+        "num_facilities": "Integer count m of candidate facilities.",
+        "num_customers": "Integer count n of customers.",
+        "customer_demands": "Length-n list of customer demands in shipment units. Every demand is one.",
+        "opening_costs": "Length-m list of fixed costs f_i in cost units per opened facility.",
+        "quadratic_shipping_costs": "Dense m-by-n list of coefficients c_ij in cost units per shipment unit squared, ordered by facility and customer.",
+        "facility_locations": "Length-m list of synthetic facility locations, each an east and north coordinate pair in kilometers.",
+        "customer_locations": "Length-n list of synthetic customer locations, each an east and north coordinate pair in kilometers."
+      },
+      "feasibility_witness": "Flat mapping from exact variable names y_i and x_i_j, with numerical IDs substituted, to the feasible values in recipe step 3.",
+      "SOLUTION_FIELDS": {
+        "facility_open": "Length-m list of binary opening decisions in facility order.",
+        "shipment_fractions": "Dense m-by-n list giving each facility's fraction of each customer's demand."
+      },
+      "solution_mapping": "Map facility_open directly to and from y and shipment_fractions directly to and from x in the stated order. Preserve the opening decision even for an open site with zero shipments."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_facilities",
+        "type": "integer",
+        "default": 40,
+        "minimum": 2,
+        "maximum": 320,
+        "role": "size",
+        "description": "Number of candidate sites at which a facility can open."
+      },
+      {
+        "name": "num_customers",
+        "type": "integer",
+        "default": 80,
+        "minimum": 4,
+        "maximum": 640,
+        "role": "size",
+        "description": "Number of customers requiring one shipment unit each."
+      }
+    ],
+    "data_recipe": [
+      "1. Create m candidate facilities in facility ID order. [parameter: num_facilities]",
+      "2. Create n customers in customer ID order. [parameter: num_customers]",
+      "3. Construct a feasibility witness by opening facility 1 alone and assigning each customer's entire shipment to it. Set y_1 and every x_1_j to one, and all other decisions to zero. This satisfies every opening link and gives every customer a shipment sum of one for any generated costs. [assumed: a single uncapacitated depot gives a feasible witness independent of geography and cost]",
+      "4. Set every customer demand to exactly one shipment unit. [source: \"A set of customers, each having unit demand, has to be satisfied by open facilities.\" https://www.minlplib.org/squfl040-080.html]",
+      "5. Use four town centers at the corners of a 40 km square with southwest corner (0,0), ordered west to east within each row, south row first. Assign facilities and customers separately to towns cyclically in ID order. Draw each coordinate independently from a triangular distribution centered and peaked at its town coordinate, with half-width 12 km for facilities and 8 km for customers. Store the resulting locations. [assumed: customers cluster around towns while depot candidates extend farther into cheaper peripheral areas]",
+      "6. For facility i, let r_i be its Euclidean distance in kilometers to its assigned town center. Set f_i = 6 + 8/(1 + r_i/8) in cost units. [assumed: each depot incurs a base setup cost and a site premium that decreases with distance from town]",
+      "7. For every facility–customer pair, compute rectilinear distance d_ij in kilometers from the stored coordinates. Set c_ij = 2 + d_ij in cost units per shipment unit squared. This yields a positive coefficient even at coincident locations. [assumed: a grid-road service region has a common handling component and a distance-dependent shipping component]"
+    ],
+    "boundary_conditions": [
+      "This is a static location decision. Initial and terminal states do not apply.",
+      "Each customer's incoming shipments sum to exactly one unit. Facility supply is uncapacitated. Closing a facility forces every outgoing shipment to zero."
+    ],
+    "assumptions": {
+      "source_supported": "Section 4.1 of the retrieved chapter gives the pairwise squared objective, unit-demand equalities and individual opening links. Its computational tables also study perspective and piecewise-linear reformulations. The QPLIB_3694 listing identifies the requested instance as a convex quadratic minimization with 3,200 square terms and exclusively linear rows.",
+      "user_specified": "Use the original SQUFL decisions and objective, allow split deliveries, and use the 40-facility, 80-customer benchmark as the size reference. Synthetic data are permitted.",
+      "synthetic_data": "The four-town layout, location distributions, site premiums, handling charge and distance tariff define a synthetic cost instance. Positive shipping coefficients preserve the benchmark's full diagonal support on shipments.",
+      "inferred_model": "The mathematical formulation is fully specified. The inferred geography and cost laws affect data generation only. In the one-half-Hessian convention, each shipment diagonal equals 2*c_ij, each opening diagonal is zero, and all cross terms are zero."
+    },
+    "evidence_links": [
+      "https://www.minlplib.org/squfl040-080.html",
+      "https://link.springer.com/content/pdf/10.1007/978-1-4614-1927-3_3.pdf",
+      "https://qplib.zib.de/QPLIB_3694.html"
+    ],
+    "limitations": [
+      "The supplied excerpts establish the formulation and benchmark dimensions. The original cost arrays and their sampling distributions were not recovered. The published objective value 263.89916130 applies to the archived instance.",
+      "The defaults reproduce the benchmark dimensions. Solve time for the synthetic costs remains unmeasured, so the requested runtime of more than a few seconds is unverified."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_customers",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of customers requiring one shipment unit each.",
+      "default": 80,
+      "minimum": 4,
+      "maximum": 640,
+      "adjustable": true
+    },
+    {
+      "name": "num_facilities",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of candidate sites at which a facility can open.",
+      "default": 40,
+      "minimum": 2,
+      "maximum": 320,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "06f88b184a87d4df424bddd91deb704402c38a85acf468413d0eafce23bd293e",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/miqp/separable-quadratic-ufl/06f88b184a87/config.json --generator library/miqp/separable-quadratic-ufl/06f88b184a87/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

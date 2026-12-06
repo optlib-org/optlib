@@ -1,0 +1,82 @@
+{
+  "semantic_checks": [
+    "The model has one binary opening decision per facility and one binary assignment decision per customer–facility pair. L0085–L0089 cover every index, including the last customer and facility. L0030 and L0034 convert zero-based list positions to one-based IDs.",
+    "Summing the facility loads gives exactly total customer demand because each customer's assignment row sums to one. A zero-demand customer contributes zero load and still requires one open supplier.",
+    "All variables have explicit bounds of 0 and 1. Each capacity row uses the supplied capacity of that facility as its opening coefficient. All constraints and objective terms are linear.",
+    "The problem has one static planning period. It specifies no initial or terminal state. L0087–L0089 create only opening and assignment decisions.",
+    "L0106–L0121 decode and encode both solution fields entry for entry, preserving the status of unused facilities and the supplier chosen for each zero-demand customer."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each customer receives its entire demand from exactly one facility.",
+      "executable_code": "L0088–L0089: x = [[model.addVar(name=_pair_name(i, j), vtype='B', lb=0, ub=1) for j in sites]\n         for i in customers]\nL0091–L0092: for i in customers:\n        model.addCons(pyscipopt.quicksum(x[i]) == 1, name=f'assignment_{i + 1}')",
+      "reason": "Exactly one entry in each binary row equals one. The capacity row at L0096 counts the customer's full demand at that site."
+    },
+    {
+      "requirement": "A closed facility serves no customer, including one with zero demand.",
+      "executable_code": "L0093–L0094: for j in sites:\n            model.addCons(x[i][j] <= y[j], name=f'link_{i + 1}_{j + 1}')",
+      "reason": "Within the customer loop at L0091, the link forces every assignment to a closed site to zero independently of demand. Opening a site permits assignments and allows the site to remain unused."
+    },
+    {
+      "requirement": "Assigned demand may equal facility capacity or leave capacity unused.",
+      "executable_code": "L0095–L0097: for j in sites:\n        load = pyscipopt.quicksum(data['customer_demands'][i] * x[i][j] for i in customers)\n        model.addCons(load <= data['facility_capacities'][j] * y[j], name=f'capacity_{j + 1}')",
+      "reason": "For an open facility, the right-hand side is its full capacity. The sum includes precisely the demands assigned to its column."
+    },
+    {
+      "requirement": "Minimize fixed opening costs plus whole-demand assignment costs.",
+      "executable_code": "L0099–L0102: fixed = pyscipopt.quicksum(data['opening_costs'][j] * y[j] for j in sites)\n    freight = pyscipopt.quicksum(data['assignment_costs'][i][j] * x[i][j]\n                                for i in customers for j in sites)\n    model.setObjective(fixed + freight, 'minimize')",
+      "reason": "Each open site incurs its fixed charge once, including when unused. Each selected pair incurs its supplied whole-order cost once."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic inputs. Town coordinates, demand draws, cyclic reference assignments, reserve capacity and cost formulas are documented instance-generation assumptions.",
+    "The optimization decisions remain unrestricted by the planted assignment. L0083–L0103 use the supplied demands, capacities and costs directly."
+  ],
+  "notes": "The generated data meet the source's numerical conditions. L0054 draws nonnegative demands. L0056–L0061 give each site positive capacity at least equal to its reference load, so total capacity covers total demand. L0064–L0068 produce nonnegative opening and assignment costs.",
+  "source_alignment": "The implementation matches equations (1)–(6) in the retrieved Guastaroba and Speranza excerpt, including the explicit assignment-to-opening link and the whole-demand interpretation of assignment cost. Table 1 supports the OR1 dimensions of 50 customers and 16 facilities. The Gjergji et al. excerpt describes a separate multi-source variant with customer incompatibilities.",
+  "harness_checked_notes": [
+    "L0070–L0073 give a value for every opening and assignment variable. Each customer selects its cyclic supplier, every site opens, and L0060–L0061 cover each supplier's assigned load.",
+    "The default loop bounds imply 816 binary variables and 866 constraints. Solver runtime, time to first incumbent and MPS roundtrip were not measured in this code review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The single-source capacitated facility location problem assigns every customer's entire demand to exactly one open facility, respects each facility's capacity, and minimizes total opening and whole-demand assignment costs.",
+    "checks": [
+      {
+        "requirement": "Generate all customers, facilities, and customer–facility costs with the signs and aggregate capacity required by the problem definition.",
+        "executable_code": "L0043–L0054 generate n customer locations, m facility locations, and n integer demands in [0, 30]. L0046–L0047 and L0056–L0061 count each demand in exactly one facility load. Each capacity is at least 1 and at least that load, so total capacity covers total demand even at zero reserve. L0062–L0068 generate one positive opening cost per facility and an n-by-m matrix of nonnegative costs, each computed by rounding the customer's demand times its distance to the facility. The location clusters, reserve, and cost formulas are synthetic data choices permitted by the task.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent every facility opening and every possible whole-customer assignment.",
+        "executable_code": "L0085–L0089 create m binary opening variables and n-by-m binary assignment variables over the full index ranges. The cyclic supplier selection in L0046–L0047 contributes to generated capacities and the witness. L0091–L0097 build the rows over all customers and sites independently of that selection. L0106–L0121 map the full opening vector and assignment matrix in both directions using the same indices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Assign each customer to exactly one facility.",
+        "executable_code": "For every customer i, L0091–L0092 sum all m binary entries in row x[i] and require the sum to equal 1. Exactly one entry must be 1, including when the customer's demand is zero.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "An assignment is allowed only when its facility is open, including for a zero-demand customer.",
+        "executable_code": "L0093–L0094 impose x[i][j] <= y[j] for every pair. Of the four binary cases (assignment, opening), the row permits (0,0), (0,1), and (1,1), and excludes (1,0). This implication holds independently of demand.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Limit each facility's assigned demand to its available capacity.",
+        "executable_code": "For every site j, L0095–L0097 sum demand[i] * x[i][j] across all customers. Each selected pair contributes the customer's full demand and each unselected pair contributes zero. The right-hand side is zero for a closed site and exactly its generated capacity for an open site. Both products multiply a binary decision by instance data and require no auxiliary variable or estimated bound.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize one fixed charge per open facility plus one whole-demand transportation charge per selected pair, while preserving the choice among feasible plans.",
+        "executable_code": "L0099–L0102 minimize the sum of opening_costs[j] * y[j] over every site and assignment_costs[i][j] * x[i][j] over every pair. A zero decision contributes zero and a one contributes exactly its stored cost. Demand is already included in the pair cost at L0067–L0068. For the supported size of one customer and two facilities, L0059–L0061 give each site enough capacity to serve the customer. Either site can be chosen, and opening the unused site strictly increases the objective by its positive fixed cost. The generated site and customer locations affect which single-site plan is cheaper.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

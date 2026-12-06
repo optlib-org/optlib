@@ -1,0 +1,85 @@
+{
+  "semantic_checks": [
+    "The code constructs the specified order-2 SDP. At 17 vertices, X has order 171 and represents all 5,985 moments through degree four. Normalization fixes the constant moment, leaving 5,984 nonconstant coordinates.",
+    "The two directions of feasibility agree. A feasible moment sequence fills every matrix entry by its monomial. Conversely, reading the first X entry for each monomial recovers a sequence that satisfies every required PSD condition and simplex equation.",
+    "Vertex labels run from 1 through n, including isolates. Matrix positions start at zero. The variables are continuous PSD matrix entries. The problem has no integrality, capacity, big-M, initial-state or terminal-state conditions."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "One PSD moment matrix indexed by monomials of degree at most two, with a shared value for every factorization of a monomial.",
+      "executable_code": "L0035–L0036 enumerate combinations with replacement for degree in range(order + 1). L0052 declares matrices = [{'name': 'X', 'size': len(basis)}]. L0057–L0064 use for c in range(b, len(basis)), key = _key(left + basis[c]), terms = [[entry, 1.0], [moments[key], -1.0]] and rows.append(_row(f'moment_{b}_{c}', terms, 0.0, 0.0)).",
+      "reason": "Every monomial of degree at most four splits into two factors of degree at most two. Sorting the combined labels at L0040 preserves multiplicity. The first upper-triangular entry becomes the reference, and each later entry with that key is fixed to it. The model format imposes PSD on X."
+    },
+    {
+      "requirement": "Fix both bounds of the constant moment at one.",
+      "executable_code": "L0065: rows.append(_row('normalize', [[moments[_key([])], 1.0]], 1.0, 1.0))",
+      "reason": "The empty list represents the constant monomial, so the row fixes X[0,0] to one."
+    },
+    {
+      "requirement": "For every vertex i, impose the PSD localizer with entries y_(β+γ+e_i).",
+      "executable_code": "L0051: local_basis = _basis(vertices, order - 1). L0067–L0074 declare a matrix for each i in vertices and use ref = moments[_key([i] + left + local_basis[c])], terms = [[[name, b, c], 1.0], [ref, -1.0]] and rows.append(_row(f'local_{i}_{b}_{c}', terms, 0.0, 0.0)).",
+      "reason": "Each PSD block has order n+1. The upper-triangular loop links every entry to its required moment in X, including off-diagonal entries with unit linking coefficients."
+    },
+    {
+      "requirement": "Fix each simplex residual to zero for every δ of degree zero, one or two using paired one-sided rows.",
+      "executable_code": "L0076–L0081: for k, delta in enumerate(basis):\n        residual = [[moments[_key(delta + [i])], 1.0] for i in vertices]\n        residual.append([moments[_key(delta)], -1.0])\n        rows.append(_row(f'mass_pos_{k}', residual, 0.0, None))\n        opposite = [[ref, -coef] for ref, coef in residual]\n        rows.append(_row(f'mass_neg_{k}', opposite, 0.0, None))",
+      "reason": "The two lower bounds force the residual and its negative to be nonnegative. For empty δ, normalization gives unit total mass. At n=17 the loop emits 171 pairs, giving the specified split dual multipliers."
+    },
+    {
+      "requirement": "Minimize the moment value of xᵀ(I+A)x.",
+      "executable_code": "L0083–L0086: objective = [[moments[_key([i, i])], 1.0] for i in vertices]\n    objective.extend([moments[_key(edge)], 2.0] for edge in data['edges'])\n    return {'sense': 'minimize', 'matrices': matrices, 'scalars': [],\n            'objective': {'constant': 0.0, 'terms': objective}, 'constraints': rows}",
+      "reason": "Every vertex contributes its square once, including isolates. Each stored edge contributes its mixed moment with coefficient two, accounting for both adjacency entries. The constant is zero."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The edge identities are synthetic. The generator samples distinct unordered pairs conditional on the requested edge count. The vertex-count scaling rule is a documented fit to the reported benchmark dimensions.",
+    "The specification selects the monomial ordering, the first-entry representation and the paired inequalities for the equality localizer."
+  ],
+  "notes": "The SDP objective is a lower bound on the unrelaxed minimum 1/α(G). Approval concerns the formulation for each generated graph.",
+  "source_alignment": "The retrieved Anjos and Burer excerpt on page 15 identifies random stable-set instances, the Motzkin–Straus formulation, YALMIP and order two. The Laurent and Vargas excerpts support the connection to the stability number. The task supplies the 57-edge count and exact localizer requirements. The original sparse instance file was not retrieved.",
+  "harness_checked_notes": [
+    "L0006 declares a default of 23 edges, which gives 11 vertices under L0023–L0025. The specification lists 57 edges as its default. Passing 57 gives the stated 17 vertices. This is a default-size discrepancy.",
+    "This review inspected executable expressions. No harness run, SDPA roundtrip or solver timing was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The order-2 Lasserre relaxation of the Motzkin–Straus stable set program minimizes the moment value of xᵀ(I+A)x over normalized moments through degree four, with a positive semidefinite moment matrix, a positive semidefinite localizer for each vertex, and a zero simplex equality localizer.",
+    "checks": [
+      {
+        "requirement": "Generate a simple undirected graph and fix the relaxation order at two.",
+        "executable_code": "L0022–L0031 choose the smallest n satisfying 57n(n−1) ≥ 272m, enumerate every pair 1 ≤ i < j ≤ n, and sample m distinct pairs without replacement. Returning n separately preserves isolated vertices. The fixed-edge-count sample is the synthetic graph recipe. At m = 57 it gives 17 vertices and 57 edges. Every draw returns relaxation_order = 2, as the generation rule requires.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent every moment through degree four and impose M₂(y) ⪰ 0 and y₀ = 1.",
+        "executable_code": "L0034–L0040 and L0048–L0065 index the semidefinite block X by all sorted vertex multisets of length zero through two. For every upper-triangular entry, the sorted union of its row and column labels identifies its moment. The first entry for each union represents that moment, and a zero-equality row ties each later entry to it. Every multiset through length four splits into two of length at most two, so all required moments occur. L0065 fixes the empty multiset's entry to one. At n = 17, X is 171 by 171 and represents 5,985 distinct moments, including the constant.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Impose the full positive semidefinite localizer M₁(xᵢy) for every vertex i.",
+        "executable_code": "L0048–L0052 and L0067–L0074 create one semidefinite block Hᵢ for each label from 1 through n. Its row and column labels are the empty multiset and all singletons. For every upper-triangular pair β, γ, the equality sets Hᵢ[β,γ] to the shared X moment indexed by β+γ+eᵢ. Symmetry supplies the lower triangle. At n = 17 this gives seventeen 18-by-18 blocks, including a block for any isolated vertex.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Set every distinct entry of the square simplex equality localizer to zero.",
+        "executable_code": "L0076–L0081 visit every δ in the degree-zero-through-two basis. For each δ the first row imposes r ≥ 0 for r = Σᵢ y_(δ+eᵢ) − y_δ. The second negates every coefficient and imposes −r ≥ 0. Together they force r = 0. These are all distinct entries of the specified equality localizer, giving 171 pairs of rows at n = 17.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the graph's Motzkin–Straus moment objective.",
+        "executable_code": "L0083–L0086 minimize a zero constant plus one copy of y_(2eᵢ) per vertex and two copies of y_(eᵢ+eⱼ) per stored edge. Because each unordered edge occurs once, its coefficient accounts for both adjacency entries. At the default m = 23 and n = 11, point moments at a simplex vertex give value 1, while point moments at the uniform simplex point give (11+2·23)/11² = 57/121. Both satisfy the matrix and equality constraints, so the objective varies on the feasible set.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve the relaxation without additional decision restrictions or invalid product linearizations.",
+        "executable_code": "L0052–L0086 return the semidefinite blocks, the enumerated rows, and an empty scalar-variable list. Concatenating labels selects a moment coordinate. It imposes no product equation between moment values. There are no binary inputs, logical auxiliaries, big-M bounds, or rank restrictions. The witness constructed at L0027 does not enter any model row.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

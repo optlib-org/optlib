@@ -1,0 +1,215 @@
+{
+  "problem": {
+    "title": "Uncapacitated single-allocation p-hub median",
+    "description": "Single-allocation p-hub median: choose exactly p hubs among the nodes and allocate every node to one open hub; the flow between each origin-destination pair travels from the origin to its hub, between the two hubs at a discounted cost per unit, and from the destination's hub to the destination. Minimize total transport cost.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "uncapacitated_single_allocation_p_hub_median",
+    "title": "Uncapacitated single-allocation p-hub median",
+    "formulation_summary": "Let N = {0,...,n−1}. Every node is an origin, a destination and a candidate hub. Write W for od_flows, C for unit_costs, O[i] = sum_j W[i,j] and D[i] = sum_j W[j,i]. The factors χ, α and δ apply to collection, transfer and distribution, respectively. One assignment matrix determines the hubs and both endpoints of every route. Origin-indexed flow balances recover the formulation in Section 3. A dispatch bound makes the direct inter-hub route exact for every feasible assignment, including when α = 0.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i",
+          "k"
+        ],
+        "type": "binary",
+        "description": "For i,k in N, equals 1 exactly when node i is assigned to hub k. The diagonal x[k,k] is also the indicator that hub k is open."
+      },
+      {
+        "name": "f",
+        "indices": [
+          "i",
+          "k",
+          "l"
+        ],
+        "type": "continuous",
+        "description": "For i,k,l in N with k ≠ l, the amount of origin i's flow sent directly from hub k to hub l, bounded between 0 and O[i] flow units inclusive."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_{i,k} (χ O[i] C[i,k] + δ D[i] C[k,i]) x[i,k] + α sum_{i,k,l:k≠l} C[k,l] f[i,k,l]"
+    },
+    "constraints": [
+      {
+        "name": "assign",
+        "indices": [
+          "i"
+        ],
+        "expression": "sum_k x[i,k] = 1 for each i in N.",
+        "optional": false
+      },
+      {
+        "name": "link",
+        "indices": [
+          "i",
+          "k"
+        ],
+        "expression": "x[i,k] ≤ x[k,k] for each i,k in N with i ≠ k.",
+        "optional": false
+      },
+      {
+        "name": "count",
+        "indices": [],
+        "expression": "sum_k x[k,k] = num_hubs.",
+        "optional": false
+      },
+      {
+        "name": "balance",
+        "indices": [
+          "i",
+          "k"
+        ],
+        "expression": "sum_{l≠k} f[i,k,l] − sum_{l≠k} f[i,l,k] = O[i] x[i,k] − sum_j W[i,j] x[j,k] for each i,k in N.",
+        "optional": false
+      },
+      {
+        "name": "dispatch",
+        "indices": [
+          "i",
+          "k"
+        ],
+        "expression": "sum_{l≠k} f[i,k,l] ≤ O[i] x[i,k] for each i,k in N.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "DATA_FIELDS": {
+        "num_nodes": "Integer count n of nodes, numbered 0 through n−1 in the same order for origins, destinations and candidate hubs.",
+        "num_hubs": "Integer count p of hubs to open, with 1 ≤ p ≤ n.",
+        "od_flows": "W[i][j] is the full nonnegative demand from origin i to destination j, in flow units.",
+        "unit_costs": "C[u][v] is the base transport cost from departure node u to arrival node v, in cost units per flow unit.",
+        "collection_factor": "Dimensionless multiplier χ on transport from an origin to its assigned hub.",
+        "transfer_factor": "Dimensionless multiplier α in [0,1] on transport between assigned hubs.",
+        "distribution_factor": "Dimensionless multiplier δ on transport from a destination's assigned hub to the destination.",
+        "node_coordinates": "node_coordinates[i][a] is node i's planar position in coordinate units, with axes x and y in that order."
+      },
+      "SOLUTION_FIELDS": {
+        "hub_open": "Binary list indexed by node k, equal to 1 exactly when k is an open hub.",
+        "assigned_hub": "List indexed by node i giving the integer index of the hub serving all incoming and outgoing demand of i."
+      },
+      "solution_mapping": "Decode hub_open[k] from x[k,k] and assigned_hub[i] from the unique selected entry in row i. For a valid solution, encode every x_i_k as the indicator of assigned_hub[i] = k. The diagonal agrees with hub_open. The balance and dispatch rows uniquely determine f.",
+      "feasibility_witness": "Flat dictionary containing every x_i_k at its planted binary value. Continuous flows may be omitted."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_nodes",
+        "type": "integer",
+        "default": 12,
+        "minimum": 2,
+        "maximum": 100,
+        "role": "size",
+        "description": "Number of demand nodes and candidate sites. The maximum reaches the first Urand size in Table 3."
+      },
+      {
+        "name": "hub_share",
+        "type": "number",
+        "default": 0.2,
+        "minimum": 0,
+        "maximum": 1,
+        "role": "difficulty",
+        "description": "Sets the exact hub budget to 1 + floor((n−1) hub_share). The endpoints give one hub and all hubs. The default gives three hubs at twelve nodes."
+      },
+      {
+        "name": "transfer_factor",
+        "type": "number",
+        "default": 0.5,
+        "minimum": 0,
+        "maximum": 1,
+        "role": "data",
+        "description": "Fraction of the base transport rate charged on the inter-hub leg."
+      }
+    ],
+    "data_recipe": [
+      "1. Set n to num_nodes and create n transport nodes, each eligible to host a hub. [parameter: num_nodes]",
+      "2. Set p = 1 + floor((n−1) hub_share). [parameter: hub_share]",
+      "3. Draw p distinct nodes uniformly as witness hubs. Assign each to itself and each remaining node uniformly to one witness hub. Store all n² assignment indicators under their exact variable names. [assumed: uncapacitated service makes this feasible before costs or demands are drawn, without favoring cheap assignments]",
+      "4. Generate two random coordinates per node in the benchmark range. [source: \"Nodes coordinates were randomly generated from 0 to 100000\" https://arxiv.org/pdf/1704.06258]",
+      "5. Use independent discrete uniform draws on the integers from 0 through 100000 inclusive for those coordinates. Store C[u,v] as the unrounded Euclidean distance between the stored positions, at one cost unit per flow unit per coordinate unit. [assumed: the Urand description gives the coordinate range and leaves the sampling law and distance tariff unspecified in the retrieved passage]",
+      "6. Generate a random demand matrix indexed by ordered origin and destination. [source: \"the flow matrix was randomly generated.\" https://arxiv.org/pdf/1704.06258]",
+      "7. Draw each W[i,j] independently and uniformly from the integers 0 through 99, including diagonal entries. A diagonal entry represents local demand collected and returned through that node's assigned hub. [assumed: this supplies a finite demand law for the stated random matrix and allows directional traffic]",
+      "8. Set collection_factor and distribution_factor to 1. [assumed: equal base rates on the two access legs give a neutral synthetic Urand tariff]",
+      "9. Set the inter-hub multiplier to transfer_factor. [parameter: transfer_factor]"
+    ],
+    "boundary_conditions": [
+      "The network is static. There is no initial inventory, terminal inventory or carryover. Hubs have no capacity limit.",
+      "For any assignment a and origin i, only k = a[i] can dispatch its flow. At each l ≠ k, balance therefore fixes f[i,k,l] = sum_{j:a[j]=l} W[i,j]. The total dispatched is O[i] less the demand terminating at k, which satisfies both dispatch and balance at k. This also completes the witness.",
+      "Endpoints assigned to the same hub require zero inter-hub flow. An open hub serves itself, and a closed site receives zero assignments. These rules also apply at p = 1 and p = n."
+    ],
+    "assumptions": {
+      "source_supported": "Section 3 gives single allocation, diagonal hub indicators, exact hub count, origin-wise conservation and the three transport charges. Section 4.1 describes the two solution arrays. Section 6.1 identifies the Urand coordinate range and random flow matrix.",
+      "user_specified": "Every ordered pair uses its endpoints' assigned hubs. The objective is total transport cost in the supplied cost units. Synthetic inputs and documented inferences are permitted.",
+      "synthetic_data": "Coordinates, directed demands, unit costs and the witness are generated. The coordinate and demand distributions, Euclidean tariff, unit access factors and profile defaults are construction choices.",
+      "inferred_model": "The dispatch rows strengthen the paper's balance formulation to enforce the specified direct route even for zero-price transfers. Bounding each arc by its origin's total demand follows from this routing rule."
+    },
+    "evidence_links": [
+      "https://arxiv.org/pdf/1704.06258"
+    ],
+    "limitations": [
+      "The retrieved evidence gives benchmark sizes and objective results but no original Urand matrices for reproducing those values. Section 4.3 reports Urand fitness with a factor of 10⁻³. The requested objective uses the unscaled total.",
+      "The default has 144 binary assignments and 1,584 continuous transfers. A feasible witness is specified for every seed and profile. SCIP time to an incumbent has not been measured against a configured solve limit."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "hub_share",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Sets the exact hub budget to 1 + floor((n−1) hub_share). The endpoints give one hub and all hubs. The default gives three hubs at twelve nodes.",
+      "default": 0.2,
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "adjustable": true
+    },
+    {
+      "name": "num_nodes",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of demand nodes and candidate sites. The maximum reaches the first Urand size in Table 3.",
+      "default": 12,
+      "minimum": 2,
+      "maximum": 100,
+      "adjustable": true
+    },
+    {
+      "name": "transfer_factor",
+      "type": "number",
+      "role": "data",
+      "description": "Fraction of the base transport rate charged on the inter-hub leg.",
+      "default": 0.5,
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "33559edb156c54afd77d690c189d114819ff003463a5d457be5a2b0087eac353",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/hub-location-description/33559edb156c/config.json --generator library/milp/hub-location-description/33559edb156c/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

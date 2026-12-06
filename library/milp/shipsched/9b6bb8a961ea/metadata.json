@@ -1,0 +1,149 @@
+{
+  "id": "shipsched/9b6bb8a961ea",
+  "family_id": "shipsched",
+  "version": "9b6bb8a961ea",
+  "collection": "milp",
+  "title": "Ship scheduling on the Kiel Canal",
+  "miplib_instance": "shipsched",
+  "description": "Generate new instances of the optimization problem behind MIPLIB instance shipsched (Ship scheduling on the Kiel Canal). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+  "formulation_summary": "Section 6.2 identifies shipsched as the 87-ship instance of the Section 3.1 combinatorial relaxation. Clip each ship's request to the canal segments and enumerate its positive-length portions in heading order, k=0,...,m_i\u22121. Let a_ik and b_ik be their directed entrance and exit coordinates, q_ik=60|b_ik\u2212a_ik|/v_i, and D_i=sum_k q_ik. Event m_i is target arrival. For ships visiting the same transit e, intersect their clipped closed portions to obtain I. For nonempty I and positive clearance h_eij, define \u0394_eij=h_eij+max over the endpoints p of I of (60|p\u2212a_ik|/v_i\u221260|p\u2212a_jl|/v_j), where k,l locate e on the respective routes. The difference is affine on I, so the endpoint maximum enforces clearance everywhere, including a singleton intersection. Retain signed \u0394 values.",
+  "problem_class": "transportation",
+  "tags": [],
+  "created_utc": "2026-11-25T19:25:06.581524+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "9b6bb8a961eae4aecbb0db37013d62174eef758901adf06f63f3d33321f47c1a",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "num_ships",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of requests retained after two-hour filtering and biased removal. Counts above 35 scale the experiment.",
+      "default": 14,
+      "minimum": 6,
+      "maximum": 224,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "num_ships": 28
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "hard": 2
+    },
+    "diversity": "ok",
+    "fidelity": {
+      "structure_score": 0.8925,
+      "label": "close"
+    },
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 4309,
+        "constraints": 7247,
+        "nonzeros": 21368,
+        "integer_variables": 3280
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://optimization-online.org/wp-content/uploads/2014/12/4681.pdf",
+    "relation": "submitter",
+    "title": "Ship Traffic Optimization for the Kiel Canal",
+    "authors": [
+      "Elisabeth L\u00fcbbecke",
+      "Marco E. L\u00fcbbecke",
+      "Rolf H. M\u00f6hring"
+    ],
+    "year": null
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "num_ships",
+      "rule": "Set n to the integer conversion of profile['num_ships'] and return n. The traffic generator uses n as its retention target, and the headway generator uses n for both ship-index dimensions.",
+      "basis": "parameter",
+      "evidence": "The input parameter is num_ships. generate_data assigns its converted value directly to the returned field."
+    },
+    {
+      "field": "segments",
+      "rule": "First draw 12 siding widths w\u2080 through w\u2081\u2081 independently and uniformly from 0.8 to 1.6 km. Set f = w\u2080/2 and l = 98 \u2212 w\u2081\u2081/2. For siding indices i = 0 through 4, set the initial center to f + (49 \u2212 f)i/5. For i = 5 through 11, use 49 + (l \u2212 49)(i \u2212 5)/6. Before perturbing any centers, sample three distinct gap indices uniformly without replacement from 0 through 10. Then process sidings in increasing index order. At each i other than 0, 5 and 11, add a fresh uniform draw from \u22120.5 to 0.5 km to the center. Set the left and right boundaries to center \u2212 w\u1d62/2 and center + w\u1d62/2, assigning the first left boundary exactly 0.0 and the last right boundary exactly 98.0. For i > 0, fill the gap from the preceding siding's right boundary to the current siding's left boundary before appending the current siding. Draw an integer passage number uniformly from {6, 7, 8}. If gap i \u2212 1 was selected for splitting, emit its first half as a transit segment with this number, then choose uniformly from the other two numbers for the second half. Otherwise emit one transit segment across the entire gap with the original number. Append the siding with kind 'siding' and passage_number null. Each transit segment has kind 'transit'. Every record stores its own left_km and right_km. Immediately before appending siding 5, save its index in the segment list for the traffic and witness calculations.",
+      "basis": "assumed",
+      "evidence": "The paper distinguishes sidings and transit segments. The exact coordinate grid, widths, perturbations, split selection and passage-number distributions are synthetic choices in _canal."
+    },
+    {
+      "field": "num_segments",
+      "rule": "Return the length of the completed segments list, counting each siding once and each emitted transit interval once. A split gap contributes two intervals.",
+      "basis": "parameter",
+      "evidence": "The only dependency is segments. generate_data takes its length after _canal finishes."
+    },
+    {
+      "field": "ships[].start_km, ships[].target_km, ships[].traffic_group, ships[].speed_kmh, ships[].release_min",
+      "rule": "Use n = num_ships and generate C = n + min(floor((n + 3)/4), 232 \u2212 n) main candidates. For n \u2264 35, draw the base time B uniformly from the integers 300 through 420 minutes from midnight. For n > 35, set B = 0. Let L and R be the central siding's left and right boundaries. Generate the increasing-coordinate convoy first with ceil(C/2) ships, then the decreasing-coordinate convoy with floor(C/2). For each ship, first draw U uniformly from [0,1). If U < 0.75, set west = 0.0 km, otherwise draw west uniformly from 0 to 24.5 km. Next use a fresh draw with the same test to set east = 98.0 km or, on the other branch, draw east uniformly from 73.5 to 98 km. Assign (start_km, target_km) = (west, east) for the first convoy and (east, west) for the second. Draw traffic_group uniformly from the integers 1 through 6. Set speed_kmh to 12 for group 6 and 15 for every other group. Initialize release_min to 0.0. After generating each convoy, shuffle it uniformly and stably sort by descending speed, preserving the shuffled order of equal-speed ships. For zero-based convoy rank r, let p = 60/speed_kmh minutes per km and launch = B + 4r. Use origin O = 0.0 and siding edge E = L for the increasing convoy, or O = 98.0 and E = R for the decreasing convoy. Compute actual entry t = launch + p|start_km \u2212 O|. Draw u uniformly from 0 to 20 minutes and overwrite release_min with max(0.0, t \u2212 u). Record near-edge arrival A = launch + p|E \u2212 O| and rank r. After both convoys are complete, set dispatch D = max A + 5(R \u2212 L) + 4. Give each main trip a planted central-siding wait W = D + 4r \u2212 A \u2212 p(R \u2212 L) and finish F = t + W + p|target_km \u2212 start_km|. Save the latest main entry T = max t and set F_last = max F. Then generate two late candidates sequentially. For each, draw a uniformly from 1 to 9 km. If n \u2264 35, draw b uniformly from 12 to 23 km. Otherwise draw v uniformly from 0.25 to 0.75 km and set b = a + v. Use endpoints (a, b) for the first late ship and (98 \u2212 a, 98 \u2212 b) for the second. Draw each late ship's group and assign its speed and initial release by the same ship rule. Set its actual entry and release_min both to F_last + 4, update F_last to that entry plus 60(b \u2212 a)/speed_kmh, and record zero wait. The following selection rule determines which candidate records appear in ships.",
+      "basis": "assumed",
+      "evidence": "The endpoint mixtures, size-dependent traffic construction, group distribution, speed mapping, release-time draws and planted convoy timetable are specified by _traffic and _ship. The experiment description gives a procedure for selecting ships from a day of traffic but does not supply these candidate-generation rules."
+    },
+    {
+      "field": "ships (published selection rule)",
+      "rule": "Select ships already in the canal or entering during a chosen two-hour window. Reduce the eligible set by random removal, favoring a balance of headings and retention of ships meeting a minimum start-to-target distance. The published small-instance experiment retained at most 35 ships.",
+      "basis": "source",
+      "evidence": "\"from a given solution for a whole day; \ufb01lter all ships that are present or enter the canal during a\ngiven time horizon of two hours; and further reduce the number of ships to at most35 by random\nremoval, biased to prefer a balance between upstream and downstream ships and to keep ships\nsatisfying a minimum distance value between start and target position.\" https://optimization-online.org/wp-content/uploads/2014/12/4681.pdf"
+    },
+    {
+      "field": "ships (exact sampling procedure and final ship-index order)",
+      "rule": "Using the latest main entry T saved before adding the late trips, compute max(B + 100.0, T \u2212 120.0). Add a fresh uniform draw from 0 to 10 minutes to obtain the window start H. Keep each main or late trip whose planted actual entry t and finish F satisfy t \u2264 H + 120 and F \u2265 H. Both comparisons include equality, and the entry comparison uses t even when release_min is earlier. Let m be the number surviving this filter. Perform max(0, m \u2212 num_ships) removals. Before each removal, count the ships of each heading still present. Give each trip a weight of 2 if its heading has a strict majority and 1 otherwise. Multiply its weight by 2 if |target_km \u2212 start_km| < 75 km and by 1 otherwise. Draw one trip with probability equal to its weight divided by the current sum of weights and remove it. A shortage after filtering triggers zero removals and no top-up or resampling. Finally shuffle the surviving rows uniformly and return their ship records in shuffled order.",
+      "basis": "assumed",
+      "evidence": "_traffic specifies the window-start formula and draw, inclusive boundary comparisons, 75 km threshold, two weight multipliers, sequential sampling and final shuffle. The parameter schema makes num_ships the retention target and explicitly authorizes counts above the paper's 35-ship cap as a scaling extension."
+    },
+    {
+      "field": "headways",
+      "rule": "For each segment e in canal order and every ordered pair (i, j) in the final ship order, treat i as leader and j as follower. Return 0.0 minutes immediately if passage_number is null or i = j. Determine heading by target_km > start_km. For equal headings, use a clearance distance of 0.6 km when the follower's traffic_group is at most 4, 1.0 km when it is 5, and 0.8 km when it is 6. For opposite headings, use 0.1 km if the two traffic groups sum to strictly more than the segment's passage_number. Otherwise return 0.0. For every positive distance x, store 60x divided by the follower's speed_kmh. Fill the entire segment-by-leader-by-follower array without testing whether either route visits the segment.",
+      "basis": "parameter",
+      "evidence": "The computation uses num_ships, segments[].passage_number and the retained ships' start_km, target_km, traffic_group and speed_kmh. The clearance distances and group thresholds are fixed implementation assumptions. _clearance makes no random draw."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "For each retained ship i, intersect its closed start-to-target coordinate interval with each segment in canal order. Keep a portion only when its clipped lower endpoint is strictly below its upper endpoint. Orient the endpoints in the ship's heading, reverse the list for decreasing-coordinate travel, and assign each portion duration = clipped length \u00d7 (60/speed_kmh). Initialize time to the retained trip's planted actual entry. At each zero-based route position k on segment e, store the current time under d_{i}_{k}. Use the trip's planted wait on the central siding and 0.0 elsewhere. On every visited siding store that value under w_{i}_{e}. Advance time by the portion duration plus its wait, then store the final time under d_{i}_{m}, where m is the number of route portions. Next process transit segments in canal order and pairs of visitors in increasing ship-index order i < j. Let k and l be their route positions, a\u1d62 and a\u2c7c their entrance coordinates on this segment, and [lo, hi] the intersection of their clipped portions. Skip the pair if lo > hi or headways[e][i][j] = 0. A contact at lo = hi is included if its headway is positive. Write p\u1d62 = 60/speed_kmh\u1d62 and q(x) = |x \u2212 a\u1d62|p\u1d62 \u2212 |x \u2212 a\u2c7c|p\u2c7c. Let g = d_{j}_{l} \u2212 d_{i}_{k}, f = headways[e][i][j] + max(q(lo), q(hi)), and r = headways[e][j][i] \u2212 min(q(lo), q(hi)). Choose order 1 exactly when g > q(lo), otherwise 0. For order 1 assert g \u2265 f \u2212 1e\u22128. For order 0 assert \u2212g \u2265 r \u2212 1e\u22128. After the check, store the order under z_{e}_{i}_{j}. A failed assertion stops generation without repair or fallback.",
+      "basis": "parameter",
+      "evidence": "The witness is deterministic given segments, the central siding index, ships, headways and the retained intermediate trip fields actual entry and planted wait. Those intermediate fields come from the synthetic timetable described in the ship-record rule. Witness construction uses no further draw."
+    }
+  ],
+  "data_fidelity": {
+    "objective": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.0,
+      "decades": 0.0
+    },
+    "matrix": {
+      "zero": 0.0,
+      "integral": 0.3081,
+      "negative": 0.0412,
+      "decades": 0.1327
+    },
+    "rhs": {
+      "zero": 0.1203,
+      "integral": 0.9043,
+      "negative": 0.0242,
+      "decades": 0.7082
+    },
+    "upper_bounds": {
+      "zero": 0.0,
+      "integral": 1.0,
+      "negative": 0.0,
+      "decades": 0.8067
+    }
+  },
+  "level": {
+    "level": 1,
+    "reason": "The generator draws a canal layout, passage limits, ship endpoints and traffic groups, then samples the ships present during a two-hour window of a timetable. A ship's endpoints and direction decide which segments it visits, its group sets its speed, and overlapping passages, traffic groups and segment limits decide where ships need separation and for how long."
+  }
+}

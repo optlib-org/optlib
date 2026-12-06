@@ -1,0 +1,76 @@
+{
+  "semantic_checks": [
+    "Every vertex from 0 through n−1 receives exactly one label from 1 through n, including isolated vertices.",
+    "The clique rows enforce every edge conflict. Conversely, every proper coloring satisfies every clique row because all pairs in a clique are adjacent.",
+    "The objective equals the number of distinct labels for every feasible assignment. Both solution mappings preserve the original labels, including gaps.",
+    "The model is static and has no initial or terminal states. All variables are binary with bounds [0, 1]. All rows and the objective are linear, with no big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign exactly one legal label to each vertex.",
+      "executable_code": "L0089: colors = range(1, n + 1)\nL0091:     x = [[model.addVar(name=f'x_{v}_{c}', vtype='B', lb=0, ub=1) for c in colors] for v in range(n)]\nL0094:     for v in range(n):\nL0095:         model.addCons(pyscipopt.quicksum(x[v]) == 1, name=f'assign_{v}')",
+      "reason": "Each assignment row sums all n binary choices for one vertex to one. Its index range depends only on the vertex count, so it includes vertices of degree zero."
+    },
+    {
+      "requirement": "Cover every edge with a clique and exclude equal labels on its endpoints.",
+      "executable_code": "L0070–L0073: for u, v in edges:\n        if v not in uncovered[u]:\n            continue\n        clique = [u, v]\nL0074–L0078: candidates = neighbors[u] & neighbors[v]\n        for w in sorted(candidates):\n            if w in candidates:\n                clique.append(w)\n                candidates.intersection_update(neighbors[w])\nL0079–L0081: for w in clique:\n            uncovered[w].difference_update(clique)\n        yield clique\nL0098:             model.addCons(pyscipopt.quicksum(x[v][c - 1] for v in clique) <= used[c - 1], name=f'conflict_{q}_{c}')",
+      "reason": "L0065–L0068 register every edge as uncovered and record adjacency in both directions. An edge can be skipped only after a clique containing both endpoints removes it. Intersecting candidates after each addition keeps every member adjacent to all earlier members. L0096–L0098 impose the row for every yielded clique and label. The upper bound of one on used forbids any two members from sharing that label."
+    },
+    {
+      "requirement": "Count each occupied label exactly once, including labels assigned only to isolated vertices.",
+      "executable_code": "L0082–L0084: for v in range(n):\n        if not neighbors[v]:\n            yield [v]\nL0092:     used = [model.addVar(name=f'used_{c}', vtype='B', lb=0, ub=1) for c in colors]\nL0100:         model.addCons(used[c - 1] <= pyscipopt.quicksum(x[v][c - 1] for v in range(n)), name=f'occupancy_{c}')\nL0101:     model.setObjective(pyscipopt.quicksum(used), 'minimize')",
+      "reason": "Every vertex occurs in an edge-covering clique or an isolated singleton. L0098 therefore forces used to one for any assigned label. L0099–L0100 force it to zero for every empty label. Minimizing the sum minimizes the distinct-label count."
+    },
+    {
+      "requirement": "Preserve the supplied labels in both solution mappings.",
+      "executable_code": "L0026:     values = {f'used_{c}': int(c in present) for c in range(1, n + 1)}\nL0029:             values[f'x_{v}_{c}'] = int(labels[v] == c)\nL0036:     return {'vertex_color': [next(c for c in colors if values[f'x_{v}_{c}'] > 0.5) for v in range(n)]}",
+      "reason": "The encoder uses label equality and membership in the supplied label set. The decoder recovers the unique selected label for each vertex. An unused lower-numbered label imposes no restriction on a higher-numbered one."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task permits synthetic graphs. The seed supplies two coordinates per vertex on the specification’s finite midpoint grid. The profile supplies the vertex count and radius.",
+    "The binary assignment variables, deterministic clique cover and occupancy rows are documented formulation choices. The graph’s edge list determines the coloring constraints."
+  ],
+  "notes": "For an edgeless graph with n at least one, all vertices can share one label and the assignment rows require at least one. For a complete graph, every pair conflicts and n labels are necessary and sufficient. The generator’s integer distance comparison also preserves the inclusive boundary. The common midpoint offset cancels in coordinate differences, and an integer squared distance is at most the scaled squared radius exactly when it is at most its floor (L0044–L0056).",
+  "source_alignment": "Johnson et al., PDF page 2, define the objective as the minimum number of classes in a vertex partition with no edge internal to a class. The implementation enforces that definition. Section 2.4.5 specifies unit-square points joined at Euclidean distance d or less, matching the generated direct geometric graphs. The retrieved SCIP documentation independently states the same coloring objective.",
+  "harness_checked_notes": [
+    "L0042 and L0058 encode the witness assigning vertex v label v+1. L0025–L0029 provide every assignment and occupancy binary for that coloring.",
+    "This review inspected the supplied code. No harness run or default-profile incumbent timing was reported."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Graph vertex coloring assigns exactly one color to every vertex of an undirected graph, gives adjacent vertices different colors, and minimizes the number of distinct colors used.",
+    "checks": [
+      {
+        "requirement": "Generate an undirected edge exactly when two vertices sampled uniformly in the unit square are within the specified Euclidean radius.",
+        "executable_code": "L0043–L0045 make two separate 52-bit uniform draws per vertex and map each to a midpoint in (0, 1). L0048–L0056 test every pair u < v once. The common midpoint offset cancels in coordinate differences, so the integer tested is the squared Euclidean distance multiplied by scale². Comparing that integer with floor(radius² × scale²) implements the inclusive threshold exactly for the generated coordinates. L0057 retains the vertex count, coordinates, radius, and edges.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Assign one label from 1 through n to every vertex, including isolated vertices.",
+        "executable_code": "L0088–L0092 create a binary variable for each vertex and each of the n labels. L0094–L0095 sum all n variables for each vertex and require the sum to equal one. L0023–L0030 encode a coloring by label equality, and L0034–L0036 recover the unique selected label for each vertex.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce a conflict for every edge and color while allowing nonadjacent vertices to share a color.",
+        "executable_code": "L0063–L0078 start each clique with an edge and append a vertex only while it remains adjacent to every vertex already selected. L0079–L0081 remove an edge from uncovered only when both endpoints belong to the clique being yielded. Thus every edge skipped at L0071–L0072 already belongs to an earlier clique, and every remaining edge starts a clique. For every yielded clique and every label, L0096–L0098 bound the number of vertices taking that label by a binary value. Two selected endpoints give a sum of at least two and violate the row. Zero or one selection satisfies the row when the label is active. Every pair in the row is adjacent, so these rows preserve every proper coloring.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Count a label as used exactly when at least one vertex takes it.",
+        "executable_code": "For a fixed label, if all assignment bits are zero, L0099–L0100 force its usage bit to zero. If any assignment bit is one, its vertex belongs to an edge-covering clique or to a singleton yielded at L0082–L0084. The corresponding row at L0098 forces the usage bit to one. This holds for a single selected vertex and for any number of pairwise nonadjacent selected vertices. Selecting adjacent vertices is infeasible for either value of the usage bit.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the number of distinct labels in the coloring.",
+        "executable_code": "L0101 minimizes the sum of the n usage bits with coefficient one each. The preceding rows force this sum to equal the number of distinct labels for every feasible assignment. For example, on a generated two-vertex graph whose points are farther apart than the radius, sharing a label costs one and assigning distinct labels costs two. When the pair forms an edge, distinct labels are required. The all-distinct witness at L0042 and L0058 is stored in the data and imposes no row in L0087–L0102.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

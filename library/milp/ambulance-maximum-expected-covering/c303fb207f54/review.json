@@ -1,0 +1,89 @@
+{
+  "semantic_checks": [
+    "The implementation is a bounded linear integer model. Each station has one integer deployment count, and each demand node has one binary credit for every level from 1 through r.",
+    "For a fixed deployment with h covering ambulances at a positive-demand node, the h largest marginal weights are the first h. Their sum gives expected covered demand d_i(1 − p^h). The code also assigns the specified objective value to each feasible nonoptimal credit pattern.",
+    "A deployed ambulance counts once toward the fleet and once at each node its station covers. Unused fleet capacity is allowed.",
+    "This is a static allocation. There are no initial or terminal state conditions. The final credit level k = r is included in both the node constraint and the objective.",
+    "L0113–L0115 and L0120–L0122 map station counts and individual credits in both directions using the same one-based IDs. They preserve feasible credit patterns, including gaps."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Deploy whole ambulances within each station's capacity and the total fleet limit.",
+      "executable_code": "L0095–L0097: z = [model.addVar(name=f'z_{j}', vtype='I', lb=0, ub=capacity)\n         for j, capacity in enumerate(data['station_capacities'], start=1)]\n    model.addCons(quicksum(z) <= r, name='fleet')",
+      "reason": "The bounds apply the corresponding c_j to each integer count. The fleet inequality sums every station exactly once and permits fewer than r deployments."
+    },
+    {
+      "requirement": "Include station j for node i exactly when travel time plus pretravel delay is at most the standard.",
+      "executable_code": "L0037: return [j for j, row in enumerate(times, start=1) if row[node_index] + delay <= standard]\nL0068: pairs = [[i + 1, j] for i in range(m) for j in _covering_stations(times, i, delay, standard)]\nL0102: stations = _covering_stations(data['travel_times'], i - 1, data['pretravel_delay'], data['coverage_time_standard'])",
+      "reason": "The stored pairs and the model rows use the same inclusive test on the same station rows and demand-node columns. Equality qualifies, and the delay enters once."
+    },
+    {
+      "requirement": "At each node, total binary coverage credits cannot exceed the number of qualifying deployed ambulances.",
+      "executable_code": "L0101: credits = [model.addVar(name=f'y_{i}_{k}', vtype='B', lb=0, ub=1) for k in range(1, r + 1)]\nL0103–L0105: units = [z[j - 1] for j in stations]\n        available = quicksum(units) if units else 0\n        model.addCons(quicksum(credits) <= available, name=f'cover_{i}')",
+      "reason": "Each qualifying station contributes its full deployment count. The row is added even when the station list is empty. A zero right-hand side forces every credit at that node to zero."
+    },
+    {
+      "requirement": "Maximize the sum of d_i(1 − p)p^(k−1) over credited node-level pairs.",
+      "executable_code": "L0098: marginal = [(1 - p) * p ** k for k in range(r)]\nL0100: for i, demand in enumerate(data['demand_rates'], start=1):\nL0106–L0107: objective.extend(demand * weight * credit for weight, credit in zip(marginal, credits))\n    model.setObjective(quicksum(objective), sense='maximize')",
+      "reason": "The ordered zip pairs exponents 0 through r−1 with credit levels 1 through r. Each coefficient includes the corresponding node's demand. A zero-demand node contributes zero for every feasible credit pattern."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The problem definition supplies the common busy probability and independent ambulance busy states. These assumptions give the geometric marginal weights.",
+    "The task permits synthetic Priority 1 demand and specifies station sites at demand nodes, two to four bays per station, and deterministic response thresholds with pretravel delay.",
+    "The five-kilometre districts, population weights, annual demand of 0.012 calls per resident, and rectilinear driving times at 40 km/h are documented synthetic choices."
+  ],
+  "notes": "The aggregate credit inequality admits a skipped lower level in a feasible nonoptimal solution, as the specification permits. For positive demand and 0 < p < 1, exchanging a higher credited level for a skipped lower one strictly improves the objective.",
+  "source_alignment": "The supplied Appendix A excerpt identifies expected coverage as the objective of A6 and describes the node and fleet inequalities A7–A8. Section 4.2 reports 180 Edmonton demand points, 16 candidate locations and Priority 1 demand. Table 1 reports 180r binaries, 16 integers and 181 constraints for MEXCLP. The implementation matches that structure. The exact marginal formula and the 0.1–0.6 scenario range are explicit in the supplied problem definition.",
+  "harness_checked_notes": [
+    "L0084–L0087 construct the all-zero deployment and credit witness. Substitution gives 0 ≤ 0 at every node and 0 ≤ r for the fleet.",
+    "This was a static semantic review. Solver timing, MPS roundtrip and harness execution were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Daskin’s MEXCLP allocates at most r ambulances among capacity-limited candidate stations to maximize expected urgent-call demand covered, with each node’s coverage credits limited by the number of deployed ambulances that can reach it within the response-time standard.",
+    "checks": [
+      {
+        "requirement": "Vary the common busy probability from 0.1 through 0.6 as specified by the problem definition.",
+        "executable_code": "L0009 exposes the full interval as a numeric parameter with default 0.3. L0088 and L0137 copy the selected value into the instance, and L0156 and L0160 use that same value for every node and unit. The experimenter can vary p across profiles, including both endpoints.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Generate synthetic demand, candidate stations, capacities and station-to-node travel times.",
+        "executable_code": "L0086–L0091 derive m from the chosen station count n. L0107–L0126 place stations at the first n demand nodes and draw 88% of the remaining nodes from the inner disk of their district. L0125–L0128 and L0136 give each node positive demand equal to 0.012 times its synthetic population and each station an integer capacity from 2 through 4. L0040–L0043 and L0062–L0081 compute every travel-time entry as the minimum of a direct street trip and the generated arterial alternatives.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Include every qualifying coverage pair, including a response exactly at the standard.",
+        "executable_code": "For each of the m nodes, L0130 calls L0036–L0037, which scans every station row and includes j exactly when times[j-1][i-1] + delay <= standard for one-based node i. L0164 calls the same predicate on the stored times, delay and standard, so the model uses exactly the generated pairs.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Deploy whole ambulances within every station capacity and the citywide fleet limit.",
+        "executable_code": "L0157–L0158 create one integer variable per generated capacity with bounds 0 and that capacity. L0159 sums all station variables once and bounds the total by r. Every deployment satisfying the station and fleet limits can be extended to a feasible solution by setting all credits to zero.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "For every demand node, bound the number of binary credits by the number of ambulances that can reach it.",
+        "executable_code": "L0162–L0167 create r binary credits for each demand entry and bound their sum by the sum of deployed units at all qualifying stations, counting multiple units at a station separately. With zero covering units every credit is forced to zero. With q covering units, any selection of at most q credits satisfies the row, exactly as in (A7).",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Maximize the specified expected-demand objective with the correct marginal probability at every level.",
+        "executable_code": "L0160 computes (1-p)p^k for k from 0 through r-1. L0163 and L0168 pair those weights in order with levels 1 through r and multiply each by node demand. L0169 maximizes their sum. The only decision factor in each term is a single binary credit. For a fixed deployment with q units covering a node, the positive, strictly decreasing weights make levels 1 through q optimal, giving expected covered demand d_i(1-p^q).",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "The objective must distinguish deployments on generated instances.",
+        "executable_code": "L0064 and L0074–L0080 give each station zero direct travel time to its host node. The allowed delay is below the standard, r is at least one, every capacity is at least two, and every host has positive demand. Deploying one ambulance and crediting its host at level one therefore gives a strictly higher value than the all-zero deployment.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

@@ -1,0 +1,140 @@
+{
+  "generator_sha256": "2ab10b5c22d7b29ab81458ead4098b1046760dd5b2e7e21b3d503c8a436e09a4",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T05:40:02+00:00",
+  "title": "Multiproduct order allocation with partial shipments",
+  "summary": "A distributor selects customers $i \\in C$ to serve using $w_i$ and chooses the fraction $x_{i,j}$ of each order line for product $j \\in P$ to fill. It maximizes the sum of service rewards $k_i w_i$ and shipment revenues $r_{i,j} x_{i,j}$. Each product has limited stock $I_j$, and each selected customer must receive at least $\\beta q_i$ units, or sixty percent of the total units ordered.",
+  "formulation_summary": "A binary decision selects each recipient, and a continuous fraction determines how much of each customer\u2019s demand for each product is filled. Product inventory is shared across customers. Two constraints per customer enforce the minimum fill across the whole order and rule out shipments to unselected customers. The model minimizes the negative of total fixed rewards and proportional revenue.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "-sum_{i in C} K[i] * w[i] - sum_{i in C, j in P} r[i,j] * x[i,j]"
+  },
+  "variables": [
+    {
+      "name": "w",
+      "indices": [
+        "i"
+      ],
+      "type": "binary",
+      "description": "Equals 1 if customer i receives a shipment and 0 otherwise."
+    },
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Fraction of customer i\u2019s demand for product j that is filled, between 0 and 1 inclusive. The shipped quantity is D[i,j] * x[i,j] units."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "inventory",
+      "indices": [
+        "j"
+      ],
+      "expression": "sum_{i in C} D[i,j] * x[i,j] <= I[j] for each j in P",
+      "optional": false
+    },
+    {
+      "name": "minimum",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{j in P} D[i,j] * x[i,j] >= beta * Q[i] * w[i] for each i in C",
+      "optional": false
+    },
+    {
+      "name": "activation",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{j in P} D[i,j] * x[i,j] <= Q[i] * w[i] for each i in C",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set the product count M to num_products, an integer from 2 to 200 with default 25. Set the customer count N to M + additional_customers, where additional_customers is an integer from 1 to 900 with default 75. The product set is P = {0, ..., M-1} and the customer set is C = {0, ..., N-1}. Every customer orders every product. 2. 2. Use the seed for a single sequence of synthetic continuous uniform draws. First draw each demand D[i,j] from [1, 100] in customer order, then product order within each customer. The model uses D[i,j] to convert a fill fraction to units and computes the total units requested by customer i as Q[i] = sum_{j in P} D[i,j]. 3. 3. Next draw each customer\u2019s fixed reward K[i] from [1, 100]. Then draw the full-demand revenue r[i,j] for each order line from [1, 15], in the same customer and product order as demand. Serving customer i earns K[i], and filling fraction x[i,j] earns r[i,j] * x[i,j]. 4. 4. Determine the inventory interval from N. The intervals are [1000, 2500] at 100 customers, [4000, 5000] at 300, [7000, 8500] at 500, [8500, 9500] at 600 and [14500, 15500] at 1000. The synthetic extension linearly interpolates each endpoint between adjacent counts. Below 100 customers, multiply the endpoints at 100 by N/100. Above 1000, multiply the endpoints at 1000 by N/1000. Round each resulting endpoint to the nearest integer, rounding halves upward. 5. 5. Draw each product\u2019s inventory I[j] continuously and uniformly from the resulting interval in product order. This is the stock available for product j across all customers. Set the common minimum fill fraction beta to 0.6, so the minimum shipment to a selected customer is 0.6 * Q[i] units.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "-\\sum_{i \\in C} k_{i} w_{i} - \\sum_{i \\in C} \\sum_{j \\in P} r_{i,j} x_{i,j}",
+    "variables": {
+      "w": {
+        "symbol": "w_{i}",
+        "domain": "w_{i} \\in \\{0,1\\}",
+        "forall": "i \\in C"
+      },
+      "x": {
+        "symbol": "x_{i,j}",
+        "domain": "0 \\le x_{i,j} \\le 1",
+        "forall": "i \\in C,\\ j \\in P"
+      }
+    },
+    "constraints": {
+      "inventory": {
+        "rows": [
+          "\\sum_{i \\in C} d_{i,j} x_{i,j} \\le I_{j}"
+        ],
+        "forall": "j \\in P",
+        "condition": ""
+      },
+      "minimum": {
+        "rows": [
+          "\\sum_{j \\in P} d_{i,j} x_{i,j} \\ge \\beta q_{i} w_{i}"
+        ],
+        "forall": "i \\in C",
+        "condition": "where $q_{i} = \\sum_{j \\in P} d_{i,j}$"
+      },
+      "activation": {
+        "rows": [
+          "\\sum_{j \\in P} d_{i,j} x_{i,j} \\le q_{i} w_{i}"
+        ],
+        "forall": "i \\in C",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "C",
+        "meaning": "Set of customers",
+        "field": "num_customers"
+      },
+      {
+        "symbol": "k_{i}",
+        "meaning": "Fixed reward for serving customer i",
+        "field": "fixed_reward"
+      },
+      {
+        "symbol": "P",
+        "meaning": "Set of products",
+        "field": "num_products"
+      },
+      {
+        "symbol": "r_{i,j}",
+        "meaning": "Revenue for filling customer i's entire demand for product j",
+        "field": "full_demand_revenue"
+      },
+      {
+        "symbol": "d_{i,j}",
+        "meaning": "Units of product j requested by customer i",
+        "field": "demand"
+      },
+      {
+        "symbol": "I_{j}",
+        "meaning": "Available units of product j",
+        "field": "inventory"
+      },
+      {
+        "symbol": "\\beta",
+        "meaning": "Minimum fraction of a selected customer's total order to fill",
+        "field": "min_fill_fraction"
+      },
+      {
+        "symbol": "q_{i}",
+        "meaning": "Total units requested by customer i, summed from demand across all products",
+        "field": ""
+      }
+    ]
+  }
+}

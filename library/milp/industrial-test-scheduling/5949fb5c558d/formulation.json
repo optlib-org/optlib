@@ -1,0 +1,316 @@
+{
+  "generator_sha256": "5949fb5c558d171394250e197269ca3d6eb63ca026c858613925ecc2cf030c76",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T14:08:47+00:00",
+  "title": "Test scheduling on eligible machines with shared resources",
+  "summary": "For each test $i \\in I$, choose one eligible machine $m \\in E_{i}$ by setting $x_{i,m}=1$ and choose a nonnegative start time $s_{i}$. Minimize the makespan $z$, the time from the first start to the last finish. Each test runs without interruption for its duration $p_{i}$ and has exclusive use of its assigned machine and every resource in $Q_{i}$ throughout that time.",
+  "formulation_summary": "The mixed-integer linear model assigns each test to one eligible machine and links that assignment to its numeric machine identifier. For each pair with a common eligible machine or requested resource, two sequencing inequalities enforce one of the two execution orders unless a certificate establishes that the assigned machines differ. A shared resource always requires sequencing. Endpoint selectors place a first test at time zero and make the minimized span equal to the finish time of a last test.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "span"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "i",
+        "m"
+      ],
+      "type": "binary",
+      "description": "For i in I and m in E_i, equals 1 if test i is assigned to machine m. Variables exist only for eligible machines."
+    },
+    {
+      "name": "s",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Start time of test i in I, between 0 and H - p_i inclusive."
+    },
+    {
+      "name": "g",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Assigned machine identifier for test i in I, bounded from 1 to M. The assignment determines its integer value."
+    },
+    {
+      "name": "y",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "binary",
+      "description": "For (i,j) in P, equals 1 to order i before j or 0 to order j before i when sequencing is enforced. Either value is allowed when a distinct-machine certificate is active."
+    },
+    {
+      "name": "d",
+      "indices": [
+        "i",
+        "j",
+        "k"
+      ],
+      "type": "binary",
+      "description": "For (i,j) in B and k in {0,1}, a value of 1 certifies g[i] < g[j] for k = 0 or g[j] < g[i] for k = 1. Both variables are fixed to 0 when Q_i and Q_j intersect."
+    },
+    {
+      "name": "first",
+      "indices": [
+        "i"
+      ],
+      "type": "binary",
+      "description": "Equals 1 if test i in I is selected as a test starting at time zero. Other tests may start at the same time."
+    },
+    {
+      "name": "last",
+      "indices": [
+        "i"
+      ],
+      "type": "binary",
+      "description": "Equals 1 if test i in I is selected as a test finishing at the makespan. Other tests may finish at the same time."
+    },
+    {
+      "name": "span",
+      "indices": [],
+      "type": "continuous",
+      "description": "Elapsed time from the earliest start to the latest finish, between 0 and H inclusive."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "assign",
+      "indices": [
+        "i"
+      ],
+      "expression": "For i in I, sum_{m in E_i} x[i,m] = 1.",
+      "optional": false
+    },
+    {
+      "name": "machine",
+      "indices": [
+        "i"
+      ],
+      "expression": "For i in I, g[i] = sum_{m in E_i} m * x[i,m].",
+      "optional": false
+    },
+    {
+      "name": "distinct",
+      "indices": [
+        "i",
+        "j",
+        "k"
+      ],
+      "expression": "For (i,j) in B, the k = 0 row is g[i] + 1 <= g[j] + M * (1 - d[i,j,0]). The k = 1 row is g[j] + 1 <= g[i] + M * (1 - d[i,j,1]). Empty if B is empty.",
+      "optional": true
+    },
+    {
+      "name": "sequence",
+      "indices": [
+        "i",
+        "j",
+        "k"
+      ],
+      "expression": "For (i,j) in P, write D = d[i,j,0] + d[i,j,1] if (i,j) is in B, and D = 0 otherwise. The k = 0 row is s[i] + p_i <= s[j] + H * (1 - y[i,j] + D). The k = 1 row is s[j] + p_j <= s[i] + H * (y[i,j] + D). Empty if P is empty.",
+      "optional": true
+    },
+    {
+      "name": "pickfirst",
+      "indices": [],
+      "expression": "sum_{i in I} first[i] = 1.",
+      "optional": false
+    },
+    {
+      "name": "origin",
+      "indices": [
+        "i"
+      ],
+      "expression": "For i in I, s[i] <= (H - p_i) * (1 - first[i]).",
+      "optional": false
+    },
+    {
+      "name": "picklast",
+      "indices": [],
+      "expression": "sum_{i in I} last[i] = 1.",
+      "optional": false
+    },
+    {
+      "name": "finish",
+      "indices": [
+        "i"
+      ],
+      "expression": "For i in I, s[i] + p_i <= span.",
+      "optional": false
+    },
+    {
+      "name": "attain",
+      "indices": [
+        "i"
+      ],
+      "expression": "For i in I, span <= s[i] + p_i + H * (1 - last[i]).",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use num_tests to set N, the number of tests (20 to 500, default 32), num_machines to set M, the number of machines (4 to 50, default 6), and num_resources to set R, the number of global resources (1 to 10, default 1). The test set is I = {1,...,N}. Machine identifiers run from 1 to M and resource identifiers from 1 to R. The seed controls all synthetic draws. 2. 2. Draw each duration p_i independently and uniformly from the integers 1 through 800 scheduling time units. Store the durations in test_durations in test order. The model uses p_i to compute finish times and H = sum_{i in I} p_i as the scheduling horizon and the time coefficient in the sequencing and endpoint rows. 3. 3. Select floor(0.4 * N + 0.5) restricted tests uniformly without replacement. Visit the tests in identifier order. For each restricted test, choose one eligible machine with probability 8/11 or three with probability 3/11. Sample that many distinct identifiers uniformly from the M machines and sort them. Store the result in eligible_machines. An unrestricted test receives an empty list, which expands to all M machines. Denote the resulting eligible set by E_i. 4. 4. During the same visit, independently give each test a resource request with probability 0.30. Conditional on a request, draw a target count of one, two or three with probabilities 6/8, 1/8 and 1/8, respectively. Cap the count at R, sample that many distinct resource identifiers uniformly, and sort them. Store this list in required_resources, using an empty list for a test with no request. Its resource set Q_i is held throughout the test. Every entry in resource_capacities is one, and the model enforces exclusivity by sequencing pairs that share a resource. 5. 5. Form B from the pairs (i,j) with i < j whose eligible sets E_i and E_j intersect. Form P by adding to B every pair with i < j whose request sets Q_i and Q_j intersect. B selects the pairs with machine-order certificates, and P selects the pairs with sequencing rows. These sets are derived from the sampled lists.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "z",
+    "variables": {
+      "x": {
+        "symbol": "x_{i,m}",
+        "domain": "x_{i,m} \\in \\{0,1\\}",
+        "forall": "i \\in I,\\ m \\in E_{i}"
+      },
+      "s": {
+        "symbol": "s_{i}",
+        "domain": "0 \\le s_{i} \\le H - p_{i}",
+        "forall": "i \\in I"
+      },
+      "g": {
+        "symbol": "g_{i}",
+        "domain": "1 \\le g_{i} \\le M",
+        "forall": "i \\in I"
+      },
+      "y": {
+        "symbol": "y_{i,j}",
+        "domain": "y_{i,j} \\in \\{0,1\\}",
+        "forall": "(i,j) \\in P"
+      },
+      "d": {
+        "symbol": "d_{i,j,k}",
+        "domain": "d_{i,j,k} \\in \\{0,1\\},\\quad d_{i,j,k} = 0 \\text{ if } Q_{i} \\cap Q_{j} \\ne \\varnothing",
+        "forall": "(i,j) \\in B,\\ k \\in \\{0,1\\}"
+      },
+      "first": {
+        "symbol": "f_{i}",
+        "domain": "f_{i} \\in \\{0,1\\}",
+        "forall": "i \\in I"
+      },
+      "last": {
+        "symbol": "\\ell_{i}",
+        "domain": "\\ell_{i} \\in \\{0,1\\}",
+        "forall": "i \\in I"
+      },
+      "span": {
+        "symbol": "z",
+        "domain": "0 \\le z \\le H",
+        "forall": ""
+      }
+    },
+    "constraints": {
+      "assign": {
+        "rows": [
+          "\\sum_{m \\in E_{i}} x_{i,m} = 1"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "machine": {
+        "rows": [
+          "g_{i} = \\sum_{m \\in E_{i}} m x_{i,m}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "distinct": {
+        "rows": [
+          "g_{i} + 1 \\le g_{j} + M(1 - d_{i,j,0})",
+          "g_{j} + 1 \\le g_{i} + M(1 - d_{i,j,1})"
+        ],
+        "forall": "(i,j) \\in B",
+        "condition": "when $B \\ne \\varnothing$"
+      },
+      "sequence": {
+        "rows": [
+          "s_{i} + p_{i} \\le s_{j} + H(1 - y_{i,j} + D_{i,j})",
+          "s_{j} + p_{j} \\le s_{i} + H(y_{i,j} + D_{i,j})"
+        ],
+        "forall": "(i,j) \\in P",
+        "condition": "when $P \\ne \\varnothing$, where $D_{i,j} = d_{i,j,0} + d_{i,j,1}$ for $(i,j) \\in B$ and $D_{i,j} = 0$ otherwise"
+      },
+      "pickfirst": {
+        "rows": [
+          "\\sum_{i \\in I} f_{i} = 1"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "origin": {
+        "rows": [
+          "s_{i} \\le (H - p_{i})(1 - f_{i})"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "picklast": {
+        "rows": [
+          "\\sum_{i \\in I} \\ell_{i} = 1"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "finish": {
+        "rows": [
+          "s_{i} + p_{i} \\le z"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "attain": {
+        "rows": [
+          "z \\le s_{i} + p_{i} + H(1 - \\ell_{i})"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Test identifiers from one through the number of tests",
+        "field": "num_tests"
+      },
+      {
+        "symbol": "E_{i}",
+        "meaning": "Eligible machine identifiers for test i, with an empty input list denoting all machines",
+        "field": "eligible_machines"
+      },
+      {
+        "symbol": "H",
+        "meaning": "Scheduling horizon equal to the sum of all test durations",
+        "field": ""
+      },
+      {
+        "symbol": "p_{i}",
+        "meaning": "Duration of test i",
+        "field": "test_durations"
+      },
+      {
+        "symbol": "M",
+        "meaning": "Number of machines, numbered consecutively from one",
+        "field": "num_machines"
+      },
+      {
+        "symbol": "P",
+        "meaning": "Test pairs in increasing identifier order that share an eligible machine or a required resource, derived from the eligibility and resource lists",
+        "field": ""
+      },
+      {
+        "symbol": "Q_{i}",
+        "meaning": "Resources required by test i throughout its execution",
+        "field": "required_resources"
+      },
+      {
+        "symbol": "B",
+        "meaning": "Test pairs in increasing identifier order that share an eligible machine, derived from the expanded eligibility lists",
+        "field": ""
+      },
+      {
+        "symbol": "D_{i,j}",
+        "meaning": "Sum of the two distinct-machine certificate variables for the pair, or zero when the pair has no certificates",
+        "field": ""
+      }
+    ]
+  }
+}

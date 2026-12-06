@@ -1,0 +1,129 @@
+{
+  "id": "peg-solitaire-a3/ca0e0593fb03",
+  "family_id": "peg-solitaire-a3",
+  "version": "ca0e0593fb03",
+  "collection": "milp",
+  "title": "Peg solitaire board game",
+  "miplib_instance": "peg-solitaire-a3",
+  "description": "Generate new instances of the optimization problem behind MIPLIB instance peg-solitaire-a3 (Peg solitaire board game). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+  "formulation_summary": "Let H index the playable holes and J index all directed geometric jumps. Write (a_j,b_j,c_j) for the departure, jumped-over and landing holes of jump j. Let D = sum(start_occupancy) - sum(finish_occupancy) and T = max(0,D). Model states t = 0,...,T and turns t = 0,...,T-1. Select one legal jump per turn, update each hole, and impose both endpoint configurations. The objective is constant because every feasible sequence solves the problem.",
+  "problem_class": "logic",
+  "tags": [],
+  "created_utc": "2026-11-25T18:54:25.897068+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "ca0e0593fb0313abd43a35d4a0da2456f13aaed19b3c7608ce709aedce9584b7",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "arm_length",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of grid spacings each of the four arms extends beyond the central 3-by-3 square. Zero gives nine holes, two gives the 37-hole French board, and sixteen gives 205 holes.",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 16,
+      "adjustable": true
+    },
+    {
+      "name": "jump_budget",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Maximum number of legal jumps used to construct the finish. Increasing it permits endpoints farther apart in peg count. The MILP horizon always comes from the actual endpoints.",
+      "default": 15,
+      "minimum": 1,
+      "maximum": 35,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "arm_length": 2,
+      "jump_budget": 8
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "trivial": 1,
+      "easy": 1
+    },
+    "diversity": "near_duplicates",
+    "fidelity": {
+      "structure_score": 0.9291,
+      "label": "close"
+    },
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 1069,
+        "constraints": 1114,
+        "nonzeros": 6554,
+        "integer_variables": 1069
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://www.kurims.kyoto-u.ac.jp/~kyodo/kokyuroku/contents/pdf/1185-11.pdf",
+    "relation": "problem_class",
+    "title": "Integer Programming Based Algorithms for Peg Solitaire Problems",
+    "authors": [
+      "Masashi Kiyomi",
+      "Tomomi Matsui"
+    ],
+    "year": 2001
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "holes",
+      "rule": "Set R = 1 + int(arm_length). Visit integer rows from \u2212R through R and, within each row, integer columns from \u2212R through R, both in increasing order. Keep [column, row] if |column| \u2264 1, |row| \u2264 1, or |column| = |row| = 2. The zero-based position of each retained pair in this list is its hole index.",
+      "basis": "parameter",
+      "evidence": "arm_length determines the coordinate range. The generator applies a fixed coordinate filter and traversal order without a random draw."
+    },
+    {
+      "field": "jump_triples",
+      "rule": "Visit each departure hole a in holes order. From its coordinate q, try unit directions d = (1,0), (0,1), (\u22121,0), (0,\u22121), in that order. If both q+d and q+2d occur in holes, append [a, b, c], where b and c are their respective zero-based hole indices. This enumerates both directions of every horizontal or vertical three-hole run, independently of occupancy. The zero-based position of the appended triple is its jump index.",
+      "basis": "assumed",
+      "evidence": "The publication defines the family of jumps. The generator assumes an indexing convention by visiting departures in holes order and trying east, south, west, then north. \"Let $J$ be the family of all the sequences of con-\nsecutive three holes on a given board. Each ele-\nnlent in $J$ corresponds to a certain jump\" https://www.kurims.kyoto-u.ac.jp/~kyodo/kokyuroku/contents/pdf/1185-11.pdf"
+    },
+    {
+      "field": [
+        "start_occupancy",
+        "finish_occupancy"
+      ],
+      "rule": "Initialize one pseudorandom generator with seed and set B = int(jump_budget). Form the sorted list of distinct landing indices c in jump_triples and the footprint F[j] = {a,b,c} of each jump j. Let H be the number of holes. Run six trials using the same random stream. At the start of each trial, choose one vacancy uniformly from the landing list, allowing repeats across trials. Set its occupancy to 0 and every other occupancy to 1. Save this initial state and start an empty jump sequence. Attempt at most H\u22122 jumps. At each turn, list in jump_triples order all legal indices j whose (a,b,c) occupancies are (1,1,0). Stop the trial's play if the list is empty. From the legal list, retain as linked candidates those whose footprint intersects the previous jump's footprint. On the first turn this subset is empty. If it is empty, use the full legal list without a pool-selection draw. Otherwise draw an integer uniformly from {0,1,2,3}. Use the linked list on 1, 2, or 3 and the full legal list on 0. Choose a jump uniformly from the selected list, append its index to the sequence, set its (a,b,c) occupancies to (0,0,1), and save a copy of the new state. For this turn t, record f[t] as the size of the pre-jump legal list. Form the post-jump undo list of all indices with occupancies (0,0,1) and record its size as u[t]. In each of the two lists, count jumps whose footprint intersects the chosen footprint and subtract one to exclude the chosen jump itself. Record k[t] as the smaller of these two counts. After the trial's play, let n be the number of jumps played and L = min(B,n). Examine every contiguous L-jump window in increasing order of its starting index b, with end index e = b+L. Score each window by the tuple (L, min(f[b],u[e\u22121]), sum of k[t] for b \u2264 t < e). Across all six trials, keep the first window attaining the lexicographically greatest tuple. Return its saved state before jump b as start_occupancy and its saved state after jump e\u22121 as finish_occupancy. Retain those same L jumps, in order, as the planted solution used to construct feasibility_witness.",
+      "basis": "assumed",
+      "evidence": "The publication defines feasibility by a legal sequence connecting two configurations. The six trials, vacancy distribution, linked-jump preference, jump_budget cap, window score, and first-wins tie rule are synthetic endpoint-selection choices in the generator."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Copy start_occupancy into a working state. For every hole h, write p_{h}_0 equal to its starting occupancy. For each turn t of the retained window, starting at 0, write x_{j}_{t} for every index j in jump_triples, assigning 1 to the selected jump and 0 to every other jump. Apply the selected triple [a,b,c] by setting the working occupancies at a, b, c to 0, 0, 1 respectively. Then write p_{h}_{t+1} for every hole from the updated state. Return these named assignments in one dictionary. The last occupancy layer equals finish_occupancy because it replays the same window.",
+      "basis": "assumed",
+      "evidence": "The starting state and ordered jump indices come from the retained window of a randomly generated trial. Those synthetic choices determine the witness. Replaying the window requires no further draw or solver call."
+    }
+  ],
+  "data_fidelity": {
+    "objective": null,
+    "matrix": {
+      "zero": 0.0,
+      "integral": 0.0,
+      "negative": 0.0038,
+      "decades": 0.0
+    },
+    "rhs": {
+      "zero": 0.0048,
+      "integral": 0.0,
+      "negative": 0.0514,
+      "decades": 0.0
+    },
+    "upper_bounds": null
+  },
+  "level": {
+    "level": 2,
+    "reason": "The arm length fixes the board's shape, and the holes fix every possible jump. Six games, each starting from one random vacancy, are played with random legal jumps, and the positions before and after a selected stretch of play are the puzzle's start and finish."
+  }
+}

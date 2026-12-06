@@ -1,0 +1,183 @@
+{
+  "generator_sha256": "cafb9d61f6a9dcdba7973233b230a1705ce16758d701ad83edd6aa3b67d14655",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-03T23:17:55+00:00",
+  "title": "Transmit field shimming in magnetic resonance imaging",
+  "summary": "The semidefinite relaxation chooses a structured positive semidefinite matrix with entries $Y_{p,q}$ that represent how the transmit coils combine. It minimizes the largest absolute deviation $t$ of the squared transmit field magnitude from the common target $b^2$ over all pixels $i \\in I$, while keeping the whole-load average specific absorption rate at or below $\\rho$.",
+  "formulation_summary": "The semidefinite relaxation represents a Hermitian transmit matrix of unrestricted rank by a real symmetric positive semidefinite matrix with two equal diagonal blocks and a skew-symmetric upper-right block. Each pixel\u2019s squared field magnitude is a linear function of this matrix. Two inequalities per pixel bound the absolute deviation from the squared target by a shared scalar, which the model minimizes. A separate linear inequality caps whole-load average specific absorption.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "t"
+  },
+  "variables": [
+    {
+      "name": "Y",
+      "indices": [
+        "p",
+        "q"
+      ],
+      "type": "continuous",
+      "description": "Real symmetric positive semidefinite matrix of order 2n, with p and q in J. For the Hermitian transmit matrix X = R + jS, its block form is [[R, -S], [S, R]]."
+    },
+    {
+      "name": "t",
+      "indices": [],
+      "type": "continuous",
+      "description": "Nonnegative scalar with no upper bound. At optimum it equals the largest absolute pixel deviation from the target in squared normalized field units."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "imdiag",
+      "indices": [
+        "k"
+      ],
+      "expression": "Y[k,n+k] = 0 for k in K",
+      "optional": false
+    },
+    {
+      "name": "real",
+      "indices": [
+        "k",
+        "l"
+      ],
+      "expression": "Y[k,l] = Y[n+k,n+l] for k,l in K with k <= l",
+      "optional": false
+    },
+    {
+      "name": "skew",
+      "indices": [
+        "k",
+        "l"
+      ],
+      "expression": "Y[k,n+l] + Y[l,n+k] = 0 for k,l in K with k < l",
+      "optional": false
+    },
+    {
+      "name": "field_lo",
+      "indices": [
+        "i"
+      ],
+      "expression": "L(H_i,Y) + t >= b^2 for i in I",
+      "optional": false
+    },
+    {
+      "name": "field_hi",
+      "indices": [
+        "i"
+      ],
+      "expression": "L(H_i,Y) - t <= b^2 for i in I",
+      "optional": false
+    },
+    {
+      "name": "sar",
+      "indices": [],
+      "expression": "L(G,Y) <= rho",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set m = num_pixels, an integer from 96 to 6144 with default 768. Set n to the nearest integer to 16 * (m/768)^(1/3), giving 8, 16 and 32 coils at the minimum, default and maximum. The pixel set is I = {0,...,m-1}, the coil set is K = {0,...,n-1}, and the embedded matrix index set is J = {0,...,2n-1}. 2. 2. Use the requested circular array and elliptical head slice. The dimensions, sampling pattern, tissue layers and response formulas below are synthetic modeling assumptions. Independently draw the ellipse semiaxes A and B uniformly from [8,9] and [9.5,10.5] centimeters, respectively. For coil k, set theta_k = 2*pi*k/n, place its center at 12 * (cos(theta_k), sin(theta_k)) centimeters, and set its reference weight w_k = exp(j*theta_k), where j is the imaginary unit. 3. 3. Using the seeded random generator, draw five attributes independently for each coil. The magnetic gain u_k is uniform on [0.85,1.15], the magnetic phase offset delta_k on [-0.2,0.2] radians, the electric gain v_k on [0.8,1.2], the electric phase offset epsilon_k on [-0.4,0.4] radians, and the electric phase slope lambda_k on [0.22,0.42] radians per centimeter. 4. 4. Give all pixels equal volume. Set r_0 = 0 and r_i = sqrt((i+0.5)/m) for i > 0. Set phi_i = i*pi*(3-sqrt(5)) and place pixel i at (A*r_i*cos(phi_i), B*r_i*sin(phi_i)). Assign each pixel a conductivity sigma_i in siemens per meter, mass density D_i in kilograms per cubic meter, and phase slope kappa_i in radians per centimeter. Their respective triples are (0.60,1040,0.36) for brain at r_i <= 0.87, (0.10,1800,0.22) for skull at 0.87 < r_i <= 0.96, and (0.45,1100,0.30) for scalp at r_i > 0.96. 5. 5. Let d_ik be the Euclidean distance in centimeters from pixel i to coil k and set c_ik = 12/(d_ik+2). The magnetic response is a_ik = u_k*c_ik*exp(j*(-theta_k+delta_k+kappa_i*(d_ik-12)))/sqrt(n). The axial electric response is e_ik = v_k*c_ik^2*exp(j*(-theta_k+epsilon_k+(lambda_k+kappa_i/4)*(d_ik-12)))/sqrt(n). Store each complex response as a real and imaginary pair. 6. 6. For each pixel, form the magnetic coefficient matrix H_i[k,l] = conjugate(a_ik)*a_il. Set the common target magnitude b = (sum_{i in I} |sum_{k in K} a_ik*w_k|)/m. Both pixel inequalities use the square of this mean magnitude. 7. 7. Set M = 2*sum_{i in I} D_i. For k <= l, compute G[k,l] = (sum_{i in I} sigma_i*conjugate(e_ik)*e_il)/M and fill the lower triangle by conjugation. Set rho = sar_multiplier * (sum_{i in I} sigma_i*|sum_{k in K} e_ik*w_k|^2)/M. The parameter sar_multiplier ranges from 0.5 to 1.5 with default 1.0 and scales the whole-load absorption limit relative to the reference weights. 8. 8. For each coefficient matrix C equal to H_i or G, the model uses the linear expression L(C,Y) = sum_{k in K} Re(C[k,k])*Y[k,k] + 2*sum_{k,l in K with k<l} (Re(C[k,l])*Y[k,l] - Im(C[k,l])*Y[k,n+l]). This gives the squared field at pixel i for H_i and whole-load average specific absorption for G.",
+  "changes": [],
+  "checked_models": 2,
+  "latex": {
+    "objective": "t",
+    "variables": {
+      "Y": {
+        "symbol": "Y_{p,q}",
+        "domain": "Y \\in \\mathbb{S}^{2n},\\quad Y \\succeq 0",
+        "forall": "p,q \\in J"
+      },
+      "t": {
+        "symbol": "t",
+        "domain": "t \\ge 0",
+        "forall": ""
+      }
+    },
+    "constraints": {
+      "imdiag": {
+        "rows": [
+          "Y_{k,n+k} = 0"
+        ],
+        "forall": "k \\in K",
+        "condition": ""
+      },
+      "real": {
+        "rows": [
+          "Y_{k,\\ell} = Y_{n+k,n+\\ell}"
+        ],
+        "forall": "k,\\ell \\in K \\text{ with } k \\le \\ell",
+        "condition": ""
+      },
+      "skew": {
+        "rows": [
+          "Y_{k,n+\\ell} + Y_{\\ell,n+k} = 0"
+        ],
+        "forall": "k,\\ell \\in K \\text{ with } k < \\ell",
+        "condition": ""
+      },
+      "field_lo": {
+        "rows": [
+          "\\sum_{k \\in K} \\Re(H_{i,k,k}) Y_{k,k} + 2 \\sum_{\\substack{k,\\ell \\in K \\\\ k < \\ell}} \\left(\\Re(H_{i,k,\\ell}) Y_{k,\\ell} - \\Im(H_{i,k,\\ell}) Y_{k,n+\\ell}\\right) + t \\ge b^{2}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "field_hi": {
+        "rows": [
+          "\\sum_{k \\in K} \\Re(H_{i,k,k}) Y_{k,k} + 2 \\sum_{\\substack{k,\\ell \\in K \\\\ k < \\ell}} \\left(\\Re(H_{i,k,\\ell}) Y_{k,\\ell} - \\Im(H_{i,k,\\ell}) Y_{k,n+\\ell}\\right) - t \\le b^{2}"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "sar": {
+        "rows": [
+          "\\sum_{k \\in K} \\Re(G_{k,k}) Y_{k,k} + 2 \\sum_{\\substack{k,\\ell \\in K \\\\ k < \\ell}} \\left(\\Re(G_{k,\\ell}) Y_{k,\\ell} - \\Im(G_{k,\\ell}) Y_{k,n+\\ell}\\right) \\le \\rho"
+        ],
+        "forall": "",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "n",
+        "meaning": "Number of transmit coils",
+        "field": "num_coils"
+      },
+      {
+        "symbol": "J",
+        "meaning": "Zero-based matrix index set of size twice the coil count",
+        "field": ""
+      },
+      {
+        "symbol": "K",
+        "meaning": "Zero-based coil index set derived from the coil count",
+        "field": ""
+      },
+      {
+        "symbol": "H_{i,k,\\ell}",
+        "meaning": "Conjugate magnetic field response of coil k times the response of coil \u2113 at pixel i, derived from field_responses",
+        "field": ""
+      },
+      {
+        "symbol": "b",
+        "meaning": "Common target field magnitude",
+        "field": "target_magnitude"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Zero-based pixel index set derived from the pixel count",
+        "field": ""
+      },
+      {
+        "symbol": "G_{k,\\ell}",
+        "meaning": "Whole-load average specific absorption coefficient for coils k and \u2113",
+        "field": "g"
+      },
+      {
+        "symbol": "\\rho",
+        "meaning": "Whole-load average specific absorption limit",
+        "field": "sar_limit"
+      }
+    ]
+  }
+}

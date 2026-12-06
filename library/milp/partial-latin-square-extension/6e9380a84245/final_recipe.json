@@ -1,0 +1,294 @@
+{
+  "problem": {
+    "title": "Partial Latin square extension (Haraguchi)",
+    "description": "Given an n x n grid holding a partial Latin square L (some cells hold one of the symbols 1, ..., n, every symbol at most once in each row and each column), fill as many empty cells as possible with symbols so that every symbol still appears at most once in each row and each column. Haraguchi (An efficient local search for partial Latin square extension problem, 2015, Section 2) writes an assignment as a set of triples (row, column, symbol): a PLS set is a set of triples any two of which differ in at least two coordinates, and the problem asks for a PLS set S of maximum cardinality compatible with L; it is NP-hard, its decision version is quasigroup completion, and it arises in combinatorial design, scheduling, optical routers and puzzles. As an integer program: a binary variable for each triple (i, j, k) with cell (i, j) empty and symbol k absent from row i and column j of L, at most one symbol per cell, each symbol at most once per row and once per column, maximize the number of chosen triples. Data: Random partial Latin squares by the two schemes the paper uses: quasigroup completion (QC) assigns symbols to random empty cells, keeping the Latin square condition, until floor(n^2 r) cells are filled; quasigroup with holes (QWH) removes n^2 - floor(n^2 r) symbols from a Latin square, so a complete extension exists. The paper uses n = 40, 50, 60 and ratios r of preassigned cells from 0.3 to 0.8, 100 instances per pair; the problem has an easy-hard-easy transition in r, and intermediate r (0.5 to 0.7) are hard.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://arxiv.org/pdf/1405.2571"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Three-index set packing for partial Latin square extension",
+    "title": "Partial Latin square extension (Haraguchi)",
+    "formulation_summary": "Let L be the given triples and [n] = {1,...,n}. Form E from all (i,j,k) in [n]^3 for which L contains no triple with cell (i,j), row-symbol pair (i,k), or column-symbol pair (j,k). Each triple in E is a possible addition. Two additions conflict exactly when they share one of these coordinate pairs. The three packing families enforce every such conflict. Their integer solutions correspond one-to-one to extensions of L.",
+    "variables": [
+      {
+        "name": "assign_symbol",
+        "indices": [
+          "i",
+          "j",
+          "k"
+        ],
+        "type": "binary",
+        "optional": true,
+        "description": "Create exactly one binary for every triple in E. A value of 1 places symbol k in initially empty cell (i,j). This family is empty exactly when E is empty."
+      }
+    ],
+    "objective": {
+      "sense": "maximize",
+      "expression": "sum_{(i,j,k) in E} assign_symbol[i,j,k]"
+    },
+    "constraints": [
+      {
+        "name": "cell",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "expression": "sum_{k:(i,j,k) in E} assign_symbol[i,j,k] <= 1 for each cell with at least one eligible symbol. The family is empty if E is empty.",
+        "optional": true
+      },
+      {
+        "name": "row_symbol",
+        "indices": [
+          "i",
+          "k"
+        ],
+        "expression": "sum_{j:(i,j,k) in E} assign_symbol[i,j,k] <= 1 for each row-symbol pair with at least one eligible column. The family is empty if E is empty.",
+        "optional": true
+      },
+      {
+        "name": "column_symbol",
+        "indices": [
+          "j",
+          "k"
+        ],
+        "expression": "sum_{i:(i,j,k) in E} assign_symbol[i,j,k] <= 1 for each column-symbol pair with at least one eligible row. The family is empty if E is empty.",
+        "optional": true
+      }
+    ],
+    "data_schema": {
+      "DATA_FIELDS": {
+        "n": "Integer grid order, giving the number of rows, columns and symbols. All three use labels 1 through n.",
+        "pls": "Given partial Latin square L, serialized as a lexicographically sorted list of distinct integer triples [row,column,symbol]. Each coordinate pair occurs at most once in its respective positions. An unlisted cell is initially empty."
+      },
+      "SOLUTION_FIELDS": {
+        "assign_symbol": "Binary decisions for all eligible triples. The JSON object maps each one-based key 'i_j_k', in row, column, symbol order, to 0 or 1."
+      },
+      "solution_mapping": "Derive E from n and pls in both directions. Decode the value of assign_symbol_i_j_k to the corresponding binary decision using a threshold of 0.5. Encode each decision under that same model variable name. The added triples are exactly the keys with value 1.",
+      "feasibility_witness": "A flat object containing the exact model variable name of every eligible triple, each with value 0. This represents keeping the givens and making zero additions."
+    },
+    "parameter_schema": [
+      {
+        "name": "n",
+        "type": "integer",
+        "role": "size",
+        "description": "Grid order and number of symbols. The default is the smallest experimental order listed in the supplied task.",
+        "default": 40,
+        "minimum": 2,
+        "maximum": 128,
+        "adjustable": true
+      },
+      {
+        "name": "r",
+        "type": "number",
+        "role": "difficulty",
+        "description": "Fraction of cells preassigned before rounding the count down.",
+        "default": 0.6,
+        "minimum": 0.3,
+        "maximum": 0.8,
+        "adjustable": true
+      },
+      {
+        "name": "scheme",
+        "type": "string",
+        "default": "QC",
+        "role": "other",
+        "adjustable": false,
+        "description": "Task parameter fixed at its supplied value (no validated range was declared)"
+      }
+    ],
+    "data_recipe": [
+      "Read n, r and scheme from the profile. Use one-based row, column and symbol labels and set m to floor(n²r).",
+      "For QC, start empty and make random legal placements until the mth placement. Return that grid immediately, including when it is maximal. The supplied problem definition requires successive legal placements and the target count.",
+      "The synthetic QC sampling convention chooses a uniform legal cell and then a uniform legal symbol in that cell, conditioned on reaching m. For orders two and three, weight each possible move by its ordinary probability times its continuation probability.",
+      "For larger orders, use a uniformly shuffled scan of cells with a uniform legal symbol at each available cell. A skipped cell stays blocked. If a history falls short, use an exponential race over the remaining histories, partitioned by the first different choice, to sample the conditioned process. The first target-length history ends generation.",
+      "For QWH, remove n² − m entries from a complete Latin square. The synthetic square distribution independently permutes the row, column and symbol labels of the cyclic square. Sample the m retained cells uniformly without replacement.",
+      "Sort the givens lexicographically. Give every eligible placement witness value zero. If there are no eligible placements, give the fixed auxiliary binary value zero."
+    ],
+    "boundary_conditions": [
+      "Initially the filled cells are exactly L. Every feasible final grid is L union S, where S consists of selected eligible triples. All initial assignments retain their cell and symbol.",
+      "Final filled cells equal |L| + |S|, and final empty cells equal n² − |L| − |S|. Empty cells may remain. The objective counts only |S|.",
+      "The model is static. Each selected triple consumes one cell, one row-symbol slot and one column-symbol slot. QWH admits optimum n² − |L|. QC can have a smaller optimum."
+    ],
+    "assumptions": {
+      "source_supported": "Section 2 gives the maximum-cardinality compatible-triple problem and its independent-set equivalence. Section 4 uses QC and QWH, with Table 1 reporting QC results at orders 40, 50 and 60, densities 0.3 through 0.8, and 100 instances per order-density pair.",
+      "user_specified": "Use the eligible-triple binary MILP, preserve all givens, expose assign_symbol as the sole solution field, and permit synthetic instances.",
+      "synthetic_data": "Each generator invocation creates one seeded grid. The QC sampling convention and prefix repair, the QWH square distribution and deletion sampling, and the smaller default order are generator choices.",
+      "inferred_model": "Represent each nonempty grid line by one packing inequality, including singleton lines. Every eligible triple occurs in exactly three rows. Eligibility accounts for the givens before variables are created."
+    },
+    "evidence_links": [
+      "https://arxiv.org/pdf/1405.2571"
+    ],
+    "limitations": [
+      "The retrieved experimental description gives the QC and QWH rules without specifying a QC dead-end policy or a distribution over complete Latin squares. Prefix repair can bias stalled QC draws, and the QWH recipe samples relabelings of the cyclic square.",
+      "The default order is a proposed calibration setting. SCIP incumbent timing at that setting has not been measured."
+    ],
+    "amendments": [
+      {
+        "attempt": 1,
+        "reason": "source_conflict",
+        "data_recipe": [
+          "Use grid order n and labels 1 through n for rows, columns and symbols, as in the supplied problem definition.",
+          "Set m = floor(n²r) and select the generation scheme from the profile.",
+          "For QC, start with an empty grid and make successive random legal insertions. Return the grid immediately upon the mth insertion, including when that insertion makes the grid maximal. This is the stopping rule in the supplied source excerpt.",
+          "The synthetic QC sampling convention chooses uniformly among cells admitting a legal symbol and then uniformly among that cell's legal symbols. A shuffled cell scan implements this convention because a blocked cell stays blocked.",
+          "If QC stalls strictly before m, use bounded prefix repair as a synthetic generation assumption. Independently shuffle the row, column and symbol labels of a cyclic Latin square. Keep the longest prefix of the stalled path for which at least m minus the prefix length square entries remain eligible. Shuffle those compatible entries and append exactly enough to reach m. This choice can bias repaired draws.",
+          "For QWH, remove exactly n² − m entries from a complete Latin square, as specified in the supplied problem definition.",
+          "The synthetic QWH square is the addition table modulo n with independently shuffled row, column and symbol labels. Sample the m retained entries uniformly without replacement, which samples the complementary holes uniformly as well.",
+          "Serialize the m givens in lexicographic order. Derive all eligible triples from those givens and give each placement variable witness value zero. When the eligible set is empty, give the fixed auxiliary binary its value zero."
+        ],
+        "variables": [
+          {
+            "name": "assign_symbol",
+            "indices": [
+              "i",
+              "j",
+              "k"
+            ],
+            "type": "binary",
+            "optional": true,
+            "description": "Create exactly one binary for every triple in E. A value of 1 places symbol k in initially empty cell (i,j). This family is empty exactly when E is empty."
+          }
+        ]
+      },
+      {
+        "attempt": 2,
+        "reason": "source_conflict",
+        "data_recipe": [
+          "Use one-based labels for rows, columns and symbols. Set m = floor(n²r) and select the scheme from the profile.",
+          "QC starts empty, commits only legal additions and stops on its mth placement. A target-sized maximal grid is an admissible output.",
+          "At orders two and three, sample the uniform-legal-cell, uniform-legal-symbol QC process conditioned on reaching m. Compute the probability of success recursively from the remaining eligible triples and the number of insertions needed. Sample each next move directly using its conditional weight.",
+          "At larger orders, shuffle the cell order and independently shuffle the symbol priorities at each cell. Before committing placements, count how many legal insertions the priorities permit, stopping the count at the outstanding target. When the count suffices, follow those priorities to the target.",
+          "If the count falls short, take the first fresh row in cell-priority order. Match its columns to distinct symbols available in those columns, using the sampled priorities to order the matching choices. Commit the matched entries in cell-priority order until reaching m or finishing that row. After a full row, apply the forward check again with the same priorities. Every previously committed row stays fixed.",
+          "For QWH, independently shuffle the row, column and symbol labels of the cyclic Latin square. Retain m uniformly sampled entries without replacement, thereby removing exactly n² − m entries.",
+          "Sort the givens lexicographically. Give every eligible placement witness value zero, or give the fixed auxiliary binary value zero when there are no eligible placements."
+        ]
+      },
+      {
+        "attempt": 3,
+        "reason": "source_conflict",
+        "data_recipe": [
+          "Use one-based row, column and symbol labels. Read n, r and scheme from the profile and set m to floor(n²r).",
+          "QC makes successive legal placements from an empty grid. The synthetic sampling convention chooses a uniformly random legal cell and then a uniformly random legal symbol in that cell, conditioned on reaching m. Stop at the mth placement.",
+          "For orders two and three, compute continuation probabilities recursively and weight each possible next move by its ordinary probability times its probability of reaching m.",
+          "For larger orders, represent the ordinary QC process by a uniformly shuffled scan of cells with a uniform legal symbol at each available cell. Skipped cells remain blocked forever. Sample the earliest successful history in an exponential race whose rates are the ordinary history probabilities. After discovering a stalled history, partition its remaining alternatives by their first different choice and apply exponential memorylessness to each part.",
+          "For QWH, independently shuffle the row, column and symbol labels of the cyclic Latin square and retain m entries uniformly without replacement.",
+          "Sort the givens lexicographically. Give every eligible placement witness value zero. When there are no eligible placements, give the fixed auxiliary binary witness value zero."
+        ]
+      },
+      {
+        "attempt": 4,
+        "reason": "trivial",
+        "data_recipe": [
+          "From the supplied problem definition, read n, r and scheme. Use one-based labels for rows, columns and symbols, and set the given count m to floor(n²r).",
+          "For QC, follow the supplied generation rule by starting empty, committing only legal placements and stopping immediately at placement m. The specification's synthetic sampling convention chooses a uniformly random legal cell and then a uniformly random legal symbol in it. A shuffled scan of cells implements the cell choice because blocked cells remain blocked.",
+          "For the first QC grid, use the specified sampler conditioned on reaching m. At orders two and three, weight each next move by its ordinary probability times its continuation probability and return the resulting grid. At larger orders, use the specified exponential race over ordinary QC histories, partitioning alternatives to a stalled history by the first different choice.",
+          "For larger-order QC benchmarks, examine B = max(1, min(100, floor(100 × 16³ / n³))) histories including the first. The supplied task reports batches of 100 instances per order-density pair. Using that batch size for selection at the default order and scaling the computational budget by the number of possible triples are synthetic choices. Draw the remaining B − 1 ordinary QC histories once each. A history contributes a candidate when it reaches m. The first grid guarantees a candidate even if every additional history stalls.",
+          "When comparing candidates, estimate how many additions fit locally. For each row, match empty columns to eligible symbols and count the maximum matching. Sum those counts over rows. Repeat with columns and symbols as the fixed coordinate. Every extension induces a matching in each such line, so the smallest of the three sums is an upper bound. This calculation is inferred from the supplied Latin square condition.",
+          "As a synthetic measure of puzzle difficulty, try two greedy extensions in each of the three coordinate orders (row, column, symbol), (column, symbol, row) and (symbol, row, column). Visit pairs in increasing order of their initial number of eligible third coordinates, randomize ties, and choose uniformly among choices still legal. Prefer the grid with the largest difference between its local upper bound and its best greedy count. Break ties by the number of coordinate pairs with at least two eligible choices, then by first occurrence. Score each grid as generated and return its original givens.",
+          "For QWH, follow the supplied removal rule. Under the specification's synthetic square distribution, independently shuffle the row, column and symbol labels of the cyclic Latin square. Retain m entries uniformly without replacement.",
+          "Under the required data contract, sort the givens lexicographically and assign witness value zero to every eligible placement. When there are no eligible placements, assign zero to the fixed auxiliary binary. These values preserve exactly the initial grid."
+        ]
+      },
+      {
+        "attempt": 5,
+        "reason": "source_conflict",
+        "data_recipe": [
+          "Read n, r and scheme from the profile. Use one-based row, column and symbol labels and set m to floor(n²r).",
+          "For QC, start empty and make random legal placements until the mth placement. Return that grid immediately, including when it is maximal. The supplied problem definition requires successive legal placements and the target count.",
+          "The synthetic QC sampling convention chooses a uniform legal cell and then a uniform legal symbol in that cell, conditioned on reaching m. For orders two and three, weight each possible move by its ordinary probability times its continuation probability.",
+          "For larger orders, use a uniformly shuffled scan of cells with a uniform legal symbol at each available cell. A skipped cell stays blocked. If a history falls short, use an exponential race over the remaining histories, partitioned by the first different choice, to sample the conditioned process. The first target-length history ends generation.",
+          "For QWH, remove n² − m entries from a complete Latin square. The synthetic square distribution independently permutes the row, column and symbol labels of the cyclic square. Sample the m retained cells uniformly without replacement.",
+          "Sort the givens lexicographically. Give every eligible placement witness value zero. If there are no eligible placements, give the fixed auxiliary binary value zero."
+        ],
+        "parameter_schema": [
+          {
+            "name": "n",
+            "type": "integer",
+            "role": "size",
+            "description": "Grid order and number of symbols. The default is the smallest experimental order listed in the supplied task.",
+            "default": 40,
+            "minimum": 2,
+            "maximum": 128,
+            "adjustable": true
+          },
+          {
+            "name": "r",
+            "type": "number",
+            "role": "difficulty",
+            "description": "Fraction of cells preassigned before rounding the count down.",
+            "default": 0.6,
+            "minimum": 0.3,
+            "maximum": 0.8,
+            "adjustable": true
+          },
+          {
+            "name": "scheme",
+            "type": "string",
+            "default": "QC",
+            "role": "other",
+            "adjustable": false,
+            "description": "Task parameter fixed at its supplied value (no validated range was declared)"
+          }
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "n",
+      "type": "integer",
+      "role": "size",
+      "description": "Grid order and number of symbols. The default is the smallest experimental order listed in the supplied task.",
+      "default": 40,
+      "minimum": 2,
+      "maximum": 128,
+      "adjustable": true
+    },
+    {
+      "name": "r",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Fraction of cells preassigned before rounding the count down.",
+      "default": 0.6,
+      "minimum": 0.3,
+      "maximum": 0.8,
+      "adjustable": true
+    },
+    {
+      "name": "scheme",
+      "type": "string",
+      "default": "QC",
+      "role": "other",
+      "adjustable": false,
+      "description": "Task parameter fixed at its supplied value (no validated range was declared)"
+    }
+  ],
+  "generator_sha256": "6e9380a8424576784e7918dea127d8414c9f1c77cad286cecd0547499eeed827",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/partial-latin-square-extension/6e9380a84245/config.json --generator library/milp/partial-latin-square-extension/6e9380a84245/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

@@ -1,0 +1,90 @@
+{
+  "semantic_checks": [
+    "Every feasible model assignment projects to one directed tour that visits the base and each imaging swath exactly once. Conversely, every legal tour on the generated arcs extends to a feasible model assignment with the same distance.",
+    "Arc selections and swath successors are binary. Continuous order variables suffice because each selected imaging-to-imaging arc increases the order by at least one.",
+    "The model minimizes total supplied arc length. It counts the departure from the base and the return to the base exactly once each."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use the available directed arcs and their ordered endpoints.",
+      "executable_code": "L0093–L0096 iterate over supplied entries, test `if length != 0`, and decode `i, p, j, q` in key order. L0129–L0130 create `x = model.addVar(name=_xname(i, p, j, q), vtype='B', lb=0, ub=int(i != j))`.",
+      "reason": "Absent and zero-length entries have no decision variable. All generated arcs join distinct swaths, so every generated arc variable has bounds [0,1]."
+    },
+    {
+      "requirement": "Select exactly one arrival per swath and leave through the arrival node.",
+      "executable_code": "L0123–L0125 initialize all swaths and valid nodes. L0131–L0133 execute `entering[j].append(x)`, `balance[j, q].append(x)`, and `balance[i, p].append(-x)`. L0138–L0145 enforce `quicksum(terms) == 1` for arrivals and `quicksum(terms) == 0` for nonempty node balances.",
+      "reason": "The arrival equality covers the base as well as imaging swaths. The unique arrival forces exactly one departure at its node. Every other node in that swath has zero arrivals and hence zero departures. An empty node balance is identically zero."
+    },
+    {
+      "requirement": "Link swath successors to the selected node arcs and exclude disconnected tours.",
+      "executable_code": "L0134–L0135 group arcs by ordered pair `(i, j)`. L0146–L0150 create binary `y`, impose `y == quicksum(terms)`, and impose `u[i] - u[j] + n * y <= n - 1` when both endpoints are imaging swaths.",
+      "reason": "Each swath has one arrival and one departure, so the selected successors form disjoint cycles. An imaging-only cycle of k arcs would imply a total order increase of at least k around a closed cycle, which is impossible. Every cycle must therefore contain the base, and its single arrival permits exactly one cycle."
+    },
+    {
+      "requirement": "Start and finish at s0.n1 while permitting the final imaging swath to occupy position N.",
+      "executable_code": "L0041–L0046 give s0 only n1. L0128 sets `lb=int(i != 0), ub=n if i != 0 else 0`. L0131–L0145 enforce base arrival and node balance. L0149 applies the order row only `if i != 0 and j != 0`.",
+      "reason": "The base order is fixed at zero. The tour leaves and returns through its sole node. On the chain of N imaging swaths, N−1 increases of at least one within [1,N] force the first order to 1 and the last to N. The return arc remains selectable. For an unselected imaging pair, the largest possible order difference is N−1, so its row excludes no legal tour."
+    },
+    {
+      "requirement": "Minimize the full tour distance with valid numerical bounds.",
+      "executable_code": "L0136 executes `costs.append(length * x)` for every available arc. L0151–L0154 bound z by `(n + 1) * longest`, impose `z == (quicksum(costs) if costs else 0)`, and call `model.setObjective(z, 'minimize')`.",
+      "reason": "There are exactly N+1 selected arcs, one entering each swath including the base. Their generated lengths are positive, so their sum lies within the stated bounds. The return arc contributes its full supplied length."
+    },
+    {
+      "requirement": "Represent the solution solely by selected_arcs.",
+      "executable_code": "L0103–L0105 decode every available x into `selected_arcs`. L0110–L0115 assign each x from that mapping and accumulate `values[successor] = values.get(successor, 0) + chosen`.",
+      "reason": "The encoder assigns all x and y binaries consistently with the link equalities. Visit positions and the distance equality supply the continuous values for any legal tour."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic instances and specifies swath1 as a size and structure reference.",
+    "Rectangle geometry, four edge traversals, sparse successor pools, and the traversal-plus-transfer distance formula are documented synthetic choices.",
+    "The static MTZ formulation uses the specified imaging-order bounds [1,N]. These bounds justify using N as the multiplier."
+  ],
+  "notes": "L0141–L0142 impose `u[0] == 1` if a swath has no entering candidates. Together with the fixed-zero base bound, this gives the required infeasibility for an unreachable swath. The generated reserved tours provide an arrival to every swath.",
+  "source_alignment": "The retrieved GAMS listing supports the base and imaging node sets, nonzero directed arc availability, arrival and balance equalities, successor links, and distance minimization. It also supplies a swath-level MTZ alternative to iterative subtour cuts. The supplied excerpts do not establish the original arc-length values or physical distance unit.",
+  "harness_checked_notes": [
+    "This was a static semantic review. No harness execution, MPS roundtrip, witness validation, or incumbent timing was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Choose one valid node per imaging swath and one directed tour that starts and ends at the base, visits every imaging swath exactly once, and minimizes the sum of the selected arc lengths.",
+    "checks": [
+      {
+        "requirement": "Generate the base, the required swaths, and their valid nodes.",
+        "executable_code": "L0036–L0047 generate s0 through sN in order. The node loop runs once for s0, producing n1, and four times for each imaging swath, producing n1 through n4. L0085 returns the count, identifiers, and node pairs.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Use the supplied nonzero directed arcs as the available transitions.",
+        "executable_code": "L0049–L0059 reserve transitions between successive swaths on two tours. L0072–L0083 add destinations from other swaths and store each length under its ordered origin and destination node pair. The length is the origin traversal distance plus the distance from its exit to the destination entry, both measured in the same synthetic coordinates. L0092–L0096 and L0129–L0130 create one binary decision per stored nonzero length. The upper bound int(i != j) is one for every generated arc. The nearby-swath selection defines the sparse input graph, and the model uses every arc in that graph.",
+        "verdict": "Pass. The geometry and neighborhood sampling are synthetic data choices consistent with the specified sparse arc input."
+      },
+      {
+        "requirement": "Select exactly one entering arc per swath, including the base, and leave through the node used to enter.",
+        "executable_code": "L0123–L0125 initialize a bucket for every swath and every valid node. L0131–L0133 count each arc once at its destination swath and give it coefficients +1 at its destination node and −1 at its origin node. L0138–L0145 set each swath sum to one and each nonempty node sum to zero. The unique entered node therefore has one departure, and every other node of that swath has none. An empty node sum is already zero. An empty swath entry bucket would force the fixed-zero u[0] to equal one, correctly making that instance infeasible.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Identify each selected swath-to-swath transition exactly.",
+        "executable_code": "L0134–L0135 and L0146–L0148 group all arc binaries for each available ordered swath pair and set binary y equal to their sum. When all are zero, y is zero. When any one is one and the rest are zero, y is one regardless of which node pair was selected. Two or more selected arcs in the group, including the all-one case for a group of size greater than one, already violate the destination swath’s one-entry equation. For a one-arc group the equality copies that binary directly.",
+        "verdict": "Pass."
+      },
+      {
+        "requirement": "Enforce a single tour through the base without excluding any valid tour.",
+        "executable_code": "L0128 bounds each imaging-swath rank between 1 and N and fixes the base rank to zero. For every available ordered pair of imaging swaths, L0146–L0150 impose u[i] − u[j] + N·y ≤ N−1. With y=0, the largest possible rank difference is N−1, so the row excludes nothing. With y=1, the destination rank must exceed the origin rank by at least one. A cycle avoiding the base would require the rank to increase all the way back to its starting value. Since the degree and balance rows produce disjoint cycles and only one can contain the base, every swath lies on that cycle. Conversely, assigning ranks 1 through N in visit order satisfies every row for any valid tour.",
+        "verdict": "Pass. The ordering rows cover every transition that could participate in a disconnected cycle."
+      },
+      {
+        "requirement": "Minimize the total selected distance without truncating tour costs or fixing the optimal solution.",
+        "executable_code": "L0136 and L0151–L0154 set z equal to the sum of each supplied arc length times its selection binary and minimize z. Every tour selects exactly N+1 arcs, so (N+1) times the largest supplied length bounds every tour cost. The generated lengths are nonnegative, making the lower bound of zero valid as well. L0049–L0059 reserve two tours with different node choices at every imaging swath, and L0070–L0083 price their transfers from the corresponding endpoints. Their totals can differ. L0086–L0088 record a witness, while L0119–L0155 impose no constraint selecting it.",
+        "verdict": "Pass."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

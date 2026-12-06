@@ -1,0 +1,173 @@
+{
+  "problem": {
+    "title": "Multi-period optimal trading trajectory as a QUBO (Rosenberg et al.)",
+    "description": "An asset manager has K units to invest in N assets over T time steps and chooses integer holdings w_nt of each asset at each step. Rosenberg, Haghnegahdar, Goddard, Carr, Wu and López de Prado (Solving the optimal trading trajectory problem using a quantum annealer, IEEE J. Sel. Topics Signal Process. 2016, Section I-C) maximize sum_t (mu_t^T w_t - (gamma/2) w_t^T Sigma_t w_t - Delta w_t^T Lambda_t Delta w_t + Delta w_t^T Lambda'_t w_t), the forecast returns minus the risk (risk aversion gamma, forecast covariance Sigma_t) minus the transaction costs and temporary market impact (Lambda_t diagonal with the cost coefficients c_nt) plus the permanent market impact (Lambda'_t diagonal with c'_nt), where Delta w_t = w_t - w_{t-1} and w_0 are the initial holdings, subject to sum_n w_nt = K at every step and w_nt <= K'. For the annealer (Section II-B) each integer holding is encoded in binary variables, w_nt = sum_d f(d) x_dnt (binary encoding f(d) = 2^(d-1), modified by adding bits with the values needed so that exactly the holdings 0 to K' are representable, e.g. bit values {1, 1, 2, 2, 4} for 0 to 10; unary and sequential encodings are the alternatives), and the equality constraints enter the objective as the penalty M sum_t (K - sum_n w_nt)^2 (Eq. 8); the QUBO minimizes the negated objective plus the penalty, with M large enough that all feasible solutions are better than all infeasible ones. The model uses the binary variables alone, with no other variables and no constraints, every penalty in the objective. As the QP contract requires, the quadratic objective is set with set_nonlinear_objective; the objective variable and the epigraph row that this recipe adds only carry the objective, which the harness reads back as the quadratic form in the binaries, and are not variables or constraints of the QUBO. Data: The paper solves 200 random instances per problem size, with N = 2 or 3 assets, T = 2 to 6 steps and K = 3 or 7 units on the quantum annealer (Table IV), and counts binary variables for sizes up to N = 50, T = 15, K = 15, K' = 5 (2250 variables with the binary encoding, Table III); the distribution of the random returns, covariances and cost coefficients is not stated. Synthetic data: forecast returns mu_nt of a few percent, covariance matrices Sigma_t from a factor model or from sampled return histories, positive cost coefficients c_nt and c'_nt, initial holdings w_0 summing to K; sizes such as N = 10 to 50, T = 5 to 15, K = 15, K' = 5.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the solver needs more than a few seconds, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://arxiv.org/pdf/1508.06182"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Multi-period discrete portfolio optimization QUBO",
+    "title": "Multi-period optimal trading trajectory as a QUBO (Rosenberg et al.)",
+    "formulation_summary": "Choose holding bits for each asset and period. Their weights enforce the individual holding cap. A squared budget penalty at each period enforces full investment at the optimum. Covariance and budget terms couple assets within a period. Trading costs and permanent impact couple each asset to its own preceding holding. Set the complete expression once with set_nonlinear_objective in the minimize sense. Its objective carrier is internal to the solver representation.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "d",
+          "n",
+          "t"
+        ],
+        "type": "binary",
+        "description": "x_d_n_t equals 1 exactly when bit d contributes f[d] investment units to asset n in period t. Use one-based indices in variable names, with d=1,…,D, n=1,…,N and t=1,…,T. Define w[n,t]=Σ_d f[d]x[d,n,t] by substitution."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "Σ_t {−Σ_n μ[n,t]w[n,t] + (γ/2)Σ_nΣ_m Σ[t,n,m]w[n,t]w[m,t] + Σ_n c[n,t]Δ[n,t]² − Σ_n c′[n,t]Δ[n,t]w[n,t] + M(K−Σ_n w[n,t])²}, where Δ[n,t]=w[n,t]−w[n,t−1]. The covariance sum uses all ordered asset pairs. Retain constants from the initial holdings and budget squares."
+    },
+    "constraints": [],
+    "data_schema": {
+      "indexing": "All arrays are dense JSON lists in increasing mathematical index order. Index 1 occupies list position 0. Period lists start with step 1. Time 0 holdings are stored separately.",
+      "DATA_FIELDS": {
+        "num_assets": "N, the number of investable assets.",
+        "num_steps": "T, the number of investment periods.",
+        "budget_units": "K, integer investment units allocated per period.",
+        "holding_cap": "H=K′, maximum integer units held in one asset in one period.",
+        "forecast_returns": "μ[n,t], expected one-period decimal return per investment unit, by asset and period.",
+        "forecast_covariances": "Σ[t,n,m], one-period forecast return covariance in squared decimal-return units, by period, asset and asset.",
+        "risk_aversion": "γ, positive conversion factor from portfolio return variance to objective units.",
+        "transaction_cost_coefficients": "c[n,t], diagonal direct-cost and temporary-impact coefficient in objective units per squared investment unit, by asset and period.",
+        "permanent_impact_coefficients": "c′[n,t], diagonal permanent-impact coefficient in objective units per squared investment unit, by asset and period.",
+        "initial_holdings": "w₀[n], integer investment units held immediately before step 1, by asset.",
+        "bit_weights": "f[d], investment units represented by bit d, in ascending order including duplicates.",
+        "penalty_strength": "M, objective units per squared unit of budget deviation.",
+        "assets": "Records in asset order containing sector (one-based sector ID), beta (dimensionless market exposure), residual_vol (one-period residual return standard deviation) and depth (relative trading liquidity).",
+        "market": "Records in period order containing premium (expected market-factor decimal return) and vol (market-factor decimal return standard deviation).",
+        "sectors": "Records by sector then period containing premium (expected sector-factor decimal return) and vol (sector-factor decimal return standard deviation)."
+      },
+      "feasibility_witness": "Flat mapping of every x_d_n_t name to the bit value for the constant initial portfolio trajectory.",
+      "SOLUTION_FIELDS": {
+        "holding_bits": "Binary array in bit, asset, period order. Both solution mappings copy the corresponding bit values directly between this array and x_d_n_t, preserving the selected representation even when weights repeat."
+      }
+    },
+    "parameter_schema": [
+      {
+        "name": "num_assets",
+        "type": "integer",
+        "default": 6,
+        "minimum": 1,
+        "maximum": 50,
+        "role": "size",
+        "description": "Number of assets in the investment universe."
+      },
+      {
+        "name": "num_steps",
+        "type": "integer",
+        "default": 5,
+        "minimum": 1,
+        "maximum": 40,
+        "role": "size",
+        "description": "Number of portfolio decisions along the trading horizon."
+      },
+      {
+        "name": "budget_units",
+        "type": "integer",
+        "default": 7,
+        "minimum": 1,
+        "maximum": 56,
+        "role": "size",
+        "description": "Number of indivisible investment units available each period."
+      }
+    ],
+    "data_recipe": [
+      "1. Take N, T and K directly from the corresponding profile entries. [parameter: num_assets, num_steps, budget_units]",
+      "2. Set holding_cap H=K throughout the generated family. [source: \"K is the number of units to be allocated at each time step and the maximum allowed holding (with K′ = K)\" https://arxiv.org/pdf/1508.06182]",
+      "3. Use modified binary weights for an exact cap. [source: \"Instead, we propose to modify the encoding by adding bits with the specific values needed.\" https://arxiv.org/pdf/1508.06182]",
+      "4. Let q be the largest integer with 2^q−1≤H. Take the q powers of two starting at 1, append the powers appearing in the ordinary binary expansion of H−(2^q−1), and sort. The original powers cover [0,2^q−1]. Each appended weight is at most one plus the sum already covered, so coverage extends without gaps to H. For H=10 this gives the paper’s multiset {1,1,2,2,4}. [assumed: this deterministic extension reproduces the documented example and ordinary binary encoding at exact binary caps]",
+      "5. Choose one asset uniformly to hold the initial K units. Plant the trajectory that keeps this portfolio at every step. Set every bit of that asset to 1 and every other bit to 0 in the witness. The selected weights sum to H=K exactly. [assumed: an inherited concentrated position supplies a feasible starting allocation independently of future forecasts]",
+      "6. Form S=min(4,N) sectors and assign assets cyclically in index order. Draw each asset’s beta uniformly on [0.7,1.3], residual_vol on [0.008,0.025] and depth on [0.5,2]. Use independent draws except for dependencies stated below. [assumed: sector membership creates shared risk while exposures, idiosyncratic volatility and market liquidity vary across assets]",
+      "7. For the market and each sector separately, start the premium at zero before step 1. At each step draw the new premium uniformly within 0.010 of half its previous value. At each step draw market vol uniformly on [0.010,0.025] and each sector vol uniformly on [0.008,0.020]. Store the sampled factor states. [assumed: persistent factor forecasts give related assets coherent changes in expected returns across rebalancing dates]",
+      "8. For asset n in sector s, set μ[n,t]=beta[n]·market[t].premium+sectors[s,t].premium. Set Σ[t,n,m]=beta[n]beta[m]·market[t].vol² plus sectors[s,t].vol² if the sectors coincide, plus residual_vol[n]² if n=m. Set γ=4. [assumed: independent market, sector and asset-specific shocks give positive semidefinite covariances and forecasts on the requested percentage scale]",
+      "9. Set c[n,t]=0.05·sqrt(Σ[t,n,n])/depth[n] and c′[n,t]=0.35·c[n,t]. [assumed: trading impact increases with volatility and decreases with liquidity, with a smaller permanent component]",
+      "10. Compute B=Σ_t {HΣ_n|μ[n,t]| + H²[(γ/2)Σ_nΣ_m|Σ[t,n,m]| + Σ_n(c[n,t]+c′[n,t]) ]}. Set M=2B+1. Every bit assignment satisfies |w[n,t]|≤H and |Δ[n,t]|≤H, including its first trade. Thus the economic objective lies in [−B,B]. Any budget violation costs at least M because the deviation is integral, so its total objective is at least B+1. [assumed: a conservative analytic penalty guarantees the requested strict ranking for every generated instance]"
+    ],
+    "boundary_conditions": [
+      "The supplied w₀ is fixed, sums to K and enters both impact terms at step 1.",
+      "At each budget-feasible step, Σ_n w[n,t]=K and therefore Σ_n Δ[n,t]=0. Buys and sells redistribute the same units. Returns contribute to the objective while the unit budget stays fixed.",
+      "The final portfolio w_T is chosen under the same cap and budget as earlier portfolios. The objective ends with the trade into w_T. There is no prescribed terminal holding or liquidation trade."
+    ],
+    "assumptions": {
+      "source_supported": "Equations 1–3, 7 and 8 give the economic objective, budget, cap, bit decoding and penalty. Appendix A specifies diagonal impact matrices. Table IV uses K′=K. Table III uses K′=K/3 for illustrative variable counts.",
+      "user_specified": "Use holding bits as the sole decisions, the covariance-based risk term, positive synthetic impact coefficients, an initially fully invested portfolio and strict ranking of every budget-feasible assignment ahead of every budget-infeasible assignment.",
+      "synthetic_data": "Sector structure, asset characteristics, factor forecasts, risk aversion, liquidity-to-impact calibration and initial allocation are synthetic. Each generated instance uses the harness seed.",
+      "inferred_model": "The all-cap encoding algorithm generalizes the paper’s example. The analytic choice of M replaces the empirical tuning described for the hardware experiments."
+    },
+    "evidence_links": [
+      "https://arxiv.org/pdf/1508.06182"
+    ],
+    "limitations": [
+      "The retrieved benchmark results give problem sizes and success rates. The synthetic factor and liquidity distributions do not reproduce the original random instances.",
+      "The default has 90 holding bits. Its solve time has not been measured. The analytic penalty guarantees separation but can exceed the smallest sufficient penalty."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "budget_units",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of indivisible investment units available each period.",
+      "default": 7,
+      "minimum": 1,
+      "maximum": 56,
+      "adjustable": true
+    },
+    {
+      "name": "num_assets",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of assets in the investment universe.",
+      "default": 6,
+      "minimum": 1,
+      "maximum": 50,
+      "adjustable": true
+    },
+    {
+      "name": "num_steps",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of portfolio decisions along the trading horizon.",
+      "default": 5,
+      "minimum": 1,
+      "maximum": 40,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "4bacb9fc7e6fe5245486923c6a2028ab90c24b68b676aae9a021640c8243fcaf",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "flagged",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/qubo/optimal-trading-trajectory-qubo/4bacb9fc7e6f/config.json --generator library/qubo/optimal-trading-trajectory-qubo/4bacb9fc7e6f/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

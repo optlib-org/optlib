@@ -1,0 +1,143 @@
+{
+  "generator_sha256": "a448f3032cc9a51cded23bd38eeb2b8d625447c0c601e908c56a051fb13c9a89",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-24T07:17:29+00:00",
+  "title": "Single-sink network loading",
+  "summary": "Choose cable counts $x_{e,t}$ and directional traffic flows $f_{e,r}$ to route traffic from all sources to one switching center while minimizing installation cost $\\sum_{e \\in E}\\sum_{t \\in T}\\ell_e c_t x_{e,t}$. Traffic may split across paths, provided each site meets its net outflow requirement $b_v$ and both directions together use at most the installed capacity $\\sum_{t \\in T}a_t x_{e,t}$ on each link $e$.",
+  "formulation_summary": "The model uses integer cable counts for each link and type, with two continuous aggregate flows per link. Node balances require each source to export its demand, the switching center to absorb total demand, and all other sites to pass traffic through. The sum of both directional flows on a link is limited by its installed cable capacity. Installation cost is proportional to link length and the per-length cost of each cable installed.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{e in E} sum_{t in T} length[e] * cost[t] * x[e,t]"
+  },
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "e",
+        "t"
+      ],
+      "type": "integer",
+      "description": "Number of cables of type t installed on link e, from 0 through B[t] inclusive."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "e",
+        "r"
+      ],
+      "type": "continuous",
+      "description": "Aggregate traffic on link e in direction r, from 0 through F inclusive. Direction 0 runs from the lower-numbered endpoint to the higher-numbered endpoint, and direction 1 runs in reverse."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "capacity",
+      "indices": [
+        "e"
+      ],
+      "expression": "f[e,0] + f[e,1] <= sum_{t in T} capacity[t] * x[e,t] for each e in E",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "v"
+      ],
+      "expression": "sum_{(e,r) in out[v]} f[e,r] - sum_{(e,r) in in[v]} f[e,r] = b[v] for each v in V",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set n to num_nodes, an integer from 8 through 320 with default 40. Label the sites V from 0 through n - 1. Use a square of side n + 10 for n <= 40 and 50 * sqrt(n / 40) for n > 40. The supplied specification identifies sides 30, 40 and 50 for 20, 30 and 40 sites as published settings. The other sizes are synthetic extensions. 2. 2. Initialize one random stream with the instance seed. For each candidate network, draw both coordinates of every site independently and uniformly from 0 to the square's side length. Independently draw a target degree for each site. Degrees 1 and 2 each have probability 0.1, and degrees 3, 4, 5 and 6 each have probability 0.2. Discard the candidate if any two sites coincide. 3. 3. Start with no links and visit sites in ascending ID order. At each site, count its existing links toward its target. While its degree is below target, add an undirected link to the nearest unlinked site within Euclidean distance 15, breaking distance ties by smaller neighbor ID. Stop if no eligible neighbor remains. A site can exceed its target when another site links to it. 4. 4. Accept a candidate only if it is connected and its number of links m satisfies 2 * (n - 1) <= m <= floor(n * (n - 1) / 4). After a rejection, redraw coordinates and targets from the same stream and repeat until acceptance. Store each accepted link with the smaller endpoint first and assign link IDs E from 0 through m - 1 in lexicographic endpoint order. Set length[e] to the Euclidean distance between its endpoints. For each site v, out[v] and in[v] contain the link-direction pairs leaving and entering v, respectively. 5. 5. With center_sink true, the default, choose the site with the smallest maximum shortest-path distance to any site, using length[e] as the link weight and breaking ties by smallest site ID. With center_sink false, draw the switching center uniformly from V using the continuing random stream. 6. 6. Visit nonsink sites in ascending ID order and independently select each as a source with probability 0.5, allowing an empty source set. Then, in that order, draw each source's demand independently and uniformly from the integers 1 through 30 when high_demand is false, the default, or 1 through 60 when true. Let D be their sum. Set b[v] to the demand at each source, to -D at the switching center, and to zero elsewhere. 7. 7. Use the fixed cable catalog attributed in the supplied specification to Berger and coauthors. In type ID order from 1 through 9, capacity[t] is given by [6, 12, 24, 36, 48, 72, 96, 144, 216] and cost[t] per cable per unit length by [0.55, 0.73, 1.03, 1.39, 1.67, 2.31, 3.03, 4.37, 6.33]. With full_catalog true, the default, T contains all nine IDs. With full_catalog false, T contains IDs 1, 3, 5 and 7 with their corresponding catalog entries. 8. 8. For each link and available type, multiply length[e] by cost[t] to obtain the installation cost per cable. The formulation uses the inferred count bound B[t] = max(1, ceil(D / capacity[t])) on each link and the directional flow bound F = sum_{t in T} capacity[t] * B[t].",
+  "changes": [
+    "The generator follows the final redraw amendment. It discards rejected networks and continues on the same seeded stream, with no coordinate repair, retry limit or switch to the backup stream described in an earlier amendment."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{e \\in E} \\sum_{t \\in T} \\ell_{e} c_{t} x_{e,t}",
+    "variables": {
+      "x": {
+        "symbol": "x_{e,t}",
+        "domain": "x_{e,t} \\in \\mathbb{Z},\\quad 0 \\le x_{e,t} \\le B_{t}",
+        "forall": "e \\in E,\\ t \\in T"
+      },
+      "f": {
+        "symbol": "f_{e,r}",
+        "domain": "0 \\le f_{e,r} \\le F",
+        "forall": "e \\in E,\\ r \\in \\{0,1\\}"
+      }
+    },
+    "constraints": {
+      "capacity": {
+        "rows": [
+          "f_{e,0} + f_{e,1} \\le \\sum_{t \\in T} a_{t} x_{e,t}"
+        ],
+        "forall": "e \\in E",
+        "condition": ""
+      },
+      "balance": {
+        "rows": [
+          "\\sum_{(e,r) \\in \\mathcal{O}_{v}} f_{e,r} - \\sum_{(e,r) \\in \\mathcal{I}_{v}} f_{e,r} = b_{v}"
+        ],
+        "forall": "v \\in V",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "E",
+        "meaning": "Set of undirected link IDs",
+        "field": "edges"
+      },
+      {
+        "symbol": "T",
+        "meaning": "Set of available cable type IDs",
+        "field": "cable_types"
+      },
+      {
+        "symbol": "\\ell_{e}",
+        "meaning": "Length of link e",
+        "field": "edge_lengths"
+      },
+      {
+        "symbol": "c_{t}",
+        "meaning": "Cost per unit length of one cable of type t",
+        "field": "cable_unit_costs"
+      },
+      {
+        "symbol": "B_{t}",
+        "meaning": "Inferred cable count bound per link for type t, equal to the greater of one and the ceiling of total source demand divided by type t capacity",
+        "field": ""
+      },
+      {
+        "symbol": "F",
+        "meaning": "Directional flow bound obtained by summing each available type's capacity times its cable count bound",
+        "field": ""
+      },
+      {
+        "symbol": "a_{t}",
+        "meaning": "Capacity of one cable of type t",
+        "field": "cable_capacities"
+      },
+      {
+        "symbol": "\\mathcal{O}_{v}",
+        "meaning": "Link-direction pairs leaving site v, derived from link endpoints. Direction 0 goes from the lower to the higher site ID and direction 1 goes in reverse.",
+        "field": ""
+      },
+      {
+        "symbol": "\\mathcal{I}_{v}",
+        "meaning": "Link-direction pairs entering site v, derived from link endpoints under the same direction convention",
+        "field": ""
+      },
+      {
+        "symbol": "b_{v}",
+        "meaning": "Required net outflow derived from source nodes, source demands and the sink node. It equals local demand at each source, negative total source demand at the sink and zero elsewhere.",
+        "field": ""
+      },
+      {
+        "symbol": "V",
+        "meaning": "Set of site IDs from zero through the number of nodes minus one",
+        "field": ""
+      }
+    ]
+  }
+}

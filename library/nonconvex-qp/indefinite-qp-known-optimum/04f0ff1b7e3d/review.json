@@ -1,0 +1,92 @@
+{
+  "semantic_checks": [
+    "L0114–L0120 allocate 2m coordinates. Block i owns zero-based columns i and m+i and rows 3i through 3i+2 after the conversions at L0142–L0143. Every latent coordinate and base row is assigned exactly once.",
+    "L0056–L0061 implement the concave block as negative weighted squared distance from (4^theta, 4^theta), up to a constant. For theta=0, all three vertices are strict local minima and the code selects the farthest. For theta=1, moving toward the origin from any other feasible point decreases the objective, so the origin is the unique minimum.",
+    "L0064–L0072 implement p²+q² for convex blocks and −pq for both indefinite types. On the edges 2p+q=2 and −p−2q=2, the latter objective attains −1/2 at (1/2,1) and (−1,−1/2), respectively. The third edge has no interior minimum, each vertex admits descent, and the interior stationary point is a saddle. L0040–L0042 correctly invert the shear for the nonbilinear type.",
+    "L0149–L0150 assemble one global pair per block and multiply the local counts. For the default eight concave and four bilinear blocks, this gives 3^8 × 2^4 = 104976 local minima, including 16 global minima. The invertible affine transformation preserves those counts.",
+    "L0147 and L0160–L0162 form Q=MᵀBM and c=Mᵀd−Qt. Congruence preserves the positive and negative curvature of the default bilinear blocks and the negative definiteness of the strictly concave profile. L0130 keeps the two coordinate groups separate for the all-bilinear profile.",
+    "L0163 and L0173 transform the selected minimizer and evaluate its constant-free delivered objective. L0199–L0204 map exactly the solution field x in both directions, preserving every coordinate and allowing either optimum of a bilinear block."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Enforce all three sides of every latent triangle after the change of coordinates.",
+      "executable_code": "L0057–L0058 and L0064–L0072 define the sides and bounds. L0145: `rows[sides] = region @ transform[cols]`. L0146: `rhs[sides] = bounds`. L0171 stores `(rhs + rows @ shift).tolist()`. L0187–L0190 enforce each row with `quicksum(terms) <= data['constraint_upper_bounds'][i]`.",
+      "reason": "Substituting z=M(x−t) gives GMx ≤ h+GMt. The row loop includes the last inequality and uses its matching right-hand side."
+    },
+    {
+      "requirement": "Include k redundant inequalities while preserving the feasible region.",
+      "executable_code": "L0154–L0158 choose two distinct base rows and sum their coefficients and right-hand sides using the same positive weights. L0187 iterates over `enumerate(data['constraint_coefficients'])`.",
+      "reason": "Each extra inequality follows by adding weighted base inequalities. Translation preserves the combination. Every generated row has a nonzero coefficient because distinct sides of one triangle are nonparallel, sides from different blocks have disjoint latent support, and M is nonsingular."
+    },
+    {
+      "requirement": "Give every delivered coordinate a continuous nonnegative domain and its exact finite upper bound.",
+      "executable_code": "L0094: `return np.asarray(transform).T / np.square(scales)[:, None]`. L0102–L0104 project each block's three vertices and sum the coordinate extrema. L0134: `shift = 1.0 - lower`. L0183–L0186 add each variable with `vtype='C', lb=0.0, ub=float(upper[j])` after adding the shift to the upper extrema.",
+      "reason": "For M=HD, the inverse calculation gives D⁻¹Hᵀ. Each coordinate maximum is attainable by independently choosing a maximizing vertex in every block. The same argument gives a translated coordinate minimum of 1, so nonnegativity preserves the whole transformed region."
+    },
+    {
+      "requirement": "Globally minimize the constant-free objective ½xᵀQx+cᵀx.",
+      "executable_code": "L0192 halves each diagonal coefficient. L0193 uses `for h in range(j+1, n)` for cross terms. L0194 includes the linear coefficients. L0195: `set_nonlinear_objective(model, diagonal + cross + linear, 'minimize')`.",
+      "reason": "Q is symmetric, so each off-diagonal product receives its full coefficient exactly once. The objective contains no reference-value offset."
+    },
+    {
+      "requirement": "Initial and final conditions",
+      "executable_code": "L0186 defines the static coordinate vector. L0187–L0190 impose the region inequalities.",
+      "reason": "The specification defines no initial state and no terminal state. It also requires no flow balance, capacity links, indicators or big-M bounds."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user requires nonnegative delivered coordinates, a constant-free objective, benchmark references and exactly x as the solution field.",
+    "The specification documents the coefficient interpretation for concave blocks, the three other block templates, profile cycles, reflection construction and translation margin as construction choices. The seeded parameter draws and redundant-row weights are synthetic."
+  ],
+  "notes": "The affine map gives a two-way feasibility check. Every feasible latent tuple maps within the explicit delivered bounds, and every point satisfying the delivered base rows maps back into the product of triangles. The reference minimizer is benchmark data and imposes no restriction on the optimizer.",
+  "source_alignment": "The supplied Calamai–Vicente–Júdice PDF excerpts support the disjoint coordinate pairs, three inequalities per pair, assembly of minima, concave squared-distance objective and nonsingular disguise. Section 6 supports the two-concave, one-bilinear example. The specification separately documents the synthetic templates and sampling choices.",
+  "harness_checked_notes": [
+    "This was a static semantic audit. Witness acceptance, QPS roundtrip, solver results and default solve time were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The Calamai–Vicente–Júdice problem minimizes ½xᵀQx + cᵀx over Ax ≤ b and x ≥ 0, with an indefinite or negative-semidefinite Hessian and a known global minimizer constructed from independent two-variable quadratic programs.",
+    "checks": [
+      {
+        "requirement": "Construct m independent coordinate pairs with three base inequalities per pair.",
+        "executable_code": "L0114–L0127 assign block i the coordinates (i+1, m+i+1) and three consecutive rows for every i from 0 through m−1. L0141–L0150 use exactly those two coordinates for the block Hessian, linear coefficients and minimizing pair. Each three-row region multiplies only the corresponding two rows of the transformation. This implements the specified block structure. The type cycles and random parameter choices are synthetic instance settings.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate strictly concave blocks with the stated weight and known minima.",
+        "executable_code": "L0045–L0047 and L0055–L0061 impose αu+βv ≤ α+β+αβ, u ≤ (1+β)v and v ≤ (1+α)u. Their triangle has vertices (0,0), (1+β,1) and (1,1+α). Up to a constant, the objective is −w/2 times squared distance from (4^θ,4^θ), with w=4^(ℓ−6) for θ=0 and w=1 for θ=1. For θ=0, squared distance decreases along both incident edges leaving each vertex, so all three vertices are strict local minima of the objective. Their squared distances are 2, β² and α², and the code selects the largest. For θ=1, moving from any nonzero feasible point toward the origin increases squared distance from (4,4), since both coordinates lie in [0,3]. The origin is the unique local and global minimum. L0115 and L0122–L0123 use positive L=6 and {α,β}={1.5,2}.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate convex, indefinite and jointly constrained bilinear blocks with correct minimizing pairs and local counts.",
+        "executable_code": "In the (p,q) coordinates computed by `frame`, L0063–L0072 impose −p+q ≤ 2, 2p+q ≤ 2 and −p−2q ≤ 2. Their vertices are (0,2), (−2,0) and (2,−2), as used by L0040–L0048. The convex objective p²+q² has its unique minimum at the feasible origin. The other objective is −pq. On 2p+q=2 it equals 2(p−½)²−½, and on −p−2q=2 it equals 2(q+½)²−½. These give two nonvertex global minima, (½,1) and (−1,−½). The third edge has a concave restriction, each vertex has an incident descent direction, and the only interior stationary point is a saddle. The count of two and the selected first pair are correct. The positive scales and optional shear map these points invertibly back to the block coordinates.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Preserve curvature and minima under a nonsingular disguise.",
+        "executable_code": "L0075–L0094 construct M=HD. Each reflection in H is I−2ssᵀ/(sᵀs), and L0129 draws positive diagonal entries for D. Thus D⁻²Mᵀ is M⁻¹. L0130–L0132 use separate reflections on the u and v groups for the all-bilinear composition, preserving its cross-group quadratic terms. L0147 and L0160–L0162 form Q=MᵀBM for the assembled latent Hessian B. Every cycle in L0116 starts with either a negative-definite or an indefinite block, so every generated Q has negative curvature. Congruence preserves its inertia.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the entire transformed feasible region, including nonnegativity, without cutting off feasible points.",
+        "executable_code": "For each delivered coordinate, L0097–L0105 sum the minimum and maximum of its block contributions over each triangle's three vertices. A linear function reaches its extrema at vertices, and independent blocks can attain their extrema simultaneously. L0133–L0134 therefore shift the exact coordinate minimum to 1. L0183–L0186 set a continuous domain from 0 to the exact shifted maximum. L0145–L0146 and L0171 transform each latent inequality Rz ≤ d into RMx ≤ d+RMt. L0187–L0190 iterate over every delivered row and sum every nonzero coefficient times its coordinate.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Keep optional concealment inequalities redundant.",
+        "executable_code": "For each of the k extra rows, L0152–L0158 use the same two positive weights on the selected base-row coefficients and right-hand sides. L0171 applies the translation to the resulting row. Each extra inequality is therefore implied by the two base inequalities, both of which remain in the model. The sample selects only the ingredients of a redundant row.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the full constant-free quadratic objective and report its global reference and local-minimum count.",
+        "executable_code": "L0160–L0163 form symmetric Q and c=Mᵀg−Qt, the linear coefficient obtained by substituting z=M(x−t) into the latent objective with linear term gᵀz. L0191–L0195 minimize ½Qjj xj² for every diagonal entry, Qjh xj xh once for every j<h, and cj xj for every coordinate, omitting only zero coefficients. Together these terms equal ½xᵀQx+cᵀx. The products are direct continuous quadratic terms with no binary inputs or logical linearizations. The objective varies on each full-dimensional block triangle. L0149–L0150 concatenate the selected global pairs and multiply the block counts. L0163 and L0172–L0174 map that minimizer into delivered coordinates and evaluate the same constant-free objective there.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

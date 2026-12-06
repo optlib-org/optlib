@@ -1,0 +1,81 @@
+{
+  "semantic_checks": [
+    "The feasible binary assignments correspond exactly to the required hub selections and single allocations. Every valid assignment extends to a unique direct transfer flow for each origin.",
+    "For every feasible assignment, the minimized objective equals the specified three-leg cost summed over ordered origin–destination pairs, including diagonal demand.",
+    "The model is a bounded linear MILP. The transfer bound is the total demand of one origin and imposes no shared hub capacity.",
+    "The network is static. There are no initial, terminal or carryover states. Within each route, the supply and delivery expressions explicitly determine where inter-hub transport starts and ends."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Open exactly p hubs and assign every node exactly once.",
+      "executable_code": "L0076 `x = [[model.addVar(name=f'x_{i}_{k}', vtype='B', lb=0, ub=1) for k in nodes] for i in nodes]`; L0077 `model.addCons(quicksum(x[k][k] for k in nodes) == data['num_hubs'], name='count')`; L0080 `model.addCons(quicksum(x[i]) == 1, name=f'assign_{i}')`.",
+      "reason": "The diagonal sum counts selected sites. Binary entries and a row sum of one select exactly one hub for each node."
+    },
+    {
+      "requirement": "Each open hub serves itself and closed sites receive zero assignments.",
+      "executable_code": "L0082–L0083 `if i != k:` followed by `model.addCons(x[i][k] <= x[k][k], name=f'link_{i}_{k}')`, together with the row equality at L0080.",
+      "reason": "An open site's diagonal one fills its own assignment row. A closed site's diagonal zero forces every off-diagonal entry in its column to zero."
+    },
+    {
+      "requirement": "Conserve each origin's flow and deliver its full demand directly between the assigned hubs.",
+      "executable_code": "L0087–L0088 create `vtype='C', lb=0, ub=originated[i]` arcs `for l in nodes if l != k`. L0090 uses `outgoing = list(f[k].values())`. L0092–L0097 use `incoming = [f[l][k] for l in nodes if l != k]`, `delivered = quicksum(demand[i][j] * x[j][k] for j in nodes)`, `supply = originated[i] * x[i][k]`, `quicksum(outgoing) - quicksum(incoming) == supply - delivered` and `quicksum(outgoing) <= supply`.",
+      "reason": "Every hub has an outgoing arc in the declared range n ≥ 2, so L0091 installs both rows for every origin and hub. Fix origin i and its assigned hub h. At every other hub l, zero supply and nonnegative flows force all dispatch to zero. Balance at l then fixes the sole possible inflow f[i,h,l] to the sum of i's demands for destinations assigned to l. At h the resulting dispatch equals total origin demand less demand served locally. This satisfies the source balance and every arc bound, even when transfers are free."
+    },
+    {
+      "requirement": "Minimize collection, discounted transfer and distribution costs in the direction traveled.",
+      "executable_code": "L0073 `originated = [sum(row) for row in demand]`; L0074 `destined = [sum(demand[j][i] for j in nodes) for i in nodes]`; L0084–L0086 use `data['collection_factor'] * originated[i] * cost[i][k]` and `data['distribution_factor'] * destined[i] * cost[k][i]` with `x[i][k]`. L0098–L0100 use `cost[k][l] * flow`, `objective.append(access + data['transfer_factor'] * transfer)` and `model.setObjective(quicksum(objective), 'minimize')`.",
+      "reason": "Row totals charge collection from each origin to its hub. Column totals charge distribution from each hub to its destination. The direct arc quantities charge each cross-hub demand once in the correct direction. Generated self-costs are zero by L0059, so omitting self-arcs preserves the route cost."
+    },
+    {
+      "requirement": "Represent decisions by hub_open and assigned_hub.",
+      "executable_code": "L0033 checks `solution['hub_open'][k] != int(assigned[k] == k)`. L0035 encodes `int(assigned[i] == k)` for every i,k. L0041 reads `int(values[f'x_{k}_{k}'] > 0.5)` and L0042 selects `next(k for k in nodes if values[f'x_{i}_{k}'] > 0.5)`.",
+      "reason": "The two mappings recover the same open sites and assignments for every feasible solution. The transfer quantities are determined by those decisions."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user requires direct routing via both endpoints' assigned hubs and permits synthetic inputs. The specification documents the dispatch inequality as an inferred strengthening that enforces direct routing at every allowed transfer price.",
+    "The supplied Section 6.1 excerpt gives the Urand coordinate range and says the flow matrix was generated randomly. Independent uniform integer coordinates, Euclidean unit costs, independent integer demands from 0 through 99 including diagonal entries, and unit collection and distribution factors are documented synthetic choices."
+  ],
+  "notes": "At p = 1, every destination uses the same hub and all inter-hub flow is zero. At p = n, every node serves itself and the direct flow from i to each other node j equals demand[i][j]. A positive diagonal demand at a spoke incurs collection and return distribution through its hub.",
+  "source_alignment": "The implementation matches the supplied Section 3 formulation and Section 4.1 solution encoding. It follows the problem definition's directed distribution leg and unscaled total-cost objective. Section 4.3's benchmark fitness scaling applies to the reported benchmark scores.",
+  "harness_checked_notes": [
+    "L0051–L0053 and L0065 construct a witness using p distinct self-assigned hubs. L0035 supplies every binary assignment value. The balance and dispatch equations determine its continuous completion.",
+    "This was a semantic review of the supplied code. Harness execution, MPS roundtrip and time to a SCIP incumbent were not verified."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The uncapacitated single-allocation p-hub median problem chooses exactly p self-assigned hubs, assigns every node to one open hub, and minimizes the total cost of carrying every ordered pair’s full demand through its endpoints’ assigned hubs at the specified inter-hub rate.",
+    "checks": [
+      {
+        "requirement": "Generate random Urand coordinates and ordered-pair flows, and derive unit costs from the coordinates.",
+        "executable_code": "L0047–L0063 draw two integers uniformly from 0 through 100000 for each node and one integer uniformly from 0 through 99 for every ordered pair, including diagonal pairs. L0059 computes the Euclidean distance for every pair of coordinates, giving zero cost from a node to itself. The coordinate range and random flow matrix follow the stated generation rules. The integer sampling laws, Euclidean metric, and collection and distribution factors of 1 are synthetic choices. L0008–L0010 and L0048–L0050 give p = 1 + floor((n−1) × hub_share), so 1 ≤ p ≤ n, and the transfer factor ranges from 0 through 1.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Select exactly p hubs, assign every node once, require open hubs to serve themselves, and exclude assignments to closed sites.",
+        "executable_code": "L0070 and L0076 create a binary x[i][k] for every node-site pair. L0077 requires exactly p diagonal entries to equal 1. L0079–L0083 require every row to sum to 1 and impose x[i][k] ≤ x[k][k] for every i different from k. When x[k][k] = 0, its entire column is zero. When x[k][k] = 1, row k assigns node k to itself, and every other row may choose k. The omitted diagonal inequality would be x[k][k] ≤ x[k][k]. L0030–L0042 encode and recover the open sites and unique assignments from these entries. The sampled assignments at L0051–L0053 and L0065 supply a witness and do not fix any model decision.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Carry each origin’s full demand directly between the assigned hubs, conserve flow, and impose no hub capacity.",
+        "executable_code": "L0073 and L0087–L0097 use the row total O_i = sum_j demand[i][j] and create nonnegative flows for every origin i and every distinct pair k,l. At k, outgoing minus incoming equals O_i × x[i][k] minus sum_j demand[i][j] × x[j][k], and outgoing is at most O_i × x[i][k]. Every balance row is built because n ≥ 2. Let h be i’s assigned hub. Every k different from h has zero outgoing flow, so h receives nothing and is the only possible sender. Consequently, for each l different from h, f[i,h,l] equals exactly the demand from i to destinations assigned to l. Demand assigned to h needs no transfer. In endpoint-binary terms, an ordered pair contributes its full demand to arc k,l when both assignments are 1 and contributes zero in cases (1,0), (0,1), and (0,0). This holds even at a zero transfer rate. Each forced arc total is at most O_i because demands are nonnegative, so the bounds admit the direct flows for every valid assignment. They impose no limit shared across origins.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the collection, transfer, and distribution costs of every ordered pair.",
+        "executable_code": "L0073–L0074 compute outgoing row sums and incoming column sums. L0084–L0086 charge the row sum at the cost from node i to its assigned hub and the column sum at the cost from that hub to i, with the respective collection and distribution factors. L0098–L0100 charge each forced inter-hub flow its directed arc cost times the transfer factor and minimize the total. Thus an ordered pair i,j assigned to hubs h,g contributes demand[i][j] × (collection_factor × cost[i][h] + transfer_factor × cost[h][g] + distribution_factor × cost[g][j]). For h = g, the omitted transfer arc has zero unit cost by L0059.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Preserve the dependence of the optimum on the generated data.",
+        "executable_code": "For the permitted case n = 2 and p = 1 with positive node separation d, L0060–L0063 and L0084–L0100 give cost d × (demand[0][1] + demand[1][0] + 2 × demand[1][1]) when hub 0 opens. Opening hub 1 replaces the last term inside the parentheses with 2 × demand[0][0]. Either diagonal demand can be larger under L0060, so either hub can be strictly better.",
+        "verdict": "Pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

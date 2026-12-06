@@ -1,0 +1,97 @@
+{
+  "semantic_checks": [
+    "The model assigns one signed integer cycle count to each of the n ambiguities. Both solution mappings preserve the order of real_vector.",
+    "The upper triangular factor satisfies Q = C Cᵀ up to numerical rounding. The equations C y = a − a_hat therefore give the requested squared Mahalanobis distance when the model minimizes yᵀy.",
+    "The integer bounds retain every tied optimum. The continuous bounds admit the unique residual for every integer vector inside the box, including vectors with a worse objective than the witness.",
+    "This is a single joint estimate with no initial state, terminal state, flow, capacity or indicator requirement. Both endpoint indices participate in the whitening equations."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign one integer count to every ambiguity.",
+      "executable_code": "L0154: a = [model.addVar(name=f'a_{i + 1}', vtype='I', lb=lower[i], ub=upper[i]) for i in range(n)]",
+      "reason": "The loop creates exactly n general integer variables. Each has its own data-derived lower and upper bound, allowing negative counts wherever the search interval includes them."
+    },
+    {
+      "requirement": "Use the supplied covariance with the correct factor orientation.",
+      "executable_code": "L0137: q = data['covariance_matrix']\nL0138: c = _factor(q)\nL0079: c[k][k] = math.sqrt(pivot / (previous * scale))\nL0081: c[i][k] = (work[i][k] / pivot) * c[k][k]\nL0084: work[i][j] = (pivot * work[i][j] - work[i][k] * work[j][k]) // previous",
+      "reason": "The descending pivot loop at L0075 fills column k on and above the diagonal and updates the remaining upper triangle. This is reverse-order Cholesky elimination of the stored Q, giving Q = C Cᵀ with positive diagonal."
+    },
+    {
+      "requirement": "Link every residual to its ambiguity, including the first and last indices.",
+      "executable_code": "L0156: for i in range(n):\nL0157:     row = quicksum(c[i][j] * y[j] for j in range(i, n))\nL0158:     model.addCons(row == a[i] - estimate[i], name=f'whiten_{i + 1}')",
+      "reason": "At i = 0 the sum includes every column. At i = n − 1 it includes exactly the diagonal term, forcing y[n−1] = (a[n−1] − estimate[n−1]) / c[n−1][n−1]. Backward substitution then determines every other residual."
+    },
+    {
+      "requirement": "Minimize the convex integer least-squares objective.",
+      "executable_code": "L0159: set_nonlinear_objective(model, quicksum(v * v for v in y), 'minimize')",
+      "reason": "Substituting y = C⁻¹(a − a_hat) into the sum of squares gives (a − a_hat)ᵀQ⁻¹(a − a_hat), with the required direction and no scale factor."
+    },
+    {
+      "requirement": "Retain every minimizer when bounding the integer variables.",
+      "executable_code": "L0140: radius = _up(math.hypot(*residual))\nL0143: width = _up(_up(math.sqrt(q[i][i])) * radius)\nL0144: lower.append(math.floor(math.nextafter(estimate[i] - width, -math.inf)))\nL0145: upper.append(math.ceil(_up(estimate[i] + width)))",
+      "reason": "L0093–L0102 construct an integer candidate and its residual. Every minimizer has residual norm at most that candidate's norm. Row i of C has norm √Q_ii, so Cauchy–Schwarz gives the coordinate width used here. L0154 applies the outward-rounded endpoints."
+    },
+    {
+      "requirement": "Bound the continuous residuals without excluding any count vector inside the integer box.",
+      "executable_code": "L0148: for i in range(n - 1, -1, -1):\nL0149:     height = _up(max(abs(lower[i] - estimate[i]), abs(upper[i] - estimate[i])))\nL0150:     tail = [_up(abs(c[i][j]) * limit[j]) for j in range(i + 1, n)]\nL0151:     limit[i] = _up(_up(math.fsum([height] + tail)) / c[i][i])\nL0155: y = [model.addVar(name=f'y_{i + 1}', vtype='C', lb=-limit[i], ub=limit[i]) for i in range(n)]",
+      "reason": "The last row starts with an empty tail and a positive diagonal divisor. Each earlier row includes the absolute contribution of every later residual. The triangle inequality therefore bounds the full backward solution throughout the integer box."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task requests one globally minimizing ambiguity vector and permits an optimum-preserving finite search box.",
+    "The estimates and covariance inputs are synthetic. Uniform sampling on the linear interval for interior eigenvalues in Cases 6 and 8 is a documented inference.",
+    "The triangular residual variables and recursive bounds are formulation choices specified for this implementation."
+  ],
+  "notes": "L0164 returns only the requested count vector. L0168–L0170 encode those counts and the residuals determined by the same stored covariance and sign convention as the model. L0113–L0123 conditionally increase the covariance diagonal if storage rounding produces a nonpositive pivot. This is a numerical data-generation adjustment. The model factors the covariance actually returned.",
+  "source_alignment": "The objective and integer domain match Chang, Yang and Zhou, Section 2, equation (1), on retrieved page 3. L0109–L0112 implement the experiment dimension and scaled normal estimates. L0025–L0062 implement the eight covariance constructions described on retrieved pages 14–15, subject to the numerical adjustment noted above. The paper's second-best estimate is part of its timing experiment. The problem definition requests one minimizer.",
+  "harness_checked_notes": [
+    "This review inspected the supplied executable code. No solver run, witness verification, QPS roundtrip or timing measurement was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "GNSS integer least-squares estimation assigns one integer cycle count to each ambiguity and minimizes (a − a_hat)ᵀ Q⁻¹ (a − a_hat) over all a in Zⁿ for symmetric positive definite Q.",
+    "checks": [
+      {
+        "requirement": "Generate the real-valued ambiguity estimates according to Section 4, equation (27).",
+        "executable_code": "L0106–L0112 set n to 20 for Case 8 and to the requested dimension otherwise. The generator draws n standard normals, multiplies each by 100, and uses the same n to construct Q.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate Q = Lᵀ D L with the specified diagonal for Cases 1–4.",
+        "executable_code": "L0025–L0030 fill exactly the i entries below the diagonal of zero-based row i with standard normals and leave the diagonal equal to one. L0043–L0050 and L0060 scale the columns of Lᵀ by d_i and multiply by L. The four diagonals are open-uniform draws, 1/n through 1 in reciprocal order, 1 through 1/n in reciprocal order, and three entries of 200 followed by entries of 0.1. L0019–L0020 use equally likely midpoints strictly inside (0, 1).",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use the specified orthogonal constructions in Cases 5, 6 and 8 and the Gaussian Gram matrix in Case 7.",
+        "executable_code": "L0032–L0044 and L0052–L0060 use the QR orthogonal factor U of a square standard-normal matrix to form U D Uᵀ in Cases 5, 6 and 8. Case 5 uses open-uniform eigenvalues. Cases 6 and 8 set the extremes to 2^(−e) and 2^e and draw every interior eigenvalue between them. Thus the extreme ratios are 2^(n/2) for e = n/4 and 2^k for e = k/2 with the specified k from 5 through 20. Uniform sampling on the linear scale is an inferred choice consistent with the stated interior range. In Case 7 the basis is Aᵀ, so L0041 computes Aᵀ A.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Return a symmetric positive definite covariance and use its factor in the model.",
+        "executable_code": "L0062–L0064 mirror the stored upper triangle. L0069–L0086 scale the stored entries to integers and perform reverse elimination, checking every pivot for positivity and constructing the upper triangular factor C with Q = C Cᵀ up to floating-point rounding. If storage loses positive definiteness, L0114–L0123 increase the diagonal by a roundoff allowance and repeat the pivot check. L0137–L0138 factor the covariance actually returned.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent one integer per ambiguity and retain every minimizer when deriving finite search bounds.",
+        "executable_code": "L0091–L0102 round each conditional center in reverse order to construct an integer vector b and its residual r satisfying C r = b − a_hat. L0139–L0145 use an outward-rounded radius R at least as large as ‖r‖₂. Every vector matching or improving b has ‖y‖₂ ≤ R, so |a_i − a_hat_i| = |C[i,:] y| ≤ √Q_ii R. The outward-rounded bounds therefore contain every minimizer. L0154 creates one signed integer variable for each of the n indices.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Check every model row and auxiliary bound for additional restrictions on the ambiguity vector.",
+        "executable_code": "For every i, L0155–L0158 impose the single equality Σ_{j=i}^{n−1} C_ij y_j = a_i − a_hat_i. The positive diagonal gives a unique y for each a. L0147–L0151 bound |y_i| by adding the largest possible |a_i − a_hat_i| in its box to Σ_{j>i}|C_ij| limit_j, then dividing by C_ii. Reverse induction covers every a in the integer box. All n rows are present.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the full squared Mahalanobis distance with a data-dependent integer estimate.",
+        "executable_code": "L0159 minimizes the sum of y_i² over all n residual coordinates. Substituting the row equations gives ‖C⁻¹(a − a_hat)‖₂² = (a − a_hat)ᵀ Q⁻¹ (a − a_hat), including the covariance cross terms. Each product is a direct continuous square, so there are no binary linearization cases. Positive definiteness makes the lattice objective nonconstant, and translating the estimate by an integer vector translates its minimizers by that vector.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  },
+  "reused_from_attempt": 0
+}

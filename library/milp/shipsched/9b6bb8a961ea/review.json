@@ -1,0 +1,101 @@
+{
+  "semantic_checks": [
+    "Every ship traverses its requested route in heading order. The first event is entry at the actual start coordinate, and the last event is arrival at the target.",
+    "Transit sailing time is fixed. Each visited siding permits one nonnegative continuous wait, with concurrent waits allowed.",
+    "Each conflicting pair receives one binary order per shared transit segment. Both orders enforce the corresponding directional clearance over the entire overlap.",
+    "The model minimizes total waiting minutes, including delay before initial entry and waiting in the final siding.",
+    "Both solution conversions use the same route and conflict ordering. The exported entrance times and siding waits determine the target arrival."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Start at the requested coordinate at or after release and serve every traversed portion.",
+      "executable_code": "L0139–L0151 clip each segment with `a = max(low, seg['left_km'])` and `b = min(high, seg['right_km'])`, retain `if a < b`, orient each portion, and reverse the downstream route. L0214–L0222 use `prefix = [0.0]`, `lower.append([release + p for p in prefix])`, and `lb=lower[i][k]`.",
+      "reason": "The first entrance is the ship's start in either heading. Its lower bound is exactly release. Each subsequent event has a lower bound equal to release plus the sailing time already traversed."
+    },
+    {
+      "requirement": "Enforce the elapsed-time law through the final portion and target arrival.",
+      "executable_code": "L0146 computes `duration = (b - a) * (60 / ship['speed_kmh'])`. L0216–L0224 allocate one more event than portions and set `elapsed = d[i][k + 1] - d[i][k]` for `k` in `enumerate(route)`. L0226–L0229 impose `elapsed == duration + wait` with `lb=0` on sidings and `elapsed == duration` on transits.",
+      "reason": "For the last portion, `k + 1` is the target event. Its arrival is forced by the last entrance, sailing time and any final siding wait. The siding rows impose no shared capacity limit."
+    },
+    {
+      "requirement": "Select an order exactly where the passing rule requires one.",
+      "executable_code": "L0124–L0134 give positive clearance to aligned pairs and to opposed pairs satisfying `leader['traffic_group'] + group > number`. L0157–L0169 collect transit visitors in ship-index order, enumerate `itertools.combinations(visitors, 2)`, and skip `if lo > hi or h[i][j] == 0`. L0233 creates `z` with `vtype='B', lb=0, ub=1`.",
+      "reason": "Conflict status is symmetric on generated data even when the two clearance durations differ. Each unordered conflicting pair is indexed once per shared transit. The strict overlap test retains a shared singleton position."
+    },
+    {
+      "requirement": "Enforce the selected clearance at every shared position in the correct direction.",
+      "executable_code": "L0171–L0174 compute the endpoint differences and set `forward = h[i][j] + max(left, right)` and `reverse = h[j][i] - min(left, right)`. L0236–L0237 enforce `d[j][l] - d[i][k] >= forward - mf * (1 - z)` and `d[i][k] - d[j][l] >= reverse - mr * z`.",
+      "reason": "Each ship's passage time is affine in position on the clipped transit. The maximum endpoint difference therefore gives the required separation throughout the overlap. A value of one activates the lower-indexed ship first, and zero activates the reverse order. Signed separations are preserved."
+    },
+    {
+      "requirement": "Bound event times and waits while preserving realizable orders and an optimum.",
+      "executable_code": "L0209–L0212 set `horizon = max(ship['release_min'] for ship in data['ships']) + events * (longest + clearance)`. L0220–L0222 apply event bounds from `release + p` through `horizon - (total - p)`. L0226 bounds each wait by `horizon - release - total`. L0234–L0235 use `mf = max(0.0, upper[i][k] + forward - lower[j][l])` and `mr = max(0.0, upper[j][l] + reverse - lower[i][k])`.",
+      "reason": "For fixed feasible orders, each event-time difference inequality adds at most the longest portion time plus the largest clearance. Earliest arrivals fit within the specified horizon. The event upper bounds reserve the remaining sailing time. Each inactive precedence row holds even at the least favorable pair of event bounds."
+    },
+    {
+      "requirement": "Minimize target arrival minus release minus uninterrupted sailing time for every ship.",
+      "executable_code": "L0217–L0219 accumulate the clipped sailing durations into `total`. L0230 uses `objective.append(d[i][-1] - release - total)`. L0238 calls `model.setObjective(pyscipopt.quicksum(objective), 'minimize')`.",
+      "reason": "Summing the elapsed-time equalities makes each contribution exactly initial entry delay plus all siding waits. Delaying initial entry cannot remove waiting from the objective."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification permits synthetic canal geometry, requests, class-to-speed assignments, directional clearance distances, convoy timing and sampling weights.",
+    "The explicit target event, clipped-route endpoint calculations and finite horizon are formulation choices documented in the specification."
+  ],
+  "notes": "L0245–L0249 export the three required solution fields. L0255–L0266 reconstruct target arrival as `entrance + duration + wait`, with `wait` reset for each portion, so an earlier siding wait is never added again at a terminal transit. The finite horizon truncates arbitrarily delayed schedules as specified.",
+  "source_alignment": "Sections 3 and 3.1 of the supplied paper excerpts support unrestricted sidings, fixed transit times and directional precedence with potentially negative entrance-time separation. Section 6.2 identifies shipsched as the 87-ship instance of that relaxation and describes the smaller two-hour experiments. The objective follows the problem definition's explicit accounting from release through target arrival.",
+  "harness_checked_notes": [
+    "This was a static semantic review. Witness validation, solver runtime, incumbent timing and MPS roundtrip were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Schedule every ship on its requested portion of the Kiel Canal at its fixed sailing speed, respecting release times and directional headways at every shared transit position, with unrestricted waiting in sidings and minimum total waiting time.",
+    "checks": [
+      {
+        "requirement": "Generate the canal, ship requests, and directional clearances specified in the problem definition.",
+        "executable_code": "L0029–L0054 place 12 sidings between km 0 and km 98, fill all 11 gaps with transit segments, and split three gaps into two segments with different passage numbers. The generated widths and center offsets keep the sidings disjoint. L0057–L0059 and L0072–L0077 generate distinct request endpoints, traffic groups 1 through 6, and speeds of 12 km/h for group 6 and 15 km/h otherwise. L0123–L0134 return zero for sidings and diagonal entries. On transit segments, aligned pairs receive positive clearance in both orders. Opposed pairs receive positive clearance in both orders exactly when their group sum exceeds the passage number. Conversion from distance to minutes uses the follower's speed. L0181–L0185 build the full segment-by-ship-by-ship array. The geometry, request draws, and clearance distances are synthetic.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Select requests from a whole-day schedule using a two-hour window and random removal biased toward balanced headings and longer requests.",
+        "executable_code": "L0068–L0104 construct timed trips in both directions. In each inbound convoy, faster ships launch first, with four minutes between ranks. The central siding holds ships until both convoys have arrived, and departures retain the four-minute spacing. Two later trips run sequentially. L0107–L0109 retain trips whose actual entry is at or before the window end and whose finish is at or after the window start. L0110–L0118 repeatedly remove one ship until the requested count remains. A ship in the majority heading gets twice the removal weight, and a trip shorter than 75 km gets another factor of two. The 75 km threshold is a synthetic choice. L0006–L0008 expose the retained count as a size parameter with default 28.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Serve every ship from its actual start to its target in heading order, beginning at or after release.",
+        "executable_code": "L0137–L0152 intersect each request with every segment, keep every positive-length portion, set its entrance according to heading, and reverse the segment sequence for downstream travel. L0214–L0224 create one time at each portion entrance and one at the target. The first time has lower bound equal to release. Each subsequent lower bound adds the uninterrupted sailing time from the request origin.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce exact transit sailing time and allow one nonnegative wait per visited siding with unrestricted siding capacity.",
+        "executable_code": "L0143–L0148 compute each portion's sailing minutes as its clipped length times 60 divided by ship speed. For every ship and every route portion, L0223–L0229 equate successive times to that duration on transit, and to that duration plus one nonnegative ship-specific wait in a siding. L0155–L0164 collect only transit visits for pairwise constraints, so ships may wait concurrently in a siding.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Choose one passage order for every conflicting pair on every shared transit segment and enforce its directional headway throughout the overlap.",
+        "executable_code": "L0155–L0169 enumerate all unordered pairs of visitors on each transit segment and keep each pair with a nonempty overlap and positive clearance. Testing one clearance direction is sufficient because L0123–L0134 make positivity symmetric even when the values differ. At position x, let q(x) be ship i's sailing minutes from its portion entrance to x minus ship j's corresponding minutes. L0171–L0174 evaluate q at both overlap endpoints. Each ship moves in one direction at fixed speed, so q is affine there. For i first, the required entrance-time gap is h[i][j] + max(q). For j first, the reverse gap is h[j][i] - min(q). The two endpoint evaluations give both extrema exactly.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Activate precisely the selected precedence inequality for both binary values.",
+        "executable_code": "L0231–L0237 create one binary z per enumerated conflict. With z = 1, the first row requires d_j - d_i >= forward. The reverse row is redundant because mr >= upper_j + reverse - lower_i. With z = 0, the second row requires d_i - d_j >= reverse. The forward row is redundant because mf >= upper_i + forward - lower_j. These bounds also hold when either required gap is negative. Positive headways prevent both passage orders from holding at the same shared position.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Ensure the horizon and derived bounds preserve an equally good or better schedule for every feasible schedule.",
+        "executable_code": "L0209–L0212 set H to the maximum release plus the number of event times times the sum of the longest portion duration and largest clearance. Fix the orders of any feasible schedule. The timing rows then give lower-bound differences between events. A sailing edge has weight at most the longest duration, and an active precedence edge has weight at most that duration plus the largest clearance by L0171–L0174. Feasibility excludes positive-weight cycles, so earliest event times can be attained along simple paths with at most one fewer edge than there are events after the initial release. Every earliest target arrival therefore fits within H and is no later than in the original schedule. L0216–L0226 subtract mandatory remaining sailing time from H for each event upper bound. The wait bound H minus release minus total sailing time follows because each individual wait is at most the ship's total delay.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize total waiting, including delay before the first visit, and report the specified decisions.",
+        "executable_code": "L0216–L0219 sum the sailing durations of all consecutive portions from start to target. L0230 and L0238 minimize the sum over all ships of target arrival minus release minus that sailing time. By L0223–L0229, each term equals the first entrance time minus release plus all siding waits. Delaying a feasible schedule with horizon slack increases the objective without changing its orders, so the objective is nonconstant. L0243–L0249 return the actual portion entrances, siding waits, and precedence values in enumeration order. L0255–L0266 recover the terminal arrival from the last entrance, sailing duration, and applicable wait.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

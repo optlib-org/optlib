@@ -1,0 +1,82 @@
+{
+  "semantic_checks": [
+    "L0117 creates one binary decision for each item from 0 through n−1, with explicit bounds 0 and 1. L0132 and L0136 map those decisions to and from the sole solution field, selected, in the same order.",
+    "L0118–L0121 impose one upper capacity bound for every generated resource. The same item decision appears in every applicable row, so selecting an item incurs its weight in all resources without linking constraints.",
+    "L0124–L0127 minimize cᵀx + xᵀQx/2. Each diagonal square receives half its matrix coefficient, and each unordered pair receives its full coefficient once. The expression also agrees with the specified objective for fractional x.",
+    "L0088–L0094 prescribe 31 positive eigenvalues and 144 zeros at the benchmark defaults. L0049 and L0056–L0070 start from the permuted spectrum and apply two-sided orthogonal rotations, preserving symmetry, positive semidefiniteness and rank up to floating-point precision.",
+    "Initial condition: none. Terminal condition: none. The decisions at L0117 are indexed solely by item. The static problem has no time states, flows, indicators or big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Each item is either selected or omitted.",
+      "executable_code": "L0117: x = [model.addVar(name=f'x_{j}', vtype='B', lb=0, ub=1) for j in range(n)]",
+      "reason": "The binary domain enforces integrality for every item, including the first and last."
+    },
+    {
+      "requirement": "For each resource i, total consumption may be at most its own capacity. Unused capacity is allowed.",
+      "executable_code": "L0118–L0121: for i, row in enumerate(data['resource_weights']):\n        terms = [weight * x[j] for j, weight in enumerate(row) if weight != 0]\n        if terms:\n            model.addCons(quicksum(terms) <= data['resource_capacities'][i], name=f'capacity_{i}')",
+      "reason": "Row i uses weight column j for decision x[j] and capacity i on the right. L0105 generates m rows of n strictly positive weights, so every row passes the guard. These are the only application constraints."
+    },
+    {
+      "requirement": "Minimize half the full symmetric quadratic form plus the linear cost.",
+      "executable_code": "L0124–L0127: linear = quicksum(c * x[j] for j, c in enumerate(data['linear_coefficients']) if c != 0)\n    squares = quicksum(0.5 * q[j][j] * x[j] * x[j] for j in range(n) if q[j][j] != 0)\n    pairs = quicksum(q[j][k] * x[j] * x[k] for j in range(n) for k in range(j + 1, n) if q[j][k] != 0)\n    set_nonlinear_objective(model, linear + squares + pairs, 'minimize')",
+      "reason": "For j < k, the two symmetric entries in the full form contribute (q[j][k] + q[k][j])/2 = q[j][k]. The pair loop applies that coefficient exactly once."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic coefficients and specifies the pure binary, capacity-only specialization. The current specification fixes rank 31 at the complete benchmark profile and uses the report's uniform rank law elsewhere.",
+    "The eigenvalue interval endpoints and the portable plane-rotation generator are documented synthetic choices. The task supplies the sibling-instance calibration for costs in [−1, 1], integer weights in [1, 1000], and the default capacity fraction of 0.75."
+  ],
+  "notes": "For any binary vector, the model computes exactly the problem's resource totals. A vector exceeding even one capacity violates the corresponding row, and a vector meeting all capacities satisfies every application constraint. The stored spectrum describes the construction of Q, so the objective needs only Q and the linear coefficients.",
+  "source_alignment": "GERAD equation (1) supports the objective normalization and minimization direction. Section 4.1 gives the multidimensional knapsack inequalities and prescribed-spectrum generation. The retrieved QPLIB_10056 page confirms 175 binary variables, five linear constraints, convex curvature and 31 positive eigenvalues. The synthetic specification preserves those benchmark characteristics while allowing individual coefficients and nonzero counts to differ.",
+  "harness_checked_notes": [
+    "L0085 assigns zero to every x_j. This selection has zero consumption in each resource and satisfies the positive capacities generated at L0105–L0106.",
+    "This was a static semantic review. Solver runtime, QPS roundtrip and numerical harness results were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Choose a binary subset of 175 items minimizing 0.5 xᵀQx + cᵀx for a dense positive semidefinite Q of rank 31, subject only to five resource capacities at the benchmark defaults.",
+    "checks": [
+      {
+        "requirement": "Use one binary decision per item and return the selected subset in item order.",
+        "executable_code": "L0116–L0117 create one binary x[j] for every j from 0 through n−1. L0131–L0136 read and write those same variables in item order. The zero vector created at L0085 is returned as data at L0110 and places no restriction on x.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Enforce every resource capacity over all selected items.",
+        "executable_code": "L0105 generates an m-by-n matrix with every weight at least 1. Consequently, at L0118–L0121 every row has n terms and passes the `if terms` guard. For each resource i, the code imposes exactly Σⱼ W[i,j]x[j] ≤ f[i]. L0010–L0011 set the defaults to 175 items and five resources.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Minimize the full symmetric quadratic form with the factor 0.5, plus the linear cost.",
+        "executable_code": "L0124–L0127 minimize Σⱼ c[j]x[j] + Σⱼ 0.5 Q[j,j]x[j]² + Σⱼ<ₖ Q[j,k]x[j]x[k]. Symmetry makes the single coefficient on each unordered pair equal to 0.5(Q[j,k] + Q[k,j]). For binary inputs 00, 01, 10 and 11, the direct product contributes 0, 0, 0 and Q[j,k], respectively. Each square contributes zero or 0.5 Q[j,j]. No product-linking bounds are needed.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Generate a nonnegative spectrum with 31 positive eigenvalues at the benchmark defaults and use the report's uniform rank draw for the general generator.",
+        "executable_code": "L0088–L0093 fix rank 31 for the benchmark profile and otherwise draw an integer uniformly from 2 through n inclusive. They draw the extremes uniformly from [1/n, 2/n] and [√n/2, √n], draw rank−2 values uniformly between them, and append n−rank zeros. The numerical endpoint ranges are synthetic assumptions. The supplied report excerpt specifies their dependence on n.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Build a real symmetric positive semidefinite Q from the prescribed spectrum and target density.",
+        "executable_code": "L0049–L0052 start with a permuted spectral diagonal and target round(d n²) nonzeros. L0056–L0071 rotate two rows and the corresponding columns, including their shared 2-by-2 block. Each accepted update is an orthogonal similarity, so it preserves the spectrum. L0041–L0044 and L0066–L0073 count both triangles and compare the nonzero counts before and after crossing the target. This is a NumPy rotation construction. The supplied evidence does not establish identical sampling probabilities to MATLAB sprandsym.",
+        "verdict": "Pass for the prescribed spectrum, symmetry, convexity and target density. No differing required data property is demonstrated."
+      },
+      {
+        "requirement": "Use the same target density for the uniform linear costs and generate resource data independently of objective values.",
+        "executable_code": "L0082–L0084 and L0094–L0103 use d = level/5 for both Q and c. The code draws uniform costs in [−1,1] at round(d n) positions chosen without replacement, using all positions when that count is n. L0105–L0106 draw integer weights from 1 through 1000 without using Q or c and set each capacity to the specified fraction of its own row sum. The default fraction is 0.75 at L0008, matching the sibling-instance recipe in the task.",
+        "verdict": "Pass"
+      },
+      {
+        "requirement": "Allow the generated objective data to change which subset is optimal.",
+        "executable_code": "L0097–L0098 permit all benchmark costs to be positive, in which case positive semidefiniteness makes the empty subset uniquely optimal. They also permit a cost below −0.7 on an item of minimum diagonal. For example, if the upper eigenvalue drawn at L0091 is below 7, that diagonal is at most trace(Q)/175 < 31×7/175 = 1.24. Selecting that item alone then costs less than zero. Such a singleton fits all five rows whenever the weights drawn at L0105 are all at least 100.",
+        "verdict": "Pass. The empty subset can be uniquely optimal or strictly suboptimal on admissible benchmark draws."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

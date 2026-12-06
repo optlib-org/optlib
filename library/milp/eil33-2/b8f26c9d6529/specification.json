@@ -1,0 +1,95 @@
+{
+  "ready": true,
+  "family": "Restricted-route set partitioning",
+  "title": "Minimum-cost selection of capacitated delivery routes",
+  "formulation_summary": "Let C = {1,...,n} be the customers and R = {0,...,num_routes−1} the supplied route pool. For route r, let V(r) be its interior customer stops and c[r] its total travel cost. Select whole routes whose customer sets partition C. Capacity and depot return are established when each route is built. The only coupling between route decisions is exact customer coverage.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "r"
+      ],
+      "type": "binary",
+      "description": "For each r in R, x[r] equals 1 exactly when the entire candidate route r is selected, and 0 otherwise."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{r in R} route_costs[r] * x[r]"
+  },
+  "constraints": [
+    {
+      "name": "visit",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{r in R with i in V(r)} x[r] = 1 for each i in C. Derive the incident route indices from the interior stops of candidate_routes.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_customers": "Number n of delivery locations, excluding the depot.",
+    "nodes": "Location identifiers in matrix order, from depot 0 through customer n.",
+    "coordinates": "coordinates[i] gives the two planar coordinates of node i in synthetic distance units.",
+    "node_demands": "node_demands[i] is the delivery quantity at node i in load units, with zero at the depot.",
+    "vehicle_capacity": "Common maximum vehicle load Q in load units.",
+    "arc_costs": "arc_costs[i][j] is the travel cost from node i to node j in cost units, including entries for both directions.",
+    "num_routes": "Actual number of distinct ordered candidate routes after pooling.",
+    "candidate_routes": "candidate_routes[r] is the ordered list of node identifiers traveled by route r, including depot 0 at both ends.",
+    "route_costs": "route_costs[r] is the sum in cost units over all successive arcs of candidate_routes[r].",
+    "feasibility_witness": "Flat assignment to every x_r, selecting exactly the single-customer routes."
+  },
+  "parameter_schema": [
+    {
+      "name": "num_customers",
+      "type": "integer",
+      "default": 32,
+      "minimum": 8,
+      "maximum": 256,
+      "role": "size",
+      "description": "Number of customer locations served from the common depot."
+    },
+    {
+      "name": "routes_per_customer",
+      "type": "integer",
+      "default": 128,
+      "minimum": 4,
+      "maximum": 144,
+      "role": "difficulty",
+      "description": "Number of extra route alternatives sampled for each anchor customer, up to the number available in its generation neighborhood. Larger values expand the choice of overlapping routes."
+    }
+  ],
+  "data_recipe": [
+    "1. Set n from num_customers and number the single depot 0 and the customers 1 through n. Reserve one direct depot–customer–depot trip per customer as the initial partition. [parameter: num_customers]",
+    "2. Place the depot at the origin and four town centers at the cardinal points of a circle of radius one. Draw each customer coordinate from an equally weighted mixture of uniform disks of radius 0.45 around those centers. Give each customer an independent integer demand uniformly from 4 through 8 load units. Set Q = 72. Every reserved trip fits, and a typical vehicle can serve several nearby customers. [assumed: clustered delivery geography and mixed order sizes supply primitive routing data for the synthetic instances]",
+    "3. Set depot demand to zero and use the same node identifier at both ends of a route. [source: \"Each node has a demand qi, such that qi > 0 for each i∈C and q0 = qn+1 = 0.\" https://arxiv.org/pdf/1606.01935]",
+    "4. Compute Euclidean distances from the coordinates for every ordered pair, with zero diagonal. Use these distances as travel costs until the common cost-unit conversion in step 8. [source: \"Set E contains the arcs (i,j ) for each pair of nodes i,j ∈N (we assume a complete graph).\" https://arxiv.org/pdf/1606.01935]",
+    "5. For each anchor i, use its nearest min(16,n−1) other customers, breaking ties by node ID. Sample distinct subsets of those neighbors uniformly without replacement, subject to the route including i, having 6 through min(12,n−1) customers, and fitting Q. Count subsets by remaining neighbors, stop count and load, then sample integer ranks and unrank them. This gives a bounded sampler even for the smallest profile. Build each tour from [0,i,0] by cheapest insertion of the sampled neighbors in node-ID order, keeping i as the first stop and breaking position ties by earliest insertion. Different anchors thus retain distinct ordered tours. [assumed: geographic neighborhoods, capacity-aware sampling and insertion produce overlapping short-haul alternatives with varied costs]",
+    "6. Run two pricing rounds at the root LP, starting from the singleton partition. In each round draw up to four tours per anchor using step 5 and compute reduced cost as tour distance minus the sum of customer dual prices. Initially each price is its singleton round-trip distance. In round one admit a greedily chosen customer-disjoint batch of improving tours in increasing reduced-cost order. Reprice the resulting restricted LP exactly: within each admitted tour multiply its customers' singleton prices by the tour distance divided by their summed singleton distances, leaving other prices unchanged. These prices satisfy every current column and attain the cost of the admitted tours plus the remaining singletons. In round two retain all sampled improving tours. This implements two initial-LP pricing rounds without a solver call in generation. [source: \"They are the set of routes I obtained after running a “few” rounds of a branch-and-price approach to solving the initial linear programming relaxation, with some extra routes just thrown in\" https://coral.ise.lehigh.edu/data-sets/set-partitioning-data/]",
+    "7. Independently draw up to routes_per_customer extra tours per anchor by step 5, regardless of reduced cost. Take the union of the initial, priced and extra tours, preserving first occurrence of each ordered sequence. Record its actual size. The default admits 4,096 extra tours before merging with the pricing pool: each anchor has at least 128 feasible subsets, since any five of its 16 neighbors fit together with the anchor. [parameter: routes_per_customer]",
+    "8. Multiply all distances by one common positive factor, 266.417 divided by the median pooled tour distance. This fits the reference median while preserving tour orderings, reduced-cost signs and geographic variation. Keep full precision. [fitted: original route costs are positive and nonintegral, with median 266.417 and interquartile range 233.573 to 303.141; only the median is calibrated exactly]",
+    "9. Compute each route_costs entry from the final arc_costs in visit order, including the last arc back to 0. [source: \"The cost of route r∈R , denoted by cr, is computed using the arc costs cij deﬁned above.\" https://arxiv.org/pdf/1606.01935]",
+    "10. Set witness x_r to 1 for every singleton and 0 for every other tour. Each visit row then sums to one. Combining the singleton trips for the customers of any candidate tour costs at least as much as that tour by the triangle inequality. [assumed: direct trips provide a feasible, deliberately expensive initial partition]"
+  ],
+  "boundary_conditions": [
+    "Each route departs from depot 0 carrying the sum of its customers' demands, at most Q. At each interior stop it delivers that customer's full demand and continues from the same location. It returns to depot 0 empty after its last delivery.",
+    "Each interior customer occurs once at most in a route. Exact coverage across selected routes conserves total delivered demand. The depot has zero demand and can appear in every selected route.",
+    "The solution has exactly one field, route_selected, a binary list in pool order. Entry r maps directly to and from x_r. Selected routes may use as many vehicles as the partition requires."
+  ],
+  "assumptions": {
+    "source_supported": "The routing paper defines elementary capacity-feasible routes, arc-sum costs and exact customer visits. The submitter identifies the eil columns as routes from early LP pricing plus extras. MIPLIB reports 4,516 binary columns and 32 customer-partition rows for eil33-2.",
+    "user_specified": "Use synthetic data where necessary and optimize over the supplied finite pool. The stated problem imposes no fleet limit. The routing paper explicitly allows its fleet row to be dropped when vehicle availability is sufficient.",
+    "synthetic_data": "Customer coordinates, order quantities, vehicle capacity, candidate tours and the travel-cost unit are generated. Symmetric Euclidean travel and the common scale factor specify the synthetic arc costs.",
+    "inferred_model": "The two-round count, disjoint first pricing batch, neighborhood, tour-length sampling window and extra-route budget instantiate the submitter’s description. The length window applies only to sampled alternatives. The selection model accepts any supplied elementary capacity-feasible route."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/1606.01935",
+    "https://coral.ise.lehigh.edu/data-sets/set-partitioning-data/",
+    "https://miplib.zib.de/instance_details_eil33-2.html",
+    "https://optimization-online.org/wp-content/uploads/2000/08/212.pdf"
+  ],
+  "limitations": [
+    "The retrieved material does not establish the original ordered tours, exact pricing settings or sampling distribution for extra routes. The computational paper reports results labeled eil33. The submitter’s archive and MIPLIB identify the restricted-pool benchmark.",
+    "The default produces 32 rows and between 4,128 and 4,384 binary columns. The singleton partition establishes incumbent feasibility algebraically. SCIP time to first incumbent and the achieved cost dispersion across seeds remain unmeasured."
+  ]
+}

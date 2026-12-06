@@ -1,0 +1,81 @@
+{
+  "semantic_checks": [
+    "Each candidate bar has one continuous volume in [0, ∞). The objective minimizes their sum with coefficient 1 per bar. Zero volume removes exactly that bar's stiffness contribution.",
+    "The free-coordinate order agrees across the clamp, load vector and stiffness matrix. At the trto4 profile, the loaded node is 339, its vertical force is load_vector[665] = −1, and the corresponding matrix entry is S[0,666].",
+    "The PSD block enforces equilibrium even for singular stiffness. Any null vector of K must be orthogonal to f, so Ku = f has a solution. The block then requires fᵀu ≤ γ. Conversely, every design satisfying those conditions supplies the required PSD block.",
+    "The problem is static. There are no initial or terminal states, discrete indicators, capacity limits or big-M bounds. The last free coordinate is covered by both the load and stiffness equalities."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Clamp both translations of every left-edge node and retain all other coordinates in node and axis order.",
+      "executable_code": "L0049 `fixed = [[r, axis] for r in range(rows) for axis in range(2)]`. L0070 `fixed = {2 * p + axis for p, axis in data['fixed_dofs']}`. L0072–L0073 `free_index = {dof: i for i, dof in enumerate(` followed by `(k for k in range(2 * len(coordinates)) if k not in fixed), start=1)}`.",
+      "reason": "The first column has node indices 0 through rows−1. Excluding its two axes imposes the prescribed zero displacements by elimination. Starting the free indices at 1 reserves matrix index 0 for compliance."
+    },
+    {
+      "requirement": "Minimize total nonnegative bar volume.",
+      "executable_code": "L0077 `for bar, (p, q) in enumerate(data['bar_endpoints']):`, L0079 `scalars.append({'name': name, 'lower': 0.0, 'upper': None})`, L0080 `objective.append([name, 1.0])`. L0106–L0107 return `'sense': 'minimize'` and `'objective': {'constant': 0.0, 'terms': objective}`.",
+      "reason": "Each endpoint pair contributes one independently bounded scalar and one unit objective coefficient. Its length enters the stiffness calculation only."
+    },
+    {
+      "requirement": "Assemble each bar's reduced stiffness as t_i(E/ℓ_i²)g_i g_iᵀ.",
+      "executable_code": "L0081–L0085 compute `length = math.hypot(dx, dy)`, `direction = [dx / length, dy / length]` and `scale = data['young_modulus'] / (length * length)`. L0087 `for node, sign in ((p, -1.0), (q, 1.0)):`. L0089–L0091 retain `sign * cosine` for free, nonzero components. L0093–L0095 use `for j, gj in components[offset:]:` and `stiffness[i].setdefault(j, []).append([name, -scale * gi * gj])`.",
+      "reason": "Every generated pair has p < q, including the descending diagonal `[left + 1, right]` at L0047. The retained indices are therefore increasing. The suffix loop emits each upper-triangular product once, with the negative sign required by S[i,j] − K[i,j] = 0."
+    },
+    {
+      "requirement": "Fix the compliance coordinate and every load entry, including zero loads.",
+      "executable_code": "L0050–L0052 set `load = [0.0] * (2 * bays * rows)`, `tip_node = bays * rows + rows // 2` and `load[2 * (tip_node - rows) + 1] = -1.0`. L0058 supplies `'compliance_bound': 0.5`. L0097–L0099 apply `_entry_row('bound', 0, 0, data['compliance_bound'])` and `_entry_row('load', 0, j, force)` for `enumerate(load, start=1)`. L0062–L0063 give each entry coefficient 1 and `'lower': value, 'upper': value`.",
+      "reason": "Subtracting the clamped column and selecting axis 1 places the downward unit force at the middle right joint. The equalities fix the entire first row of the symmetric block."
+    },
+    {
+      "requirement": "Link every stiffness entry, including structural zeros, to a PSD matrix of order d+1.",
+      "executable_code": "L0069 `order = len(load) + 1`. L0100–L0105 use `for i in range(1, order):`, `for j in range(i, order):` and `row = _entry_row('stiff', i, j, 0.0)`. Only `row['terms'].extend(stiffness[i][j])` is conditional. `constraints.append(row)` executes for every pair. L0106 declares `'matrices': [{'name': 'S', 'size': order}]`.",
+      "reason": "The matrix declaration imposes positive semidefiniteness. An entry with no contributing bar is explicitly fixed to zero. The loops reach the final diagonal S[d,d], leaving no independent matrix entry free."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies the 8 by 1 domain, reference grids, local connectivity, clamped edge, unit vertical tip load, E = 1 and γ = 0.5.",
+    "The synthetic reconstruction uses six-decimal coordinates, a downward force, the documented budget-to-grid rule and deterministic indexing. Omitting vertical bars wholly inside the clamp gives the specified bar counts. L0032–L0058 generate the six primitive fields independently of seed."
+  ],
+  "notes": "The catalogue reports a trto4 objective of 1.276582. The specification derives a lower bound of 512 from the prescribed physical inputs. The code preserves those inputs. The retrieved evidence does not establish the archive's coefficient normalization.",
+  "source_alignment": "The implementation matches PENLAB §7.2, equations (17)–(19). Moving γ to the first coordinate permutes the rows and columns together and preserves positive semidefiniteness. Budgets 336 and 880 reproduce the catalogue's respective bar counts and compliance-block orders of 1200/673 and 3280/1761. The retrieved catalogue and paper establish the formulation and reference dimensions. The archive itself was not retrieved.",
+  "harness_checked_notes": [
+    "L0005 declares a default budget of 48. The specification lists 128. The code default gives 144 bars and block order 97. This is a size-profile difference assigned to the harness by the review instructions.",
+    "This review inspected the executable expressions. Solver timing, SDPA roundtrip and numerical solution checks were not run."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The minimum-volume single-load truss topology problem chooses a nonnegative volume for each candidate bar to minimize total volume while admitting an equilibrium displacement with compliance at most γ.",
+    "checks": [
+      {
+        "requirement": "Generate the prescribed ground structure deterministically from the size parameter.",
+        "executable_code": "L0032–L0037 derive the row and bay counts from free_joint_budget alone and place the nodes on an 8 by 1 rectangle with coordinates rounded to six decimals. L0039–L0048 add one horizontal per row in every bay, one vertical per row interval in the bay's right column, and both diagonals of every cell. This gives bays × (4 × rows − 3) distinct bars. A budget of 336 gives the trto4 grid of 49 columns, 7 rows and 1200 bars. A budget of 880 gives the trto5 grid of 81 columns, 11 rows and 3280 bars. The seed enters no calculation.",
+        "verdict": "Pass. The budget-to-grid rule and rounding precision are reconstruction choices. The resulting topology and benchmark counts match the task."
+      },
+      {
+        "requirement": "Clamp the left column and apply a unit vertical force at the middle of the right edge, with E = 1 and γ = 0.5.",
+        "executable_code": "L0049–L0052 fix both axes of every node in the first column, initialize all free force components to zero, and set the vertical component of the middle node in the last column to −1. L0056–L0058 return E = 1 and γ = 0.5. L0069–L0073 enumerate the free coordinates in the same node and axis order as the load. For trto4, 14 fixed coordinates leave 672 free coordinates and a matrix of order 673.",
+        "verdict": "Pass. The downward sign implements the specified unit vertical load."
+      },
+      {
+        "requirement": "Assign one nonnegative volume to each bar and minimize their sum.",
+        "executable_code": "L0077–L0080 create one scalar with lower bound zero and no upper bound for every endpoint pair, and append that scalar once with coefficient one. L0106–L0108 minimize the resulting sum with constant zero. The zero-volume design cannot support the nonzero load. Increasing any volume in a feasible design preserves feasibility by adding a positive semidefinite stiffness contribution and strictly increases the objective.",
+        "verdict": "Pass. The scalar bounds are equivalent to the nonnegative diagonal block, and the objective is total material volume."
+      },
+      {
+        "requirement": "Assemble the reduced stiffness K(t) from every candidate bar using its actual length and direction.",
+        "executable_code": "L0081–L0091 compute the endpoint distance ℓ, normalize the coordinate difference, assign opposite signs at the endpoints, and retain the nonzero free components of g. The generated endpoint pairs are ordered by node index, so these components occur in increasing free-index order. L0093–L0095 visit each upper-triangular component pair once and append the coefficient −(E/ℓ²)gᵢgⱼ for that bar's volume. L0100–L0105 therefore impose Sᵢⱼ − K(t)ᵢⱼ = 0 for every upper-triangular stiffness entry, including entries with no bar contributions.",
+        "verdict": "Pass. Eliminating the entry equalities gives the full required stiffness matrix. All products used as coefficients depend only on geometry and material data."
+      },
+      {
+        "requirement": "Enforce equilibrium and the compliance bound, including for singular stiffness matrices.",
+        "executable_code": "L0061–L0063 give each entry row equal lower and upper bounds. L0097–L0099 fix S₀₀ = γ and S₀ⱼ = fⱼ for every free coordinate, including zero-force coordinates. Together with L0100–L0108, this fixes the entire symmetric PSD variable S to [[γ, fᵀ], [f, K(t)]]. For singular K(t), this block is PSD exactly when f lies in the range of K(t) and fᵀK(t)†f ≤ γ. In that case K(t)†f is an equilibrium displacement attaining that compliance.",
+        "verdict": "Pass. The model enforces the full compliance LMI, including its boundary, without any binary logic, big-M bound or additional design restriction."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

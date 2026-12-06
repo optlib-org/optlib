@@ -1,0 +1,110 @@
+{
+  "semantic_checks": [
+    "Each class enters at its specified release ports and periods. Flow is conserved at every regular node, and the entire supplied class count exits.",
+    "Travel and sink departures are binary per class and arc. Each uses one berth and transfers one full class capacity at the departure port. Waiting preserves the vessel's cargo state.",
+    "The inventory recurrence has the required sign at each port, uses the supplied initial stock, and applies through period T. The finite shortage bounds preserve every assignment allowed by the inventory equations.",
+    "The objective minimizes transportation costs and shortage penalties. Both solution mappings preserve the class-local arc indices and the one-based operating periods."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Release vessels only at their supplied port and period, and conserve the class fleet.",
+      "executable_code": "L0121–L0123 create a source arc for each positive release. L0170 computes `fleet = sum(sum(row) for row in arrivals)`. L0183–L0185 fix its integer flow with `lb = ub = arrivals[node['port']][node['period'] - 1]`. L0186–L0194 add `flow` at the tail and `-flow` at the head and enforce `quicksum(terms) == supply[nodes[n]['kind']]`.",
+      "reason": "The fixed bounds enforce each release individually. The balance right-hand sides are fleet at the source, zero at regular nodes, and negative fleet at the sink. Every regular node has an outgoing sink arc, so the nonempty-terms guard retains its balance."
+    },
+    {
+      "requirement": "Respect voyage duration, direct service, arc domains, and cargo state.",
+      "executable_code": "L0075–L0077 set both lane durations to `(distance[j] + speed[k] - 1) // speed[k] + 1`. L0117 selects `ports[1:] if j == 0 else [0]`. L0125–L0132 create consecutive waiting arcs and voyages arriving at `h * T + offset + days`. L0176–L0185 assign binary travel and sink flows and integer source and waiting flows.",
+      "reason": "Voyages connect opposite roles on the specified arrival day. A vessel initially available at a receiver carries its full load until discharge. A loader departure takes on one full load, and a receiver departure discharges one full load before return or exit. Waiting transfers zero. The class fleet is a valid upper bound on any waiting flow."
+    },
+    {
+      "requirement": "Count the same departures for berth use and full cargo transfer.",
+      "executable_code": "L0176–L0179 append each travel or sink flow to `operations[node['port']][node['period'] - 1]` using `node = nodes[tail]`. L0207–L0213 form `berth_terms` and capacity-weighted `cargo_terms` from that list and enforce `quicksum(berth_terms) <= data['berth_limit'][j]`.",
+      "reason": "All classes share the port-day berth limit. Each selected departure contributes exactly one berth and its own class capacity to that day's balance, including an exit on the final day."
+    },
+    {
+      "requirement": "Enforce initial inventory, each daily balance, and the final inventory bounds.",
+      "executable_code": "L0053 defines `periods = list(range(1, T + 1))`. L0197–L0206 initialize `previous = previous_lo = previous_hi = data['initial_inventory'][j]` and create continuous stock with `lb=lo, ub=hi`. L0211 enforces `stock == previous + sign * (rate - cargo - loss)`. L0215 sets `previous, previous_lo, previous_hi = stock, lo, hi`.",
+      "reason": "Day 1 starts from the supplied stock. Later days start from the preceding ending stock. The exporter adds production and subtracts loads and loss. Receivers subtract demand and add discharges and stockout. Day T has both its recurrence and its own inventory interval, with no prescribed terminal stock target."
+    },
+    {
+      "requirement": "Require every vessel still present on day T to exit.",
+      "executable_code": "L0124 adds a sink arc at every regular node. L0125 permits waiting only `if t < T`, and L0129 permits sailing only `if t + days <= T`. L0191–L0194 impose regular-node equality and total sink inflow.",
+      "reason": "Durations are positive, so the sink arc is the sole outgoing arc at each day-T node. Its flow must equal the incoming count. Its binary bound also prevents two same-class vessels from using that exit together."
+    },
+    {
+      "requirement": "Bound shortage without excluding feasible inventory decisions.",
+      "executable_code": "L0204 sets `loss_ub = rate + (previous_hi - lo if sign == 1 else hi - previous_lo)`. L0206 sets `lb=0, ub=loss_ub`.",
+      "reason": "Solving L0211 for loss gives previous stock + rate − cargo − ending stock at the exporter, and ending stock − previous stock + rate − cargo at a receiver. Since cargo is nonnegative, the respective stock extrema give exactly the stated valid upper bounds."
+    },
+    {
+      "requirement": "Minimize all transportation and shortage costs.",
+      "executable_code": "L0188–L0190 append `cost * flow` for every nonzero arc cost. L0214 appends `data['shortage_penalty'][j][offset] * loss`. L0216 sets `model.setObjective(quicksum(objective), 'minimize')`.",
+      "reason": "Each charged arc and each port-day shortage appears once with its supplied coefficient. Omitting zero-cost terms preserves the value for every solution."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The problem definition requires the supplied fleet count at both endpoints. Using that count generalizes the unit endpoint right-hand side printed in Group 2 equation (1b). The supplied ADP excerpt documents multiple vessels per class in section 4.4.",
+    "The contract rates, tanks, berth counts, vessel catalog, deployment, distances, speeds, one-day handling allowance, tariffs, and penalty magnitudes are synthetic choices documented in the specification."
+  ],
+  "notes": "The historical capacity finding is resolved. L0065–L0067 compute `smallest_tank = min(tanks)`, filter with `if q < smallest_tank`, and sample exclusively from `eligible_capacities`. L0099 uses those same tank capacities on every day. A 300-unit exporter therefore excludes the 300-unit vessel for every seed. L0100 also gives every port a positive penalty that decreases strictly between consecutive days. L0220–L0239 map all three required solution fields in both directions.",
+  "source_alignment": "The model follows the supplied Group 2 equations (1a)–(1h) and their cost-minimization interpretation, with the specified class-total endpoint convention. The supplied ADP excerpt on pages 6–7 supports immediate full handling on travel and sink departures. The MIPLIB entry supplies the benchmark reference for size and structure.",
+  "harness_checked_notes": [
+    "This was a static semantic audit of the supplied executable lines. No solver run, witness validation, MPS roundtrip, or incumbent timing was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Group 2 maritime inventory routing schedules vessel classes to carry one product directly from one loading port to discharging ports, with full outbound loads, empty returns, fixed vessel arrivals, berth limits and port inventory bounds, while minimizing transportation, lost-production and stockout costs.",
+    "checks": [
+      {
+        "requirement": "Generate one port per region, exactly one loading port, and storage capacity strictly greater than every vessel capacity.",
+        "executable_code": "L0049–L0055 create D+1 port identifiers, assign production to port 0 and consumption to the other D ports, and index operating periods from 1 through T. L0057–L0067 sample each vessel capacity from values strictly below min(tanks). L0097–L0099 use the corresponding port tank as the upper bound in every period. The contract values, tank sizes and class capacities are synthetic.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate deterministic voyage durations including handling, and strictly decreasing nonnegative shortage penalties.",
+        "executable_code": "L0068–L0077 compute each class-lane duration as ceil(distance/speed) + 1 in both directions. The added day accounts for handling, and the duration is fixed across departure periods. At L0100, the penalty at port j decreases by (6 + distance[j]/1500) × 0.05/T each period. That decrement is positive and the final penalty remains positive.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Construct the complete shared time-expanded node set and the class-specific source, sink, waiting and direct travel arcs.",
+        "executable_code": "L0101–L0106 create one node per port-period pair and one shared source and sink. L0115–L0132 visit every class, port and operating period. They add a source arc at each positive arrival, a sink arc at every regular node, and a same-port waiting arc whenever t < T. For every opposite-role destination, they add a travel arc exactly when t + duration ≤ T. Its head index h*T + (t−1) + duration identifies destination h in period t + duration, including arrival exactly at T.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Route every supplied vessel from its specified first availability, conserve each class at every regular node, and send the entire class fleet to the sink.",
+        "executable_code": "L0082–L0094 count releases by class, port and period. L0168–L0172 sum those counts to obtain each class fleet. L0180–L0185 fix each integer source flow to its release count. L0186–L0194 add flow at the tail and subtract it at the head, then equate that sum to fleet at the source, zero at every regular node and −fleet at the sink. Every regular node has a sink arc. The integer waiting-flow bound of fleet is implied by conservation because time increases along every waiting and travel arc. The witness counts at L0109–L0113 do not fix routing decisions in build_model.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply the one-vessel limit separately to each class and travel or sink arc, and transfer a full capacity in its departure period.",
+        "executable_code": "L0172–L0179 create a separate binary flow for each class-specific travel or sink arc and register it at the tail port and period. L0207–L0211 multiply that flow by its fixed class capacity Q. With flow 0, the transfer is 0. With flow 1, the loading port loses Q or the discharging port gains Q, including on exit. Thus an outbound vessel takes a full load and a returning vessel discharges its full load before sailing empty. Source and waiting flows contribute zero transfer at every flow value. Each multiplication has a constant coefficient and requires no auxiliary logical variable.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce each port's berth limit in each period across all vessel classes.",
+        "executable_code": "L0166–L0179 collect all travel and sink departures in a shared list for each tail port-period. L0207–L0213 sum their flows with coefficient one and cap the sum at that port's berth limit. An unselected arc uses zero berths and a selected arc uses one. Every port-period has sink arcs, so the conditional at L0212 skips no required row.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce the signed inventory balance, storage bounds and nonnegative shortage at every port-period without cutting off feasible quantities.",
+        "executable_code": "L0196–L0215 start from initial inventory and carry each ending stock into the next period. With previous stock p, rate d, handled cargo c and shortage u, the producer balance is s = p + d − c − u and the receiver balance is s = p − d + c + u. L0205 imposes the period's lower and upper stock bounds directly. The upper bound on u at L0204–L0206 follows from the same equations. At the producer, u = p + d − c − s ≤ previous_hi + d − lo. At a receiver, u = s − p + d − c ≤ hi − previous_lo + d. Both inequalities use c ≥ 0, and both previous bounds equal initial stock in period 1.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize total arc traversal costs and port-period shortage penalties, preserving the routing and inventory choices.",
+        "executable_code": "L0109–L0113 store costs in class-arc order. L0188–L0190 charge each nonzero arc cost times its vessel count. L0214–L0216 add each port-period penalty times its shortage and minimize the sum. The objective can vary even with routes fixed. In the generated wait-and-exit schedule all vessels exit at receivers, so production fills the loading tank by the final period. Increasing final lost production by one and reducing final loading-port stock by one preserves feasibility and raises cost by the positive final penalty. Zero vessel flow is infeasible because class arrivals are positive.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent solutions using the vessel flow on every class arc and the stock and shortage at every port-period.",
+        "executable_code": "L0220–L0227 extract flows in generated class-arc order and extract both continuous quantities over every port and period. L0230–L0239 map those same entries back to the corresponding model variables.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

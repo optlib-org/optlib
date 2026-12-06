@@ -1,0 +1,403 @@
+{
+  "generator_sha256": "f7ba55f2cddd800cdc2c0c4932034128b39539cec934026c85e79a35ba37b9cd",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T16:23:45+00:00",
+  "title": "Integrated process planning and scheduling with alternative routes",
+  "summary": "For each job $i \\in I$, choose one process plan $h \\in P_{i}$ using $y_{i,h}$ and assign each selected operation $j$ to one eligible machine $k \\in K_{i,j}$ using $x_{i,h,j,k}$. Schedule operations with machine-dependent processing times $p_{i,j,k}$ to minimize the makespan $t$, respecting the plan\u2019s precedence arcs $E_{i,h}$ and allowing at most one operation at a time per job and per machine.",
+  "formulation_summary": "The mixed-integer linear model selects one legal plan per job and assigns every member of that plan to one eligible machine. Precedence arcs order the linked operations, and a binary decision orders each pair of processing operations left unordered by the selected plan, even when they use different machines. Continuous linking variables collect start times, completion times and machine assignments across plan copies so that operations from different jobs can be sequenced on a shared machine. The objective minimizes the latest completion time.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "T"
+  },
+  "variables": [
+    {
+      "name": "Y",
+      "indices": [
+        "i",
+        "h"
+      ],
+      "type": "binary",
+      "description": "One if job i selects plan h in P[i]."
+    },
+    {
+      "name": "X",
+      "indices": [
+        "i",
+        "h",
+        "j",
+        "k"
+      ],
+      "type": "binary",
+      "description": "One if plan h of job i assigns member j in R[i,h] to machine k in K[i,j]. Start, end and auxiliary merge nodes also receive an assignment when selected and take zero time."
+    },
+    {
+      "name": "C",
+      "indices": [
+        "i",
+        "h",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Completion time of member j in R[i,h], in [0,H]. It is zero when plan h is inactive."
+    },
+    {
+      "name": "Z",
+      "indices": [
+        "i",
+        "j",
+        "q"
+      ],
+      "type": "binary",
+      "description": "Order bit for each pair (j,q) in U[i], with j < q. When the selected plan contains both processing operations and leaves their order open, one places j first and zero places q first. Otherwise the bit is free."
+    },
+    {
+      "name": "W",
+      "indices": [
+        "i",
+        "j",
+        "r",
+        "q"
+      ],
+      "type": "binary",
+      "description": "Order bit for every pair of processing operations j in O[i] and q in O[r] with i < r, including pairs with disjoint machine eligibility. When both use the same machine, one places j first and zero places q first. Otherwise the bit is free."
+    },
+    {
+      "name": "F",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Completion time in [0,H] for processing operation j in O[i], aggregated across plans. It is zero if the selected plan omits j."
+    },
+    {
+      "name": "B",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Start time in [0,H] for processing operation j in O[i], aggregated across plans. It is zero if the selected plan omits j."
+    },
+    {
+      "name": "A",
+      "indices": [
+        "i",
+        "j",
+        "k"
+      ],
+      "type": "continuous",
+      "description": "Aggregate assignment in [0,1] for processing operation j in O[i] and machine k in K[i,j]. It equals one when the selected plan assigns j to k and zero otherwise."
+    },
+    {
+      "name": "T",
+      "indices": [],
+      "type": "continuous",
+      "description": "Makespan in [0,H], measured in the same time units as the processing durations."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "choose",
+      "indices": [
+        "i"
+      ],
+      "expression": "sum_{h in P[i]} Y[i,h] = 1 for i in I.",
+      "optional": false
+    },
+    {
+      "name": "assign",
+      "indices": [
+        "i",
+        "h",
+        "j"
+      ],
+      "expression": "sum_{k in K[i,j]} X[i,h,j,k] = Y[i,h] for j in R[i,h].",
+      "optional": false
+    },
+    {
+      "name": "activate",
+      "indices": [
+        "i",
+        "h",
+        "j"
+      ],
+      "expression": "C[i,h,j] <= H * Y[i,h] for j in R[i,h].",
+      "optional": false
+    },
+    {
+      "name": "release",
+      "indices": [
+        "i",
+        "h",
+        "j"
+      ],
+      "expression": "S[i,h,j] >= 0 for j in R[i,h] intersect O[i].",
+      "optional": false
+    },
+    {
+      "name": "precedence",
+      "indices": [
+        "i",
+        "h",
+        "j",
+        "q"
+      ],
+      "expression": "S[i,h,q] >= C[i,h,j] for (j,q) in E[i,h], including arcs incident to structural nodes.",
+      "optional": false
+    },
+    {
+      "name": "joborder",
+      "indices": [
+        "i",
+        "h",
+        "j",
+        "q",
+        "d"
+      ],
+      "expression": "For (j,q) in U[i,h], row d = 0 is S[i,h,q] >= C[i,h,j] - H * (1 - Z[i,j,q]), and row d = 1 is S[i,h,j] >= C[i,h,q] - H * Z[i,j,q].",
+      "optional": false
+    },
+    {
+      "name": "linkF",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "F[i,j] = sum_{h in P[i] with j in R[i,h]} C[i,h,j] for j in O[i].",
+      "optional": false
+    },
+    {
+      "name": "linkB",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "B[i,j] = sum_{h in P[i] with j in R[i,h]} S[i,h,j] for j in O[i].",
+      "optional": false
+    },
+    {
+      "name": "linkA",
+      "indices": [
+        "i",
+        "j",
+        "k"
+      ],
+      "expression": "A[i,j,k] = sum_{h in P[i] with j in R[i,h]} X[i,h,j,k] for j in O[i] and k in K[i,j].",
+      "optional": false
+    },
+    {
+      "name": "machineorder",
+      "indices": [
+        "i",
+        "j",
+        "r",
+        "q",
+        "k",
+        "d"
+      ],
+      "expression": "For i < r, j in O[i], q in O[r] and k in K[i,j] intersect K[r,q], let L = 2 - A[i,j,k] - A[r,q,k]. Row d = 0 is B[r,q] >= F[i,j] - H * (L + 1 - W[i,j,r,q]), and row d = 1 is B[i,j] >= F[r,q] - H * (L + W[i,j,r,q]). The family is empty if no processing operations from different jobs have a common eligible machine.",
+      "optional": true
+    },
+    {
+      "name": "span",
+      "indices": [
+        "i",
+        "h",
+        "j"
+      ],
+      "expression": "T >= C[i,h,j] for j in R[i,h].",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the seed for all synthetic draws. Generate num_jobs jobs (2\u201320, default 2) on the same num_machines machines (1\u201325, executable default 3). Machine IDs run from 0 through num_machines minus one. After generating the jobs, shuffle them uniformly and assign job IDs in that order to form I. 2. 2. For each job, set its initial processing-node count n to ope_num (4\u201320, executable default 10). If randomize_opes is true, draw n independently and uniformly from the integers 4 through 20 instead. The default is false. All uniform integer ranges below include both endpoints. 3. 3. Create floor(sqrt(n)) layers. For each layer, draw an independent normal value with mean n divided by the number of layers and standard deviation 1, round up and replace negative counts with zero. Until the total equals n, add one node at a time to a uniformly chosen layer when short, or remove one from a uniformly chosen layer of size greater than one when over. Number the internal nodes 1 through n in layer order. 4. 4. For each node whose immediately following layer is nonempty, draw an out-degree uniformly from {1,2}, cap it at that layer\u2019s size and sample that many distinct successors uniformly. Connect start node 0 to every internal source and every internal sink to end node n+1. 5. 5. Select three original arcs in succession. Draw uniformly from the remaining arcs, then remove all arcs with the chosen tail from further consideration. Replace each selected arc by alternative chains and retain all unselected arcs as required links. If the selected arc\u2019s head had more than one incoming arc in the original graph, give this group its own zero-duration merge and add a required arc from that merge to the original head. 6. 6. For each selected arc, draw two or three alternative chains uniformly. Independently draw each chain\u2019s length uniformly from one through three new processing nodes. The first arc into each chain is an alternative link. Its remaining arcs, including the arc to the join, are required whenever the chain is reached. 7. 7. Consider each edge between successive new nodes of an alternative chain. Before conditioning, independently leave each edge alone with probability 0.7 or add parallel required paths with probability 0.3. For an addition, draw two or three paths with equal probability and independently draw one through three processing nodes uniformly per path. Keep the original edge in either case. Sample these outcomes jointly conditional on the final job having at most 100 nodes, weighting each choice by the probability mass of remaining outcomes that fit. The recorded total_ope_range is [10,100], including structural nodes. The initial graph and alternative chains already satisfy the lower limit. 8. 8. Let O[i] contain all processing nodes of job i. For each such node j, draw its eligible machines K[i,j] uniformly from all nonempty subsets. Equivalently, for m = num_machines, a subset size s from 1 through m has probability binomial(m,s) / (2^m - 1), and subsets of that size are equally likely. Draw an integer mean uniformly from time_range [100,500] and an independent integer jitter magnitude uniformly from time_bias [3,5]. For each eligible k, independently draw p[i,j,k] uniformly from the integers between mean minus jitter and mean plus jitter. Start, end and auxiliary merge nodes admit every machine and have zero mean, jitter and duration. 9. 9. Enumerate every combination of one first arc per alternative group. Starting at node 0, follow all required outgoing arcs and the chosen first arcs. Sort each reached node set, discard duplicates and sort the resulting sets. P[i] indexes these plans, R[i,h] is the node set of plan h, and E[i,h] contains every graph arc whose endpoints both belong to R[i,h]. 10. 10. Form U[i,h] from processing pairs j < q in R[i,h] for which neither node can reach the other along E[i,h]. Form U[i] as the union of all U[i,h] and all processing pairs j < q that are incomparable in the full job graph. The larger set determines which within-job order bits exist, while the plan-specific sets determine which order rows are added. 11. 11. Compute the time bound H = sum_{i in I} max_{h in P[i]} sum_{j in R[i,h]} max_{k in K[i,j]} p[i,j,k]. In the row expressions, S[i,h,j] abbreviates C[i,h,j] - sum_{k in K[i,j]} p[i,j,k] * X[i,h,j,k]. For a structural node this equals C[i,h,j].",
+  "changes": [
+    "The executable parameter schema defaults to 3 machines and 10 initial processing nodes per job. The supplied parameter list gives 1 machine and 5 nodes.",
+    "The model creates F, B and A as bounded continuous variables for processing operations and adds the equality families linkF, linkB and linkA. The specification represented these aggregates only as expressions.",
+    "The specification marks joborder as potentially empty. Every generated job has more initial processing nodes than layers, so at least two mandatory nodes share a layer. They remain incomparable in every plan, ensuring that joborder has rows."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "t",
+    "variables": {
+      "Y": {
+        "symbol": "y_{i,h}",
+        "domain": "y_{i,h} \\in \\{0,1\\}",
+        "forall": "i \\in I,\\ h \\in P_{i}"
+      },
+      "X": {
+        "symbol": "x_{i,h,j,k}",
+        "domain": "x_{i,h,j,k} \\in \\{0,1\\}",
+        "forall": "i \\in I,\\ h \\in P_{i},\\ j \\in R_{i,h},\\ k \\in K_{i,j}"
+      },
+      "C": {
+        "symbol": "c_{i,h,j}",
+        "domain": "0 \\le c_{i,h,j} \\le H",
+        "forall": "i \\in I,\\ h \\in P_{i},\\ j \\in R_{i,h}"
+      },
+      "Z": {
+        "symbol": "z_{i,j,q}",
+        "domain": "z_{i,j,q} \\in \\{0,1\\}",
+        "forall": "i \\in I,\\ (j,q) \\in U_{i}"
+      },
+      "W": {
+        "symbol": "w_{i,j,r,q}",
+        "domain": "w_{i,j,r,q} \\in \\{0,1\\}",
+        "forall": "i,r \\in I \\text{ with } i < r,\\ j \\in O_{i},\\ q \\in O_{r}"
+      },
+      "F": {
+        "symbol": "f_{i,j}",
+        "domain": "0 \\le f_{i,j} \\le H",
+        "forall": "i \\in I,\\ j \\in O_{i}"
+      },
+      "B": {
+        "symbol": "b_{i,j}",
+        "domain": "0 \\le b_{i,j} \\le H",
+        "forall": "i \\in I,\\ j \\in O_{i}"
+      },
+      "A": {
+        "symbol": "a_{i,j,k}",
+        "domain": "0 \\le a_{i,j,k} \\le 1",
+        "forall": "i \\in I,\\ j \\in O_{i},\\ k \\in K_{i,j}"
+      },
+      "T": {
+        "symbol": "t",
+        "domain": "0 \\le t \\le H",
+        "forall": ""
+      }
+    },
+    "constraints": {
+      "choose": {
+        "rows": [
+          "\\sum_{h \\in P_{i}} y_{i,h} = 1"
+        ],
+        "forall": "i \\in I",
+        "condition": ""
+      },
+      "assign": {
+        "rows": [
+          "\\sum_{k \\in K_{i,j}} x_{i,h,j,k} = y_{i,h}"
+        ],
+        "forall": "i \\in I,\\ h \\in P_{i},\\ j \\in R_{i,h}",
+        "condition": ""
+      },
+      "activate": {
+        "rows": [
+          "c_{i,h,j} \\le H y_{i,h}"
+        ],
+        "forall": "i \\in I,\\ h \\in P_{i},\\ j \\in R_{i,h}",
+        "condition": ""
+      },
+      "release": {
+        "rows": [
+          "c_{i,h,j} - \\sum_{k \\in K_{i,j}} p_{i,j,k} x_{i,h,j,k} \\ge 0"
+        ],
+        "forall": "i \\in I,\\ h \\in P_{i},\\ j \\in R_{i,h} \\cap O_{i}",
+        "condition": ""
+      },
+      "precedence": {
+        "rows": [
+          "c_{i,h,q} - \\sum_{k \\in K_{i,q}} p_{i,q,k} x_{i,h,q,k} \\ge c_{i,h,j}"
+        ],
+        "forall": "i \\in I,\\ h \\in P_{i},\\ (j,q) \\in E_{i,h}",
+        "condition": ""
+      },
+      "joborder": {
+        "rows": [
+          "c_{i,h,q} - \\sum_{k \\in K_{i,q}} p_{i,q,k} x_{i,h,q,k} \\ge c_{i,h,j} - H\\left(1-z_{i,j,q}\\right)",
+          "c_{i,h,j} - \\sum_{k \\in K_{i,j}} p_{i,j,k} x_{i,h,j,k} \\ge c_{i,h,q} - H z_{i,j,q}"
+        ],
+        "forall": "i \\in I,\\ h \\in P_{i},\\ (j,q) \\in U_{i,h}",
+        "condition": ""
+      },
+      "linkF": {
+        "rows": [
+          "f_{i,j} = \\sum_{h \\in P_{i}\\,\\text{ with } j \\in R_{i,h}} c_{i,h,j}"
+        ],
+        "forall": "i \\in I,\\ j \\in O_{i}",
+        "condition": ""
+      },
+      "linkB": {
+        "rows": [
+          "b_{i,j} = \\sum_{h \\in P_{i}\\,\\text{ with } j \\in R_{i,h}} \\left(c_{i,h,j} - \\sum_{k \\in K_{i,j}} p_{i,j,k} x_{i,h,j,k}\\right)"
+        ],
+        "forall": "i \\in I,\\ j \\in O_{i}",
+        "condition": ""
+      },
+      "linkA": {
+        "rows": [
+          "a_{i,j,k} = \\sum_{h \\in P_{i}\\,\\text{ with } j \\in R_{i,h}} x_{i,h,j,k}"
+        ],
+        "forall": "i \\in I,\\ j \\in O_{i},\\ k \\in K_{i,j}",
+        "condition": ""
+      },
+      "machineorder": {
+        "rows": [
+          "b_{r,q} \\ge f_{i,j} - H\\left(3-a_{i,j,k}-a_{r,q,k}-w_{i,j,r,q}\\right)",
+          "b_{i,j} \\ge f_{r,q} - H\\left(2-a_{i,j,k}-a_{r,q,k}+w_{i,j,r,q}\\right)"
+        ],
+        "forall": "i,r \\in I \\text{ with } i < r,\\ j \\in O_{i},\\ q \\in O_{r},\\ k \\in K_{i,j} \\cap K_{r,q}",
+        "condition": "When two processing operations from different jobs share an eligible machine."
+      },
+      "span": {
+        "rows": [
+          "t \\ge c_{i,h,j}"
+        ],
+        "forall": "i \\in I,\\ h \\in P_{i},\\ j \\in R_{i,h}",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "I",
+        "meaning": "Set of jobs",
+        "field": "jobs"
+      },
+      {
+        "symbol": "P_{i}",
+        "meaning": "Legal plan indices for job i",
+        "field": "combinations"
+      },
+      {
+        "symbol": "R_{i,h}",
+        "meaning": "Nodes in plan h of job i, including structural nodes",
+        "field": "combinations"
+      },
+      {
+        "symbol": "K_{i,j}",
+        "meaning": "Eligible machines for node j of job i",
+        "field": "candidate_machines"
+      },
+      {
+        "symbol": "H",
+        "meaning": "Time bound obtained by summing each node\u2019s longest eligible processing time within each plan, taking the largest plan total per job, and summing over jobs",
+        "field": ""
+      },
+      {
+        "symbol": "U_{i}",
+        "meaning": "Processing pairs j < q incomparable in the full job graph or in at least one plan containing both",
+        "field": ""
+      },
+      {
+        "symbol": "O_{i}",
+        "meaning": "Processing nodes of job i",
+        "field": "operations"
+      },
+      {
+        "symbol": "p_{i,j,k}",
+        "meaning": "Processing time of node j of job i on machine k, zero for structural nodes",
+        "field": "processing_times"
+      },
+      {
+        "symbol": "E_{i,h}",
+        "meaning": "Job graph arcs with both endpoints in plan h of job i",
+        "field": ""
+      },
+      {
+        "symbol": "U_{i,h}",
+        "meaning": "Processing pairs j < q in plan h of job i with no directed path in either direction along its arcs",
+        "field": ""
+      }
+    ]
+  }
+}

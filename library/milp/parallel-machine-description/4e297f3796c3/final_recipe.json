@@ -1,0 +1,199 @@
+{
+  "problem": {
+    "title": "Unrelated parallel machine scheduling with sequence-dependent setups",
+    "description": "Unrelated parallel machine scheduling: assign every job to one machine and sequence the jobs on each machine to minimize total weighted completion time. Processing times depend on the job and the machine; a setup time that depends on the machine and the ordered pair of consecutive jobs separates them; a machine processes one job at a time.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Unrelated parallel machine scheduling with sequence-dependent setups and total weighted completion time",
+    "title": "Assigning and sequencing jobs to minimize total weighted completion time",
+    "formulation_summary": "Each used machine processes one path of jobs. Let J = {0,...,n-1}, M = {0,...,b-1}, and d = n denote a dummy predecessor. An admissible arc (i,j) has j in J and i in (J union {d}) excluding j. Define q[m,i,j] as processing_times[m][j] plus setup_times[m][i][j] for a real predecessor, and as processing_times[m][j] for i = d. Let a[i,j] = sum_m x[m,i,j] and t[i,j] = sum_m q[m,i,j] x[m,i,j]. Both are linear expressions. Set c[d] = 0 as a constant. A valid horizon for every sequence is H = max_m sum_j max_{admissible i} q[m,i,j]. Each job contributes at most its corresponding maximum once to a machine's clock.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "m",
+          "i",
+          "j"
+        ],
+        "type": "binary",
+        "description": "For each machine and admissible arc, 1 means j immediately follows i on m. When i = d, 1 means j is the first job on m."
+      },
+      {
+        "name": "c",
+        "indices": [
+          "j"
+        ],
+        "type": "continuous",
+        "description": "Completion time of real job j on its assigned machine, in time units, bounded from 0 to H."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_{j in J} job_weights[j] c[j]"
+    },
+    "constraints": [
+      {
+        "name": "assign",
+        "indices": [
+          "j"
+        ],
+        "expression": "sum_{admissible i} a[i,j] = 1 for each real job j.",
+        "optional": false
+      },
+      {
+        "name": "first",
+        "indices": [
+          "m"
+        ],
+        "expression": "sum_{j in J} x[m,d,j] <= 1 for each machine m.",
+        "optional": false
+      },
+      {
+        "name": "continuity",
+        "indices": [
+          "m",
+          "j"
+        ],
+        "expression": "sum_{k in J excluding j} x[m,j,k] <= sum_{admissible i} x[m,i,j]. Emit for n >= 2. For n = 1 the outgoing set is empty and this family is empty.",
+        "optional": true
+      },
+      {
+        "name": "earliest",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "expression": "c[j] - c[i] >= t[i,j] - H(1 - a[i,j]) for every admissible arc, including dummy arcs.",
+        "optional": false
+      },
+      {
+        "name": "latest",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "expression": "c[j] - c[i] <= t[i,j] + H(1 - a[i,j]) for every admissible arc, including dummy arcs.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "num_jobs": "Positive integer count n of jobs, indexed from 0 to n-1.",
+      "num_machines": "Positive integer count b of machines, indexed from 0 to b-1.",
+      "processing_times": "processing_times[m][j] is the processing duration of job j on machine m, in time units.",
+      "setup_times": "setup_times[m][i][j] is the changeover duration on machine m from real job i to distinct real job j, in time units. Diagonal entries are unused zeros. The dummy predecessor has no stored entry.",
+      "job_weights": "job_weights[j] is the dimensionless priority weight of job j.",
+      "job_attributes": "job_attributes[j] holds material (class 0, 1 or 2), quantity (pieces) and residue (cleaning units left by the batch).",
+      "machine_attributes": "machine_attributes[m] holds rates[f] (pieces per time unit for material f), cleaning_rate (cleaning units per time unit) and tooling_times[f] (time units to install tooling for material f).",
+      "feasibility_witness": "Flat dictionary giving every x_m_i_j and c_j value for a feasible schedule. The integer dummy index is num_jobs."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_jobs",
+        "type": "integer",
+        "default": 8,
+        "minimum": 1,
+        "maximum": 64,
+        "role": "size",
+        "description": "Number of distinct production jobs to assign and sequence."
+      },
+      {
+        "name": "num_machines",
+        "type": "integer",
+        "default": 2,
+        "minimum": 1,
+        "maximum": 16,
+        "role": "size",
+        "description": "Number of available machines. Any machine may remain unused."
+      }
+    ],
+    "data_recipe": [
+      "1. Create n jobs with consecutive zero-based IDs. [parameter: num_jobs]",
+      "2. Create b machines with consecutive zero-based IDs. [parameter: num_machines]",
+      "3. Draw the witness schedule first. Choose one machine uniformly and place a uniform random permutation of all jobs on it. Leave the other machines empty. [assumed: a serial schedule certifies feasibility without optimizing assignment or order]",
+      "4. Model jobs as production batches. Independently draw each batch's material uniformly from {0,1,2}, quantity uniformly from integers 20 through 100, residue uniformly from integers 1 through 12, and job weight uniformly from integers 1 through 10. [assumed: three material classes create repeated tooling requirements, while batch size, cleaning load and priority can vary within a class]",
+      "5. For each machine independently draw a production rate for each material uniformly from integers 1 through 6, a cleaning rate uniformly from integers 1 through 4, and a tooling installation time for each material uniformly from integers 2 through 15. Use independent draws. [assumed: machines can specialize by material and differ in cleaning and tooling speed]",
+      "6. For a job j of material f, set processing_times[m][j] = ceil(quantity[j] / rates[m][f]). [assumed: a batch occupies the machine for a whole number of time units at its material-specific rate]",
+      "7. For distinct jobs i and j, set setup_times[m][i][j] = ceil(residue[i] / cleaning_rate[m]) plus tooling_times[m][material[j]] when their materials differ. Set diagonal entries to zero. [assumed: every transition requires cleaning the outgoing batch's residue, and a material change also requires installing the incoming tooling]",
+      "8. Encode the witness with a selected dummy arc to the first job and selected arcs between consecutive jobs. Set every other binary to zero. Accumulate q along the selected path to obtain every c_j. [assumed: the certificate uses the same machine clock and exact variable names as the MILP]"
+    ],
+    "boundary_conditions": [
+      "Each machine is available at time zero. Its first job starts at zero and incurs only its processing time. Machines run independently.",
+      "Each real job has exactly one incoming arc across all machines. Its outgoing count on each machine is bounded by its incoming count there. This conserves machine assignment along the sequence and permits termination after any job.",
+      "On a selected arc exactly one machine contributes to t, so the two timing rows force the successor's completion to equal its predecessor's completion plus setup and processing. Positive processing times exclude directed cycles. On an unselected arc t is zero and the bounds on c satisfy both timing rows.",
+      "The last job retains its accumulated completion time. There is no terminal setup or return trip. An unused machine has an empty sequence.",
+      "The sole solution field is job_sequences[m][position], an ordered list of integer job IDs for each machine. Decode by following selected arcs from d until there is no successor. Encode by selecting precisely the dummy-to-first and consecutive-job arcs of each list, setting all other binaries to zero. The clock recurrence gives the same weighted objective for every encoded sequence."
+    ],
+    "assumptions": {
+      "source_supported": [
+        "Vallada and Ruiz, Section 3, use machine-specific processing durations, ordered machine-specific setups, dummy predecessors and completion-time propagation. Their objective is makespan. Section 4.1 represents a schedule by an ordered job list for each machine."
+      ],
+      "user_specified": [
+        "Assign every job exactly once, process one job at a time per machine, charge setup between consecutive jobs, and minimize total weighted completion time using the stated zero-origin clock. Synthetic data are permitted."
+      ],
+      "synthetic_data": [
+        "The batch and machine attributes, their sampling ranges, the duration formulas and the priority distribution are constructed for this generator. The material class affects duration and setup while preserving eligibility on every machine."
+      ],
+      "inferred_model": [
+        "A single completion variable per job suffices because assignment is unique. Two linear timing rows enforce the task's exact sequence evaluation even for a feasible incumbent with a fixed, suboptimal order.",
+        "The horizon bounds every legal sequence, including schedules that put all jobs on one machine. The default of eight jobs on two machines gives 128 binary variables and eight completion variables."
+      ]
+    },
+    "evidence_links": [
+      "https://riunet.upv.es/bitstream/10251/35412/7/GA_PMRev3.pdf"
+    ],
+    "limitations": [
+      "The supplied excerpt ends during Section 4.3. It does not establish the later computational sections' benchmark generation rules or provide an original weighted-completion-time instance for calibration.",
+      "Time to a SCIP incumbent at the proposed defaults has not been measured under the configured solve limit. The recipe supplies a feasible witness for every supported size and seed."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_jobs",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of distinct production jobs to assign and sequence.",
+      "default": 8,
+      "minimum": 1,
+      "maximum": 64,
+      "adjustable": true
+    },
+    {
+      "name": "num_machines",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of available machines. Any machine may remain unused.",
+      "default": 2,
+      "minimum": 1,
+      "maximum": 16,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "4e297f3796c3cc9f854ca515e9a8d0a5758d0e92087a093ff2229172524288dc",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/parallel-machine-description/4e297f3796c3/config.json --generator library/milp/parallel-machine-description/4e297f3796c3/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

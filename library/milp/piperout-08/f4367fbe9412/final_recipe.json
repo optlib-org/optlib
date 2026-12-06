@@ -1,0 +1,212 @@
+{
+  "problem": {
+    "title": "Pipe routing with flexibility constraints",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance piperout-08 (Pipe routing with flexibility constraints). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which the validation solver finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://par.nsf.gov/servlets/purl/10179946",
+      "https://arxiv.org/pdf/1905.08412"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "piperout-08"
+  },
+  "specification": {
+    "ready": true,
+    "family": "multi-commodity flow on a 3D grid with vertex-disjoint paths",
+    "title": "Core Pipe Routing on a 3D 6-neighbor grid",
+    "provenance_basis": "mixed",
+    "formulation_summary": "A binary routing variable x[k,v,w] indicates that pipe k traverses directed edge (v,w). Flow conservation at each vertex for each pipe ensures a path from start to goal. Vertex capacity constraints limit at most one pipe per vertex. Objective minimizes total path length.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "k",
+          "v",
+          "w"
+        ],
+        "type": "binary",
+        "description": "x[k][v][w] = 1 if pipe k uses directed edge from vertex v to vertex w"
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_{k, (v,w) in E} x[k][v][w]"
+    },
+    "constraints": [
+      {
+        "name": "flow_conservation",
+        "indices": [
+          "k",
+          "v"
+        ],
+        "expression": "outflow(k,v) - inflow(k,v) = supply(k,v) - demand(k,v)",
+        "optional": false
+      },
+      {
+        "name": "vertex_capacity",
+        "indices": [
+          "v"
+        ],
+        "expression": "sum_{k} [ x[k,v,w] <= 1 for all edges (v,w) incident to v ]",
+        "optional": false
+      }
+    ],
+    "data_schema": "raw problem data: grid dimensions Dx,Dy,Dz, blocked cells list, and for each pipe its start and goal vertex indices.",
+    "parameter_defaults": {
+      "grid_size": 20,
+      "num_pipes": 10,
+      "obstacle_density": 0.1,
+      "seed": 0
+    },
+    "parameter_schema": [
+      {
+        "name": "grid_size",
+        "type": "integer",
+        "default": 20,
+        "minimum": 4,
+        "maximum": 200,
+        "role": "size",
+        "description": "Length of one side of the cubic grid in cells; grid has grid_size^3 vertices."
+      },
+      {
+        "name": "num_pipes",
+        "type": "integer",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 200,
+        "role": "size",
+        "description": "Number of pipes to route."
+      },
+      {
+        "name": "obstacle_density",
+        "type": "number",
+        "default": 0.1,
+        "minimum": 0.0,
+        "maximum": 0.4,
+        "role": "difficulty",
+        "description": "Fraction of grid cells randomly marked as blocked obstacles."
+      }
+    ],
+    "data_recipe": [
+      "grid_size: N = int(profile['grid_size']), the number of cells along each side of the cubic grid. No random draw; the value is taken directly from the declared parameter. [parameter: grid_size parameter (integer, default 7, range 4..200)]",
+      "K: The intended number of pipes is int(profile['num_pipes']). To preserve a feasible vertex-disjoint witness, the actual number of pipes written to data['K'] is min(requested_K, number of open vertices) after all unblocking described for blocked. For the default profile requested_K=7 and there are many open vertices, so actual_K=requested_K. [parameter: num_pipes parameter (integer, default 7, range 1..200)]",
+      "blocked: Start with all N^3 cells open. Select uniformly at random without replacement blocked_count = floor(obstacle_density * N^3) cells and mark them blocked. Then, if the open-cell graph is disconnected, run a BFS over all cells from the largest open component and unblock every blocked cell on a path to each other open component, making the open graph connected. Finally, if the requested num_pipes still exceeds the number of open vertices, unblock additional blocked cells uniformly at random until there are enough open vertices or all cells are open. The blocked list is the sorted set of cells that remain blocked after these steps. [parameter: obstacle_density parameter controls the initial number of blocked cells; the connectivity repair and extra unblocking are assumptions needed for a feasible routing instance, because the source assumes a connected routing environment and the model has vertex capacity one.]",
+      "pipes: After blocked cells and open vertices are fixed, assign start and goal to each pipe. If actual_K > half the number of open vertices, use a zero-length assignment: choose actual_K distinct open vertices uniformly at random and set start=goal for each. Otherwise, for each pipe in turn, choose two distinct open vertices that are not already occupied by a previously routed pipe, preferring perimeter vertices when at least two perimeter vertices are available. Compute a shortest path between them that avoids all occupied vertices (using BFS on open cells). Add all vertices of that path to the occupied set. If no such path exists, fall back to a zero-length pipe at a remaining open vertex. This sequential routing gives a feasible vertex-disjoint set of paths and the start/goal pairs used for the data. [assumed: Source defines each pipe as having a start and goal vertex: \"Each pipe k∈ K speciﬁes its start and goal vertices, vk S and vk G, respectively.\" (https://arxiv.org/pdf/1905.08412). The random choice of endpoints from the perimeter, the sequential routing to build a feasible witness, and the zero-length fallback are not stated as a generation rule in the retrieved source; they are assumptions of this generator.]",
+      "edges: For every pair of open adjacent cells (sharing a face in the 6-neighbor grid), add the undirected edge [u,v] with u<v. The edge list is sorted lexicographically by (u,v). [source: \"A unit-cost edge between two vertices exists only if both vertices are open.\" (https://arxiv.org/pdf/1905.08412)]",
+      "feasibility_witness: The witness is built from the planted sequential paths (or zero-length assignments). For each pipe k and each undirected edge [u,v], both directed variables x[k,u,v] and x[k,v,u] are initially 0; for the edges used in pipe k's path, the appropriate directed x variable is set to 1. For each pipe k and open vertex v, y[k,v] is 1 if v lies on the path of pipe k, otherwise 0. For a zero-length pipe, y[k,start]=1 and all incident x variables are 0. [assumed: A feasibility witness is required by the harness and is not part of the source. The witness mirrors the variable definitions in build_model: flow conservation, link constraints, and vertex capacity are satisfied by the planted route.]"
+    ],
+    "boundary_conditions": "Each pipe has exactly one unit of flow entering from its start and one unit leaving to its goal; all other vertices have zero net flow. Vertex capacity is enforced for all vertices used by any pipe.",
+    "assumptions": {
+      "source_supported": "Core problem definition from arxiv: grid, pipes, disjoint vertex paths, minimize total length.",
+      "user_specified": "Synthetic data generation allowed; default sizes chosen for reasonable solve time.",
+      "synthetic_data": "Random obstacles and start/goal locations generated as described.",
+      "inferred_model": "Sequential routing is used only to provide a feasible starting solution (witness); the model optimizes all pipes simultaneously. Obstacle placement adjusted to keep graph connected."
+    },
+    "evidence_links": [
+      "https://arxiv.org/pdf/1905.08412",
+      "https://par.nsf.gov/servlets/purl/10179946",
+      "https://research.monash.edu/en/publications/an-optimization-model-for-3d-pipe-routing-with-flexibility-constr/",
+      "https://miplib.zib.de/instance_details_piperout-08.html"
+    ],
+    "limitations": "No real plant layout data; grid size and obstacle density are synthetic. Flexibility constraints from the full industrial problem are not modeled; only the core routing problem is addressed.",
+    "validation_plan": "Check that each pipe path is connected and disjoint from other pipes; calculate total length; solve small instances with a MIP solver and compare to brute-force or heuristic solution.",
+    "amendments": [
+      "{'difference': 'Treatment of zero-length pipes (start == goal)', 'rule': \"For each pipe k, if start == goal, the pipe must occupy its start vertex (y[k,start] = 1) and use no edges (x[k,u,v] = 0 for all edges incident to start), and must not occupy any other vertex. This follows from the task description that a pipe connects its start and goal nozzles; even if they coincide, the pipe still occupies that vertex for collision purposes. The data generator's feasibility witness includes y[start]=1 for such pipes.\"}"
+    ],
+    "amendments_note": "Corrections from crosscheck adjudication against the task and its sources; they supersede the specification where they conflict.",
+    "data_rules": [
+      {
+        "field": "grid_size",
+        "rule": "N = int(profile['grid_size']), the number of cells along each side of the cubic grid. No random draw; the value is taken directly from the declared parameter.",
+        "basis": "parameter",
+        "evidence": "grid_size parameter (integer, default 7, range 4..200)"
+      },
+      {
+        "field": "K",
+        "rule": "The intended number of pipes is int(profile['num_pipes']). To preserve a feasible vertex-disjoint witness, the actual number of pipes written to data['K'] is min(requested_K, number of open vertices) after all unblocking described for blocked. For the default profile requested_K=7 and there are many open vertices, so actual_K=requested_K.",
+        "basis": "parameter",
+        "evidence": "num_pipes parameter (integer, default 7, range 1..200)"
+      },
+      {
+        "field": "blocked",
+        "rule": "Start with all N^3 cells open. Select uniformly at random without replacement blocked_count = floor(obstacle_density * N^3) cells and mark them blocked. Then, if the open-cell graph is disconnected, run a BFS over all cells from the largest open component and unblock every blocked cell on a path to each other open component, making the open graph connected. Finally, if the requested num_pipes still exceeds the number of open vertices, unblock additional blocked cells uniformly at random until there are enough open vertices or all cells are open. The blocked list is the sorted set of cells that remain blocked after these steps.",
+        "basis": "parameter",
+        "evidence": "obstacle_density parameter controls the initial number of blocked cells; the connectivity repair and extra unblocking are assumptions needed for a feasible routing instance, because the source assumes a connected routing environment and the model has vertex capacity one."
+      },
+      {
+        "field": "pipes",
+        "rule": "After blocked cells and open vertices are fixed, assign start and goal to each pipe. If actual_K > half the number of open vertices, use a zero-length assignment: choose actual_K distinct open vertices uniformly at random and set start=goal for each. Otherwise, for each pipe in turn, choose two distinct open vertices that are not already occupied by a previously routed pipe, preferring perimeter vertices when at least two perimeter vertices are available. Compute a shortest path between them that avoids all occupied vertices (using BFS on open cells). Add all vertices of that path to the occupied set. If no such path exists, fall back to a zero-length pipe at a remaining open vertex. This sequential routing gives a feasible vertex-disjoint set of paths and the start/goal pairs used for the data.",
+        "basis": "assumed",
+        "evidence": "Source defines each pipe as having a start and goal vertex: \"Each pipe k∈ K speciﬁes its start and goal vertices, vk S and vk G, respectively.\" (https://arxiv.org/pdf/1905.08412). The random choice of endpoints from the perimeter, the sequential routing to build a feasible witness, and the zero-length fallback are not stated as a generation rule in the retrieved source; they are assumptions of this generator."
+      },
+      {
+        "field": "edges",
+        "rule": "For every pair of open adjacent cells (sharing a face in the 6-neighbor grid), add the undirected edge [u,v] with u<v. The edge list is sorted lexicographically by (u,v).",
+        "basis": "source",
+        "evidence": "\"A unit-cost edge between two vertices exists only if both vertices are open.\" (https://arxiv.org/pdf/1905.08412)"
+      },
+      {
+        "field": "feasibility_witness",
+        "rule": "The witness is built from the planted sequential paths (or zero-length assignments). For each pipe k and each undirected edge [u,v], both directed variables x[k,u,v] and x[k,v,u] are initially 0; for the edges used in pipe k's path, the appropriate directed x variable is set to 1. For each pipe k and open vertex v, y[k,v] is 1 if v lies on the path of pipe k, otherwise 0. For a zero-length pipe, y[k,start]=1 and all incident x variables are 0.",
+        "basis": "assumed",
+        "evidence": "A feasibility witness is required by the harness and is not part of the source. The witness mirrors the variable definitions in build_model: flow conservation, link constraints, and vertex capacity are satisfied by the planted route."
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "grid_size",
+      "type": "integer",
+      "role": "size",
+      "description": "Length of one side of the cubic grid in cells; grid has grid_size^3 vertices.",
+      "default": 7,
+      "minimum": 4,
+      "maximum": 200,
+      "adjustable": true
+    },
+    {
+      "name": "num_pipes",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of pipes to route.",
+      "default": 7,
+      "minimum": 1,
+      "maximum": 200,
+      "adjustable": true
+    },
+    {
+      "name": "obstacle_density",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Fraction of grid cells randomly marked as blocked obstacles.",
+      "default": 0.1,
+      "minimum": 0.0,
+      "maximum": 0.4,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "f4367fbe94123a8bbf9193a24ba5ecf974726bdd28c7bffcbb597fc4494eff86",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "flagged",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/piperout-08/f4367fbe9412/config.json --generator library/milp/piperout-08/f4367fbe9412/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

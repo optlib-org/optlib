@@ -1,0 +1,156 @@
+{
+  "approved": true,
+  "primary_review": {
+    "semantic_checks": [
+      "Model uses binary x[k,u,v] for directed edges and binary y[k,v] for vertex occupancy, consistent with specification.",
+      "Flow conservation: for pipe k at vertex v, outflow - inflow = b where b=1 at start, -1 at goal, 0 otherwise, matching supply - demand. Degenerate start==goal handled with zero RHS and vertex fixed to 1.",
+      "Vertex capacity constraint: sum_k y[k,v] <= 1 for each open vertex, enforcing at most one pipe per vertex.",
+      "Link constraints x[k,u,v] <= y[k,u] and x[k,u,v] <= y[k,v] (both directions) tie edge usage to endpoint occupancy, preventing edges through unoccupied vertices.",
+      "Objective minimizes sum of all x variables, which counts total directed edge uses = total path length (since each path edge used once).",
+      "Feasibility witness constructed from planted paths sets x and y consistently with these constraints; for zero-length pipes y[start]=1 and no edges, consistent with amendment.",
+      "Solution extraction walks directed edges from start to goal based on x values; model_from_solution maps routes back to x and y."
+    ],
+    "constraint_evidence": [
+      {
+        "requirement": "Flow conservation: outflow - inflow = supply - demand for each pipe and vertex",
+        "executable_code": "L0287: expr = pyscipopt.quicksum(out_terms) - pyscipopt.quicksum(in_terms)\nL0288: model.addCons(expr == b, name=f\"flow_conservation_{k}_{v}\")",
+        "reason": "b set to 1 at start, -1 at goal, 0 elsewhere (L0280-L0285). For start==goal, b=0 and separate constraints fix y and prohibit incident edges, so net flow zero is trivially satisfied."
+      },
+      {
+        "requirement": "Vertex capacity: at most one pipe per vertex",
+        "executable_code": "L0297: for v in open_vertices:\nL0298:     terms = [y[(k, v)] for k in range(K)]\nL0299:     if terms:\nL0300:         model.addCons(pyscipopt.quicksum(terms) <= 1, name=f\"vertex_capacity_{v}\")",
+        "reason": "Sum of y variables over all pipes at each open vertex constrained to <=1."
+      },
+      {
+        "requirement": "Edge-vertex linking: x can be 1 only if both endpoints are occupied by that pipe",
+        "executable_code": "L0291: for k in range(K):\nL0292:     for u, v in edges:\nL0293:         model.addCons(x[(k, u, v)] <= y[(k, u)], name=f\"link_{k}_{u}_{v}_tail\")\nL0294:         model.addCons(x[(k, u, v)] <= y[(k, v)], name=f\"link_{k}_{u}_{v}_head\")\nL0295:         model.addCons(x[(k, v, u)] <= y[(k, v)], name=f\"link_{k}_{v}_{u}_tail\")\nL0296:         model.addCons(x[(k, v, u)] <= y[(k, u)], name=f\"link_{k}_{v}_{u}_head\")",
+        "reason": "For each directed arc, two constraints enforce x <= y at both tail and head."
+      },
+      {
+        "requirement": "Degenerate zero-length pipes: if start==goal, pipe occupies start vertex and uses no edges",
+        "executable_code": "L0266: if start == goal:\nL0267:     model.addCons(y[(k, start)] == 1, name=f\"zero_length_vertex_{k}_{start}\")\nL0268:     for v in open_vertices:\nL0269:         if v != start:\nL0270:             model.addCons(y[(k, v)] == 0, name=f\"zero_length_no_vertex_{k}_{v}\")\nL0271:     for w in out_neighbors[start]:\nL0272:         model.addCons(x[(k, start, w)] == 0, name=f\"zero_length_no_edge_out_{k}_{start}_{w}\")\nL0273:         model.addCons(x[(k, w, start)] == 0, name=f\"zero_length_no_edge_in_{k}_{start}_{w}\")",
+        "reason": "Explicit constraints fix y at start to 1, all other y for that pipe to 0, and all incident edge variables to 0, matching amendment."
+      }
+    ],
+    "counterexamples": [],
+    "assumptions": [
+      "The task permits synthetic data and explicitly documented inferred model details; the specification's assumptions are accepted.",
+      "Only open vertices have y variables; blocked vertices are implicitly unavailable and x variables only defined on edges between open vertices, so no pipe can use blocked cells.",
+      "Start/goal vertices are guaranteed open by data generation, so flow conservation with b=1/-1 is well-defined at those vertices.",
+      "Feasibility witness is provided and mirrors model variables; the generator ensures disjoint paths by construction except for degenerate zero-length fallback which is consistent with constraints.",
+      "Vertex-disjointness is enforced by y sum <=1, and edge-disjointness follows from vertex-disjointness (no shared endpoints), so no separate edge capacity needed."
+    ],
+    "notes": "Implementation follows the specified core pipe routing problem from the retrieved source (arXiv:1905.08412) with the exact semantics described in the SPECIFICATION. The generator's connectivity repair and sequential routing are documented assumptions; they do not weaken the model. The use of y variables allows vertex-disjoint paths even if paths share no vertices but might share edges (impossible with the link constraints). Degenerate start==goal handled per amendment. No missing constraints or bounds detected.",
+    "source_alignment": "The formulation is aligned with the abstract core pipe routing problem: binary directed edge selection, flow conservation with unit supply/demand, vertex capacity, and minimize total path length. The source explicitly states unit-cost 6-neighbor grid, open/blocked cells, pipes with start/goal, disjoint vertices, and cost as sum of route lengths. The implementation matches.",
+    "harness_checked_notes": [
+      "Feasibility witness values format and completeness are the harness's responsibility; they are present and format-compatible with the model variable names.",
+      "Data generation success across all parameter ranges and seeded reproducibility are harness-checked; the implementation appears deterministic but its termination on edge cases is not a model defect.",
+      "Model size at default parameters may be large; the harness measures and handles."
+    ],
+    "issues": [],
+    "approved": true
+  },
+  "adversarial_review": {
+    "semantic_checks": [
+      "The implementation follows the specification: binary x variables for directed edges, binary y variables for vertex occupancy, flow conservation for each pipe, link constraints, and vertex capacity.",
+      "The objective minimizes the sum of all x variables, which corresponds to total path length (each directed edge counts 1).",
+      "Integer/binary variables are present (x and y are binary).",
+      "Zero-length pipes (start==goal) are handled according to the amendment: y[start]=1, no edges used, and no other vertices occupied.",
+      "The generator creates a connected open-cell graph and a feasible vertex-disjoint witness, matching the data recipe.",
+      "Parameter handling uses int(profile[name]) correctly for grid_size and num_pipes, and float for obstacle_density.",
+      "Seed handling uses random.Random(seed), accepting all integer seeds in range.",
+      "Data returned is plain JSON: lists, ints, and a flat dict witness with string keys (variable names).",
+      "The model variables and constraints have unique ASCII names with indices.",
+      "No solver parameters are set, and no optimization is called in build_model."
+    ],
+    "constraint_evidence": [
+      {
+        "requirement": "Flow conservation: outflow - inflow = supply - demand for each pipe and vertex.",
+        "executable_code": "for v in range(total): out_terms = [x[(k, v, w)] for w in out_neighbors[v]]; in_terms = [x[(k, u, v)] for u in out_neighbors[v]]; expr = quicksum(out_terms) - quicksum(in_terms); model.addCons(expr == b, name=f\"flow_conservation_{k}_{v}\") where b is set to 1 for start, -1 for goal, 0 otherwise.",
+        "reason": "The expressions correctly compute directed flow balance using out_neighbors, and the right-hand side b is correct for start, goal, and zero-length pipes."
+      },
+      {
+        "requirement": "Vertex capacity: sum_k y[k,v] <= 1 for each open vertex v.",
+        "executable_code": "for v in open_vertices: terms = [y[(k, v)] for k in range(K)]; if terms: model.addCons(quicksum(terms) <= 1, name=f\"vertex_capacity_{v}\")",
+        "reason": "The constraint is added for every open vertex and sums y over pipes."
+      },
+      {
+        "requirement": "Link constraints: x[k,u,v] implies y at both endpoints.",
+        "executable_code": "for u, v in edges: model.addCons(x[(k, u, v)] <= y[(k, u)], name=...); model.addCons(x[(k, u, v)] <= y[(k, v)], name=...); and similarly for the reverse direction.",
+        "reason": "Both directions of each undirected edge are enforced, linking directed edge usage to vertex occupancy."
+      },
+      {
+        "requirement": "Zero-length pipes: y[start]=1, no edges incident to start, no other vertices.",
+        "executable_code": "if start == goal: addCons(y[(k, start)] == 1); for v != start: addCons(y[(k, v)] == 0); for w in out_neighbors[start]: addCons(x[start,w]==0) and x[w,start]==0.",
+        "reason": "The amendment is implemented exactly."
+      }
+    ],
+    "counterexamples": [],
+    "assumptions": [
+      "The source problem is the Core Pipe Routing defined in the arxiv paper (min total length, vertex-disjoint paths on 6-neighbor grid).",
+      "Synthetic data generation and witness construction are assumptions allowed by the task.",
+      "Blocked cells are only excluded from routing by not being in open_vertices and edges; no explicit constraint prohibits y on blocked cells because y variables are only created for open vertices.",
+      "The number of pipes K may be less than requested if impossible to place all pipes, as permitted by the specification."
+    ],
+    "notes": "The implementer mirrored the specification and source. The model is a standard multi-commodity flow with vertex-disjointness. Potential performance issues on large instances are outside the model semantics. The witness is constructed correctly from the planted routes. The generator ensures connectivity and unblocks cells if needed, matching the data recipe. The model assumes blocked vertices cannot be used because no x or y variables exist for them, and flow conservation equations for blocked vertices are omitted; this is valid because paths must use only open cells. A subtle point: the generator's connectedness repair uses BFS from the largest component and unblocks cells along the path; this is a documented assumption. No unresolved defects found.",
+    "source_alignment": "The implementation aligns with the source Core Pipe Routing problem: 6-neighbor grid, unit-cost edges between open vertices, each pipe has start and goal, vertex-disjoint paths, minimize total length.",
+    "harness_checked_notes": [
+      "The feasibility_witness is a flat dict with variable names and numeric values; the harness will check consistency with model rows.",
+      "The generator always produces data and witness without rejection sampling; it adjusts by unblocking and zero-length fallback.",
+      "The model may be large for high grid_size and num_pipes; the harness will manage size limits and runtime.",
+      "The generated data is finite and JSON serializable."
+    ],
+    "issues": [],
+    "approved": true
+  },
+  "issues": [],
+  "source_alignment": "agent_reviewed",
+  "fidelity_review": {
+    "problem": "Find a minimum-total-length set of vertex-disjoint paths on a 6-neighbor 3D grid that connect each pipe's given start vertex to its goal vertex, using only open vertices.",
+    "checks": [
+      {
+        "requirement": "Each pipe must be routed from its start vertex to its goal vertex.",
+        "executable_code": "L0264-L0288: For each pipe k, flow conservation constraints are created for every vertex v with b = 1 at start, b = -1 at goal, and b = 0 elsewhere; this enforces a unit flow from start to goal.",
+        "verdict": "Correct"
+      },
+      {
+        "requirement": "No vertex may be used by more than one pipe.",
+        "executable_code": "L0297-L0300: For each open vertex v, sum over all pipes of y[(k,v)] <= 1.",
+        "verdict": "Correct"
+      },
+      {
+        "requirement": "Routes must follow edges between open vertices.",
+        "executable_code": "L0255-L0257: Edge variables x are only created for edges in data['edges'], which are generated only between adjacent open vertices (L0205-L0209); link constraints L0290-L0295 ensure edges used imply endpoints are used, but since y can only be 1 for open vertices, blocked vertices cannot be used.",
+        "verdict": "Correct"
+      },
+      {
+        "requirement": "Objective is the sum of route lengths (number of edges).",
+        "executable_code": "L0302: model.setObjective(pyscipopt.quicksum(x.values()), sense='minimize'); all x variables are binary edge usage indicators, so sum equals total number of edges used.",
+        "verdict": "Correct"
+      },
+      {
+        "requirement": "Zero-length pipes (start == goal) are handled correctly.",
+        "executable_code": "L0266-L0273: For start == goal, y[start]=1 and all other y=0, and all incident edge x variables are fixed to 0.",
+        "verdict": "Correct"
+      },
+      {
+        "requirement": "Edge-variable symmetry and link constraints accurately capture path usage.",
+        "executable_code": "L0290-L0295: For each undirected edge (u,v), both directed edge variables x(k,u,v) and x(k,v,u) are linked to y(k,u) and y(k,v) via x <= y. This allows at most one direction to be used if either endpoint is used, and enforces that edge usage implies both endpoints are used.",
+        "verdict": "Correct"
+      },
+      {
+        "requirement": "The model does not include extra constraints or variables not present in the core problem.",
+        "executable_code": "The model has only flow conservation, link constraints, vertex capacity, and objective; no additional constraints.",
+        "verdict": "Correct"
+      },
+      {
+        "requirement": "The model is equivalent to the core problem on all generated instances, including those with obstacles and arbitrary start/goal pairs.",
+        "executable_code": "The model uses data['edges'] and data['blocked'] to define open vertices; blocked vertices have no y or x variables, so they cannot be used. The flow conservation and vertex capacity ensure feasible integer solutions correspond exactly to vertex-disjoint paths from start to goal for each pipe.",
+        "verdict": "Correct"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "semantic_checks": [
+    "The feasible x vectors are exactly the standard simplex. Every coordinate is continuous and nonnegative, and the single equality fixes their sum to one. The upper bound of one follows from these conditions.",
+    "The objective is exactly xᵀQx at every feasible point. Each diagonal appears once, and each unordered pair contributes both symmetric entries. The model minimizes this expression with zero linear term and zero constant.",
+    "Every generated Q is dense, symmetric, and indefinite. Its objective has negative curvature along at least one edge of the simplex.",
+    "The sole solution field is x. Both conversion functions preserve coordinate order through index n−1.",
+    "Initial and terminal conditions do not apply to this static vector. The problem has no flows, capacities, indicators, linking constraints, or big-M bounds."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Choose n continuous weights in [0,1] whose sum is exactly one.",
+      "executable_code": "L0044: x = [model.addVar(name=f'x_{i}', vtype='C', lb=0.0, ub=1.0) for i in range(n)]\nL0045: model.addCons(quicksum(x) == 1.0, name='normalization')",
+      "reason": "The equality includes all n coordinates. Every simplex point satisfies the declared bounds, including vertices with zero weights and a coordinate equal to one."
+    },
+    {
+      "requirement": "Supply a dense symmetric n × n matrix.",
+      "executable_code": "L0024–L0028: q = [[0.0] * n for i in range(n)]\n    for i in range(n):\n        for j in range(i, n):\n            coefficient = 1.0 - rng.random()\n            q[i][j] = q[j][i] = coefficient",
+      "reason": "The loops visit each upper-triangular position, including the diagonal. The mirrored assignment fills both positions with the same strictly positive value. The fallback also preserves symmetry and positivity."
+    },
+    {
+      "requirement": "Q must have a negative and a positive eigenvalue.",
+      "executable_code": "L0030–L0036: has_concave_edge = any(\n        2.0 * q[i][j] > q[i][i] + q[j][j]\n        for i in range(n) for j in range(i + 1, n)\n    )\n    if not has_concave_edge:\n        q[0][0] = q[1][1] = 0.25\n        q[0][1] = q[1][0] = 0.75",
+      "reason": "For a qualifying pair, d = e_i − e_j gives dᵀQd = Q[i,i] + Q[j,j] − 2Q[i,j] < 0. The fallback makes this value −1 for coordinates 0 and 1. A coordinate vector gives e_iᵀQe_i = Q[i,i] > 0, establishing the other eigenvalue sign."
+    },
+    {
+      "requirement": "Minimize the sum over all ordered coordinate pairs.",
+      "executable_code": "L0046–L0049: objective = quicksum(q[i][i] * x[i] * x[i] for i in range(n)) + quicksum(\n        2.0 * q[i][j] * x[i] * x[j] for i in range(n) for j in range(i + 1, n)\n    )\n    set_nonlinear_objective(model, objective, 'minimize')",
+      "reason": "For i < j, the coefficient 2Q[i,j] equals Q[i,j] + Q[j,i]. The inner loop starts at i+1, so doubling applies only to cross terms. At n = 200 this gives 200 squares and 19,900 cross terms."
+    },
+    {
+      "requirement": "Represent the complete decision vector in coordinate order.",
+      "executable_code": "L0054: return {'x': [float(values[f'x_{i}']) for i in range(data['n'])]}\nL0058: return {f'x_{i}': float(solution['x'][i]) for i in range(data['n'])}",
+      "reason": "Both mappings use the same indices and variable names as L0044. Each vector entry maps directly to its corresponding weight."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic matrices and supplies the uniform coefficient law. The retrieved QPLIB statistics do not establish that sampling law.",
+    "The specification documents the fallback as a synthetic generation choice. When triggered, it sets three independent upper-triangular positions to fixed values to guarantee negative curvature."
+  ],
+  "notes": "The 100 positive and 100 negative eigenvalues and the reported solution-point value of 0.01286883 describe QPLIB_2712. The specification permits synthetic instances with different eigenvalue counts and objective values.",
+  "source_alignment": "Bomze et al., page 2, define the base StQP by minimizing xᵀQx over x ≥ 0 with eᵀx = 1. Their cardinality constraint belongs to a separately defined extension. Xia et al., pages 3 and 12, use a symmetric quadratic matrix and identify the Scozzari/Tardella SQP test set. The retrieved QPLIB_2712 statistics support the reference dimensions, density, minimization sense, and indefinite curvature.",
+  "harness_checked_notes": [
+    "L0022 assigns one to x_0 and zero to every other coordinate. This witness satisfies L0044–L0045 for every supported n.",
+    "This was a static semantic review. Solver runtime, QPS round-trip behavior, and incumbent validation were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The standard quadratic program globally minimizes xᵀQx for a real symmetric indefinite matrix Q over continuous weights xᵢ ≥ 0 with ∑ᵢ xᵢ = 1.",
+    "checks": [
+      {
+        "requirement": "Generate a real symmetric n × n matrix with eigenvalues of both signs.",
+        "executable_code": "L0024–L0028 assign a positive coefficient to every upper-triangular position and copy it to the transposed position. L0030–L0036 ensure some pair i < j satisfies Qᵢᵢ + Qⱼⱼ − 2Qᵢⱼ < 0. This is the quadratic form at eᵢ − eⱼ, so Q has a negative eigenvalue. Its value at eᵢ is Qᵢᵢ > 0, so Q also has a positive eigenvalue.",
+        "verdict": "Pass. Every returned matrix is dense, symmetric and indefinite."
+      },
+      {
+        "requirement": "Distinguish the synthetic coefficient recipe from the properties reported for QPLIB_2712.",
+        "executable_code": "L0006–L0008 set the default n to 200. L0023–L0028 draw each upper-triangular coefficient as 1 − rng.random(). If no pair passes the curvature test, L0034–L0036 overwrite two diagonal entries with 0.25 and their shared off-diagonal coefficient with 0.75. That repair means the final coefficients are not unconditionally independent uniform draws.",
+        "verdict": "Pass for the supplied problem definition. It requires symmetry and indefiniteness. The 100 positive and 100 negative eigenvalues and the reported objective value describe the reference instance. The definition prescribes no coefficient distribution for synthetic instances."
+      },
+      {
+        "requirement": "Represent the entire standard simplex with one normalization equality.",
+        "executable_code": "L0044 creates one continuous variable in [0,1] for every index in range(n). L0045 sums the entire list and equates it to 1. Every nonnegative vector summing to 1 already satisfies each upper bound. The witness created at L0022 is absent from the constraints.",
+        "verdict": "Pass. The feasible x vectors are exactly the simplex, including its vertices, edges and interior."
+      },
+      {
+        "requirement": "Minimize the sum of Qᵢⱼxᵢxⱼ over every ordered pair.",
+        "executable_code": "L0046 includes Qᵢᵢxᵢ² once for every i. L0047 includes 2Qᵢⱼxᵢxⱼ once for every i < j. By symmetry, this equals the combined contribution of (i,j) and (j,i). L0049 passes the full expression to the nonlinear objective helper with minimization sense. All products use continuous weights directly, so there are no binary product cases to check.",
+        "verdict": "Pass. The expression equals xᵀQx at every feasible x."
+      },
+      {
+        "requirement": "Preserve a nonconstant objective whose optimizer can depend on the data.",
+        "executable_code": "For the pair ensured by L0030–L0036, the objective at (eᵢ + eⱼ)/2 exceeds the average of its values at the two endpoints by (2Qᵢⱼ − Qᵢᵢ − Qⱼⱼ)/4 > 0. Also, xᵀQx is a weighted average of matrix entries with weights xᵢxⱼ summing to 1. When the unique smallest entry is Qₖₖ, eₖ is the unique minimizer. The draws at L0025–L0028 allow that diagonal position to vary.",
+        "verdict": "Pass. Every generated objective varies on the simplex, and the construction does not fix a universal optimizer."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

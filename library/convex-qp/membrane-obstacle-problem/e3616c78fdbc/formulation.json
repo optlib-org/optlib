@@ -1,0 +1,159 @@
+{
+  "generator_sha256": "e3616c78fdbcd2f8f5fddf5946781f731bdde17280eba2125c101c216abaf306",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T04:19:01+00:00",
+  "title": "Elastic membrane over a sinusoidal obstacle",
+  "summary": "Choose membrane heights $v_{i,j}$ on a grid covering the unit square to minimize elastic energy minus the work of a uniform load $f$. Elastic energy is a weighted sum of squared height differences $d^{\\mathrm{x}}_{i,j}$ and $d^{\\mathrm{y}}_{i,j}$ between neighboring nodes. The perimeter is fixed at zero, and each interior height satisfies $\\ell_{i,j} \\le v_{i,j} \\le u_{i,j}$, with a sinusoidal obstacle below and a uniform ceiling above.",
+  "formulation_summary": "The convex quadratic model assigns a deflection to every grid node and a signed height difference to every horizontal or vertical edge with an interior endpoint. Linear equalities link each difference to its endpoint deflections. The objective penalizes squared differences and subtracts load work over the interior nodes. Each edge receives one energy contribution per interior endpoint.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{(i,j) in Ex} wx[i,j] * dx[i,j]^2 + sum_{(i,j) in Ey} wy[i,j] * dy[i,j]^2 - load * sum_{(i,j) in I} v[i,j]"
+  },
+  "variables": [
+    {
+      "name": "v",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Membrane height at node (i,j) in N, with lower bound L[i,j] and upper bound U[i,j]. Both bounds are zero on the perimeter. Interior heights range from the local obstacle height to 2000."
+    },
+    {
+      "name": "dx",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Signed height change from column j to column j+1 for (i,j) in Ex. Its lower bound is L[i,j+1] - U[i,j], and its upper bound is U[i,j+1] - L[i,j]."
+    },
+    {
+      "name": "dy",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Signed height change from row i to row i+1 for (i,j) in Ey. Its lower bound is L[i+1,j] - U[i,j], and its upper bound is U[i+1,j] - L[i,j]."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "link_dx",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "dx[i,j] = v[i,j+1] - v[i,j] for (i,j) in Ex",
+      "optional": false
+    },
+    {
+      "name": "link_dy",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "expression": "dy[i,j] = v[i+1,j] - v[i,j] for (i,j) in Ey",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Use the integer parameters px for columns and py for rows, including both endpoints in each direction. Each defaults to 75 and can range independently from 4 to 600. All data are deterministic for the chosen dimensions, and the seed has no effect. 2. 2. Form the node set N with rows i = 1,...,py and columns j = 1,...,px. Its interior I has rows 2,...,py-1 and columns 2,...,px-1. There are py * px nodes and (py-2) * (px-2) interior nodes. Set hx = 1/(px-1) and hy = 1/(py-1). At each node, discretized_point stores the coordinate pair (y,x) = ((i-1) * hy, (j-1) * hx) on the unit square. 3. 3. Set obstacle_frequency_1 = 3.2 and obstacle_frequency_2 = 3.3. At each interior node compute obstacle_height[i,j] = sin(obstacle_frequency_1 * y) * sin(obstacle_frequency_2 * x), with angles in radians. Store these values in an interior-only array and use them directly as L[i,j], including any negative values. Set U[i,j] = upper_height = 2000 on I. On the perimeter set L[i,j] = U[i,j] = boundary_height = 0. 4. 4. Index horizontal edges by their starting nodes in Ex, with i = 2,...,py-1 and j = 1,...,px-1. Index vertical edges by their starting nodes in Ey, with i = 1,...,py-1 and j = 2,...,px-1. The sets contain (py-2) * (px-1) and (py-1) * (px-2) edges, respectively. For each edge let m be its number of interior endpoints, either one or two. The model computes the horizontal weight wx[i,j] = m * hx/(4 * hy) and the vertical weight wy[i,j] = m * hy/(4 * hx). 5. 5. Set force_constant = 1. The model computes load = force_constant * hx * hy and subtracts load times the sum of all interior deflections from the weighted sum of squared edge differences.",
+  "changes": [
+    "The implementation represents each contributing edge with a bounded difference variable and a linking equality. It combines repeated neighbor terms into one weighted square per edge, preserving the specified energy."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{(i,j) \\in E^{\\mathrm{x}}} \\frac{m^{\\mathrm{x}}_{i,j} h_{\\mathrm{x}}}{4 h_{\\mathrm{y}}} \\left(d^{\\mathrm{x}}_{i,j}\\right)^2 + \\sum_{(i,j) \\in E^{\\mathrm{y}}} \\frac{m^{\\mathrm{y}}_{i,j} h_{\\mathrm{y}}}{4 h_{\\mathrm{x}}} \\left(d^{\\mathrm{y}}_{i,j}\\right)^2 - f h_{\\mathrm{x}} h_{\\mathrm{y}} \\sum_{(i,j) \\in I} v_{i,j}",
+    "variables": {
+      "v": {
+        "symbol": "v_{i,j}",
+        "domain": "\\ell_{i,j} \\le v_{i,j} \\le u_{i,j}",
+        "forall": "(i,j) \\in N"
+      },
+      "dx": {
+        "symbol": "d^{\\mathrm{x}}_{i,j}",
+        "domain": "\\ell_{i,j+1} - u_{i,j} \\le d^{\\mathrm{x}}_{i,j} \\le u_{i,j+1} - \\ell_{i,j}",
+        "forall": "(i,j) \\in E^{\\mathrm{x}}"
+      },
+      "dy": {
+        "symbol": "d^{\\mathrm{y}}_{i,j}",
+        "domain": "\\ell_{i+1,j} - u_{i,j} \\le d^{\\mathrm{y}}_{i,j} \\le u_{i+1,j} - \\ell_{i,j}",
+        "forall": "(i,j) \\in E^{\\mathrm{y}}"
+      }
+    },
+    "constraints": {
+      "link_dx": {
+        "rows": [
+          "d^{\\mathrm{x}}_{i,j} = v_{i,j+1} - v_{i,j}"
+        ],
+        "forall": "(i,j) \\in E^{\\mathrm{x}}",
+        "condition": ""
+      },
+      "link_dy": {
+        "rows": [
+          "d^{\\mathrm{y}}_{i,j} = v_{i+1,j} - v_{i,j}"
+        ],
+        "forall": "(i,j) \\in E^{\\mathrm{y}}",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "E^{\\mathrm{x}}",
+        "meaning": "Starting nodes of rightward edges with at least one interior endpoint in the grid defined by px and py",
+        "field": ""
+      },
+      {
+        "symbol": "m^{\\mathrm{x}}_{i,j}",
+        "meaning": "Number of interior endpoints of the rightward edge starting at row i, column j",
+        "field": ""
+      },
+      {
+        "symbol": "h_{\\mathrm{x}}",
+        "meaning": "Horizontal grid spacing",
+        "field": "hx"
+      },
+      {
+        "symbol": "h_{\\mathrm{y}}",
+        "meaning": "Vertical grid spacing",
+        "field": "hy"
+      },
+      {
+        "symbol": "E^{\\mathrm{y}}",
+        "meaning": "Starting nodes of edges toward the next row with at least one interior endpoint in the grid defined by px and py",
+        "field": ""
+      },
+      {
+        "symbol": "m^{\\mathrm{y}}_{i,j}",
+        "meaning": "Number of interior endpoints of the edge from row i to row i + 1 in column j",
+        "field": ""
+      },
+      {
+        "symbol": "f",
+        "meaning": "Force constant",
+        "field": "force_constant"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Grid nodes excluding the first and last rows and columns of the grid defined by px and py",
+        "field": ""
+      },
+      {
+        "symbol": "\\ell_{i,j}",
+        "meaning": "Lower height bound from obstacle_height in the interior and boundary_height on the perimeter",
+        "field": ""
+      },
+      {
+        "symbol": "u_{i,j}",
+        "meaning": "Upper height bound from upper_height in the interior and boundary_height on the perimeter",
+        "field": ""
+      },
+      {
+        "symbol": "N",
+        "meaning": "All nodes of the grid with py rows and px columns",
+        "field": ""
+      }
+    ]
+  }
+}

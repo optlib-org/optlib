@@ -1,0 +1,192 @@
+{
+  "approved": true,
+  "primary_review": {
+    "semantic_checks": [
+      "Variable count and types match specification: u binary (L0217), v binary (L0218), w binary (L0219), p continuous with lower bound 0 and upper bound Pmax (L0220), z continuous with segment bounds (L0221).",
+      "Objective includes no-load cost on u, startup cost on v, and piecewise fuel cost as sum over segments with slopes (L0277-L0282). Objective sense is minimize (L0282).",
+      "Startup/shutdown link uses prev_u = init_on at t=0 (L0235-L0236), matching boundary conditions.",
+      "Min up/down constraints are correctly encoded for rolling windows using v and w (L0243-L0249).",
+      "Power balance (L0269-L0272) and spinning reserve (L0269-L0275) are model constraints with demand and reserve data.",
+      "Ramp constraints use p_prev and u_prev from previous period or initial condition (L0254-L0261).",
+      "Piecewise-linear fuel cost is linearized by segment sum z = p - Pmin*u (L0263-L0265) with per-segment bounds (L0266-L0267)."
+    ],
+    "constraint_evidence": [
+      {
+        "requirement": "startup_link: v - w = u - u_prev",
+        "executable_code": "L0236: model.addCons(v[g][t] - w[g][t] == u[g][t] - prev_u, ...)",
+        "reason": "prev_u is init_on at t=0, else u[t-1], so equality correctly expresses transition."
+      },
+      {
+        "requirement": "min_uptime: sum_{tau=t-UT+1..t} v_tau <= u_t",
+        "executable_code": "L0243-L0245: terms_up = [v[g][tau] for tau in range(max(0, t-UT+1), t+1)]; quicksum(terms_up) <= u[g][t]",
+        "reason": "Exact expression; initial condition handled separately L0223-L0231 for early periods."
+      },
+      {
+        "requirement": "min_downtime: sum_{tau=t-DT+1..t} w_tau <= 1-u_t",
+        "executable_code": "L0247-L0249: terms_down = ...; quicksum(terms_down) <= 1-u[g][t]",
+        "reason": "Exact expression; initial condition handled separately L0223-L0231 for early periods."
+      },
+      {
+        "requirement": "power_limit_low: Pmin*u <= p",
+        "executable_code": "L0251: model.addCons(Pmin[g]*u[g][t] <= p[g][t], ...)",
+        "reason": "Matches."
+      },
+      {
+        "requirement": "power_limit_high: p <= Pmax*u",
+        "executable_code": "L0252: model.addCons(p[g][t] <= Pmax[g]*u[g][t], ...)",
+        "reason": "Matches; p variable also has upper bound Pmax (L0220), which is redundant but consistent."
+      },
+      {
+        "requirement": "ramp_up: p_t - p_prev <= RU*u_prev + SU*v_t",
+        "executable_code": "L0260: model.addCons(p[g][t] - p_prev <= RU[g]*u_prev + SU[g]*v[g][t], ...)",
+        "reason": "Matches; p_prev/u_prev from init or previous period (L0254-L0259)."
+      },
+      {
+        "requirement": "ramp_down: p_prev - p_t <= RD*u_t + SD*w_t",
+        "executable_code": "L0261: model.addCons(p_prev - p[g][t] <= RD[g]*u[g][t] + SD[g]*w[g][t], ...)",
+        "reason": "Matches."
+      },
+      {
+        "requirement": "balance: sum_g p_gt = demand_t",
+        "executable_code": "L0269-L0272: terms_balance = [p[g][t] for g in range(G)]; quicksum(terms_balance)==demand[t]",
+        "reason": "Matches."
+      },
+      {
+        "requirement": "reserve: sum_g (Pmax*u - p) >= reserve_t",
+        "executable_code": "L0273-L0275: terms_reserve = [Pmax[g]*u[g][t]-p[g][t]...]; quicksum >= reserve_req[t]",
+        "reason": "Matches."
+      },
+      {
+        "requirement": "seg_sum: sum_s z = p - Pmin*u",
+        "executable_code": "L0263-L0265: terms_sum = [z[g][t][s]...]; quicksum == p-Pmin*u",
+        "reason": "Matches."
+      },
+      {
+        "requirement": "seg_bound: z <= seg_len",
+        "executable_code": "L0266-L0267: model.addCons(z[g][t][s] <= seg_len[g][s], ...)",
+        "reason": "Also variable upper bound L0221; consistent."
+      }
+    ],
+    "counterexamples": [],
+    "assumptions": [
+      "Synthetic data and explicit documented inferences are allowed by the task.",
+      "Data recipe uses planted feasible dispatch; feasibility_witness is included.",
+      "Min up/down times set to 1, initial conditions with magnitude >=2, as per specification.",
+      "Ramp limits set equal to Pmin to make planted dispatch feasible.",
+      "All costs set to 1 matching original objective coefficient statistics."
+    ],
+    "notes": "The implementation closely follows the specification. A valid inequality v+w<=1 (L0238-L0241) is added beyond the stated constraints; this is a standard tightening and does not remove feasible solutions since startup and shutdown cannot both be 1 for a binary unit under the link constraint. The early-period min up/down handling L0223-L0231 uses max(0, UT-init_hours) and max(0, DT+init_hours) as required; with UT=DT=1 and init_hours magnitude >=2, no additional constraints are activated, consistent with planted schedule. Initial power for ramp is explicit. Feasibility witness includes all binaries and p,z; harness can verify rows. The model adds seg_bound constraints even though z variable upper bounds already enforce them; this is harmless and does not alter the feasible region, but is not an issue. Variable names use underscores and numeric indices as required. No solver optimize calls; no external files.",
+    "source_alignment": "The formulation matches the standard unit commitment MILP described in specification and supports the MIPLIB problem statement. Synthetic data generation and assumptions are documented in DATA_FIELDS and code comments; no undisclosed source claims.",
+    "harness_checked_notes": [
+      "Feasibility_witness is provided and includes all integer/binary variables and continuous p,z. Format (flat dict with exact variable names) is correct.",
+      "Data generation uses a planted feasible schedule and derives demand/reserve, so generate_data should succeed for all seeds/profiles in declared ranges; no rejection sampling.",
+      "Model includes linear constraints and objective; no nonlinear operations.",
+      "Seed reproducibility: uses random.Random(seed) exclusively."
+    ],
+    "issues": [],
+    "approved": true
+  },
+  "adversarial_review": {
+    "semantic_checks": [
+      "Variables u,v,w binary and p,z continuous with bounds are correct.",
+      "Startup/shutdown linking is correctly expressed: v - w = u_t - u_{t-1}.",
+      "Initial committed/decommitted status constraints are correctly implemented for UT=DT=1; initial_hours magnitudes >=2, so no early period minimum up/down constraints are imposed.",
+      "Min up/down time constraints use rolling sums of v and w over the last UT/DT periods; with UT=DT=1 they reduce to v<=u and w<=1-u as intended.",
+      "Power limits p in [Pmin*u, Pmax*u] are correctly enforced.",
+      "Ramp constraints use p_prev and u_prev correctly, including initial values from data.",
+      "Power balance and spinning reserve constraints are correctly implemented as linear sums.",
+      "Piecewise-linear fuel cost is represented via segment sum and segment bounds; objective includes fuel slopes as required.",
+      "Objective includes no-load, startup, and fuel costs with minimize sense.",
+      "Parsed data fields correspond to the specification; no required data is ignored.",
+      "The model uses all documented parameters: Pmin, Pmax, RU, RD, SU, SD, UT, DT, init_on, init_hours, init_power, demand, reserve_req, no_load_cost, start_cost, fuel_slope, seg_len.",
+      "The mutual exclusion constraint v + w <= 1 is an extra valid inequality; it does not contradict the specification and strengthens the formulation."
+    ],
+    "constraint_evidence": [
+      {
+        "requirement": "startup_link: v[g][t] - w[g][t] = u[g][t] - u[g][t-1]",
+        "executable_code": "model.addCons(v[g][t] - w[g][t] == u[g][t] - prev_u, name=f'startup_link_{g}_{t}')",
+        "reason": "prev_u is correctly set to init_on[g] for t=0, u[g][t-1] otherwise (lines 2235-2236)."
+      },
+      {
+        "requirement": "min_uptime: sum_{tau=t-UT+1}^{t} v[g][tau] <= u[g][t]",
+        "executable_code": "terms_up = [v[g][tau] for tau in range(max(0, t - UT[g] + 1), t + 1)]; if terms_up: model.addCons(quicksum(terms_up) <= u[g][t], name=f'min_uptime_{g}_{t}')",
+        "reason": "Constructs correctly from max(0, t-UT+1) to t. With UT=1, each t yields v[g][t] <= u[g][t]."
+      },
+      {
+        "requirement": "min_downtime: sum_{tau=t-DT+1}^{t} w[g][tau] <= 1 - u[g][t]",
+        "executable_code": "terms_down = [w[g][tau] for tau in range(max(0, t - DT[g] + 1), t + 1)]; if terms_down: model.addCons(quicksum(terms_down) <= 1 - u[g][t], name=f'min_downtime_{g}_{t}')",
+        "reason": "Symmetric to min_uptime, with DT=1 gives w[g][t] <= 1 - u[g][t]."
+      },
+      {
+        "requirement": "power_limit_low: Pmin_g * u <= p",
+        "executable_code": "model.addCons(Pmin[g] * u[g][t] <= p[g][t], name=f'power_limit_low_{g}_{t}')",
+        "reason": "Direct."
+      },
+      {
+        "requirement": "power_limit_high: p <= Pmax_g * u",
+        "executable_code": "model.addCons(p[g][t] <= Pmax[g] * u[g][t], name=f'power_limit_high_{g}_{t}')",
+        "reason": "Direct."
+      },
+      {
+        "requirement": "ramp_up: p_t - p_{t-1} <= RU * u_{t-1} + SU * v_t",
+        "executable_code": "model.addCons(p[g][t] - p_prev <= RU[g] * u_prev + SU[g] * v[g][t], name=f'ramp_up_{g}_{t}')",
+        "reason": "p_prev and u_prev are correctly taken from init values at t=0 (lines 2254-2256) and previous period otherwise (2257-2259)."
+      },
+      {
+        "requirement": "ramp_down: p_{t-1} - p_t <= RD * u_t + SD * w_t",
+        "executable_code": "model.addCons(p_prev - p[g][t] <= RD[g] * u[g][t] + SD[g] * w[g][t], name=f'ramp_down_{g}_{t}')",
+        "reason": "Matches specification."
+      },
+      {
+        "requirement": "balance: sum_g p_{g,t} = demand_t",
+        "executable_code": "terms_balance = [p[g][t] for g in range(G)]; if terms_balance: model.addCons(quicksum(terms_balance) == demand[t], name=f'balance_{t}')",
+        "reason": "All units summed, equality."
+      },
+      {
+        "requirement": "reserve: sum_g (Pmax_g*u_{g,t} - p_{g,t}) >= reserve_req_t",
+        "executable_code": "terms_reserve = [Pmax[g] * u[g][t] - p[g][t] for g in range(G)]; if terms_reserve: model.addCons(quicksum(terms_reserve) >= reserve_req[t], name=f'reserve_{t}')",
+        "reason": "Correct expression."
+      },
+      {
+        "requirement": "seg_sum: sum_s z_{g,t,s} = p_{g,t} - Pmin_g*u_{g,t}",
+        "executable_code": "terms_sum = [z[g][t][s] for s in range(S)]; if terms_sum: model.addCons(quicksum(terms_sum) == p[g][t] - Pmin[g] * u[g][t], name=f'seg_sum_{g}_{t}')",
+        "reason": "Matches specification."
+      },
+      {
+        "requirement": "seg_bound: z <= seg_len",
+        "executable_code": "model.addCons(z[g][t][s] <= seg_len[g][s], name=f'seg_bound_{g}_{t}_{s}')",
+        "reason": "Also enforced by variable upper bounds (line 2221)."
+      },
+      {
+        "requirement": "objective includes no-load, startup, fuel costs",
+        "executable_code": "fuel_expr = quicksum(fuel_slope[g][s] * z[g][t][s] for s in range(S)); objective_terms.append(no_load_cost[g] * u[g][t] + start_cost[g] * v[g][t] + fuel_expr); model.setObjective(quicksum(objective_terms), sense='minimize')",
+        "reason": "All cost components included with correct coefficients from data."
+      }
+    ],
+    "counterexamples": [
+      "No feasible assignment violating the specification while satisfying the model constraints was found."
+    ],
+    "assumptions": [
+      "UT=DT=1 and initial_hours magnitude >=2 imply no early-period minimum up/down constraints; this is consistent with the generated data and the model's initial condition handling.",
+      "Initial power output for ramping is given as init_power (either Pmin or 0) from data; the specification allows this.",
+      "The mutual exclusion constraint v+w<=1 is an additional valid inequality not contradicting the requirement.",
+      "The fuel cost is linear per segment; no nonlinearity.",
+      "Data generation sets RU=RD=SU=SD=Pmin as documented; this is part of the synthetic data recipe.",
+      "All cost coefficients set to 1; the objective is the sum of u, v, and z variables as fitted to original statistics.",
+      "The feasibility witness provides u,v,w,p,z values satisfying all constraints by construction."
+    ],
+    "notes": "The implementation follows the specification. The extra mutual exclusion constraint is a valid strengthening and does not exclude any feasible solution of the stated problem. The initial condition handling correctly uses init_hours; since UT=DT=1, rem_up and rem_down are always zero because init_hours magnitude is >=2, so the early constraints are not needed and the code does not add them (the loop over range(0) is empty). Therefore the model does not force u to fixed values in early periods recursively; the startup_link and min_uptime/downtime generate the necessary restrictions via v/w relationships. However, one potential concern: with UT=DT=1, the early period constraints as described in the specification (if init_on=1 and init_hours=ut-1) are trivial, but for our generated data initial_hours is >=2 so we are beyond the boundary; the code's rem_up = max(0, UT - init_hours) = 0, so no fixing, which is correct. For other profiles where UT may be larger, the code correctly forces u_t for the first rem_up periods if initial on/off status is near boundary. The witness is consistent with the model as constructed. No unresolved issues.",
+    "source_alignment": "The implementation aligns with the source: MIPLIB page confirms UC instance; standard MILP unit commitment formulation from textbook and MIPLIB classification (mixed_binary, variable_bound, etc.). The model structure matches the specification's formulation summary and variable definitions. The extra mutual exclusion constraint is not in the summary but is a standard UC inequality and does not alter the feasible set in the prespecified variable domain.",
+    "harness_checked_notes": [
+      "Data generation seed reproducibility and profile handling is implemented correctly with random.Random(seed).",
+      "The model is linear and uses standard PySCIPOpt APIs; no duplicate variable/constraint names; empty sum handling is present.",
+      "The feasibility witness contains exact variable names as used by build_model and all binary/integer variables; the harness will verify it independently.",
+      "Variable bounds and types are set according to specification: u,v,w binary; p and z continuous with appropriate bounds.",
+      "The model size at default parameters (G=73, T=109, S=4) would be large (about 73*109*4 z variables plus others) but the harness can lower defaults if needed; this is not an issue for approval."
+    ],
+    "issues": [],
+    "approved": true
+  },
+  "issues": [],
+  "source_alignment": "agent_reviewed"
+}

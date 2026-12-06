@@ -1,0 +1,90 @@
+{
+  "semantic_checks": [
+    "The model minimizes holding and setup costs over all 16 periods. Inventory, production and authorization are nonnegative continuous variables. Each tool has one binary setup decision per period.",
+    "The component balances consume one unit of each immediate child per unit of its parent produced in the same period. Finished-product demand is indexed by product and period. Nonnegative ending inventory enforces on-time fulfillment.",
+    "Every production quantity has a finite bound from its positive processing time and station capacity. Each authorization is at most one through its tool links. Inventory is bounded by cumulative production from zero opening stock.",
+    "The solution fields are exactly production and setups. L0178–L0179 export both decisions, including idle setups. L0185–L0195 restore the setup decisions, reconstruct inventory from the same balances and choose authorization equal to production divided by 480. This preserves feasibility and cost."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "R1 and R3 require every listed tool in the production period and limit each authorized lot to 480 units.",
+      "executable_code": "L0123 sets 'lot_limit': 480. L0140 declares vtype='B', lb=0, ub=1. L0148–L0152 create y for items with tools and impose `x[i, k] - data['lot_limit'] * y[i, k] <= 0` and `y[i, k] - u[g, k] <= 0` for `g in item['tools']`.",
+      "reason": "Switching off even one required tool forces authorization and production to zero. All links use the same k, so a previous setup confers no authorization. A setup can be active while production is zero."
+    },
+    {
+      "requirement": "R2 requires zero initial component stock and same-period material conservation through the final period.",
+      "executable_code": "L0066–L0099 assign I and A to parent p and B and C to parent products + p. L0155–L0159 use `opening_stock = s[i, k - 1] if k else 0`, `balance = x[i, k] + opening_stock - s[i, k]` and `balance - x[parent, k] == 0`.",
+      "reason": "The role ordering makes p the finished item and products + p its intermediate. At k=0 each child must cover parent use from current production. Later periods can also draw on the child's preceding inventory."
+    },
+    {
+      "requirement": "R7 imposes zero initial finished stock and zero first-period external demand. R4 enforces firm demand in periods 2 through 16.",
+      "executable_code": "L0103–L0104 initialize demand to zero and update only `range(1, periods)`. L0156–L0163 use zero opening stock at k=0, `model.addCons(balance == 0, name=f'opening_{i}')` for the first finished-item balance and `balance == data['demand'][item['product']][k]` thereafter.",
+      "reason": "First-period finished production can be stored for later orders. Each later balance deducts that product's firm demand exactly once. L0145 sets `lb=0` on every ending stock."
+    },
+    {
+      "requirement": "R5 and R6 impose per-station, per-period processing and assembly capacities, including the time of active assembly setups.",
+      "executable_code": "L0050–L0062 assign station capacities and tool resource IDs. L0137–L0138 collect tools with `tool['b'] > 0`. L0143 routes each item once. L0166–L0170 sum `items[i]['a'] * x[i, k]` and `tools[g]['b'] * u[g, k]` and impose `quicksum(terms) <= station['C']`.",
+      "reason": "Receiving and fabrication charge routed production against 120 and 7500 units of capacity, respectively. Assembly charges finished production and each active tool's positive setup time against 400, once per tool even when several items share it."
+    },
+    {
+      "requirement": "Final inventory remains a decision and incurs holding cost. Every active setup incurs its full cost.",
+      "executable_code": "L0128 uses `periods = range(data['periods'])`. L0139–L0141 append `tool['f'] * u[g, k]` in every period. L0144–L0147 create stock with `lb=0, ub=None` and append `item['h'] * s[i, k]`. L0155–L0163 include the last balance. L0171 sets `model.setObjective(quicksum(costs), 'minimize')`.",
+      "reason": "The last balance determines closing stock from opening stock, production and use. Positive closing stock is permitted and priced. Setup cost depends directly on activation, including when the tool is idle. Production and authorization have zero objective coefficients."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The supplied problem definition establishes the four variable groups, seven row groups, objective direction and coefficient structure. The specification supplies the plant interpretation.",
+    "The five-item bills, one-for-one yields, zero lead times, bay routing and shared-tool assignments are documented model inferences. The holding-grade assignments and order quantities are synthetic."
+  ],
+  "notes": "A concrete terminal-state check is to add one unit of first-variant C production in period 16 to the planted default schedule. Its receiving station handles at most 8 × 25 × 0.2 = 40 units of processing time before the change, against capacity 120. C requires no tool. Its closing inventory rises by one, and the objective rises by exactly its holding rate, as required.",
+  "source_alignment": "The retrieved MIPLIB entry identifies b1c1s1 as lot sizing and reports its dimensions. Van Vyve and Pochet describe industrial A/B cases with alternative stock formulations. Akartunalı and Miller give the general inventory balances, setup links and capacity constraints in equations (1)–(8). Their removal of setup costs and addition of backlogging describe a modified MULTI-LSB data set. The supplied b1c1s1 definition governs this review and specifies positive setup costs and nonnegative physical inventory.",
+  "harness_checked_notes": [
+    "This is a static semantic review. No harness or solver run was performed, so incumbent timing, MPS roundtrip and measured instance dimensions are unverified."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The b1c1s1 lot-sizing problem minimizes inventory holding and tool setup costs over a finite horizon while meeting finished-product demand, balancing component consumption and stock, enforcing tool-dependent lot limits, and respecting workstation capacities.",
+    "checks": [
+      {
+        "requirement": "Generate lot-sizing entities and decisions corresponding to V1 through V4.",
+        "executable_code": "L0043–L0059 and L0060–L0099 create two products per pair, five items per product, one die per product, two fixtures per bay, four workstations per bay, and 16 periods. L0136–L0152 create binary u for every tool-period, nonnegative continuous s and x for every item-period, and nonnegative continuous y for each item-period with required tools. At the default this gives 1,280 s, 1,280 x, 1,024 y, and 288 u. The product hierarchy and tool assignments are inferred manufacturing details.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "R1 and R3 must enforce every required tool link and the specified 480-unit lot limit.",
+        "executable_code": "L0074–L0099 assign three tools to each F item, one to each I, A, and B item, and none to C. L0123 and L0148–L0152 impose x <= 480y and a separate y <= u for every assigned tool. For F, switching off the die, the first fixture, or the second fixture individually forces y = x = 0, as does switching off any combination. For a one-tool item, switching that tool off has the same effect. With every required tool on, every x from 0 to 480 satisfies these links by choosing y = x/480. R1 and R3 require no positive minimum lot or equality y = 1.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "R2 must balance each component against its immediate parent's production in every period.",
+        "executable_code": "L0075–L0096 assign I and A to F, and B and C to I, within each product. L0153–L0159 impose x_child - s_child - x_parent = 0 in the first period and add the preceding child stock in every later period. Thus one unit of parent production consumes one unit of each immediate child. Each equality contains two production entries and one or two stock entries, all with unit magnitude.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "R7 must give the opening finished-stock equality, and R4 must meet each subsequent finished-product demand.",
+        "executable_code": "L0101–L0123 leave first-period demand at zero and generate later integer orders in [0,25] from synthetic draws, pair-specific peaks, and available capacity. For every finished item, L0153–L0163 impose x - s = 0 initially and x + previous_s - s = demand in each of the other 15 periods. Nonnegative stock requires cumulative production to cover cumulative demand by each due period.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "R5 must bound processing load, and R6 must bound the combined production and setup load on assembly.",
+        "executable_code": "L0048–L0062 and L0075–L0099 assign capacities, processing times, and setup times. L0134–L0143 collect all items routed to each station and every tool with positive setup time. L0164–L0170 sum a*x over those items and b*u over those tools for each period. In a full bay the two receiving rows each cover eight quantities with capacity 120, and fabrication covers 48 with capacity 7500. Assembly covers 16 quantities at unit time and 14 setups with positive times up to 40, with capacity 400. A setup contributes zero when off and its full time when on. In a one-pair bay, L0092–L0097 route both B and C to receiving, so both receiving stations still have production rows.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the V1 holding charges and V4 setup charges, with zero objective coefficients on V2 and V3 and a genuine choice of production plan.",
+        "executable_code": "L0026–L0032, L0054–L0062, and L0066–L0070 supply holding rates from 0.02 to 6.50 and setup costs from 10 to 1200. L0140–L0147 and L0171 minimize the sum of h*s over every item-period and f*u over every tool-period. With zero production and stock in period one, activating an otherwise idle fixture there raises cost by 800 or 1200 and consumes zero setup time. The objective therefore varies across feasible plans. Later demand varies with the generated orders, and any positive order rules out all-zero production.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Build all defining row groups over their entities without sampling constraints or introducing an extra family.",
+        "executable_code": "L0144–L0152 traverse every tool-dependent item-period and every required tool, L0153–L0163 traverse every item-period balance, and L0164–L0170 traverse every station-period. At the default these loops produce 1,536 R1, 1,024 R2, 1,024 R3, 240 R4, 48 R5, 16 R6, and 16 R7 rows. Their expressions contain 11,408 nonzeros in total. The demand scaling at L0109–L0122 sets order quantities during generation and adds no constraint to the model.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

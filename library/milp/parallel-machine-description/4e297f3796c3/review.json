@@ -1,0 +1,96 @@
+{
+  "semantic_checks": [
+    "Every feasible integer solution gives one ordered path per used machine and covers every job exactly once. Unique incoming arcs prevent repeated jobs, same-machine continuity prevents branching or machine changes, and strictly increasing completion times exclude disconnected cycles.",
+    "Every legal collection of machine sequences fits the completion-time bounds. Selecting its consecutive arcs fixes every completion time to the task's clock value, including the last job on each machine.",
+    "The model minimizes total weighted completion time. Its objective matches the sequence evaluation for every feasible schedule, including suboptimal orders.",
+    "The one-job case works for any supported machine count. Only dummy-to-job arcs exist, exactly one is selected, and the job completes after its processing duration on that machine."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign each real job exactly once.",
+      "executable_code": "L0097–L0098 create binary arcs for every machine and every pair yielded by L0027–L0030. L0103: incoming = [x[m, i, j] for m in machines for i in predecessors if i != j]\nL0104: model.addCons(quicksum(incoming) == 1, name=f'assign_{j}')",
+      "reason": "The equality selects exactly one machine and predecessor for each destination job. The predecessor range includes the dummy n and excludes the job itself."
+    },
+    {
+      "requirement": "Each used machine processes a single sequence, and a machine may remain unused.",
+      "executable_code": "L0106: model.addCons(quicksum(x[m, n, j] for j in jobs) <= 1, name=f'first_{m}')\nL0108: outgoing = [x[m, j, k] for k in jobs if k != j]\nL0110: incoming = [x[m, i, j] for i in predecessors if i != j]\nL0111: model.addCons(quicksum(outgoing) <= quicksum(incoming), name=f'continuity_{m}_{j}')",
+      "reason": "Each machine has at most one first job. Only the machine receiving a job can select a successor, and it can select at most one. Following predecessors must reach the dummy because the timing rows exclude cycles. A machine with zero selected dummy arcs is therefore empty. L0109 skips the continuity row when the successor set is empty."
+    },
+    {
+      "requirement": "Start each machine clock at zero, charge only processing for its first job, and charge the ordered setup plus processing thereafter.",
+      "executable_code": "L0100: c.append(0)\nL0038: setup = 0 if i == data['num_jobs'] else data['setup_times'][m][i][j]\nL0039: return setup + data['processing_times'][m][j]\nL0114: selected = quicksum(x[m, i, j] for m in machines)\nL0115: elapsed = quicksum(_duration(data, m, i, j) * x[m, i, j] for m in machines)\nL0116: allowance = horizon * (1 - selected)\nL0117: model.addCons(c[j] - c[i] >= elapsed - allowance, name=f'earliest_{i}_{j}')\nL0118: model.addCons(c[j] - c[i] <= elapsed + allowance, name=f'latest_{i}_{j}')",
+      "reason": "On a selected arc, exactly one machine contributes and the allowance is zero. Both rows force equality. For a real predecessor, subtracting the successor's processing time from its completion gives its start time exactly one ordered setup after the predecessor finishes. Each increment is positive on generated data, so jobs cannot overlap on their machine or form a cycle."
+    },
+    {
+      "requirement": "Allow any job to terminate a sequence and retain its accumulated completion time without a terminal setup.",
+      "executable_code": "L0028: for j in range(n):\nL0111: model.addCons(quicksum(outgoing) <= quicksum(incoming), name=f'continuity_{m}_{j}')\nL0113: for i, j in _arcs(n):",
+      "reason": "Zero outgoing arcs are permitted for the last job. Its selected incoming arc still receives both timing rows at L0117–L0118, fixing its completion even when it is also the first job. Every arc destination is a real job, so there is no return arc or terminal charge."
+    },
+    {
+      "requirement": "Bound completion times while preserving all legal sequences and allowing machines to run independently.",
+      "executable_code": "L0093–L0096: horizon = max(\n        sum(max(_duration(data, m, i, j) for i in predecessors if i != j) for j in jobs)\n        for m in machines\n    )\nL0099: c = [model.addVar(name=f'c_{j}', vtype='C', lb=0, ub=horizon) for j in jobs]",
+      "reason": "Each job contributes at most its largest incoming duration once to its machine's clock. Taking the largest machine sum covers every sequence prefix. For an unselected pair, L0114–L0118 give elapsed time zero and allow any completion difference from minus the horizon to plus the horizon. This covers jobs on different machines."
+    },
+    {
+      "requirement": "Minimize the sum of every job's weight times its completion time.",
+      "executable_code": "L0090: jobs = range(n)\nL0119: model.setObjective(quicksum(data['job_weights'][j] * c[j] for j in jobs), 'minimize')",
+      "reason": "The sum includes every real job once with its own weight, including the final job of each used machine."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The task supplies the zero-origin sequence clock, setups between consecutive jobs, and the weighted-completion objective.",
+    "Batch materials, quantities, residues, machine rates, tooling times, priority weights, and the formulas deriving durations are documented synthetic choices. The minimum generated processing duration is four time units, which suffices for the cycle-exclusion argument.",
+    "The specification uses one completion variable per job. Unique machine assignment makes that variable sufficient to evaluate the whole schedule."
+  ],
+  "notes": "The sole solution field is job_sequences. L0141–L0151 validate job coverage, select exactly the arcs in each supplied order, and accumulate the completion times. L0126–L0134 recover each order by following successors from the dummy and return an empty list for an unused machine.",
+  "source_alignment": "The retrieved Vallada and Ruiz excerpt supports machine-specific processing durations, ordered machine-specific setups, dummy predecessors, and completion-time propagation in Section 3. Section 4.1 supports one ordered job list per machine. Equation (1) minimizes makespan in the paper. L0119 implements the total weighted completion time required by the task.",
+  "harness_checked_notes": [
+    "L0046–L0048 and L0083 construct the witness from a permutation on one machine. L0143–L0151 supply all arc values and all job completion times. This review inspected the construction. No solver run, MPS roundtrip, or incumbent timing was measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Assign each job exactly once to an unrelated parallel machine and sequence each machine’s jobs without overlap, using machine-specific processing times and ordered-pair setup times to minimize total weighted completion time.",
+    "checks": [
+      {
+        "requirement": "Generate processing times for every machine and job, setup times for every ordered pair of distinct jobs on every machine, and one weight per job.",
+        "executable_code": "L0043–L0045 read the seed and both size parameters. L0052–L0076 generate one weight in 1–10 per job and compute each processing time as the job quantity divided by the machine’s rate for its material, rounded up. For each distinct pair i, j, setup equals the rounded-up cleaning time for i’s residue plus the machine’s tooling time for j’s material when the materials differ. These synthetic rules give processing times in 4–100, setups in 1–27 for distinct jobs, and zero diagonal entries. L0078–L0084 return the arrays and their generating attributes. The problem definition specifies the indices and quantities and permits synthetic data. L0006–L0009 declare both size parameters, with defaults of eight jobs and two machines.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Allow every machine assignment and immediate predecessor choice, with each job appearing exactly once.",
+        "executable_code": "L0026–L0030 and L0097–L0098 create a binary arc on every machine from each real job i to every other job j, and from dummy predecessor n to every job j. For each real j, L0102–L0104 sum all of its incoming arcs across all machines and require exactly one. This selects both its machine and its predecessor. The sampled sequence in L0046–L0048 supplies the witness at L0083 and does not restrict the arcs in build_model.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Form one ordered sequence per machine, allowing an empty sequence.",
+        "executable_code": "L0105–L0111 permit at most one arc from each machine’s dummy. For a real job j with no incoming arc on m, the outgoing sum on m must be zero. With one incoming arc on m, the outgoing sum can be zero or one, so j can end the sequence or have one successor on that machine. For n = 1 the skipped row has an empty outgoing sum. Every selected real-job arc strictly increases the completion clock by L0037–L0039 and L0113–L0118, ruling out cycles. Tracing predecessors therefore reaches the machine’s dummy, so all jobs on a used machine belong to its single path.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply processing and setup time exactly on the chosen machine and only between immediate neighbors.",
+        "executable_code": "For each ordered pair i, j, L0113–L0118 sum its machine binaries into selected and its duration-weighted binaries into elapsed. If every binary is zero, elapsed is zero and the two rows give −horizon ≤ c[j] − c[i] ≤ horizon. If exactly one binary is one, on any machine m, the allowance is zero and both rows force c[j] − c[i] = _duration(data, m, i, j). Two or more ones violate L0104. For i = n, L0038–L0039 and L0100 give c[j] = processing_times[m][j]. For real i, they give c[j] = c[i] + setup_times[m][i][j] + processing_times[m][j]. Thus the next job starts when its predecessor’s setup interval has elapsed, exactly as the task evaluates a sequence.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Keep every legal sequence within the completion-time horizon and fully relax each unused timing link.",
+        "executable_code": "L0092–L0096 take, on each machine, the largest possible incoming duration for each job, sum those maxima over all jobs, and take the largest machine sum as the horizon. Every sequence prefix uses each of its jobs once and contributes at most that job’s maximum on the same machine. All durations are positive, so the horizon bounds every prefix, including the single-job case where the dummy is the only predecessor. L0099–L0100 place every clock in [0, horizon]. Any two clocks therefore already satisfy both inequalities for an unused arc.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the sum of job weights times the completion times obtained by evaluating the machine sequences.",
+        "executable_code": "L0119 minimizes one term job_weights[j] * c[j] for every real job. The active timing equalities determine each c[j] as the cumulative processing and setup time through j. The objective can distinguish orders. For example, with two jobs on one machine, equal processing times of 4 and setup times of 1 in both directions are within the generator’s construction. The first job finishes at 4 and the second at 9. Weights 1 and 2 give costs 22 for [0, 1] and 17 for [1, 0]. Swapping the weights reverses the preference.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Represent solutions as one ordered list of job indices per machine.",
+        "executable_code": "L0123–L0134 follow selected successors from each machine’s dummy and return the jobs encountered, yielding an empty list for an unused machine. Conversely, L0137–L0152 check that the lists partition the jobs, select exactly their dummy and consecutive-job arcs, and accumulate the completion clocks from zero. This represents every legal sequence with its prescribed objective value.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "ready": true,
+  "family": "Dense standard-form SDP with a prescribed strict complementarity gap",
+  "title": "Hard SDP without strict complementarity (Wei–Wolkowicz generator)",
+  "formulation_summary": "Minimize ⟨C,X⟩ over one positive semidefinite matrix subject to m independent trace equalities. The generator plants primal and dual optima with equal objective values. A special first equality and independence of the remaining constraint matrices on the planted primal range ensure that every optimal pair has at least gap common null directions. The planted pair attains that bound.",
+  "variables": {
+    "primal_matrix": "X is one real symmetric PSD matrix of order n, named X in the model. Its entries are dimensionless. There are no scalar decision variables."
+  },
+  "objective": {
+    "sense": "minimize",
+    "constant": 0.0,
+    "expression": "⟨C,X⟩ = Σ_j C[j,j]X[j,j] + 2Σ_{j<k} C[j,k]X[j,k]."
+  },
+  "constraints": [
+    "X ⪰ 0, represented by the matrix variable itself.",
+    "For each zero-based i from 0 through m−1, row eq_i has lower and upper sides both equal to b[i]. Its terms are A[i,j,j]X[j,j] and 2A[i,j,k]X[j,k] for j<k. Include every equality, including the first one whose exact target is zero."
+  ],
+  "data_schema": {
+    "indexing": "All arrays use zero-based indices. Matrix-valued data are dense, dimensionless real arrays. A₁ and A₂ in the recipe denote constraint_matrices[0] and constraint_matrices[1].",
+    "n": "Integer order of the primal matrix.",
+    "m": "Integer number of scalar equalities.",
+    "constraint_matrices": "A[i][j][k] is the coefficient at row j, column k of symmetric equality matrix i, shape [m,n,n].",
+    "right_hand_sides": "b[i] is the dimensionless target of equality i, length m.",
+    "cost_matrix": "C[j][k] is the symmetric objective coefficient at row j, column k.",
+    "gap": "Integer dimension g of the common nullspace of a maximally complementary optimal pair.",
+    "primal_rank": "Integer p, the number of positive eigenvalues of the planted primal optimum (NoP).",
+    "dual_slack_rank": "Integer d, the number of positive eigenvalues of the planted optimal dual slack (NoD).",
+    "dual_has_interior_flag": "Integer 0 or 1 selecting the construction of A₂.",
+    "orthogonal_basis": "Q[j][k] is coordinate j of basis column k. Consecutive groups P, G and D have widths p, g and d.",
+    "planted_primal_matrix": "X_star[j][k] is entry (j,k) of the planted primal optimum.",
+    "planted_dual_slack": "Z_star[j][k] is entry (j,k) of the planted optimal dual slack.",
+    "planted_dual_multipliers": "y_star[i] is the planted dual multiplier of equality i.",
+    "generation_draws": "Dimensionless inputs retained for reproducibility: the basis input R[row][column], positive spectra dx[P-index] and dz[D-index], and M[row][column] when flag 1 is used. Record any replaced symmetric draw with its equality index. Ordinary accepted matrix draws and multiplier draws already appear in their respective data fields."
+  },
+  "parameter_schema": [
+    {
+      "name": "constraint_entry_budget",
+      "type": "integer",
+      "default": 1900000,
+      "minimum": 468,
+      "maximum": 16040000,
+      "role": "size",
+      "description": "Budget for distinct upper-triangular entries across all equality matrices. Scales matrix order, equality count and all three subspace dimensions together. The default gives n=196 and m=98. The maximum gives the documented n=400 and m=200."
+    },
+    {
+      "name": "dual_has_interior_flag",
+      "type": "integer",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 1,
+      "role": "difficulty",
+      "description": "Selects the ordinary random second equality at 0 or a positive definite second equality matrix guaranteeing dual strict feasibility at 1."
+    }
+  ],
+  "data_recipe": [
+    "1. Choose the largest integer r satisfying (2r)(4r)(4r+1)/2 ≤ constraint_entry_budget. Set p=d=r, g=2r, n=4r and m=2r. The smallest profile has n=12 and m=6. The proportions follow the task's benchmark description, “m = 200, n = 400, gap = 200, rank(X) = NoP = 100, rank(Z) = NoD = 100”. [parameter: constraint_entry_budget]",
+    "2. Draw an n by n matrix R of independent uniform [0,1) entries. Take its full left singular-vector basis Q, fixing each column's sign by making its largest-magnitude entry positive, breaking ties by first index. Partition Q=[P G D]. A full orthogonal completion also supplies n columns for a singular draw. [assumed: full SVD and sign convention implement the user-specified rule “Q = orth(rand(n))” reproducibly]",
+    "3. Draw each entry of dx and dz independently as 100u+0.1 with u uniform on [0,1). Form X_star=P diag(dx) Pᵀ and Z_star=D diag(dz) Dᵀ. Their ranges are orthogonal. [assumed: the task supplies the spectral rule “with entries 100*rand + 0.1” for the two positive diagonal matrices]",
+    "4. In P,G,D coordinates form symmetric YY with GG block I_g and a PD cross block of shape p by d having a single 1 in its first row and first column. Include its transpose in DP and set the other blocks to zero. Form A₁=Q YY Qᵀ. [assumed: this explicit completion of the task's “zero P-block and a positive definite gap block” supplies the nonzero P-to-D coupling needed to exclude strictly complementary dual optima]",
+    "5. At flag 1 draw an n by n M of independent uniform [0,1) entries and use A₂=(MMᵀ+I_n)/n. At flag 0 use the ordinary draw in step 6 for A₂. [parameter: dual_has_interior_flag]",
+    "6. For each ordinary A_i draw independent uniform entries in [−10000,10000] on the upper triangle and reflect them. Maintain an orthonormal basis of the preceding compressed matrices PᵀA_jP for j≥2, using the Frobenius inner product. Include the flag-1 A₂ compression first when applicable. Keep an ordinary draw if its compression adds an independent direction. [assumed: triangular uniform sampling implements the task's “random symmetric matrices with entries in [-1e4,1e4], kept if linearly independent on range(Q_P)”]",
+    "7. For a dependent draw, select the symmetric coordinate basis element of order p with largest residual norm after projection off the preceding span, with ties in triangular index order. Normalize the residual H to unit Frobenius norm and use A_i=10000 P H Pᵀ. This bounded repair adds an independent compression and respects the entry bounds. It exists because p(p+1)/2 ≥ m−1 throughout the profile. [assumed: deterministic repair preserves independence for every seed without a retry loop]",
+    "8. Set b_i=⟨A_i,X_star⟩, using the structural identity b₁=0. Draw m independent uniform multipliers on [−10000,10000]. Form C=Z_star+Σ_i y_star[i]A_i. Mirror the computed triangle of each symmetric matrix so both stored halves agree. [assumed: the task supplies “b_i = <A_i,X>; y is uniform in [-1e4,1e4]; C = sum y_i A_i + Z”]"
+  ],
+  "boundary_conditions": {
+    "initial_and_final_states": "This is a static matrix problem with no time index or endpoint conditions.",
+    "conservation_laws": "There are no flow or inventory balances. The m trace equalities specify all affine restrictions on X.",
+    "indicator_meaning": "Flag 1 guarantees a dual interior point because decreasing the second planted multiplier by any positive amount adds a positive definite multiple of A₂ to Z_star. Flag 0 leaves dual interiority undetermined."
+  },
+  "assumptions": {
+    "source_supported": "The Waterloo software page identifies genHardSDP.m as a generator of instances where strict complementarity fails. The report defines hardness through zero duality gap and failure of strict complementarity. Its maximal-rank definition distinguishes the gap of the problem from a rank deficiency observed in just one optimal pair.",
+    "user_specified": "The task supplies the dense benchmark dimensions, rank split, random basis and spectrum rules, coefficient and multiplier ranges, interpolation of b and C, and the flag-dependent A₂ formula.",
+    "synthetic_data": "Each seed produces a fresh realization of the specified matrix problem. The size budget preserves the benchmark proportions. The distribution of M, triangular sampling convention and completion of YY are synthetic choices.",
+    "inferred_model": "Optimality follows from C−Σ_i y_star[i]A_i=Z_star ⪰ 0 and X_star Z_star=0, giving the common value bᵀy_star. Any primal optimum annihilates D by complementarity with Z_star. Its first equality then reduces to trace(GᵀXG)=0, so PSD forces it to annihilate G as well. Any optimal dual slack annihilates P by complementarity with X_star. Compressing its slack equation to P and using independence fixes multipliers 2 through m at their planted values. The nonzero PD cross block of A₁ then fixes multiplier 1, giving Z_star as the unique optimal slack. Thus p and d are maximal optimal ranks and the strict complementarity gap is exactly g. The same compression argument, together with A₁≠0, gives independence of all m full equality matrices."
+  },
+  "evidence_links": [
+    "https://optimization-online.org/2006/01/1291/",
+    "https://optimization-online.org/wp-content/uploads/2006/01/1291.pdf",
+    "https://www.math.uwaterloo.ca/~hwolkowi/henry/software/SDP.shtml"
+  ],
+  "limitations": [
+    "The supplied retrieval includes the report and the software description. It does not include the MATLAB generator or the Mittelmann driver contents. The detailed numerical rules are attributed to the task, and the YY completion is an explicit inference.",
+    "The maximum profile reproduces the benchmark dimensions and 16,040,000 triangular equality coefficients. The original random realization and the default profile's solver runtime are unverified.",
+    "The gap and optimal-value identities hold in exact arithmetic. Dense rotations and the large weighted sum defining C introduce floating-point roundoff in serialized data."
+  ]
+}

@@ -1,0 +1,182 @@
+{
+  "problem": {
+    "title": "Multi-period open-pit mine production scheduling",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance reblock115 (Multi-period open-pit mine production scheduling). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://web.maths.unsw.edu.au/~froyland/bley_boland_fricke_froyland.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "reblock115"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Precedence-constrained multi-period open-pit mine production scheduling",
+    "title": "Multi-period open-pit mine production scheduling for a shallow reblocked pit",
+    "formulation_summary": "Use the standard formulation in equations (1)–(6) of Bley et al., with the rock and ore capacities used in Section 8. Let N be the number of blocks, T the number of periods, S[i] the immediate predecessors of block i, and d[i,t] = x[i,t] - x[i,t-1], with x[i,0] the constant zero. The difference d is an expression. The reference dimensions are consistent with this formulation: 115 × 10 binaries, 115 × 9 persistence rows, 368 × 10 wall-slope rows and 2 × 10 capacity rows give 4,735 rows. The paper evaluates variable fixing, clique cuts and cover cuts as computational enhancements to this model.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "type": "binary",
+        "description": "One exactly when block i has been extracted by the end of period t, for i=1,...,N and t=1,...,T."
+      }
+    ],
+    "objective": {
+      "sense": "maximize",
+      "expression": "sum_{i,t} discounted_cash_flows[i,t] * (x[i,t] - x[i,t-1])"
+    },
+    "constraints": [
+      {
+        "name": "persistence",
+        "indices": [
+          "i",
+          "t"
+        ],
+        "expression": "x[i,t-1] <= x[i,t] for every block i and t=2,...,T.",
+        "optional": false
+      },
+      {
+        "name": "slope",
+        "indices": [
+          "i",
+          "j",
+          "t"
+        ],
+        "expression": "x[i,t] <= x[j,t] for every block i, every j in S[i], and every period t.",
+        "optional": false
+      },
+      {
+        "name": "capacity",
+        "indices": [
+          "t",
+          "a"
+        ],
+        "expression": "sum_i block_tonnages[i,a] * (x[i,t] - x[i,t-1]) <= period_capacities[t,a] for each period t and each attribute a.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "indexing": "Dense arrays use list order. Block ID i and period t occupy positions i-1 and t-1. Attribute positions 0 and 1 denote rock and ore. Model names use one-based block IDs and periods.",
+      "DATA_FIELDS": {
+        "num_blocks": "Number N of distinct mine blocks.",
+        "num_periods": "Number T of ordered extraction periods.",
+        "period_durations_years": "Years in each period, in chronological order.",
+        "attribute_names": "Production attributes in tonnage-column order, rock followed by ore.",
+        "blocks": "Records in block-ID order containing ID, integer grid coordinates, bench depth counted from zero at the surface, cell width and height in metres, occupied quarter-cell count, rock density in tonnes/m³, geological score and four quarter-cell gold grades in grams/tonne. Quarter-cells follow horizontal grid order.",
+        "immediate_predecessors": "For each dependent block in ID order, the list of one-based IDs of the overlying blocks required to expose it.",
+        "block_tonnages": "Integer tonnes in block-by-attribute order. Rock includes all extracted material. Ore is the portion sent for processing.",
+        "period_capacities": "Maximum tonnes per period in period-by-attribute order, for extraction and processing respectively.",
+        "discounted_cash_flows": "Present-value dollars from extracting each block in each period, in block-by-period order.",
+        "geology": "Ore-lens centre coordinates in grid cells, horizontal radii in cells, and per-block sampled score perturbations in dimensionless units, in block-ID order."
+      },
+      "SOLUTION_FIELDS": {
+        "mined_by_period": "Binary block-by-period array giving extraction status at each period end. The first one gives the extraction period. An all-zero row denotes a block left in place."
+      },
+      "mapping": "Read each x_i_t into its matching status entry. The inverse assigns every x_i_t directly from that entry. feasibility_witness uses the same flat model names."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_blocks",
+        "type": "integer",
+        "default": 115,
+        "minimum": 20,
+        "maximum": 920,
+        "role": "size",
+        "description": "Number of active cells in the shallow three-dimensional pit. Increasing it refines the horizontal block model."
+      },
+      {
+        "name": "capacity_margin",
+        "type": "number",
+        "default": 0.02,
+        "minimum": 0,
+        "maximum": 0.3,
+        "role": "difficulty",
+        "description": "Fractional headroom above the full-extraction schedule's peak attribute loads. Larger values loosen equipment capacities."
+      }
+    ],
+    "data_recipe": [
+      "1. Set N from num_blocks. [parameter: num_blocks]",
+      "2. Use ten equal periods of 1.5 years. [source: \"All models have a mine life of 15 years. Hence the cases tested in Table 1 correspond to five time periods of three years each, and 10 time periods of 18 months each.\" https://web.maths.unsw.edu.au/~froyland/bley_boland_fricke_froyland.pdf]",
+      "3. Set attribute_names to rock and ore in that order. [source: \"In all cases the block models contain two attributes, namely the tonnes of rock and the tonnes of ore in each block.\" https://web.maths.unsw.edu.au/~froyland/bley_boland_fricke_froyland.pdf]",
+      "4. Use regular square horizontal cells. Hold bench height fixed and reduce cell width as horizontal resolution increases. [source: \"Pit 1 is a shallow pit, where the height of the blocks is constant at each of the four resolutions.\" https://web.maths.unsw.edu.au/~froyland/bley_boland_fricke_froyland.pdf]",
+      "5. Use three benches, height 5 m and width sqrt(200 × 115/N) m. Order integer horizontal positions by squared distance to the origin, breaking ties lexicographically. Take the first k positions on the deepest bench. On each overlying bench include the footprint below plus its four cardinal neighbours at every position. Use the largest k fitting N, then fill the remaining surface cells in radial order. Even k=1 needs only 19 cells. Number cells by depth then coordinates. Each subsurface block requires the five cells directly above and one horizontal step around that centre in the immediately overlying bench. The construction supplies all five. [assumed: a shallow terraced pit with a discrete wall slope and approximately fixed horizontal extent across resolutions]",
+      "6. Generate a mineralized lens. Draw its horizontal centre uniformly in the central half of the footprint's bounding rectangle and its two radii uniformly between 0.25 and 0.5 of the corresponding footprint spans. Score each block by minus squared elliptical distance to the centre, plus 0.15 times bench depth and a stored uniform perturbation in [-0.15,0.15]. Use increasing score ranks with ID tie-breaking. [assumed: an enriched core extending beneath lower-grade margins]",
+      "7. Represent each cell by four equal horizontal supports. In each bench order blocks from perimeter to interior by decreasing radial distance, breaking ties by ID. Give successive quarters of this ordering one, two, three and four occupied supports respectively. Use the first occupied supports in grid order. Draw block density from 2.692, 2.864 and 2.896 tonnes/m³ with probabilities 0.2, 0.7 and 0.1. [fitted: at reference resolution a full cell spans 1,000 m³, giving recurrent rock masses of 2,864 tonnes and quarter-cell multiples of 716 tonnes, with an upper end of 2,896 tonnes]",
+      "8. Designate the lowest floor(4N/115) geological ranks barren and the next max(1,floor(N/115)) marginal. Give their occupied supports grades of zero and 0.30 g/t respectively. On other occupied supports use (0.65 + 9p²) times a uniform factor in [0.85,1.15] g/t, with p the fractional score rank from zero to one. Store every grade, using zero for unoccupied supports. [fitted: four zero ore entries among 115 reference blocks and about five loss-making blocks inferred from the minimization-sign objective statistics]",
+      "9. Compute rock tonnes by summing occupied support volumes times density. Compute ore tonnes by the same integration over occupied supports grading at least 0.25 g/t. Round each block total to the nearest tonne. This integrates geological averages at the selected block resolution. [source: \"Note that we only store the average data values for each block, so a larger number of blocks represents greater data resolution.\" https://web.maths.unsw.edu.au/~froyland/bley_boland_fricke_froyland.pdf]",
+      "10. Value recovered gold at $60/g with 90% recovery. Charge $5 per rock tonne and $15 per ore tonne. Multiply ore tonnes by mean qualifying grade for contained grams, taking zero grams for barren blocks. Discount net revenue by 1.10 raised to elapsed years at period end. [fitted: positive and negative extraction values, mostly profitable blocks, broad nonintegral objective magnitudes, and recurring reference coefficient ratios near 1.10^1.5]",
+      "11. Construct the full-extraction witness before sizing equipment. Traverse blocks by increasing depth then ID. Give each block weight equal to half its share of total rock plus half its share of total ore. Assign its extraction to one plus the floor of T times its cumulative weight midpoint, using exact rational shares or equivalent integer arithmetic. Store every x_i_t as one from that period onward and zero earlier. [assumed: a bench-first operating schedule balances throughput independently of profit]",
+      "12. For each attribute find its largest one-period witness load. Multiply by 1 + capacity_margin and round upward to whole tonnes. [parameter: capacity_margin]",
+      "13. Repeat each resulting capacity in every period. Every witness load fits by construction, and bench order puts each predecessor in the same or an earlier period. [source: \"The capacity constraints are such that the entire ore body can be extracted over the life of the mine, with the production capacity for each attribute identical in all time periods.\" https://web.maths.unsw.edu.au/~froyland/bley_boland_fricke_froyland.pdf]"
+    ],
+    "boundary_conditions": [
+      "All initial statuses x[i,0] are fixed constants equal to zero. First-period capacity and cash flow therefore use x[i,1] directly.",
+      "Persistence gives sum_t d[i,t] = x[i,T] in {0,1}. Each extracted block contributes each tonnage and its extraction-period cash flow exactly once. Same-period extraction of predecessors is allowed.",
+      "Final status is free for every block. The full-extraction witness certifies equipment sufficiency. The optimizer may leave any precedence-compatible set of blocks in place."
+    ],
+    "assumptions": {
+      "source_supported": "The cumulative binary formulation, immediate predecessor relation, two production attributes, shallow fixed-height Pit 1 geometry, 15-year life and period-invariant capacities sufficient for full extraction come from Sections 2 and 8.",
+      "user_specified": "Generate new instances behind reblock115, retain the stated data and solution meanings, and use the original instance as a size and coefficient reference.",
+      "synthetic_data": "Pit footprint, block dimensions, support occupancy, density mixture, grade field, cash-flow inputs and witness loads are synthetic. Numerical fits apply at reference resolution.",
+      "inferred_model": "Rock measures total movement and ore measures mill feed within that movement. The five-cell exposure rule, grade cutoff, end-period discounting and bench-first equipment sizing instantiate the documented model."
+    },
+    "evidence_links": [
+      "https://web.maths.unsw.edu.au/~froyland/bley_boland_fricke_froyland.pdf",
+      "https://miplib.zib.de/instance_details_reblock115.html"
+    ],
+    "limitations": [
+      "The retrieved evidence does not recover the original block coordinates, assays, slope stencil or economic inputs. Witness-derived capacities may differ from the reference limits of 18,000 and 16,500 tonnes.",
+      "The default has 1,150 binaries and admits both the explicit full-extraction witness and the empty schedule. SCIP incumbent timing has not been measured for this specification."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "capacity_margin",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Fractional headroom above the full-extraction schedule's peak attribute loads. Larger values loosen equipment capacities.",
+      "default": 0.02,
+      "minimum": 0.0,
+      "maximum": 0.3,
+      "adjustable": true
+    },
+    {
+      "name": "num_blocks",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of active cells in the shallow three-dimensional pit. Increasing it refines the horizontal block model.",
+      "default": 115,
+      "minimum": 20,
+      "maximum": 920,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "bf6d7cb9e892283246d635db49e48d9c96574268b686b2f525f36cb4dd65071a",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/reblock115/bf6d7cb9e892/config.json --generator library/milp/reblock115/bf6d7cb9e892/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

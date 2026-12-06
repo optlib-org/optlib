@@ -1,0 +1,246 @@
+{
+  "id": "unitcal-7/461161b62ae7",
+  "family_id": "unitcal-7",
+  "version": "461161b62ae7",
+  "collection": "milp",
+  "title": "California seven-day unit commitment",
+  "miplib_instance": "unitcal_7",
+  "description": "Generate new instances of the optimization problem behind MIPLIB instance unitcal_7 (California seven-day unit commitment). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+  "formulation_summary": "Schedule the four CALECO gas-steam resources, aggregate combustion turbine and two purchase offers against hourly load remaining after prescheduled supply. Larger instances divide the steam stations into independently committable machines. Hours t=0,...,167 are consecutive. Indices i, j and k denote generators, purchases and cost segments respectively. At the published fleet size the formulation has 6,216 variables, including 2,520 binaries.",
+  "problem_class": "energy",
+  "tags": [],
+  "created_utc": "2026-11-24T06:19:53.356573+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "461161b62ae703d3c308cf6acfb687e06eda91fe6f7fad879a50836e9ab9c8d1",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "reserve_fraction",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Residual spinning obligation as a fraction of hourly net load. Larger values require more online headroom.",
+      "default": 0.01,
+      "minimum": 0.01,
+      "maximum": 0.04,
+      "adjustable": true
+    },
+    {
+      "name": "steam_units",
+      "type": "integer",
+      "role": "size",
+      "description": "Total independently committable steam machines across the four retained gas-steam stations.",
+      "default": 4,
+      "minimum": 4,
+      "maximum": 32,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "reserve_fraction": 0.03,
+      "steam_units": 4
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "trivial": 1,
+      "medium": 1
+    },
+    "diversity": "ok",
+    "fidelity": {
+      "structure_score": 0.8101,
+      "label": "similar"
+    },
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 6216,
+        "constraints": 11258,
+        "nonzeros": 44215,
+        "integer_variables": 2520
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf",
+    "relation": "other",
+    "title": "EQUITY AND EFFICIENCY OF UNIT COMMITMENT IN COMPETITIVE ELECTRICITY MARKETS",
+    "authors": [
+      "Raymond B. Johnson",
+      "Shmuel S. Oren",
+      "Alva J. Svoboda"
+    ],
+    "year": 1996
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "num_hours",
+      "rule": "Set num_hours to 168. Hour t runs from 0 through 167, in seven consecutive blocks of 24 one-hour periods.",
+      "basis": "source",
+      "evidence": "\"developed at PG&E to schedule a benchmark system over a period of 168 hours.\" https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf"
+    },
+    {
+      "field": "num_generators",
+      "rule": "Convert steam_units to an integer S and set num_generators = S + 1. Indices 0 through S−1 are steam machines. Index S is the combustion turbine.",
+      "basis": "parameter",
+      "evidence": "steam_units determines the steam-machine count. The retained CTs resource contributes the additional generator."
+    },
+    {
+      "field": "num_transactions, transaction_capacity_mw, transaction_price_per_mwh",
+      "rule": "Set num_transactions to 2. In the fixed order Econ01, Econ02, set transaction_capacity_mw to [500, 500] MW and transaction_price_per_mwh to [17.5, 30] dollars per MWh. The same offers are available each hour.",
+      "basis": "source",
+      "evidence": "\"Econ01 500 0 0 1 1 Transaction at $17.5/MWH\nEcon02 500 0 0 1 1 Transaction at $30/MWH\" https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf"
+    },
+    {
+      "field": "daily_load_factors",
+      "rule": "Initialize one Python random.Random stream with seed. In Monday-to-Sunday order, draw one continuous uniform amplitude A_d per day. Use Uniform(0.72, 1) for d = 0 through 4 and Uniform(0.48, 0.70) for d = 5 and 6. Keep all seven draws in order.",
+      "basis": "assumed",
+      "evidence": "The California study reports weekly load statistics. The weekday and weekend amplitude distributions are synthetic choices for generating hourly profiles."
+    },
+    {
+      "field": "peak_hours",
+      "rule": "After all amplitude draws, draw seven integers P_d from the same stream, one per day in order. Each is discrete uniform on {16, 17, 18, 19} and gives the peak hour measured from midnight.",
+      "basis": "assumed",
+      "evidence": "The generator assumes an afternoon or evening peak. The study gives no distribution for its timing."
+    },
+    {
+      "field": "gross_load_mw",
+      "rule": "Fit the weekly minimum to 4990 MW, maximum to 9749 MW and energy to 1178861 MWh. The following hourly construction is synthetic. Let A_d = daily_load_factors[d], P_d = peak_hours[d], a = min_d A_d and b = max_d A_d. For each day compute its trough B_d = 4990 + round(300(A_d−a)/(b−a)), using Python rounding, and its ceiling H_d = 4990 + 4759 A_d/b. In chronological order use the (hour, height) knots (0, 0.14), (3, 0), (6, 0.12), (8, 0.72 on weekdays or 0.48 on weekends), (11, 0.47), (13, 0.33), (P_d−2, 0.76), (P_d, 1), (P_d+2, 0.72), (23, 0.20). Linearly interpolate the height x_t at each integer hour from each left knot up to but excluding its right knot, then append the hour-23 height. Repeat B_d and the span V_d = H_d−B_d across that day's 24 hours. Start an exponent bracket at [1/32, 32]. For 48 iterations take its midpoint e and compute weekly energy E = Σ_t B_d + Σ_t V_d x_t^e, with d the day of t. If E > 1178861, replace the left endpoint with e. Otherwise replace the right endpoint. Use the midpoint of the final bracket to compute y_t = B_d + V_d x_t^e. Floor every y_t, then add 1 MW to the first 1178861−Σ_t floor(y_t) hours ranked by decreasing fractional remainder, breaking ties by earlier t. Return the integer loads in chronological order.",
+      "basis": "fitted",
+      "evidence": "The fit uses three statistics of the California benchmark week. The interpolation knots, exponent search and integer allocation are generator assumptions. \"Load assumptions: Maximum load = 9749 MW\nMinimum load = 4990 MW\nTotal load = 1178861 MWH\" https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf"
+    },
+    {
+      "field": "resources",
+      "rule": "Use the parent names and ratings from Figure 1 of the California study. The steam-machine count S = int(steam_units) is parameter-driven. The assignment of machines to parents, capacity shares, identifiers and record layout are assumed. First append generators in index order. For each i < S, assign station s = i mod 4 in the order Stm1, Stm5, Stm6, Stm7 and local index k = floor(i/4). Let m be the number of indices s, s+4, … below S. Assign capacity share w = (1+0.02k)/Σ_{v=0}^{m−1}(1+0.02v). For CTs at i = S use k = 0, m = 1 and w = 1. Set identifier to the parent name if m = 1, otherwise append an underscore and the decimal value k+1 to that name. Set type to 'generator', technology to 'gas steam' for steam or 'combustion turbine' for CTs, parent_station to the parent name, capacity_mw to w times the parent maximum, and index to i. Finish each generator's numerical fields before advancing to the next generator. Next append Econ01 and Econ02 with their own names as identifier and parent_station, type 'purchase', technology 'fixed-price transaction', the corresponding transaction_capacity_mw, and indices 0 and 1. After the river draw, append prescheduled records in the order (Pond Hydro, pond_hydro, 1500), (QF, qf, 1000), (Nuke, nuclear_plants, 2000), (ROR Hydro, run_of_river_hydro, 900), (Col-Stm, coal_steam_mw, 1000). For each triple use its name as identifier and parent_station, 'prescheduled' as type, its field name as both technology and hourly_field, its rating as capacity_mw, and its zero-based position within this list as index. Only prescheduled records receive hourly_field. The generator uses the fixed parent roster without testing resource usage in the generated week.",
+      "basis": "assumed",
+      "evidence": "Figure 1 supplies the parent roster and ratings. The generator chooses how to distribute steam_units among those parents and encode the resulting records. \"Col-Stm 1000 250 100000 120 48 Coal\nStm1 750 50 15000 24 48 Gas\nStm5 330 50 15000 6 3 Gas\nStm6 330 50 15000 6 3 Gas\nStm7 340 85 15000 6 3 Gas\nQF 1000 1000 N/A N/A N/A QF\nPond Hydro 1500 1 0 1 1 Pond Hydro (Limited)\nROR Hydro 900 0 0 1 1 ROR Hydro\nNuke 2000 0 200000 1 1 Nuke\nCTs 1000 0 0 1 1 Distillate\nEcon01 500 0 0 1 1 Transaction at $17.5/MWH\nEcon02 500 0 0 1 1 Transaction at $30/MWH\" https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf"
+    },
+    {
+      "field": "minimum_output_mw, maximum_output_mw, minimum_up_hours, minimum_down_hours, startup_cost",
+      "rule": "Use the published parent tuples in the order (maximum MW, minimum MW, startup dollars, minimum up hours, minimum down hours). They are Stm1 (750, 50, 15000, 24, 48), Stm5 (330, 50, 15000, 6, 3), Stm6 (330, 50, 15000, 6, 3), Stm7 (340, 85, 15000, 6, 3), and CTs (1000, 0, 0, 1, 1). Apply the assumed machine allocation from resources. Before drawing each generator's cost curve, compute L = w × parent minimum and H = w × parent maximum. After drawing the curve, append L to minimum_output_mw and H to maximum_output_mw. Copy the parent's up and down durations in whole hours to each machine, then append w × parent startup dollars to startup_cost. CTs has w = 1.",
+      "basis": "assumed",
+      "evidence": "Figure 1 supplies the parent tuples. Scaling output and startup dollars by w and giving every independently committable child the full parent durations are disaggregation assumptions. \"Stm1 750 50 15000 24 48 Gas\nStm5 330 50 15000 6 3 Gas\nStm6 330 50 15000 6 3 Gas\nStm7 340 85 15000 6 3 Gas\nQF 1000 1000 N/A N/A N/A QF\nPond Hydro 1500 1 0 1 1 Pond Hydro (Limited)\nROR Hydro 900 0 0 1 1 ROR Hydro\nNuke 2000 0 200000 1 1 Nuke\nCTs 1000 0 0 1 1 Distillate\" https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf"
+    },
+    {
+      "field": "operating_cost_curve",
+      "rule": "Use the published form of three linear segments and a fixed initial cost. Generate each curve's numerical values synthetically. For each generator in index order let D = H−L and take the parent tuple (v_low, v_high, heavy, light) as Stm1 (10, 14, 5, 3), Stm5 (11, 16, 10, 7), Stm6 (14, 19, 8, 4.4), Stm7 (16, 22, 7.5, 3.5), or CTs (25, 31, 3.7, 1.5). Draw the first slope f from continuous Uniform(v_low, v_high). Compute z = (f−v_low)/(v_high−v_low) and retain it for this generator's overhead, spinning capacity and initial ramp rates. Draw a fresh Uniform(2.5, 6.5) increment and add it to f for slope g. Draw a fresh Uniform(4.5, 10) increment and add it to g for slope h. Draw the first interior breakpoint from Uniform(L+0.23D, L+0.43D), then the second from Uniform(L+0.60D, L+0.79D). Set overhead = heavy + z(light−heavy). Store fixed_initial_cost = fL + overhead × H, breakpoints_mw = [L, first interior point, second interior point, H], and slopes_per_mwh = [f, g, h]. The generator assumes the fixed initial cost is the online cost at output L.",
+      "basis": "assumed",
+      "evidence": "The source establishes the curve form. The generator assumes the parent ranges, slope increments, breakpoint distributions, overhead formula and placement of its generated fixed cost at L. \"operating cost for each resource is characterized in terms of a three segment piecewise linear  cost curve\nwith a fixed initial cost for \"no load\".\" https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf"
+    },
+    {
+      "field": "shutdown_cost",
+      "rule": "For each generator set shutdown_cost = 0.1 × parent startup dollars × w. This gives CTs a zero shutdown cost.",
+      "basis": "assumed",
+      "evidence": "The implementation assumes a shutdown charge equal to one tenth of the machine's startup charge. The published station table gives startup charges."
+    },
+    {
+      "field": "spinning_capacity_mw",
+      "rule": "Reuse the same generator's first-slope position z and output span D. For steam machines set spinning_capacity_mw = (0.08+0.10z)D. For CTs set it to (0.18+0.12z)D. There is no additional draw or later adjustment to this field.",
+      "basis": "assumed",
+      "evidence": "The technology-specific fractions and their dependence on the sampled cost curve are synthetic assumptions."
+    },
+    {
+      "field": "ramp_up_mw_per_hour, ramp_down_mw_per_hour",
+      "rule": "During fleet generation select the parent pair (slow, fast) in MW per hour: Stm1 (140, 230), Stm5 (65, 100), Stm6 (75, 125), Stm7 (90, 145), CTs (650, 1000). Using the generator's existing w and z, initialize both rate limits to R = w[slow+z(fast−slow)]. After planting the full dispatch and setting initial output, form Δ_t = p_t−p_{t−1} from consecutive planted outputs for t = 1 through num_hours−1. Return max(R, max_t Δ_t) for ramp_up_mw_per_hour and max(R, −min_t Δ_t) for ramp_down_mw_per_hour. The two repairs are independent and may yield different limits. The pre-horizon output equals p_0, so the first modeled change is zero.",
+      "basis": "assumed",
+      "evidence": "The parent ranges, their interpolation using the sampled first slope, and enlargement to accommodate the planted dispatch are generator assumptions."
+    },
+    {
+      "field": "ramp_up_cost, ramp_down_cost",
+      "rule": "After initializing each generator's ramp rates, draw ramp_up_cost and then ramp_down_cost in dollars per MW of change. For steam use continuous Uniform(4, 11) followed by Uniform(2, 8). For CTs use Uniform(0.5, 4) followed by Uniform(0.25, 2). Use a fresh draw for each cost, then proceed to the next generator.",
+      "basis": "assumed",
+      "evidence": "The sources supply no sampling rule for these directional ramp charges."
+    },
+    {
+      "field": "run_of_river_hydro",
+      "rule": "After the fleet draws and the purchase records, draw one integer R_river uniformly from 650 through 735 inclusive. Use this one draw both to determine the pond-shaving threshold and to set run_of_river_hydro[t] = R_river MW in every hour. The associated resource record carries the published 900 MW capacity.",
+      "basis": "assumed",
+      "evidence": "The California study specifies manual base loading of run-of-river hydro. The uniform weekly output draw and its coupling to pond dispatch are synthetic."
+    },
+    {
+      "field": "pond_hydro",
+      "rule": "Preschedule pond hydro by peak shaving, using the published 1500 MW rating. Before processing the prescheduled records, compute α = 0.65−0.10(R_river−650)/85 from the single river draw. For each consecutive 24-hour block of gross_load_mw, compute T = daily minimum + α × (daily maximum − daily minimum). For each hour of that day subtract T from gross_load_mw[t], clip the difference below at zero, then cap it at 1500 MW. Store the result in chronological order. The daily threshold, its dependence on river output and the zero lower clip are assumed. No weekly energy adjustment follows.",
+      "basis": "assumed",
+      "evidence": "The study supplies the scheduling method and capacity. The generator supplies the numerical threshold and river coupling. \"Pond Hydro is scheduled by peak shaving, and thus is\nnot included in the optimization.\" https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf \"Pond Hydro 1500 1 0 1 1 Pond Hydro (Limited)\" https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf"
+    },
+    {
+      "field": "qf",
+      "rule": "When processing the QF prescheduled record, repeat its capacity of 1000 MW for every hour. The study manually base-loads QF, and its published minimum and maximum are both 1000 MW.",
+      "basis": "source",
+      "evidence": "\"The QF4 is scheduled manually as a base load unit at fixed cost\" https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf \"QF 1000 1000 N/A N/A N/A QF\" https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf"
+    },
+    {
+      "field": "nuclear_plants",
+      "rule": "When processing the Nuke prescheduled record, take its published maximum of 2000 MW as the assumed base-load setpoint and repeat it for every hour. The published operating range is 0 to 2000 MW.",
+      "basis": "assumed",
+      "evidence": "The study specifies manual base loading and gives the operating limits. Choosing the upper limit as the weekly setpoint is the generator's assumption. \"The Nuclear plants and the Run of River Hydro are\nalso base-loaded manually.\" https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf \"Nuke 2000 0 200000 1 1 Nuke\" https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf"
+    },
+    {
+      "field": "coal_steam_mw",
+      "rule": "When processing the Col-Stm prescheduled record, take its published maximum of 1000 MW as the assumed base-load setpoint and repeat it for every hour. The published operating range is 250 to 1000 MW.",
+      "basis": "assumed",
+      "evidence": "The study treats coal as base-loaded and gives the operating limits. Choosing the upper limit as the weekly setpoint is the generator's assumption. \"In addition, the Coal Steam plants were effectively base loaded by the\nalgorithm in all the runs so for illustrative purposes they will also be treated as base-loaded plants.\" https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf \"Col-Stm 1000 250 100000 120 48 Coal\" https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf"
+    },
+    {
+      "field": "net_load_mw",
+      "rule": "For each hour sum pond_hydro, qf, nuclear_plants, run_of_river_hydro and coal_steam_mw in that order. Subtract the sum from gross_load_mw to get the MW that committed generation and purchases must supply. Keep the difference without clipping or rounding.",
+      "basis": "source",
+      "evidence": "\"Figure 2 illustrates the benchmark load pattern used in the simulation and the\nsegments of the load served by base loaded and hydro resources. Thus, the  unit commitment algorithm\nhad to schedule the remaining units so as to serve the net load, represented by the white area, at minimum\ncost.\" https://haas.berkeley.edu/wp-content/uploads/archive/pwp039.pdf"
+    },
+    {
+      "field": "spinning_reserve_requirement_mw",
+      "rule": "Convert reserve_fraction to a float and, after computing net load, set spinning_reserve_requirement_mw[t] = reserve_fraction × net_load_mw[t] in every hour, without rounding.",
+      "basis": "parameter",
+      "evidence": "The parameter reserve_fraction applies to the returned net_load_mw series."
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "First construct an internal schedule. Initialize every generator online in every hour. For each steam generator i, let s = i mod 4 and k = floor(i/4). Skip outage construction for s = 0. CTs also stays online throughout. For every other steam machine and each day d = 0,…,6, propose an outage beginning at t₀ = 24d + ((s−1+k+d) mod 3) with duration ℓ = 4 + ((s+k+d) mod 3). Set that machine offline for hours t₀ through t₀+ℓ−1 only if the maximum net_load_mw in that whole interval is at most 1800 MW. Otherwise leave its commitment unchanged. Initialize output and reserve to zero for every machine-hour. For each hour let A be its online machines, N its net load, M = Σ_{i∈A} L_i and V = Σ_{i∈A}(H_i−L_i). Set total purchases B = min(sum(transaction_capacity_mw), N−M). Give Econ01 min(transaction_capacity_mw[0], B) and Econ02 the remainder. For each online machine let v_i = (H_i−L_i)/V. Set p_i = L_i + v_i(N−B−M) and r_i = v_i × spinning_reserve_requirement_mw[t]. Offline p_i and r_i stay zero. Use this schedule to set both initial-condition fields and enlarge the two ramp limits as specified in their entries. Finally return a flat dictionary of model variable values. For each generator start with previous commitment equal to 1 if initial_hours_in_state is positive, otherwise 0, and previous output equal to initial_output_mw. For each hour store u_i_t as planted commitment, s_i_t = max(0, u−previous commitment), h_i_t = max(0, previous commitment−u), p_i_t as planted output and r_i_t as planted reserve. To obtain c_i_t, let x_0,…,x_3 be the curve breakpoints, m_0,…,m_2 its slopes and C_0 its fixed_initial_cost. For k = 0,1,2 compute intercept I_k = C_k−m_k x_k, then C_{k+1} = C_k + m_k(x_{k+1}−x_k). Store c_i_t = max_k(m_k p_i + I_k u). With Δ = p_i−previous output, store a_i_t = max(ramp_up_cost[i] × Δ, −ramp_down_cost[i] × Δ). Advance the previous commitment and output after each hour. Store b_j_t for each offer and hour as its planted purchase. In all keys i, j and t are replaced by their zero-based decimal indices.",
+      "basis": "assumed",
+      "evidence": "The outage proposals and load filter, purchase priority, proportional allocation of generation and reserve, and use of that schedule to set initial conditions and repair ramp limits are synthetic construction rules. The flat witness encodes the resulting schedule using the generator's model equations."
+    },
+    {
+      "field": "initial_hours_in_state, initial_output_mw",
+      "rule": "After constructing the planted schedule and before encoding its witness, inspect each generator at hour 0. If online, set initial_hours_in_state[i] to minimum_up_hours[i]. If offline, set it to −1, representing one elapsed offline hour. Set initial_output_mw[i] equal to its planted hour-0 generation in both cases. Then perform the directional ramp-limit repairs described above.",
+      "basis": "assumed",
+      "evidence": "The code constructs pre-horizon history from the planted schedule. The elapsed-time convention and repeated hour-0 output are assumed initial conditions."
+    }
+  ],
+  "data_fidelity": {
+    "objective": {
+      "zero": 0.0,
+      "integral": 0.5571,
+      "negative": 0.0,
+      "decades": 0.7378
+    },
+    "matrix": {
+      "zero": 0.0,
+      "integral": 0.2088,
+      "negative": 0.0182,
+      "decades": 0.1884
+    },
+    "rhs": {
+      "zero": 0.103,
+      "integral": 0.6668,
+      "negative": 0.1612,
+      "decades": 0.5494
+    },
+    "upper_bounds": {
+      "zero": 0.0,
+      "integral": 0.6818,
+      "negative": 0.0,
+      "decades": 1.6025
+    }
+  },
+  "level": {
+    "level": 2,
+    "reason": "The same generators and purchase offers appear in all 168 hours, and larger fleets split four steam stations into machines with sampled cost curves. Random daily peaks and amplitudes shape demand to the published weekly minimum, maximum and energy total, and subtracting base supply and peak-shaving hydro leaves the hourly load to cover."
+  },
+  "withdrawn": "SCIP solves the default instances at the root node, without branching. Withdrawn on 2026-12-06 under the triviality criteria of library/triviality.json, until a new version replaces it."
+}

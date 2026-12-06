@@ -1,0 +1,100 @@
+{
+  "semantic_checks": [
+    "Exactly one legal plan is selected per job. Its mandatory operations and chosen branches are all scheduled, and every inactive plan copy has zero assignments and zero completion time.",
+    "Each selected processing operation occupies one uninterrupted interval on an eligible machine. Both job capacity and machine capacity are one, and intervals may meet at an endpoint.",
+    "Y, X, Z and W are binary. Completion times, makespan and the linked physical-operation quantities have finite bounds. All constraints and the minimization objective are linear.",
+    "The solution mappings preserve all six specified decision fields. L0401–L0406 complement a reversed order bit when converting it to canonical orientation."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Select one alternative at each reached OR split and retain every required operation.",
+      "executable_code": "L0121: for choices in itertools.product(*(g['first_arcs'] for g in groups)):\nL0122: outgoing = [row.copy() for row in mandatory]\nL0124: outgoing[u].append(v)\nL0322: model.addCons(pyscipopt.quicksum(y) == 1, name=_name('choose', i))",
+      "reason": "L0117–L0119 retain all AND arcs. L0125–L0135 traverse from start for each combination of branch choices and deduplicate the reached sets. Each OR first arc enters a fresh branch node at L0159–L0164, so filtering arcs by both endpoints at L0214 recovers exactly the selected plan's arcs."
+    },
+    {
+      "requirement": "Assign each selected member once and deactivate all other copies.",
+      "executable_code": "L0330: c = model.addVar(name=_name('C', *indices), vtype='C', lb=0, ub=horizon)\nL0331: x = [model.addVar(name=_name('X', *indices, k), vtype='B') for k in eligible[j]]\nL0332: model.addCons(pyscipopt.quicksum(x) == y[h], name=_name('assign', *indices))\nL0333: model.addCons(c <= horizon * y[h], name=_name('activate', *indices))",
+      "reason": "Binary assignments sum to the binary selection bit. An inactive copy therefore has every assignment zero, and its completion lower and upper bounds both equal zero."
+    },
+    {
+      "requirement": "Allow jobs and machines to start at time zero, use the assigned duration, and respect every active prerequisite.",
+      "executable_code": "L0337: start[j] = c - pyscipopt.quicksum([p * v for p, v in zip(times[j], x)])\nL0338: model.addCons(start[j] >= 0, name=_name('release', *indices))\nL0344: start[j] = c\nL0346: model.addCons(start[q] >= finish[j], name=_name('precedence', i, h, j, q))",
+      "reason": "The eligible-machine and duration lists share an index, so the interval length equals the assigned duration. Processing starts are nonnegative. Start, join and end events have zero duration and inherit the nonnegative completion bound at L0330. Waiting is allowed. L0345 iterates every active arc, including arcs incident to structural events."
+    },
+    {
+      "requirement": "Prevent concurrent processing within each job, including on different machines.",
+      "executable_code": "L0349: model.addCons(start[q] >= finish[j] - horizon * (1 - bit), name=_name('joborder', i, h, j, q, 0))\nL0350: model.addCons(start[j] >= finish[q] - horizon * bit, name=_name('joborder', i, h, j, q, 1))",
+      "reason": "L0226–L0232 identify pairs with neither member reachable from the other in the plan. For each such pair, the binary bit activates one ordering inequality regardless of machine choice. Active precedence paths already order every comparable pair."
+    },
+    {
+      "requirement": "Prevent overlap between jobs on each shared machine.",
+      "executable_code": "L0311: model.addCons(value == pyscipopt.quicksum(copies), name=_name('link' + family, *indices))\nL0375: unused = 2 - a1[k] - a2[k]\nL0376: model.addCons(b2 >= f1 - horizon * (unused + 1 - w), name=_name('machineorder', *indices, k, 0))\nL0377: model.addCons(b1 >= f2 - horizon * (unused + w), name=_name('machineorder', *indices, k, 1))",
+      "reason": "L0352–L0357 aggregate processing copies only. Exactly one plan can contribute, so each aggregate assignment is zero or one. For every cross-job pair and common eligible machine, both assignments equal to one activate the direction chosen by W. Otherwise each right-hand side is at most zero."
+    },
+    {
+      "requirement": "Bound terminal completion and minimize the latest completion.",
+      "executable_code": "L0363–L0364: horizon = sum(max(sum(max(times[i][j]) for j in members) for members in plans)\n                  for i, plans in enumerate(data['combinations']))\nL0366: span = model.addVar(name='T', vtype='C', lb=0, ub=horizon)\nL0334: model.addCons(span >= c, name=_name('span', *indices))\nL0378: model.setObjective(span, 'minimize')",
+      "reason": "Every selected branch rejoins and reaches the job end. Incoming precedence rows bound its timestamp below by predecessor finishes, and L0330 and L0334 bound it above by the horizon and makespan. The end may wait. Minimization makes T equal the largest member completion at optimum. Serial execution in precedence order fits the horizon for every plan and assignment choice, so the bound preserves the optimal value."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user permits synthetic graphs, machine eligibilities and durations. The specification documents the distinct split sites, auxiliary-join trigger, conditional node budget, nonempty eligibility sampling and symmetric integer jitter.",
+    "Canonical order bits, aggregation across mutually exclusive copies and the data-dependent horizon are documented formulation choices."
+  ],
+  "notes": "The continuous F, B and A variables are fixed by equality to their specified expressions. Free order bits for mutually exclusive operations or operations on different machines have no scheduling effect.",
+  "source_alignment": "The combination traversal follows Li et al. Section 3.1. Selection, assignment, inactive completion and makespan match Appendix C. The within-job disjunction preserves the ordering of incomparable processing operations required by the problem definition and supported by the retrieved Gurobi baseline.",
+  "harness_checked_notes": [
+    "This was a static semantic audit. Witness acceptance, solver runtime, incumbent discovery and MPS roundtrip were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Integrated process planning and scheduling selects one AND/OR-feasible operation set per job, assigns each selected operation to an eligible machine, and minimizes the latest completion time subject to precedence and unit capacity for every job and machine.",
+    "checks": [
+      {
+        "requirement": "Generate the requested jobs on shared machines using the specified base counts and layered DAG rule.",
+        "executable_code": "L0008–L0011 and L0290–L0304 use the requested job and machine counts, default to 10 internal operations, and draw uniformly from 4 through 20 when randomization is enabled. L0059–L0085 create floor(sqrt(n)) layers, draw Gaussian counts with mean n divided by the layer count and standard deviation 1, and adjust them to total n. Each internal node with a nonempty next layer receives min(UniformInteger(1,2), next layer size) distinct successors. The start connects to every internal node lacking a predecessor, and every internal node lacking a successor connects to the end. The job records are shuffled together with their graph and machine data.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Insert OR alternatives and required AND paths while respecting the total node bounds.",
+        "executable_code": "L0139–L0166 randomly select three main edges with distinct split nodes. Each selected edge is replaced by two or three uniformly drawn alternatives, each with one through three uniformly drawn new operations. Each branch has a private first node and rejoins at the designated join. When the original join has multiple incoming main edges, a zero-duration auxiliary node connects the branch merge to that join. L0167–L0184 add required chains only between successive operations of the same branch, preserving acyclicity. L0088–L0111 give no AND expansion weight 126, each of the nine two-path length tuples weight 3, and each of the 27 three-path tuples weight 1. These are the specified 0.7/0.3 edge probabilities, equal path-count probabilities on expansion, and uniform lengths before conditioning. The recurrence samples that joint law conditional on the expansions fitting the remaining 100-node budget for the drawn branches. The minimum possible job already has 4 internal nodes, 2 endpoints, and 6 branch nodes.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate nonempty eligible-machine sets, positive processing durations, and zero-duration structural nodes.",
+        "executable_code": "L0051–L0056 and L0185–L0201 draw a positive subset size k with weight C(m,k), then sample a uniform k-subset. Every nonempty subset therefore has probability 1/(2^m−1), exactly the law of independent probability-0.5 eligibility draws conditioned on a nonempty result. L0191–L0197 and L0296–L0299 draw an operation mean uniformly from 100 through 500, a jitter uniformly from 3 through 5, and each eligible-machine duration uniformly from mean minus jitter through mean plus jitter. Processing durations are at least 95. Start, end, and auxiliary nodes have duration zero on every machine.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate every graph-feasible combination and select exactly one per job.",
+        "executable_code": "L0114–L0135 take the Cartesian product of the first-arc choices for every OR group. For each tuple, traversal from the start follows every required outgoing arc and the single chosen arc of each reached OR group. The resulting member set includes every reached AND-path operation. Private branch interiors prevent an unchosen alternative from being reached through another branch. Deduplication removes only identical sets. L0236–L0239 and L0319–L0326 build a view and a binary Y for every resulting set and impose sum(Y) = 1 for each job.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Assign and time every selected operation, with zero assignments and completion times for inactive copies.",
+        "executable_code": "L0326–L0344 iterate over every member of every plan and impose sum(X) = Y using binaries indexed only by eligible machines. At Y = 0, all X are zero and 0 ≤ C ≤ H·Y forces C = 0. At Y = 1, exactly one X is one. For a processing member, the start is C minus the duration on that machine and must be nonnegative, giving one uninterrupted interval of the assigned length. For a structural member, start equals completion.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce selected precedence and serialize every pair of processing operations in the same job.",
+        "executable_code": "L0211–L0233 retain every arc with both endpoints in the plan. Each OR first arc enters a private branch, so this retains exactly the active first arcs. L0345–L0346 impose successor start ≥ predecessor finish on every retained arc, including arcs through structural nodes. Reverse-topological reachability identifies all unordered processing pairs without a path in either direction. For every such pair, L0347–L0350 enforce j before q when Z = 1 and q before j when Z = 0. In each case the opposite row subtracts H and is redundant because starts are nonnegative and finishes are at most H. Inactive copies have zero starts and finishes and admit either bit.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce machine capacity for every pair of operations from different jobs whenever both use the same machine.",
+        "executable_code": "L0309–L0312 and L0339–L0357 equate physical finish, start, and per-machine assignment to sums over plan copies. A selected copy contributes its values and every inactive copy contributes zero, so each aggregate assignment is exactly zero or one despite its continuous declaration. L0246–L0251 and L0368–L0377 cover every cross-job processing pair and each common eligible machine. For assignment bits (1,1), unused = 0: W = 1 enforces B2 ≥ F1, and W = 0 enforces B1 ≥ F2. The opposite row subtracts H. For (1,0) and (0,1), unused = 1, and for (0,0), unused = 2. In all three cases both rows subtract at least H for either W and impose no ordering.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use a valid scheduling horizon and minimize the latest completion.",
+        "executable_code": "L0362–L0366 compute H by taking each member's longest eligible duration, summing within each plan, taking the largest plan sum per job, and summing over jobs. For any choices of plans and machines, processing all selected work serially in precedence order finishes by H. Thus a schedule extending beyond H is dominated in makespan, and H safely deactivates the ordering rows. L0330–L0338 place T above every copy's completion, and L0378 minimizes T alone. At optimum T equals the largest selected completion. Mandatory positive-duration work excludes an all-zero schedule, and the objective distinguishes schedules with different latest completions.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

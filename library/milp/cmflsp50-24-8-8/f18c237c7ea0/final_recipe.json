@@ -1,0 +1,274 @@
+{
+  "problem": {
+    "title": "Capacitated multi-family lot-sizing problem",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance cmflsp50-24-8-8 (Capacitated multi-family lot-sizing problem). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://bauer.uh.edu/doctoral/scm/docs/Robinson-1.pdf",
+      "https://www.meiss.com/download/SC-Federgruen-Meissner-Tzur.pdf"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "cmflsp50-24-8-8"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Capacitated multi-family lot sizing with exact-requirement intervals",
+    "title": "Capacitated multi-family lot sizing on a shared production line",
+    "formulation_summary": "An item i belongs to family f(i). An interval [s,e] represents producing in period s for demand through e. Its fraction W[i,s,e] applies to every demand in that interval. Define Q[i,s,e] = sum_{r=s..e} d[i,r] and H[i,s,e] = h[i] sum_{r=s..e}(r-s)d[i,r]. Use x for intervals with H>0 and w for intervals with H=0. W denotes the applicable variable, without introducing another column. This interpretation explains both the triangular column count and the long, all-positive balance rows. At the default size the recipe gives 13,676 positive-cost and 1,324 zero-cost interval columns, 1,392 setup binaries and 3,520 rows.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i",
+          "s",
+          "e"
+        ],
+        "type": "continuous",
+        "description": "Fraction in [0,1] of the exact-requirement lot for [s,e], where 1 <= s <= e <= T and H[i,s,e]>0. Corresponds to V1."
+      },
+      {
+        "name": "w",
+        "indices": [
+          "i",
+          "s",
+          "e"
+        ],
+        "type": "continuous",
+        "description": "Fraction in [0,1] of the exact-requirement lot for [s,e] where H[i,s,e]=0. Includes same-period lots and intervals containing only zero demand. Corresponds to V2."
+      },
+      {
+        "name": "y",
+        "indices": [
+          "i",
+          "s"
+        ],
+        "type": "binary",
+        "description": "One if the line is set up for item i in period s. Corresponds to V3."
+      },
+      {
+        "name": "z",
+        "indices": [
+          "f",
+          "s"
+        ],
+        "type": "binary",
+        "description": "One if the line is set up for family f in period s. Corresponds to V4."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum_{i,s,e:H>0} H[i,s,e] x[i,s,e] + sum_{i,s} k[i] y[i,s] + sum_{f,s} K[f] z[f,s]"
+    },
+    "constraints": [
+      {
+        "name": "familysetup",
+        "indices": [
+          "i",
+          "s"
+        ],
+        "expression": "y[i,s] - z[f(i),s] <= 0 for every item and period (R1).",
+        "optional": false
+      },
+      {
+        "name": "lotsetup",
+        "indices": [
+          "i",
+          "s"
+        ],
+        "expression": "sum_{e=s..T} W[i,s,e] - y[i,s] <= 0 for s<T (R2).",
+        "optional": false
+      },
+      {
+        "name": "balance",
+        "indices": [
+          "i",
+          "r"
+        ],
+        "expression": "sum_{s<=r<=e} W[i,s,e] = 1 for each d[i,r]>0 (R3).",
+        "optional": false
+      },
+      {
+        "name": "lastsetup",
+        "indices": [
+          "i"
+        ],
+        "expression": "w[i,T,T] - y[i,T] <= 0 (R4).",
+        "optional": false
+      },
+      {
+        "name": "capacity",
+        "indices": [
+          "s"
+        ],
+        "expression": "sum_{i,e>=s:Q>0} Q[i,s,e] W[i,s,e] + sum_i a[i] y[i,s] + sum_f A[f] z[f,s] <= C for s<T (R5).",
+        "optional": false
+      },
+      {
+        "name": "lastcapacity",
+        "indices": [],
+        "expression": "sum_i d[i,T] w[i,T,T] + sum_i a[i] y[i,T] + sum_f A[f] z[f,T] <= C (R6).",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "dimensions": "N, F, T are counts of items, families and periods. Equations and variable names use one-based indices. Dense JSON lists use position j-1 for index j.",
+      "plant": "family[i] is the one-based family ID of item i. d[i][r] is demand in standardized units requiring one line-minute each. a[i] and A[f] are item and family setup minutes. C is available line-minutes per period.",
+      "economics": "h[i] is currency per standardized unit held one period. k[i] and K[f] are currency per item and family setup. Store final primitive values. Derive every interval, coefficient and row in build_model.",
+      "feasibility_witness": "Flat numeric mapping using the declared variable names and one-based indices. Include every y and z. The interval fractions may also be supplied.",
+      "solution_fields": "lot_fractions is a sparse list of [i,s,e,fraction] for nonzero exact-requirement lots, including any selected empty lots. item_setups and family_setups are lists of active [i,s] and [f,s]. Preserve setup decisions independently of lot fractions. The inverse mapping fills omitted decisions with zero and selects x or w from the demand calendar."
+    },
+    "parameter_schema": [
+      {
+        "name": "items",
+        "type": "integer",
+        "role": "size",
+        "description": "Number of distinct products sharing the line. Family count grows with the product assortment.",
+        "default": 50,
+        "minimum": 4,
+        "maximum": 400,
+        "adjustable": true
+      },
+      {
+        "name": "utilization",
+        "type": "number",
+        "role": "difficulty",
+        "description": "Fraction of the fixed 1722.2 line-minutes available as the peak workload budget for the planted calendar. Raw workloads below the budget retain their original scale.",
+        "default": 0.95,
+        "minimum": 0.7,
+        "maximum": 0.95,
+        "adjustable": true
+      }
+    ],
+    "data_recipe": [
+      "1. Set N to items, T to 24 and F to max(1,round(8N/50)). Use one-based item, family and period IDs. These dimensions follow the supplied benchmark indices.",
+      "2. Shuffle the items, give each family one item, and assign the remaining items by categorical draws with family weights independently uniform on [0.5,1.5].",
+      "3. Shuffle item ranks. Assign leading zero-demand run lengths 0,1,2,3,4 using rank midpoints and cumulative shares 0.40,0.50,0.60,0.70,1. Give round(0.28N) distinct random items one additional idle period each, cycling through shuffled permutations of periods 7 through 22. All other dates have orders. At N=50 this gives 104 idle item-periods, 1096 positive-demand dates and 124 zero-holding-cost intervals beyond the diagonals.",
+      "4. Set C=1722.2 and the planted workload budget to utilization times C. Draw a production-period parity for each family. Start each item's first lot on its first order date and subsequent lots on dates of its family's parity. End each lot immediately before the next start or at T, dropping lots without orders. Charge minimum workload in the start period of each retained lot. Count 0.86 minutes per nonfinal order, 1.47 minutes per final order, 1.47 minutes per item start and 1.47 minutes per distinct active family in that period. If any period exceeds the budget at these minima, assign the first ceil(N/2) items in calendar rank order to odd starts and the remaining items to even starts. Partition the horizon at those starts and apply the same lot retention rule. All items with period-one demand are in the odd group.",
+      "5. Draw a seasonal phase per family uniformly on [0,2π] and a base order size per item log-uniformly on [8,42]. Sample two distinct positive nonfinal item-periods uniformly without replacement. Give the first an order of 0.86 and draw the second uniformly on [0.86,1.47]. Give a uniformly chosen item a final order of 1.47. These synthetic small orders realize the separate lower endpoints reported for R5 and R6. On remaining positive dates, multiply base demand by 1+0.20 sin(2πr/12+phase) and independent uniform variation on [0.75,1.25]. Limit these raw orders to a maximum of 46.11 and a minimum of 0.86 before T or 1.47 at T. Keep idle dates at zero. Draw raw item setup minutes by log-linear interpolation of quantiles (0,1.47), (0.5,24.52), (1,55). Use 35,89.9,239.19 for the corresponding family quantiles. Setup durations are constant across periods.",
+      "6. Compute minimum workload m and raw workload L in each period from the same retained lots, item starts and distinct family setups. Set λ to the minimum of 1 and (utilization times C minus m)/(L minus m) over periods with L>m. Interpolate every demand and setup duration from its own floor to its raw value using λ. Idle demand stays zero. The planted load in each period is m+λ(L−m). The fallback starts at most ceil(N/2) items per period, each covering at most two orders. Since every component floor is at most 1.47, its minimum load is bounded by 1.47 times (3 ceil(N/2)+F), within the budget for every permitted profile.",
+      "7. Draw item setup prices by log-linear interpolation of minimum, median and maximum 12250.33,53718.765,174989.73 at a uniform quantile. Use the same method for family prices with 201722.07,341407.685,485311.56. Round prices to cents and reuse them at every setup date.",
+      "8. Draw relative item carrying rates log-uniformly on [0.45,2.2]. Apply a common currency scale that makes the median positive derived interval cost 260926.47865 before itemwise limits. For each item, limit its rate to [145.6637/min G,11083429.1/max G], where G ranges over its positive interval holding quantities.",
+      "9. Set retained lot fractions to one, activate their item starts and activate the union of their family-period setups. Export the complete flat witness using the final demand calendar. Each positive order belongs to exactly one retained lot, and workload calibration includes every selected setup."
+    ],
+    "boundary_conditions": [
+      "Initial stock is zero. A lot starting at s can supply only periods s through e. For positive demand the coverage equality allocates exactly the demanded units. A zero-demand date imposes no allocation requirement.",
+      "Production in s is sum_e Q[i,s,e]W[i,s,e]. Ending stock equals prior stock plus production minus demand and consists precisely of units already produced for later dates. It is nonnegative and reaches zero at T because every produced unit has an assigned demand within the horizon.",
+      "Setups expire after each period. An active setup permits production and incurs its full cost and time even when unused."
+    ],
+    "assumptions": {
+      "source_supported": "Robinson et al., equations (38)–(42), give exact-requirement fractions, interval coverage, item setup linking and cumulative-demand workloads. Federgruen et al. describe deterministic demand without backlogging and joint and item-dependent charges. Their computational experiments include network and plant-location formulations. MIPLIB identifies the application and dimensions.",
+      "user_specified": "The supplied benchmark structure defines four variable groups and six row groups. All triangular intervals are present, including zero-cost columns.",
+      "synthetic_data": "Family membership, order calendars, prices, durations, seasonal demand and the witness calendar are generated. The fits use the supplied group statistics.",
+      "inferred_model": "Positive-demand coverage, family-specific tooling, both setup levels consuming shared capacity, and time-invariant item carrying rates explain the observed groups. A period-independent unit production charge would contribute a constant and is omitted."
+    },
+    "evidence_links": [
+      "https://miplib.zib.de/instance_details_cmflsp50-24-8-8.html",
+      "https://bauer.uh.edu/doctoral/scm/docs/Robinson-1.pdf",
+      "https://www.meiss.com/download/SC-Federgruen-Meissner-Tzur.pdf"
+    ],
+    "limitations": [
+      "The retrieved MIPLIB entry lists no bibliographic reference. The papers support the model interpretation, while the supplied instance structure determines its specific coupling.",
+      "Original plant inputs and generator distributions were not recovered. The witness establishes feasibility algebraically. SCIP time to first incumbent at the default profile is unmeasured."
+    ],
+    "amendments": [
+      {
+        "attempt": 1,
+        "reason": "source_conflict",
+        "parameter_schema": [
+          {
+            "name": "items",
+            "type": "integer",
+            "role": "size",
+            "description": "Number of distinct products sharing the line. Family count grows with the product assortment.",
+            "default": 50,
+            "minimum": 4,
+            "maximum": 400,
+            "adjustable": true
+          },
+          {
+            "name": "utilization",
+            "type": "number",
+            "role": "difficulty",
+            "description": "Fraction of the fixed 1722.2 line-minutes available as the peak workload budget for the planted calendar. Raw workloads below the budget retain their original scale.",
+            "default": 0.95,
+            "minimum": 0.7,
+            "maximum": 0.95,
+            "adjustable": true
+          }
+        ],
+        "data_recipe": [
+          "1. Set N to items, T to 24 and F to max(1,round(8N/50)). Number periods consecutively from one. These dimensions are fitted to the supplied benchmark indices.",
+          "2. Shuffle the items, give each family one item, and assign the remaining items by categorical draws with family weights independently uniform on [0.5,1.5]. This synthetic assignment produces nonempty tooling families.",
+          "3. Shuffle item ranks. Assign leading zero-demand run lengths 0,1,2,3,4 using rank midpoints and cumulative shares 0.40,0.50,0.60,0.70,1. Give round(0.28N) distinct random items one additional idle period each, cycling through shuffled permutations of periods 7 through 22. All other dates have orders. At N=50 this calendar gives 104 idle item-periods, 1096 positive-demand dates and 124 zero-holding-cost intervals beyond the diagonals.",
+          "4. Set C=1722.2 as specified for both capacity row groups. Set the planted workload budget to utilization times C. Draw a production-period parity for each family. Start each item's first lot on its first order date and subsequent lots on dates of its family's parity. End each lot immediately before the next start or at T, dropping lots without orders. Count one minimum-workload unit per positive order in a retained lot, per retained item start and per distinct active family, all charged in the start period. If any count times 1.47 exceeds the budget, assign the first ceil(N/2) items in calendar rank order to odd starts and the remaining items to even starts. Partition each group's calendar into lots using those starts and the same end and retention rules. All items with a period-one order are in the odd group. These synthetic schedules determine the feasibility witness.",
+          "5. Draw a seasonal phase for each family uniformly on [0,2π] and a base order size for each item log-uniformly on [8,42]. On active dates multiply by 1+0.20 sin(2πr/12+phase) and independent uniform variation on [0.75,1.25]. Limit each positive raw order to [1.47,46.11]. Draw raw item setup minutes by log-linear interpolation of quantiles (0,1.47), (0.5,24.52), (1,55). Use 35,89.9,239.19 for the corresponding family quantiles. Setup durations are constant across periods. These synthetic ranges are fitted to the supplied capacity coefficients.",
+          "6. For each period let m equal 1.47 times its minimum-workload count and L equal its raw planted workload. Apply one common factor λ in [0,1] to the excess of every positive demand and setup duration above 1.47, preserving zero demand. Choose the minimum of 1 and (utilization times C minus m)/(L minus m) over periods with L>m. The planted load is then m+λ(L−m). The fallback calendar starts at most ceil(N/2) items per period, each with at most two positive orders. Its minimum load is at most 1.47 times (3 ceil(N/2)+F), which fits the budget throughout the parameter ranges.",
+          "7. Draw item setup prices by log-linear interpolation of minimum, median and maximum 12250.33,53718.765,174989.73 at a uniform quantile. Use the same method for family prices with 201722.07,341407.685,485311.56. Round prices to cents and reuse them at every setup date. These ranges are fitted to the supplied setup objective coefficients.",
+          "8. Draw relative item carrying rates log-uniformly on [0.45,2.2]. Apply a common currency scale that makes the median positive derived interval cost 260926.47865 before itemwise limits. For each item, limit its rate to [145.6637/min G,11083429.1/max G], where G ranges over its positive interval holding quantities. These limits fit the positive-cost group and preserve zero cost for intervals with no holding.",
+          "9. Set retained lot fractions to one, activate their item starts and activate the union of their family-period setups. Export the complete flat witness using the final demand calendar. Every positive order belongs to exactly one retained lot, and the workload calibration includes each selected setup."
+        ]
+      },
+      {
+        "attempt": 2,
+        "reason": "source_conflict",
+        "data_recipe": [
+          "1. Set N to items, T to 24 and F to max(1,round(8N/50)). Use one-based item, family and period IDs. These dimensions follow the supplied benchmark indices.",
+          "2. Shuffle the items, give each family one item, and assign the remaining items by categorical draws with family weights independently uniform on [0.5,1.5].",
+          "3. Shuffle item ranks. Assign leading zero-demand run lengths 0,1,2,3,4 using rank midpoints and cumulative shares 0.40,0.50,0.60,0.70,1. Give round(0.28N) distinct random items one additional idle period each, cycling through shuffled permutations of periods 7 through 22. All other dates have orders. At N=50 this gives 104 idle item-periods, 1096 positive-demand dates and 124 zero-holding-cost intervals beyond the diagonals.",
+          "4. Set C=1722.2 and the planted workload budget to utilization times C. Draw a production-period parity for each family. Start each item's first lot on its first order date and subsequent lots on dates of its family's parity. End each lot immediately before the next start or at T, dropping lots without orders. Charge minimum workload in the start period of each retained lot. Count 0.86 minutes per nonfinal order, 1.47 minutes per final order, 1.47 minutes per item start and 1.47 minutes per distinct active family in that period. If any period exceeds the budget at these minima, assign the first ceil(N/2) items in calendar rank order to odd starts and the remaining items to even starts. Partition the horizon at those starts and apply the same lot retention rule. All items with period-one demand are in the odd group.",
+          "5. Draw a seasonal phase per family uniformly on [0,2π] and a base order size per item log-uniformly on [8,42]. Sample two distinct positive nonfinal item-periods uniformly without replacement. Give the first an order of 0.86 and draw the second uniformly on [0.86,1.47]. Give a uniformly chosen item a final order of 1.47. These synthetic small orders realize the separate lower endpoints reported for R5 and R6. On remaining positive dates, multiply base demand by 1+0.20 sin(2πr/12+phase) and independent uniform variation on [0.75,1.25]. Limit these raw orders to a maximum of 46.11 and a minimum of 0.86 before T or 1.47 at T. Keep idle dates at zero. Draw raw item setup minutes by log-linear interpolation of quantiles (0,1.47), (0.5,24.52), (1,55). Use 35,89.9,239.19 for the corresponding family quantiles. Setup durations are constant across periods.",
+          "6. Compute minimum workload m and raw workload L in each period from the same retained lots, item starts and distinct family setups. Set λ to the minimum of 1 and (utilization times C minus m)/(L minus m) over periods with L>m. Interpolate every demand and setup duration from its own floor to its raw value using λ. Idle demand stays zero. The planted load in each period is m+λ(L−m). The fallback starts at most ceil(N/2) items per period, each covering at most two orders. Since every component floor is at most 1.47, its minimum load is bounded by 1.47 times (3 ceil(N/2)+F), within the budget for every permitted profile.",
+          "7. Draw item setup prices by log-linear interpolation of minimum, median and maximum 12250.33,53718.765,174989.73 at a uniform quantile. Use the same method for family prices with 201722.07,341407.685,485311.56. Round prices to cents and reuse them at every setup date.",
+          "8. Draw relative item carrying rates log-uniformly on [0.45,2.2]. Apply a common currency scale that makes the median positive derived interval cost 260926.47865 before itemwise limits. For each item, limit its rate to [145.6637/min G,11083429.1/max G], where G ranges over its positive interval holding quantities.",
+          "9. Set retained lot fractions to one, activate their item starts and activate the union of their family-period setups. Export the complete flat witness using the final demand calendar. Each positive order belongs to exactly one retained lot, and workload calibration includes every selected setup."
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "items",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of distinct products sharing the line. Family count grows with the product assortment.",
+      "default": 50,
+      "minimum": 4,
+      "maximum": 400,
+      "adjustable": true
+    },
+    {
+      "name": "utilization",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Fraction of the fixed 1722.2 line-minutes available as the peak workload budget for the planted calendar. Raw workloads below the budget retain their original scale.",
+      "default": 0.95,
+      "minimum": 0.7,
+      "maximum": 0.95,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "f18c237c7ea009286dc054697988672dad0cb9b7449d9d97413aa0793736d8b1",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/cmflsp50-24-8-8/f18c237c7ea0/config.json --generator library/milp/cmflsp50-24-8-8/f18c237c7ea0/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

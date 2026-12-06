@@ -1,0 +1,139 @@
+{
+  "ready": true,
+  "family": "Directed network diversion",
+  "title": "Minimum-weight inclusion-minimal directed cut containing a designated arc",
+  "formulation_summary": "Let V be the vertices, A the arc IDs, m = |A|, P the protected arcs, and d the diversion arc. The model selects a cut C containing d. A flow of value |C| certifies that every selected arc is essential. After deleting C, let R be the vertices reachable from s. Every arc leaving R is selected and can carry at most one unit of certificate flow. Sending |C| units to t therefore uses every selected arc on the boundary of R, with one unit on each and no flow returning to R. Flow decomposition gives a path through each selected arc that uses no other selected arc. Conversely, for any inclusion-minimal cut, summing one such path per selected arc gives a feasible certificate. This equivalence holds for every feasible decision, independently of the weights.",
+  "variables": [
+    {
+      "name": "x",
+      "indices": [
+        "a"
+      ],
+      "type": "binary",
+      "description": "One if arc a belongs to the mathematical cut. Fix x_d = 1 and x_a = 0 for a in P by bounds."
+    },
+    {
+      "name": "z",
+      "indices": [
+        "v"
+      ],
+      "type": "binary",
+      "description": "One if vertex v is on the source side of the separating partition. Fix z_s = 1 and z_t = 0 by bounds."
+    },
+    {
+      "name": "f",
+      "indices": [
+        "a"
+      ],
+      "type": "continuous",
+      "description": "Certificate flow on directed arc a, in path units, bounded between 0 and m."
+    },
+    {
+      "name": "k",
+      "indices": [],
+      "type": "continuous",
+      "description": "Total certificate flow in path units, bounded between 1 and m. Its defining equality makes it the integer cut cardinality."
+    }
+  ],
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{a in A excluding P} arc_weights[a] x_a"
+  },
+  "constraints": [
+    {
+      "name": "separate",
+      "indices": [
+        "a"
+      ],
+      "expression": "x_a >= z_u - z_v for each arc a = (u,v).",
+      "optional": false
+    },
+    {
+      "name": "capacity",
+      "indices": [
+        "a"
+      ],
+      "expression": "f_a <= m - (m-1)x_a for each arc a.",
+      "optional": false
+    },
+    {
+      "name": "count",
+      "indices": [],
+      "expression": "k = sum_{a in A} x_a.",
+      "optional": false
+    },
+    {
+      "name": "balance",
+      "indices": [
+        "v"
+      ],
+      "expression": "sum_{a leaving v} f_a - sum_{a entering v} f_a = b_v, where b_s = k, b_t = -k, and b_v = 0 elsewhere. Omit the tautology at an isolated nonterminal.",
+      "optional": false
+    }
+  ],
+  "data_schema": {
+    "num_vertices": "Number of vertices, including both terminals. IDs run from 0 to num_vertices minus one.",
+    "num_arcs": "Number of directed arcs. Each arc ID is its zero-based position in directed_edges.",
+    "directed_edges": "Ordered list of [tail_vertex, head_vertex] pairs. Opposite directions have distinct IDs.",
+    "arc_weights": "Cut cost in cost units by arc ID. Each eligible arc has a positive weight. JSON null represents infinite protection cost and is excluded from objective arithmetic.",
+    "edges_incident_to_s_and_t": "List of protected terminal-incident arc IDs for generated grids. An empty list denotes an input with all arcs eligible.",
+    "source_vertex": "ID of the unique source s.",
+    "sink_vertex": "ID of the unique sink t, distinct from s.",
+    "diversion_arc": "ID of the unique eligible directed arc required in the cut.",
+    "feasibility_witness": "Flat mapping of model variable names to numeric values for the constructed feasible cut and its certificate.",
+    "solution_fields": {
+      "cut_arcs": "Binary list in arc ID order. Entry one selects an arc for the mathematical cut. This is the sole solution field."
+    },
+    "solution_mapping": "Decode cut_arcs directly from x. To encode a feasible cut, set x from cut_arcs and z by forward reachability from s after deleting all selected arcs. These are all discrete variables. The continuous certificate can be completed as in recipe step 8."
+  },
+  "parameter_schema": [
+    {
+      "name": "target_cells",
+      "type": "integer",
+      "default": 3025,
+      "minimum": 16,
+      "maximum": 90000,
+      "role": "size",
+      "description": "Target number of lattice vertices before adding terminals. Round up to a complete near-square rectangle as specified in step 1. The range includes the 100 by 100 grid scale."
+    },
+    {
+      "name": "weighted",
+      "type": "boolean",
+      "default": true,
+      "minimum": false,
+      "maximum": true,
+      "role": "data",
+      "description": "Select Erken's weighted grid distribution when true and the unit-weight grid when false."
+    }
+  ],
+  "data_recipe": [
+    "1. For target_cells = N, set H = floor(sqrt(N)) and L = ceil(N/H). Index lattice vertices by rL+c for zero-based row r and column c. Use IDs HL and HL+1 for s and t. [assumed: a single area parameter scales both lattice dimensions and row-major IDs make their positions recoverable]",
+    "2. Place s west of the H by L lattice and t east of it. Set num_vertices = HL+2. [source: \"There are two additional vertices, a source and a sink vertex, which are positioned at the west and east side of the network, respectively.\" https://calhoun.nps.edu/server/api/core/bitstreams/a9d7e11c-5105-4fcc-be07-1eb2343d415c/content]",
+    "3. Add both directions between horizontal and vertical lattice neighbors. Connect s to every westernmost vertex and every easternmost vertex to t. [source: \"All westernmost vertices are connected to the source vertex, and all easte rnmost vertices are connected to the sink vertex. ... The undirected edges betwee n two vertices repres ent two anti-parallel directed edges\" https://calhoun.nps.edu/server/api/core/bitstreams/a9d7e11c-5105-4fcc-be07-1eb2343d415c/content]",
+    "4. Use only outward terminal arcs at s and inward terminal arcs at t. Order directed_edges lexicographically by endpoints and take its length as num_arcs. This yields 4HL−2L arcs, including 2H terminal arcs. [assumed: terminal orientation matches Erken's reported grid arc count and the ordering gives stable IDs]",
+    "5. Put all terminal-incident arc IDs in edges_incident_to_s_and_t and assign them null weights. [source: \"Edges incident to s and t have infinite weights and cannot be interdicted and canno t be diversion edges.\" https://calhoun.nps.edu/server/api/core/bitstreams/a9d7e11c-5105-4fcc-be07-1eb2343d415c/content]",
+    "6. Draw one diversion arc uniformly from the following feasible candidates: every eastward lattice arc, either vertical direction in columns 1 through L−2, and westward arcs with tail (r,c) where 1 ≤ r ≤ H−2 and 2 ≤ c ≤ L−2. [source: \"the set DE is chosen randomly from E\" https://calhoun.nps.edu/server/api/core/bitstreams/a9d7e11c-5105-4fcc-be07-1eb2343d415c/content] [assumed: condition the singleton draw on orientations and positions covered by the following constructive witness]",
+    "7. Place s in S and t outside S. Initially place each row's prefix through column 0 in S for even rows and through L−2 for odd rows. For eastward d with tail column c, end its row's prefix at c. For vertical d in column c, end the tail row's prefix at c and the head row's at c−1. For westward d from (r,c), replace all prefixes: rows above r end at c, rows below r end at c−2, and row r contains columns 0 through c−2 plus c. Select exactly the arcs leaving S. [assumed: explicit partitions protect both terminals and cross d in its specified direction without searching or consulting weights]",
+    "8. Build a forward search tree from s within S and a reverse search tree from t within its complement. Row prefixes and suffixes are horizontally connected to their respective terminals. In the westward case, the exceptional source-side vertex connects through the row above and its sink-side neighbor through the row below. For each selected arc, count one unit from s to its tail along the first tree, across the arc, and from its head to t along the second tree. Accumulate endpoint counts by subtree totals. Store all x_a, z_v, f_a and k under their exact model names. [assumed: tree aggregation constructs the full feasibility witness in linear time after adjacency construction]",
+    "9. For each eligible directed arc independently, draw an integer uniformly from 1 through 5 when weighted is true and assign 1 otherwise. [source: \"A network is ‘unweighted’ if all interdictable edges e have 1 ew = . In our weighted networks, ew for each interdictable edge is rando mly drawn from the discrete uniform distribution on [ ]1,5 .\" https://calhoun.nps.edu/server/api/core/bitstreams/a9d7e11c-5105-4fcc-be07-1eb2343d415c/content]"
+  ],
+  "boundary_conditions": [
+    "This is a static graph with distinct terminals. Conservation supplies k units at s, absorbs k at t, and balances every intermediate vertex. There are no initial or final period states.",
+    "Deleting the full mathematical cut disconnects s from t. Physical deletion removes only selected arcs other than d. Restoring d leaves at least one directed s-to-t path, and every surviving path uses d. Physical deletion cost equals the objective minus arc_weights[d]."
+  ],
+  "assumptions": {
+    "source_supported": "Cullenbine defines the positive-weight directed singleton problem. The later computational procedure explicitly tests for an s-to-t path after restoring the diversion arc. Erken supplies the grid topology, protected terminals, random diversion selection and two weight regimes.",
+    "user_specified": "Enforce inclusion-minimality for every selected arc. Include the diversion arc's fixed cost in the objective and expose only cut_arcs as the solution.",
+    "synthetic_data": "Grid dimensions, IDs, terminal orientation, independent directed weight draws and the feasible candidate convention specify the generated instances. Protected arcs use JSON null and a fixed decision of zero.",
+    "inferred_model": "The bounded aggregate-flow certificate is an exact formulation constructed for this specification. Its capacity m suffices because at most m unit restoration paths are needed."
+  },
+  "evidence_links": [
+    "https://repository.mines.edu/server/api/core/bitstreams/afc2d714-d3ea-439f-b5a6-71859bbd2b50/content",
+    "https://calhoun.nps.edu/server/api/core/bitstreams/a9d7e11c-5105-4fcc-be07-1eb2343d415c/content",
+    "https://miplib.zib.de/instance_details_netdiversion.html"
+  ],
+  "limitations": [
+    "The retrieved material establishes the benchmark scale and application. The precise original graph, diversion ID and MPS formulation are unverified.",
+    "The default 55 by 55 grid gives 3,027 vertices, 11,990 arcs, 27,008 variables and 27,008 rows before presolve. The recipe supplies a complete incumbent for every seed. Solver time to discover an incumbent without that witness has not been measured."
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "semantic_checks": [
+    "The feasible binary assignment matrices are exactly the curricula allowed by the problem definition. Every feasible matrix determines one load vector through its credit-weighted column sums.",
+    "Course IDs and period IDs are one-based. The model consistently converts them to zero-based list positions, including for both endpoints of every prerequisite.",
+    "The objective minimizes the specified convex C(2), including its scale and constant. All assignment variables and all loads appearing in the squares have finite bounds.",
+    "The sole solution field is course_assignment. L0115–L0119 decode it in course-by-period order. L0122–L0128 restore every assignment variable and compute each load from the same weighted column used by the model."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Assign every course exactly once within periods 1 through m.",
+      "executable_code": "L0085–L0087 create variables with `vtype='B', lb=0, ub=1` for `j in range(1, m + 1)` and `i in range(1, n + 1)`. L0094–L0095 apply `model.addCons(quicksum(row) == 1, name=f'assignment_{i}')` to each row.",
+      "reason": "Exactly one entry of each course row is one. Summing the row equalities gives n scheduled courses across the horizon."
+    },
+    {
+      "requirement": "For every prerequisite pair (a, b), b must follow a. This excludes b from the first period and a from the last period.",
+      "executable_code": "L0096 iterates `for a, b in data['prerequisites']:`. L0097 adds `model.addCons(x[b - 1][0] <= 0, name=f'precedence_{a}_{b}_1')`. L0098–L0100 use `for j in range(2, m + 1):`, `earlier = x[a - 1][:j - 1]`, and `model.addCons(x[b - 1][j - 1] <= quicksum(earlier), name=f'precedence_{a}_{b}_{j}')`.",
+      "reason": "The first-period row fixes b's entry to zero. For each later j, assigning b there requires a in periods 1 through j−1. If a were in period m, all those prefix sums would be zero, leaving b nowhere to satisfy L0095. Any positive gap satisfies this pair's rows, and an empty prerequisite list contributes no rows."
+    },
+    {
+      "requirement": "Enforce both course-count limits in every period, including the first and last.",
+      "executable_code": "L0092 creates loads over `range(1, m + 1)`. L0101–L0103 use `for j, period_load in enumerate(load, 1):`, `column = [row[j - 1] for row in x]`, and `count = quicksum(column)`. L0104–L0105 impose `count >= data['min_courses_per_period']` and `count <= data['max_courses_per_period']`.",
+      "reason": "Each column counts every course assigned to that period once. Both inequalities apply to all m columns."
+    },
+    {
+      "requirement": "Determine each period's load from its assigned credits, enforce both credit limits, and conserve total credits across the horizon.",
+      "executable_code": "L0090–L0092 create each load with `vtype='C', lb=data['min_load_per_period']` and `ub=data['max_load_per_period']`. L0101–L0102 select each period and its column. L0106–L0107 impose `period_load == quicksum(w * v for w, v in zip(credits, column))`.",
+      "reason": "Credits and column entries share course order. The equality fixes both the first and final loads, as well as every intermediate load, to an integer credit sum. Summing these equalities and using L0095 gives total load equal to the sum of all course credits. Every credit is accounted for within the horizon."
+    },
+    {
+      "requirement": "Minimize C(2) = Σⱼ(mLⱼ − W)² with W equal to the total curriculum credits.",
+      "executable_code": "L0108–L0111 execute `total = sum(credits)`, `deviations = [m * period_load - total for period_load in load]`, `objective = quicksum(d * d for d in deviations)`, and `set_nonlinear_objective(model, objective, 'minimize')`.",
+      "reason": "The expression squares the full scaled deviation once per period. Its Hessian in the load variables is 2m² times the identity, and the accounting equalities transfer that convex objective exactly to the assignments."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The data are synthetic. L0033–L0047 use the supplied seed, five courses per period on average, integer credits from 1 through 5, and the profile probability for each pair in successive preliminary periods.",
+    "The specification documents the group splitting at L0050–L0055 and the nominal intervals of 2–10 courses and 10–24 credits at L0070–L0073 as construction choices. The endpoints expand as needed to contain the witness."
+  ],
+  "notes": "L0079–L0112 use the generated prerequisites and administrative bounds. The preliminary placements and witness impose no additional scheduling restrictions. In particular, the five-to-one instance ratio leaves individual period counts free within their stated bounds.",
+  "source_alignment": "Castro and Manzano §§2–4 and CSPLib problem 030 support exactly-once scheduling, strict precedence, and the four administrative limits. Monette et al. §2.2 supplies the exact C(2) expression. The problem definition explicitly combines that objective with all four limits. Monette et al. §§5.1–5.2 support the generation of prerequisite pairs in successive preliminary periods and explicitly allow wider gaps in an optimized schedule.",
+  "harness_checked_notes": [
+    "By inspection, splitting occupied groups preserves the order of every sampled prerequisite. L0057–L0075 compute the witness assignments, loads, and administrative endpoints from those same groups.",
+    "This was a static semantic audit. No solver run, QPS roundtrip, or default-runtime measurement was performed."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "The balanced academic curriculum problem assigns every course to exactly one period, places each prerequisite strictly before its dependent course, satisfies each period’s course-count and credit-load bounds, and minimizes the sum of squared load deviations C(2).",
+    "checks": [
+      {
+        "requirement": "Generate five courses per period as an instance-wide ratio and draw each course’s credits uniformly from the selected range.",
+        "executable_code": "L0034–L0038 set n = 5*m, draw n integer credits uniformly from 1 through 5, and draw a preliminary period uniformly from 1 through m for each course. Individual preliminary periods can contain different numbers of courses.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Consider every ordered course pair in successive preliminary periods for a prerequisite with probability p.",
+        "executable_code": "L0039–L0048 place each course ID in its sampled bucket exactly once. For every t from 0 through m−2, the nested loops visit every pair in buckets[t] × buckets[t+1] once and emit [a,b] when rng.random() < p. The endpoints are distinct and the earlier course comes first. L0050–L0055 regroup courses only after the edge list is complete, and L0069 returns that list.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Provide scalar course-count and credit-load bounds for the synthetic instance.",
+        "executable_code": "L0050–L0058 retain the order of nonempty preliminary buckets and split groups in place until there are m groups. Splitting preserves the order of both endpoints of every prerequisite. L0070–L0073 return count bounds min(2, smallest group count) and max(10, largest group count), and load bounds min(10, smallest group load) and max(24, largest group load). These are synthetic choices for loose bounds that include the constructed schedule.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Assign every course to exactly one of all m available periods.",
+        "executable_code": "L0084–L0088 create one binary variable for every course-period pair. L0094–L0095 sum all m entries of each course row and require the sum to equal one. Every feasible row therefore selects exactly one period.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Enforce strict precedence for every prerequisite while allowing gaps of any length.",
+        "executable_code": "L0096–L0100 process every stored pair (a,b). The first row forces x[b,1] = 0. For every j from 2 through m, the right side sums x[a,r] for r from 1 through j−1. By unique assignment this sum is a binary indicator that a is earlier. If x[b,j] is 1, an earlier indicator of 1 passes and 0 fails. If x[b,j] is 0, either indicator passes. Thus every strictly earlier placement of a is allowed.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Apply both course-count bounds and both credit-load bounds to every period.",
+        "executable_code": "L0101–L0105 sum one binary entry from every course in column j and impose the two supplied count bounds for every j. L0106–L0107 equate period_load to the sum of each course’s credit times its entry in that column. An entry of 0 contributes zero credits and an entry of 1 contributes the full course credit. L0089–L0093 impose both supplied load bounds on every such sum. The equality fixes the continuous load variable to the exact integer credit total.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize Monette et al.’s C(2) with its specified scaling.",
+        "executable_code": "L0108–L0111 compute w by summing all course credits, form m*period_load−w for each of the m periods, square each expression directly, and pass their sum to set_nonlinear_objective with sense 'minimize'. The objective can distinguish feasible schedules. For example, with m=2, p=0 and ten three-credit courses, a 5/5 course split has loads 15 and 15 and value 0. A 4/6 split satisfies the generated bounds, has loads 12 and 18, and has value 72.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

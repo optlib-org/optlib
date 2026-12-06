@@ -1,0 +1,76 @@
+{
+  "semantic_checks": [
+    "The model has one bounded binary decision for every agent-job pair. Both solution converters use the same agent-by-job order and one-based variable names.",
+    "Each job column sums to one, and each agent row charges its selected jobs against that agent’s capacity. These conditions hold for the final job and final agent as well as the first.",
+    "Every feasible model solution therefore represents a permissible assignment. Conversely, setting each binary to the corresponding entry of any permissible assignment satisfies every model row and gives exactly its total assignment cost."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Represent each whole-job assignment by a binary decision.",
+      "executable_code": "L0071–L0072: agents = range(data['num_agents'])\n    jobs = range(data['num_jobs'])\nL0075–L0076: x = [[model.addVar(name=_x_name(i, j), vtype='B', lb=0, ub=1) for j in jobs]\n         for i in agents]",
+      "reason": "The nested loops cover the full agent-by-job matrix, and the binary domain excludes fractional assignments."
+    },
+    {
+      "requirement": "Assign every job to exactly one agent.",
+      "executable_code": "L0077–L0079: for j in jobs:\n        model.addCons(pyscipopt.quicksum(x[i][j] for i in agents) == 1,\n                      name=f'assign_{j + 1}')",
+      "reason": "For each fixed job, the equality excludes both an unassigned column and a column with multiple selected agents."
+    },
+    {
+      "requirement": "Start with each agent’s full capacity and permit any nonnegative residual capacity after assignment, including the full capacity for an idle agent.",
+      "executable_code": "L0080–L0082: for i in agents:\n        load = pyscipopt.quicksum(consumption[i][j] * x[i][j] for j in jobs)\n        model.addCons(load <= data['agent_capacities'][i], name=f'capacity_{i + 1}')",
+      "reason": "The right-hand side is the agent’s full initial budget. Each selected job consumes its coefficient for that same agent. The final residual is capacity minus load, which the inequality forces to be nonnegative and permits to be positive. An all-zero row consumes zero."
+    },
+    {
+      "requirement": "Minimize total assignment cost.",
+      "executable_code": "L0073: costs = data['assignment_costs']\nL0083–L0084: total_cost = pyscipopt.quicksum(costs[i][j] * x[i][j] for i in agents for j in jobs)\n    model.setObjective(total_cost, 'minimize')",
+      "reason": "Exactly one term per job contributes its selected agent’s cost. The objective uses the requested direction and has no offset."
+    },
+    {
+      "requirement": "Map the sole solution field, assignment, to and from the model without changing indices.",
+      "executable_code": "L0028: return f'x_{i + 1}_{j + 1}'\nL0089–L0090: return {'assignment': [[int(values[_x_name(i, j)] > 0.5) for j in range(data['num_jobs'])]\n                           for i in range(data['num_agents'])]}\nL0095–L0096: return {_x_name(i, j): assignment[i][j]\n            for i in range(data['num_agents']) for j in range(data['num_jobs'])}",
+      "reason": "Both converters identify the same binary by its zero-based matrix position and one-based name. The threshold returns the original bit for either binary value."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The user specifies indivisible jobs, one selected agent per job, independent agent capacities and minimum total assignment cost.",
+    "The two operation counts, processing times, per-minute rates, rotating feasible assignment and capacity reserve are documented synthetic choices. Both operations contribute to one resource coefficient for the whole job.",
+    "The specification treats the workstation attributes and witness as inputs to instance construction. The resulting cost, consumption and capacity values fully determine the optimization problem together with the two counts."
+  ],
+  "notes": "This is a static assignment model. The capacity inequality accounts for the entire workload directly. There are no time-indexed states, flows, indicator constraints or big-M bounds requiring additional linking or terminal conditions.",
+  "source_alignment": "The supplied OR-Library excerpt confirms the agent-by-job layout for costs and resource consumption and the single capacity per agent. It identifies gapa through gapd as minimization instances and reports gap7 values under maximization. The task explicitly selects minimization. The supplied qubit-mapping excerpt concerns a separate scheduling problem.",
+  "harness_checked_notes": [
+    "By inspection, L0036 selects exactly one agent per job. L0052–L0054 compute the witness load from the stored consumption row and set capacity at least as high as that load, including when the reserve is zero.",
+    "The declared defaults yield 320 binary variables, 40 assignment equalities and 8 capacity inequalities. This was a code review. Harness execution and time to a SCIP incumbent were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Generalized assignment minimizes total assignment cost by assigning every job to exactly one agent while keeping each agent’s resource use within its capacity.",
+    "checks": [
+      {
+        "requirement": "Generate a cost and resource consumption for every agent–job pair and one capacity per agent.",
+        "executable_code": "L0005–L0008 declare both size parameters, with defaults of 8 agents and 40 jobs. L0037–L0051 draw two operation counts from 1 through 12 per job, two times from 1 through 6 per agent, and a rate from 2 through 8 per agent. Each consumption entry is the sum of the two counts multiplied by their corresponding times. Each cost entry is that consumption multiplied by the agent’s rate. L0036 and L0052–L0054 set each capacity to its round-robin load plus the specified percentage rounded down, using the largest consumption in the agent’s row as the baseline when its load is zero. L0056–L0065 return both full matrices and all capacities.",
+        "verdict": "Pass. The field shapes and units match the definition. The operation counts, times, rates, and capacity recipe are synthetic choices permitted by the task."
+      },
+      {
+        "requirement": "Represent every possible assignment and select exactly one agent per job.",
+        "executable_code": "L0071–L0079 create one binary x[i][j] for every agent and job. For each job j, the equality sums x[i][j] over every agent. Zero selections give 0, one gives 1, and two or more give at least 2. Only one selection satisfies the equality. L0088–L0096 read and write the same agent-by-job matrix.",
+        "verdict": "Pass. Every job has exactly one selected agent, and every agent is available for selection subject to capacity."
+      },
+      {
+        "requirement": "Keep the total resource consumption of each agent within its own capacity.",
+        "executable_code": "L0074 and L0080–L0082 sum consumption[i][j] * x[i][j] over all jobs for each agent i and bound the sum by agent_capacities[i]. A zero decision contributes zero and a one contributes the full consumption for that pair. The coefficients and capacity are fixed input data. L0069–L0085 add no constraint fixing any decision to the generation witness.",
+        "verdict": "Pass. The rows enforce exactly the stated capacity limits. There are no auxiliary products, logical variables, or derived model bounds to validate."
+      },
+      {
+        "requirement": "Minimize the sum of selected assignment costs without fixing the optimum through generation.",
+        "executable_code": "L0073 and L0083–L0084 minimize costs[i][j] * x[i][j] summed over every pair. Each selected pair contributes its stored cost once. For example, the generator permits two agents, four jobs, 50 percent reserve, operation counts and times all equal to one, and rates of 2 and 8. Each job then takes 2 units on either agent, and each capacity is 6. Splitting the jobs two apiece costs 40. Giving three to the cheaper agent costs 28. Reversing the rates reverses which agent should receive three jobs.",
+        "verdict": "Pass. The objective is exactly total assignment cost, and the generated data can change which assignments are optimal."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

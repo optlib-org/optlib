@@ -1,0 +1,220 @@
+{
+  "id": "variable-speed-pump-scheduling/e44c97f66dfb",
+  "family_id": "variable-speed-pump-scheduling",
+  "version": "e44c97f66dfb",
+  "collection": "milp",
+  "title": "Variable speed pump scheduling in a water distribution network (Janus-Ulanicki-Diao)",
+  "miplib_instance": null,
+  "description": "Schedule the pumps of a water distribution network over a horizon of K time steps (24 hours of 1 hour) to minimize the pumping energy cost under a time-of-use tariff, TC = sum_k sum_j P_j(k) T(k) Delta t (31), while meeting the nodal demands and keeping tank levels within bounds. Janus, Ulanicki and Diao (Optimal scheduling of variable speed pumps with mixed integer linear programming - towards an automated approach, CCWI 2023, Section 2) model the network with pipe headlosses R_j |q_j| q_j = h_o,j - h_d,j (3), mass balance in nodes (4), tank heads following their volumes, a group of n identical variable speed pumps at speed s with power P = n s^3 (a3 x^3 + a2 x^2 + a1 x + a0) for x = q/(n s) (5)-(6) and head gain H with H/(n^2 s^2) a quadratic polynomial in q/(n s); they linearize the pump power around an operating point, approximate the pipe characteristics and the pump characteristic domain by piecewise linear segments chosen by binary variables, model pump on/off statuses by binaries, break the symmetry among equal pumps with n_j(k) <= n_j+1(k) style priority constraints (32), and bound the difference between final and initial tank levels (33): a MILP. Data: Their case study (Section 3): one fixed-head reservoir, one variable-head tank, two equal parallel variable speed pumps, 4 pipes and one demand node; tank elevation 230 m, initial and final tank level 2.50 m, average demand 42.7 L/s, tank diameter 15.00 m, a day-night tariff; and 81 variants with tank elevations 225, 230, 235 m, final-minus-initial levels -0.5, 0, +0.5 m, average demands 34.16, 42.70, 47.00 L/s and tank diameters 12.75, 15.00, 17.25 m. Synthetic: such networks and larger ones with several pumping stations and tanks, a diurnal demand pattern, pipe resistances from pipe lengths and diameters, pump curves with realistic coefficients, and 3 to 8 piecewise linear segments per component.",
+  "formulation_summary": "Use the individual-pump MILP of Sections 2\u20133. Parallel pumps share suction and discharge heads and have individually selectable speeds. Periods k=1,\u2026,K also index the K tank head observations. Write H(v,k) for the junction variable, tank variable or prescribed reservoir head at endpoint v. Write I(v,k) for signed incoming minus outgoing flow over all incident pipes and pumps. Suppress k in equations local to one period.",
+  "problem_class": "energy",
+  "tags": [],
+  "created_utc": "2026-12-04T03:09:06.780464+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "e44c97f66dfb2f63254bc2c3506fd9af57442e7258c3a62f92c2c2fc0a9f6a5b",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "periods",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of hourly scheduling periods.",
+      "default": 12,
+      "minimum": 6,
+      "maximum": 192,
+      "adjustable": true
+    },
+    {
+      "name": "pipe_segments",
+      "type": "integer",
+      "role": "data",
+      "description": "Number of signed interpolation intervals per pipe.",
+      "default": 3,
+      "minimum": 3,
+      "maximum": 8,
+      "adjustable": true
+    },
+    {
+      "name": "scenario",
+      "type": "integer",
+      "role": "data",
+      "description": "Zero-based Cartesian-product case, diameter varying fastest.",
+      "default": 40,
+      "minimum": 0,
+      "maximum": 80,
+      "adjustable": true
+    },
+    {
+      "name": "stations",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of pumping stations and associated service districts.",
+      "default": 1,
+      "minimum": 1,
+      "maximum": 8,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "periods": 24,
+      "pipe_segments": 3,
+      "scenario": 40,
+      "stations": 1
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "hard": 2
+    },
+    "diversity": "ok",
+    "fidelity": null,
+    "crosscheck": "agree",
+    "dimensions": [
+      {
+        "variables": 1584,
+        "constraints": 2474,
+        "nonzeros": 7778,
+        "integer_variables": 528
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://arxiv.org/pdf/2309.04715",
+    "relation": "other",
+    "title": "Optimal Scheduling of Variable Speed Pumps using Mixed Integer Linear Programming - Towards an Automated Approach",
+    "authors": [
+      "Tomasz Janus",
+      "Bogumil Ulanicki",
+      "Kegong Diao"
+    ],
+    "year": 2023
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "num_time_steps",
+      "rule": "Convert periods to an integer K and return K. Each time series uses indices k = 0, \u2026, K\u22121.",
+      "basis": "parameter",
+      "evidence": "Computed directly from periods."
+    },
+    {
+      "field": "step_hours",
+      "rule": "Set the duration of every period to 1.0 hour, independently of periods.",
+      "basis": "source",
+      "evidence": "\"\u2206t is the time-step - usually 1h.\" https://arxiv.org/pdf/2309.04715"
+    },
+    {
+      "field": "tank_elevations, terminal_change_limits, target_terminal_changes, average_demands, tank_diameters",
+      "rule": "Convert scenario to an integer c. Select elevation z from [225, 230, 235] m at index \u230ac/27\u230b, terminal depth change \u03b4 from [\u22120.5, 0.0, 0.5] m at index \u230ac/9\u230b mod 3, mean demand \u03bc from [34.16, 42.70, 47.00] L/s at index \u230ac/3\u230b mod 3, and tank diameter D from [12.75, 15.00, 17.25] m at index c mod 3. Select this tuple once before the station loop. At each station append \u03bc to average_demands, D to tank_diameters, z to tank_elevations, and \u03b4 to both terminal_change_limits and target_terminal_changes. The model enforces final minus initial tank head \u2264 \u03b4 and also = \u03b4 for every tank.",
+      "basis": "assumed",
+      "evidence": "The scenario parameter specifies zero-based Cartesian-product indexing with diameter varying fastest. The generator chooses the remaining order, with elevation varying slowest, followed by depth change and mean demand. Reuse of one tuple at every station and assignment of \u03b4 to both a cap and a mandatory target are generator assumptions. The source supplies the four value lists. \"The ranges of parameters were as follows: tank elevations zt \u2208 [225, 230, 235] m, tank level differences xend t \u2212 xinit t \u2208 [\u22120.5 m, 0.0 m, +0.5 m], average demands \u00afd \u2208 [34.16, 42.70, 47.00] L/s, tank diameters Dt \u2208 [12.75, 15.00, 17.25] m.\" https://arxiv.org/pdf/2309.04715"
+    },
+    {
+      "field": "reservoirs, junctions, tanks",
+      "rule": "Start reservoirs with the sole ID 'reservoir' and junctions with the shared ID 'header'. Visit station indices j from zero through int(stations)\u22121. Append 'suction{j}', 'discharge{j}' and 'customer{j}' to junctions in that order and 'tank{j}' to tanks, replacing {j} with its decimal index.",
+      "basis": "parameter",
+      "evidence": "stations determines the indexed IDs and row order. The shared header and naming convention are generator choices."
+    },
+    {
+      "field": "reservoir_heads",
+      "rule": "Return one reservoir row containing 205.0 m at each of the K periods.",
+      "basis": "assumed",
+      "evidence": "The case study specifies a fixed-head reservoir. The generator supplies its numerical head."
+    },
+    {
+      "field": "electricity_tariffs",
+      "rule": "For each k, compute hour h = k mod 24, starting at midnight. Set the tariff to 0.24 GBP/kWh when 7 \u2264 h < 23 and to 0.10 GBP/kWh otherwise. Repeat or truncate this schedule according to periods.",
+      "basis": "assumed",
+      "evidence": "The problem statement specifies a day-night tariff. The rates and switching hours are synthetic."
+    },
+    {
+      "field": "initial_tank_levels",
+      "rule": "Set initial depth I = 2.5 m and append I for every tank. The planted initial water-surface head is z + I.",
+      "basis": "assumed",
+      "evidence": "The problem statement supplies the case-study depth of 2.50 m. Applying it to every scenario and every generated tank is the generator's convention."
+    },
+    {
+      "field": "minimum_tank_levels, maximum_tank_levels",
+      "rule": "For each tank, return a lower-depth row filled with 0.5 m and an upper-depth row filled with 4.5 m, each covering all K periods.",
+      "basis": "assumed",
+      "evidence": "The model requires tank bounds. The two numerical depths are generator assumptions."
+    },
+    {
+      "field": "demand_phases",
+      "rule": "Initialize one Python random.Random stream with seed. Before the station loop, consume two uniform draws for the shared tank-pipe geometry as specified in pipes. At the start of each station j, draw its phase \u03c6\u2c7c uniformly from [\u22121.0, 1.0] hours and append it. That station's fresh pipe-geometry draws occur before the next station's phase draw.",
+      "basis": "assumed",
+      "evidence": "The phase distribution and the order in which phase and geometry draws share the seeded stream are synthetic choices."
+    },
+    {
+      "field": "nodal_demands",
+      "rule": "Start with a zero-withdrawal row for the shared header. For station j and each k, put h = k mod 24 and compute g\u2096 = 0.1 cos(2\u03c0(h\u221213\u2212\u03c6\u2c7c)/24) + 0.1 cos(4\u03c0(h\u22127\u2212\u03c6\u2c7c)/24). Compute g\u0304 = \u03a3\u2096g\u2096/K over the actual horizon, then set customer withdrawal d\u2c7c\u2096 = \u03bc(1 + g\u2096 \u2212 g\u0304) L/s. Append rows for suction, discharge and customer in that order, with zero at every period in the first two rows and d\u2c7c\u2096 in the third. Centering gives the customer row mean \u03bc even for a partial day.",
+      "basis": "assumed",
+      "evidence": "The problem statement asks for diurnal demand. The two harmonics, amplitudes, timing offsets and horizon centering are synthetic choices applied to average_demands and demand_phases."
+    },
+    {
+      "field": "pipes",
+      "rule": "A fresh geometry pair consists of a length drawn uniformly from [100.0, 300.0] m followed by an inside diameter drawn uniformly from [0.30, 0.40] m. Draw one pair before any station phase and retain it for all header-to-tank pipes. After drawing station j's phase, append four directed records in local index order: i=0 from 'reservoir' to 'suction{j}', i=1 from 'discharge{j}' to 'header', i=2 from 'header' to 'tank{j}', and i=3 from 'header' to 'customer{j}'. Draw a fresh pair at i=0, i=1 and i=3. At i=2 copy the retained pair without consuming a draw. Store id 'pipe_{j}_{i}', origin, destination, length and diameter. There is no geometry filter or redraw.",
+      "basis": "assumed",
+      "evidence": "The source gives the case-study pipe count. The directed multi-station layout, shared tank-branch dimensions and uniform geometry distributions are generator choices."
+    },
+    {
+      "field": "pipe_resistances",
+      "rule": "Immediately after appending each pipe, use its length L and inside diameter b in metres to append R = 8 \u00d7 0.02 \u00d7 L \u00d7 10\u207b\u2076 / (9.81 \u00d7 \u03c0\u00b2 \u00d7 b\u2075). This gives the coefficient for headloss R|q|q with q in L/s.",
+      "basis": "assumed",
+      "evidence": "The source specifies quadratic headloss and the problem statement asks for geometry-based resistances. The generator assumes a fixed friction factor of 0.02 and uses gravitational acceleration 9.81 m/s\u00b2. The factor 10\u207b\u2076 converts squared flow from (L/s)\u00b2 to (m\u00b3/s)\u00b2."
+    },
+    {
+      "field": "pumps, pump_groups",
+      "rule": "For each station j, create an empty group. For local index i in the order 0, 1, append 'pump_{j}_{i}' to the group and append a pump record with that ID, suction node 'suction{j}' and discharge node 'discharge{j}'. Give each pump a copy of the same pump data. Append the ordered pair of IDs to pump_groups. The model uses this order to enforce on\u2080 \u2264 on\u2081 at that station in each period. If exactly one pump runs, it is the pump with local index 1.",
+      "basis": "assumed",
+      "evidence": "Replicating the pair at every station, assigning the indexed IDs and giving local index 1 activation priority are generator choices. The equal parallel pair itself comes from the case study. \"one variable-head tank, two equal parallel VSPs, 4 pipes and one fixed demand node.\" https://arxiv.org/pdf/2309.04715"
+    },
+    {
+      "field": "pump_speed_bounds",
+      "rule": "Append the on-state relative speed interval [0.80, 1.35] for every pump.",
+      "basis": "assumed",
+      "evidence": "The paper defines minimum and maximum operating speeds. The generator chooses these numerical fractions of nominal speed."
+    },
+    {
+      "field": "nominal_efficiency_flows, pump_head_coefficients",
+      "rule": "Before the station loop, set nominal-speed runout flow Q = 1.6\u03bc and shutoff head C = 1.35(z + I \u2212 reservoir_heads[0][0]). Set the designated best-efficiency flow q\u2099 = Q/2 and its head H\u2099 = 0.75C. For every pump, append q\u2099 in L/s and the descending-degree head coefficients [\u2212C/Q\u00b2, 0.0, C]. At relative speed s the resulting individual-pump characteristic is H(q,s) = Cs\u00b2 \u2212 C(q/Q)\u00b2.",
+      "basis": "assumed",
+      "evidence": "The quadratic head form is documented. The runout and shutoff multipliers, zero linear term and choice of half-runout as the nominal flow are synthetic curve specifications."
+    },
+    {
+      "field": "pump_power_coefficients",
+      "rule": "Using the same Q, q\u2099 and H\u2099, compute S = 0.00981 q\u2099 H\u2099 / (0.78 \u00d7 1.5). Form the nominal-speed cubic coefficients [0.2S/Q\u00b3, 0.0, 0.85S/Q, 1.05S] in descending degree and append a copy for each pump.",
+      "basis": "assumed",
+      "evidence": "The source specifies a cubic power curve for an individual pump. The numerical efficiency, scale and coefficient weights defining this curve are synthetic."
+    },
+    {
+      "field": "pump_head_facets",
+      "rule": "Before the station loop, use coordinates [flow, relative speed, head]. Construct the ordered boundary B\u2080 = [0, 0.8, C \u00d7 0.8\u00b2], B\u2081 = [0, 1.35, C \u00d7 1.35\u00b2], B\u2082 = [1.35Q, 1.35, 0], B\u2083 = [0.8Q, 0.8, 0]. Set the nominal vertex N = [Q/2, 1.0, 0.75C]. For i = 0, 1, 2, 3, form a triangle with vertices B\u1d62, B\u208d\u1d62\u208a\u2081\u208e mod 4 and N in that order. For every pump append a copy of the four triangles, copying each vertex.",
+      "basis": "assumed",
+      "evidence": "The generator adopts the four-triangle construction for every pump. Its boundary coordinates and ordered triangles instantiate that choice using the synthetic speed bounds, runout Q and shutoff head C. The nominal flow Q/2 and head 0.75C also come from the assumed curve. The source supports using nominal speed and maximum-efficiency flow at the nominal vertex. \"The nominal point is derived for the nominal speed sn = 1.0 and the maximum efficiency flow qn = q\u03b7max.\" https://arxiv.org/pdf/2309.04715"
+    },
+    {
+      "field": "pipe_breakpoints",
+      "rule": "Before the station loop, plant tank heads t\u2096 = z + I + \u03b4k/(K\u22121). With A = \u03c0D\u00b2/4, set planted tank inflow F\u2080 = 3.0 L/s and F\u2096 = A\u03b4/[3.6 \u00d7 step_hours \u00d7 (K\u22121)] for k \u2265 1. For station j compute supply S\u2096 = d\u2c7c\u2096 + F\u2096. Assign the flow series S, S, F and d\u2c7c to the four pipes in local index order. For each series v, set u = |v\u2080| and U = max(2\u03bc, 1.25 max\u2096|v\u2096|). With n = int(pipe_segments) and m = \u230a(n\u22121)/2\u230b, form the positive list from u + (U\u2212u)i/m for i = 0, \u2026, m\u22121, then append U. Append one breakpoint row for the pipe consisting of the negated positive list in reverse order, a single zero if n is even, and the positive list in forward order.",
+      "basis": "assumed",
+      "evidence": "The planted trajectory and flow split among the pipes, selection of period zero, outer-bound formula, equal spacing, reflection of the generated list and parity-dependent insertion of zero are generator choices for the returned grid. The source supports using a reference operating state for an inner breakpoint. \"The breakpoint (\u02dcqj,1, \u2206hj,1) is fixed for every pipe j and taken from the simulator, e.g. from the model state at 12.00\" https://arxiv.org/pdf/2309.04715"
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "Start an empty dictionary. For each station, use the planted tank heads and four pipe flows defined in pipe_breakpoints. First, for every k compute exact signed drops \u0394\u1d62 = R\u1d62|v\u1d62\u2096|v\u1d62\u2096. Form header head h = t\u2096 + \u0394\u2082, suction head h\u209b = reservoir_heads[0][k] \u2212 \u0394\u2080, discharge head h_d = h + \u0394\u2081 and customer head h \u2212 \u0394\u2083. With both pumps sharing supply equally, take q = S\u2096/2 and compute the nonlinear reference speed s\u2080 = \u221a((h_d\u2212h\u209b)/C + (q/Q)\u00b2). Next, as each pipe's breakpoints are appended, form the secant of R\u1d62|v|v on every consecutive interval [l,u]. Its slope is M = (R\u1d62|u|u \u2212 R\u1d62|l|l)/(u\u2212l) and intercept is B = R\u1d62|l|l \u2212 Ml. At each flow, search breakpoint indices starting at 1 for the first right endpoint \u2265 the flow and select the interval immediately to its left. Thus an exact interior breakpoint takes the lower interval. Store b_{e}_{i}_{k} as 1 for that interval and 0 for every other interval, where e is the global pipe index and i the interval index. Retain the interpolated drop Mv+B. For each period recompute the branch heads with the interpolated drops and take lift L = h_d\u2212h\u209b. Visit the first pump's facets in stored order. For each facet, obtain the plane H = aq + bs + c through its three vertices and solve for speed at the planted q by the correction s = s\u2080 + [L \u2212 (aq + bs\u2080 + c)]/b. Test all three projected triangle edges: for directed edge (x\u1d62,s\u1d62) to (x\u2c7c,s\u2c7c), let \u03c3 be the sign of the triangle's oriented determinant and (n\u2093,n\u209b) = \u03c3(s\u2c7c\u2212s\u1d62, x\u1d62\u2212x\u2c7c). Require n\u2093q + n\u209bs \u2264 n\u2093x\u1d62 + n\u209bs\u1d62 + 10\u207b\u00b9\u2070. Select the first facet that passes all three tests. If none passes, raise ArithmeticError and return no instance. Otherwise, for both pumps p in that station, store on_{p}_{k} = 1 and y_{p}_{f}_{k} = 1 for the selected facet and 0 for every other facet. Only the b, on and y entries are returned in this dictionary.",
+      "basis": "assumed",
+      "evidence": "The planted trajectory, special first-period fill, equal flow split, secant tie handling, speed correction and first-passing-facet test are generator choices. The witness is constructed from these choices without a solver call, resampling or fallback."
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 2,
+    "reason": "Each station has the same layout of four pipes, two parallel pumps, one tank and one customer joined through a shared header. Random pipe dimensions give the resistances, a random time shift places each customer's daily demand peaks, and the chosen mean demand and tank elevation give the pump curves."
+  }
+}

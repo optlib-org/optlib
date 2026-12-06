@@ -1,0 +1,239 @@
+{
+  "problem": {
+    "title": "Land parcel selection for Red-Cockaded Woodpecker conservation",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance map10 (Land parcel selection for Red-Cockaded Woodpecker conservation). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [
+      "https://www.cs.cornell.edu/~kiyan/papers/cp2010-diffusion-networks.pdf",
+      "https://arxiv.org/pdf/1203.3514",
+      "https://www.cs.cornell.edu/~kiyan/rcw/generator.htm"
+    ],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "map10"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Budgeted land acquisition for stochastic habitat reachability",
+    "title": "Land parcel selection for Red-cockaded Woodpecker conservation",
+    "formulation_summary": "Choose one upfront purchase plan. Evaluate it on S equally weighted, fixed cascades, each with H annual transitions. Let p(r) be the parcel containing territory r, a[p] equal 1 on already-owned land and y[p] elsewhere, and D[s,t,r] be the origins with a sampled edge into r from year t−1. The MILP enforces exact reachability at every census. With integral purchases, induction from the observed census makes every continuous occupancy variable either zero or one.",
+    "variables": [
+      {
+        "name": "y",
+        "indices": [
+          "p"
+        ],
+        "type": "binary",
+        "description": "For each available parcel, 1 buys the entire parcel at year 0 for every year and scenario. Already-owned parcels have constant availability."
+      },
+      {
+        "name": "x",
+        "indices": [
+          "s",
+          "t",
+          "r"
+        ],
+        "type": "continuous",
+        "description": "Occupancy in [0,1] for each scenario, census t=0,...,H and territory. A value of 1 means the territory is reachable through conserved habitat."
+      }
+    ],
+    "objective": {
+      "sense": "maximize",
+      "expression": "(1/S) sum_{s,r} x[s,H,r]"
+    },
+    "constraints": [
+      {
+        "name": "budget",
+        "indices": [],
+        "expression": "sum_{p available} parcel_costs[p] y[p] <= budget",
+        "optional": false
+      },
+      {
+        "name": "census",
+        "indices": [
+          "s",
+          "r"
+        ],
+        "expression": "x[s,0,r] = initially_occupied[r]",
+        "optional": false
+      },
+      {
+        "name": "ownership",
+        "indices": [
+          "s",
+          "t",
+          "r"
+        ],
+        "expression": "x[s,t,r] <= y[p(r)] for t=1,...,H on available parcels",
+        "optional": false
+      },
+      {
+        "name": "arrival",
+        "indices": [
+          "s",
+          "t",
+          "r"
+        ],
+        "expression": "x[s,t,r] <= sum_{u in D[s,t,r]} x[s,t−1,u] for t=1,...,H. An empty predecessor list gives the explicit row x[s,t,r] <= 0.",
+        "optional": false
+      },
+      {
+        "name": "colonization",
+        "indices": [
+          "s",
+          "t",
+          "u",
+          "r"
+        ],
+        "expression": "x[s,t,r] >= x[s,t−1,u] + a[p(r)] − 1 for t=1,...,H and every u in D[s,t,r]. This family is empty if all sampled edge lists are empty.",
+        "optional": true
+      }
+    ],
+    "data_schema": {
+      "indexing": "All identifiers and list positions are zero-based. Distances use kilometers and costs use common acquisition units.",
+      "num_parcels": "P, the number of distinct parcels including existing reserves.",
+      "num_territories": "R, the number of habitat territories.",
+      "planning_horizon": "H, the number of annual transitions.",
+      "num_scenarios": "S, the number of equally weighted training cascades.",
+      "block_bounds": "By parcel, [west,south,east,north] in km on the synthetic base map.",
+      "land_cover": "By parcel, south-to-north row and west-to-east column, synthetic 2001 land-cover analogue with categorical pine, mixed forest and other cover.",
+      "territory_locations": "By territory, [east,north] coordinates in km.",
+      "parcel_territories": "By parcel, the list of territory identifiers inside its block. These nonempty lists partition all territories.",
+      "parcel_costs": "By parcel, acquisition expenditure in budget units, zero for existing reserves.",
+      "initially_owned": "By parcel, Boolean conservation ownership before purchase.",
+      "initially_occupied": "By territory, Boolean observed year-0 occupancy shared across scenarios.",
+      "territory_distances": "By origin and destination territory, Euclidean distance in km, including zero diagonal.",
+      "base_suitability": "By territory, integer base-map habitat score before perturbation.",
+      "habitat_suitability": "By territory, perturbed integer habitat score from 0 to 9.",
+      "dispersal_probabilities": "By origin and destination, annual conditional colonization probability. Diagonal entries are zero placeholders. Survival is specified separately.",
+      "survival_probability": "Annual conditional probability of local population retention.",
+      "budget_fraction": "Dimensionless share of total acquisition cost available upfront.",
+      "budget": "Upfront acquisition budget in parcel cost units.",
+      "scenario_transitions": "By scenario and departure year 0,...,H−1, list of distinct [origin,destination] territory pairs. Equal endpoints denote survival.",
+      "feasibility_witness": "Flat mapping giving zero for every available parcel variable y_p. The recurrence uniquely completes occupancy.",
+      "solution_fields": {
+        "purchase_parcel": "Binary list in ascending available-parcel identifier order, one entry per available parcel.",
+        "occupied_territory": "Binary list indexed by scenario, census and territory. Decode by forward reachability from the purchases. For the inverse mapping, assign y from purchase_parcel and x from occupied_territory."
+      }
+    },
+    "parameter_schema": [
+      {
+        "name": "num_parcels",
+        "type": "integer",
+        "default": 64,
+        "minimum": 6,
+        "maximum": 512,
+        "role": "size",
+        "description": "Number of landscape blocks. Territory count and geographic extent scale with the number of blocks."
+      },
+      {
+        "name": "budget_fraction",
+        "type": "number",
+        "default": 0.1,
+        "minimum": 0,
+        "maximum": 0.5,
+        "role": "difficulty",
+        "description": "Share of total acquisition cost available for purchases. Smaller shares tighten the budget."
+      },
+      {
+        "name": "survival_probability",
+        "type": "number",
+        "default": 0.75,
+        "minimum": 0.65,
+        "maximum": 0.8,
+        "role": "data",
+        "description": "Annual probability of a survival edge, spanning the experimental rates."
+      }
+    ],
+    "data_recipe": [
+      "1. Set P from the profile, R=round(411P/146), S=10 and H=20. Preserve the study's territory-to-parcel ratio while scaling the landscape. [source: \"411 territories grouped into 146 parcels\" and \"10 scenarios over H = 20 years\" https://www.cs.cornell.edu/~kiyan/papers/cp2010-diffusion-networks.pdf]",
+      "2. Construct a synthetic coastal-plain base map with P contiguous rectangular census-block analogues in a near-square grid. Use ceil(sqrt(P)) columns, filling the last row from the west. Draw column widths and row heights independently and uniformly from 0.8 to 2.0 km. Subdivide each block into 4 by 4 land-cover cells. Select ceil(P/5) distinct random block centers as pine stands. Classify cells by distance to the nearest stand center as pine within 1 km, mixed forest within 2 km, and other cover beyond. [assumed: synthetic block geography and a spatially correlated substitute for the 2001 land-cover raster]",
+      "3. Place one territory per block and allocate the remaining territories by block area weighted by mean habitat weight. Use cell weights 4, 2 and 1 for pine, mixed and other cover. Within each assigned block choose a cell by those weights and a uniform interior location. Derive parcel membership by point-in-block and compute all pairwise distances. [source: \"Parcels (corresponding to node sets) were constructed using the US Census Bureau’s ‘census block’ divisions\" https://www.cs.cornell.edu/~kiyan/papers/cp2010-diffusion-networks.pdf]",
+      "4. At each territory score its cell and the adjacent cells within its block as 9 for pine, 5 for mixed forest and 1 otherwise. Round their mean to the nearest integer. This gives a base-map score from the synthetic land-cover layer. [assumed: local forest composition estimates habitat quality in the surrogate raster]",
+      "5. Perturb each base score by exactly one unit, choosing the sign equiprobably when both signs are valid and using the inward sign at a boundary. [source: \"Suitability scores were estimated using GIS data from the 2001 USGS National Land Cover Dataset\" and \"perturbing the suitability value by ±1\" https://www.cs.cornell.edu/~kiyan/papers/cp2010-diffusion-networks.pdf]",
+      "6. Take the highest-scoring ceil(R/4) territories, breaking ties by seeded random order. Select ceil(P/50) distinct centers uniformly from them. Occupy the centers, then the other candidates closest to a center until max(1,round(0.06R)) territories are occupied. Mark their parcels initially owned. These synthetic cluster sizes leave available parcels at every permitted size. [source: \"randomly choosing clusters of territories with high suitability\" and \"node sets containing an initially active node are assumed to be already owned\" https://www.cs.cornell.edu/~kiyan/papers/cp2010-diffusion-networks.pdf]",
+      "7. Assign owned parcels zero acquisition cost. Rank available blocks by area, breaking ties by parcel identifier. Map rank percentiles linearly through acquisition-cost quantiles at 0, 5, 25, 50, 75, 95 and 100 percent, then round to integer units. [fitted: map10 positive parcel-cost quantiles 1107080, 2886440, 4847330, 6643780, 8600250, 10358100, 10986600]",
+      "8. Set budget to budget_fraction times the sum of all parcel_costs, retaining the product without rounding. [source: \"budgets expressed as a fraction of the total cost of all parcels in the instance\" https://www.cs.cornell.edu/~kiyan/papers/cp2010-diffusion-networks.pdf]",
+      "9. For distinct territories at distance d <= 4 km use dispersal probability 0.32 exp(−d/0.8) habitat_suitability[destination]/9. Beyond 4 km use zero. [assumed: distance decay and destination suitability represent the documented predominance of short hops; the scale, amplitude and cutoff are synthetic]",
+      "10. Independently for every scenario and departure year, sample each distinct ordered pair with its dispersal probability and each self-edge with survival_probability. Sample before applying any purchases or occupancy. Keep the realized edges for reuse under all plans. [source: \"one can first flip coins for all edges in G to construct a subgraph G′ (the cascade graph), and then compute reachability in G′(y)\" https://arxiv.org/pdf/1203.3514]",
+      "11. Supply the zero-purchase witness. Its expenditure is zero for every allowed budget. Starting from the observed census, propagate across sampled edges into owned habitat to obtain its unique feasible completion. [assumed: existing reserves alone give a feasible baseline under the stated requirements]"
+    ],
+    "boundary_conditions": [
+      "Every initially occupied territory lies on already-owned land. Ownership persists through year H.",
+      "A territory can lose occupancy and later regain it. Survival requires a sampled self-edge or recolonization from another occupied origin.",
+      "Occupancy records presence. One origin can colonize several destinations, and several arrivals produce one occupied destination. There is no population-flow conservation equation.",
+      "The final census follows the transition from H−1 to H. Its occupancy is free to be positive and is the only census rewarded."
+    ],
+    "assumptions": {
+      "source_supported": "The upfront experimental variant synchronizes purchases across training scenarios. The CP paper describes forcing occupancy after successful dispersal into conserved land. Its quotations above normalize corrupted PDF character encoding.",
+      "user_specified": "Use the mean terminal count, exact occupancy in every year, the stated data and solution fields, and synthetic inputs where original data are unavailable.",
+      "synthetic_data": "Block boundaries, forest stands, raster classes, territory locations, cluster sizes and area-based acquisition valuations describe a generated landscape. The base map substitutes for the original census and USGS layers.",
+      "inferred_model": "The dispersal kernel is a synthetic ecological assumption. The per-edge lower inequality implements the documented activation rule. Continuous occupancy is exact because each predecessor and parcel availability is binary by induction."
+    },
+    "evidence_links": [
+      "https://www.cs.cornell.edu/~kiyan/papers/cp2010-diffusion-networks.pdf",
+      "https://arxiv.org/pdf/1203.3514",
+      "https://www.cs.cornell.edu/~kiyan/rcw/generator.htm",
+      "https://miplib.zib.de/instance_details_map10.html"
+    ],
+    "limitations": [
+      "The supplied excerpts do not recover the original GIS layers, parcel valuations or numerical dispersal calibration. Generated instances reproduce the decision problem on synthetic maps.",
+      "The default has 180 territories, 37,800 occupancy variables and 36,000 arrival rows before ownership and colonization rows. SCIP incumbent timing has not been measured for this specification."
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "budget_fraction",
+      "type": "number",
+      "role": "difficulty",
+      "description": "Share of total acquisition cost available for purchases. Smaller shares tighten the budget.",
+      "default": 0.1,
+      "minimum": 0.0,
+      "maximum": 0.5,
+      "adjustable": true
+    },
+    {
+      "name": "num_parcels",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of landscape blocks. Territory count and geographic extent scale with the number of blocks.",
+      "default": 64,
+      "minimum": 6,
+      "maximum": 512,
+      "adjustable": true
+    },
+    {
+      "name": "survival_probability",
+      "type": "number",
+      "role": "data",
+      "description": "Annual probability of a survival edge, spanning the experimental rates.",
+      "default": 0.75,
+      "minimum": 0.65,
+      "maximum": 0.8,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "884e3ea37418c284ef95efaa2e07f77522f33aa1625b3f12de7ac00978ffe317",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/map10/884e3ea37418/config.json --generator library/milp/map10/884e3ea37418/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

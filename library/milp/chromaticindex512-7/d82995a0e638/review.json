@@ -1,0 +1,90 @@
+{
+  "semantic_checks": [
+    "The generated graph has one P1 end block and k−1 P2 blocks. Each block contributes 12 vertices and 17 edges. The k−1 bridges give 18k−1 edges in total.",
+    "The feasible binary assignments correspond in both directions to proper edge colorings with the specified color_used decisions. The objective counts each enabled color once.",
+    "P1 requires four colors, so every feasible chain coloring enables all four. The constructed coloring attains four for every supported chain length."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Construct a simple, connected chain with the specified block types.",
+      "executable_code": "L0025–L0029 close each cycle with `cycle[(j + 1) % len(cycle)]`. L0040 selects `[0, 10, 1, 11, 2, 3, 4]` for the first outer cycle and `[0, 10, 1, 2, 11, 3, 4]` thereafter. L0042–L0046 add the inner cycle, five spokes and the bridges.",
+      "reason": "The first block subdivides adjacent outer edges. Each later block subdivides nonadjacent outer edges. The spokes connect the two cycles within each block, and each bridge connects consecutive blocks. All endpoint pairs are distinct and loop-free."
+    },
+    {
+      "requirement": "Leave both subdivision vertices free for k=1. For k≥2, leave only the first L and last R free.",
+      "executable_code": "L0038–L0039 iterate `for b in range(k)` with `base = 12 * b`. L0045–L0046 execute `if b > 0:` followed by `records.append([base - 1, base + 10, 4])`.",
+      "reason": "Each bridge joins local vertex 11 of block b−1 to local vertex 10 of block b. At k=1 the guard excludes every bridge, leaving vertices 10 and 11 at degree two. At k≥2 only vertex 10 of the first block and vertex 11 of the last block retain degree two. Every other vertex has degree three. These are graph endpoint conditions. There is no time-indexed state."
+    },
+    {
+      "requirement": "Give every edge exactly one of four colors using bounded binary decisions.",
+      "executable_code": "L0036 sets `colors = [1, 2, 3, 4]`. L0069–L0070 declare both variable families with `vtype='B', lb=0, ub=1`. L0074 sets `sign = 1 if position % 2 == 0 else -1`. L0075 adds `sign * pyscipopt.quicksum(x[row]) == sign`.",
+      "reason": "Dividing the equality by its nonzero sign gives a sum of one at every row position. With four binary entries, exactly one color is assigned."
+    },
+    {
+      "requirement": "At each vertex, allow at most one incident edge of each enabled color and zero of each disabled color.",
+      "executable_code": "L0066–L0068 append the same edge index with `incidence[u].append(e)` and `incidence[v].append(e)`. L0077–L0080 decode `v, j = divmod(row - len(edges), len(colors))`, collect `[x[e][j] for e in incidence[v]]`, and impose `pyscipopt.quicksum(terms) <= c[j]`.",
+      "reason": "Both endpoints constrain the same edge decision, including on bridges. Every vertex has incident edges, so the `if terms` guard retains every required row. The binary right-hand side gives the specified capacity directly."
+    },
+    {
+      "requirement": "Insert every canonical row once in the supplied permutation.",
+      "executable_code": "L0049–L0050 construct `list(range(len(edges) + len(colors) * len(vertices)))` and call `random.Random(seed).shuffle(row_order)`. L0071–L0077 iterate over this permutation and split it at `len(edges)`.",
+      "reason": "The first range covers every edge. The remaining IDs decode bijectively to vertex and palette positions, including the last vertex and fourth color."
+    },
+    {
+      "requirement": "Minimize the number of enabled colors and preserve both solution fields.",
+      "executable_code": "L0081 calls `model.setObjective(pyscipopt.quicksum(c), 'minimize')`. L0088–L0089 read each named x and c value. L0095–L0098 map `solution['color_used'][j]` and `solution['edge_color'][e][j]` back to those names.",
+      "reason": "Each enabled color has unit cost. Both mappings preserve edge order, palette order and the supplied enablement decisions."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification supplies the local vertex labels, subdivision representatives, bridge orientation and canonical row numbering as implementation conventions.",
+    "At fixed k, the synthetic variation is the seeded row permutation. The graph is deterministic."
+  ],
+  "notes": "The position-dependent sign in L0074–L0075 changes the written coefficients of some assignment rows. Multiplying both sides of an equality by −1 preserves every feasible assignment and its objective.",
+  "source_alignment": "The graph and model match Sections 2.2–2.3 of the supplied Le Bodic and Nemhauser PDF excerpt. Section 3.2 supports seeded variants by row permutation. At k=512 the formulation gives 36,864 binaries, 33,791 rows and 135,156 nonzeros, matching the retrieved MIPLIB entry.",
+  "harness_checked_notes": [
+    "L0027–L0029 and L0040–L0046 give each cycle alternating colors 1 and 2 up to a closing edge of color 3. Spokes and bridges receive color 4, with at most one such edge per vertex. L0052–L0056 encode this coloring in the witness.",
+    "This was a static semantic review. Harness execution, MPS roundtrip and default-profile incumbent timing were not measured."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Minimize the number of colors used from the palette {1, 2, 3, 4} to assign exactly one color to every edge of a chain starting with one P1 block followed by P2 blocks, with distinct colors on edges sharing a vertex.",
+    "checks": [
+      {
+        "requirement": "Construct one P1 block followed by k − 1 P2 blocks as defined in Section 2.2 of the supplied paper.",
+        "executable_code": "L0025–L0030 close each cycle by joining its last vertex to its first. L0038–L0044 build the Petersen graph's inner cycle (5, 7, 9, 6, 8) and five spokes (j, 5+j). In the outer cycle, block 0 subdivides adjacent edges (0,1) and (1,2), giving P1. Every later block subdivides disjoint edges (0,1) and (2,3), giving P2.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Generate a simple connected chain with 12k vertices, 18k − 1 edges, maximum degree three, and the specified free subdivision vertices.",
+        "executable_code": "L0034–L0048 allocate disjoint blocks at offsets 12b, each with 7 outer edges, 5 inner edges, and 5 spokes. For each b > 0, the link (base−1, base+10) joins local vertex 11 of the preceding block to local vertex 10 of the current block. These k−1 distinct links connect consecutive blocks and raise each linked vertex's degree from two to three. The free vertices are local 10 of the first block and local 11 of the last, including when k=1. All endpoint pairs are distinct and loop-free. Sorting yields an indexed list of 17k+(k−1) edges.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Use the ordered four-color palette and randomly permute all 66k − 1 constraint rows.",
+        "executable_code": "L0036 sets the palette to [1, 2, 3, 4]. L0049–L0051 shuffle every integer from 0 through |E|+4|V|−1 once using the seed. L0071–L0080 visit those IDs in shuffled order. The first |E| IDs identify individual edges, and divmod decodes the remaining IDs into every vertex and color position exactly once.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Give each edge exactly one binary color assignment.",
+        "executable_code": "L0066–L0070 create four binary x variables per edge and four binary c variables. For every edge row, L0074–L0075 impose s·sum(x[row])=s. At even insertion positions s=1, and at odd positions s=−1. Both equations force the four binary entries to sum to one. The witness values constructed at L0052–L0056 do not fix any model variable.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "At every vertex, allow at most one incident edge of an enabled color and zero incident edges of a disabled color.",
+        "executable_code": "L0064–L0068 record every edge at both endpoints. L0077–L0080 sum x[e][j] over that vertex's entire incidence list and bound the sum by c[j]. Every generated vertex has degree two or three, so every row is added. If all incident bits are zero, either c[j] value satisfies the row. If exactly one bit is one, whichever edge it belongs to, c[j] must be one. If two or more bits are one, neither binary value of c[j] satisfies the row.",
+        "verdict": "pass"
+      },
+      {
+        "requirement": "Minimize the number of colors counted, preserving the optimum of four inherent in this graph family.",
+        "executable_code": "L0081 minimizes the sum of the four binary c variables with unit coefficients. Each assigned color forces its c variable to one through the endpoint rows. The generated P1 subgraph requires four colors by Lemma 1 of the supplied paper, and the chain has maximum degree three, so four suffice. Every feasible coloring therefore has objective four, as the problem definition entails.",
+        "verdict": "pass"
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

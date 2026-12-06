@@ -1,0 +1,178 @@
+{
+  "generator_sha256": "26eebb5dfa788b26c976072978540588498295ea81a21924c8f373c1564cce8b",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-11-26T22:09:43+00:00",
+  "title": "Semidefinite relaxation of multiclass image labelling with a Potts prior",
+  "summary": "The model chooses relaxed label indicators $Y_{0,a_{p,c}}$ for each pixel $p \\in P$ and label $c \\in C$. It minimizes squared feature mismatch costs $d_{p,c}$ plus a Potts penalty for disagreement between neighbouring pixels $(p,q) \\in E$, weighted by $w_{p,q}$. A positive semidefinite matrix $Y$ links the indicators to pairwise label moments, and lifted constraints enforce the one-label-per-pixel condition.",
+  "formulation_summary": "The first row of a symmetric positive semidefinite matrix holds the relaxed label indicators, and its remaining entries represent products of indicators. The linear objective combines squared feature mismatch with a Potts cost computed from same-label moments across each image edge. Normalization, diagonal identities and a single equality for the sum of squared one-label residuals define the lift. The model also imposes explicit unit mass at each pixel and complement identities within pixels and across edges.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "sum_{p in P, c in C} d[p,c] * Y[0,i(p,c)] + sum_{e=(p,q) in E} w[e] * (Y[0,0] - sum_{c in C} Y[i(p,c),i(q,c)])"
+  },
+  "variables": [
+    {
+      "name": "Y",
+      "indices": [
+        "i",
+        "j"
+      ],
+      "type": "continuous",
+      "description": "Symmetric positive semidefinite matrix of order 1 + N*K, with row and column indices from 0 through N*K. Coordinate 0 represents the constant. Y[0,i(p,c)] is the possibly fractional indicator for label c at pixel p, and Y[i(p,c),i(q,d)] is the moment representing the product of the two corresponding indicators."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "norm",
+      "indices": [],
+      "expression": "Y[0,0] = 1",
+      "optional": false
+    },
+    {
+      "name": "bin",
+      "indices": [
+        "p",
+        "c"
+      ],
+      "expression": "Y[i(p,c),i(p,c)] - Y[0,i(p,c)] = 0 for p in P, c in C",
+      "optional": false
+    },
+    {
+      "name": "mass",
+      "indices": [
+        "p"
+      ],
+      "expression": "sum_{c in C} Y[0,i(p,c)] = 1 for p in P",
+      "optional": false
+    },
+    {
+      "name": "complement",
+      "indices": [
+        "p"
+      ],
+      "expression": "sum_{c,d in A, c<d} Y[i(p,c),i(p,d)] = 0 for p in P",
+      "optional": false
+    },
+    {
+      "name": "one_label",
+      "indices": [],
+      "expression": "N * Y[0,0] + sum_{p in P, c in C} (Y[i(p,c),i(p,c)] - 2 * Y[0,i(p,c)]) + 2 * sum_{p in P, c,d in C, c<d} Y[i(p,c),i(p,d)] = 0",
+      "optional": false
+    },
+    {
+      "name": "edge_complement",
+      "indices": [
+        "e",
+        "p",
+        "q"
+      ],
+      "expression": "Y[0,0] - Y[0,i(p,L)] - Y[0,i(q,L)] + Y[i(p,L),i(q,L)] - sum_{c,d in A} Y[i(p,c),i(q,d)] = 0 for each edge e=(p,q) in E",
+      "optional": false
+    }
+  ],
+  "data_recipe": "1. 1. Set B to pixel_budget, an integer from 16 through 1369 with default 169. The Boolean parameter texture selects the image, grid shape, prototypes, observation distribution and neighbourhood. Its default is false. For the diamond image, set H = W = floor(sqrt(B)), K = 4 labels and D = 1 feature component. For texture, set H = floor(sqrt(2*B/3)), W = floor(B/H), K = 3 and D = 3. 2. 2. The grid has N = H*W pixels, with P = {0,...,N-1}. Row r and column s are zero-based, pixel p = r*W+s has centre y = (r+0.5)/H, z = (s+0.5)/W, and label c in C = {0,...,K-1} uses matrix coordinate i(p,c) = 1+p*K+c. Write L = K-1 for the last label and A = {0,...,K-2} for the other labels. 3. 3. Use the instance seed for all random draws. Draw the row and column coordinates a and b of the synthetic scene centre independently and uniformly on [0.45,0.55]. For the diamond, the generating label at a pixel is the number of thresholds in {0.21,0.43,0.65} strictly below |y-a|+|z-b|. For texture, the generating label is floor(6*(z-b+0.10*sin(2*pi*(y-a)))) modulo 3, taking values 0, 1 or 2. 4. 4. For the diamond, set the scalar prototypes u[c,0] to 40, 74, 139 and 201 in label order. The gaps of 34, 65 and 62 grey levels are task-specified. The origin of 40, the scene geometry and the noise are synthetic choices. At each pixel with generating label t, independently draw the observation g[p,0] uniformly from the integers u[t,0]-32 through u[t,0]+32, inclusive. 5. 5. For texture, use three synthetic energy channels in orientation order 0, pi/3 and 2*pi/3. Set u[c,k] = 1.5 when k = c and 0.5 otherwise. At a pixel with generating label t, set theta = t*pi/3 and m = 0.20*cos(8*pi*(z*cos(theta)+y*sin(theta))). Conditional on the scene, draw each g[p,k] independently and uniformly on [u[t,k]+m-0.25,u[t,k]+m+0.25]. 6. 6. For every pixel p and candidate label c, compute the unary objective coefficient d[p,c] = sum_{k=0,...,D-1} (g[p,k]-u[c,k])^2. For texture this uses the modelling assumption that all three feature channels have equal scale. 7. 7. Construct the ordered edge set E by visiting pixels in row-major order and retaining only in-bounds offsets, so each undirected edge e=(p,q) occurs once with p<q. For the diamond, visit offsets (0,1), (1,-1), (1,0), (1,1) in that order. Assign the task-specified weight w[e] = 0.01 to axial edges and 0.01/sqrt(2) to diagonal edges. For texture, use the assumed axial stencil (0,1), (1,0) and the task-specified weight w[e] = 0.06. Each edge contributes one Potts objective term and one edge complement equality.",
+  "changes": [
+    "The code makes three implied identities explicit: one mass equality and one complement equality per pixel, and one edge complement equality per neighbour pair. At the default 13 by 13 diamond grid, these add 169, 169 and 600 rows respectively, bringing the affine equality count from 678 to 1616."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\sum_{p \\in P} \\sum_{c \\in C} d_{p,c} Y_{0,a_{p,c}} + \\sum_{(p,q) \\in E} w_{p,q} \\left(Y_{0,0} - \\sum_{c \\in C} Y_{a_{p,c},a_{q,c}}\\right)",
+    "variables": {
+      "Y": {
+        "symbol": "Y_{i,j}",
+        "domain": "Y \\succeq 0",
+        "forall": "i \\in I,\\ j \\in I"
+      }
+    },
+    "constraints": {
+      "norm": {
+        "rows": [
+          "Y_{0,0} = 1"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "bin": {
+        "rows": [
+          "Y_{a_{p,c},a_{p,c}} - Y_{0,a_{p,c}} = 0"
+        ],
+        "forall": "p \\in P,\\ c \\in C",
+        "condition": ""
+      },
+      "mass": {
+        "rows": [
+          "\\sum_{c \\in C} Y_{0,a_{p,c}} = 1"
+        ],
+        "forall": "p \\in P",
+        "condition": ""
+      },
+      "complement": {
+        "rows": [
+          "\\sum_{\\substack{c,b \\in A \\\\ c < b}} Y_{a_{p,c},a_{p,b}} = 0"
+        ],
+        "forall": "p \\in P",
+        "condition": ""
+      },
+      "one_label": {
+        "rows": [
+          "\\lvert P \\rvert Y_{0,0} + \\sum_{p \\in P} \\sum_{c \\in C} \\left(Y_{a_{p,c},a_{p,c}} - 2Y_{0,a_{p,c}}\\right) + 2\\sum_{p \\in P} \\sum_{\\substack{c,b \\in C \\\\ c < b}} Y_{a_{p,c},a_{p,b}} = 0"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "edge_complement": {
+        "rows": [
+          "Y_{0,0} - Y_{0,a_{p,\\ell}} - Y_{0,a_{q,\\ell}} + Y_{a_{p,\\ell},a_{q,\\ell}} - \\sum_{c \\in A} \\sum_{b \\in A} Y_{a_{p,c},a_{q,b}} = 0"
+        ],
+        "forall": "(p,q) \\in E",
+        "condition": ""
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "P",
+        "meaning": "Zero-based row-major pixel indices from grid_height and grid_width",
+        "field": ""
+      },
+      {
+        "symbol": "C",
+        "meaning": "Label indices from zero through num_labels minus one",
+        "field": "num_labels"
+      },
+      {
+        "symbol": "d_{p,c}",
+        "meaning": "Sum of squared component differences between pixel_features at pixel p and label_prototypes for label c",
+        "field": ""
+      },
+      {
+        "symbol": "a_{p,c}",
+        "meaning": "Matrix coordinate equal to one plus p times num_labels plus c",
+        "field": ""
+      },
+      {
+        "symbol": "E",
+        "meaning": "Neighboring pixel pairs, each listed once with the smaller index first",
+        "field": "neighbor_pairs"
+      },
+      {
+        "symbol": "w_{p,q}",
+        "meaning": "Potts weight for the corresponding neighbor pair",
+        "field": "potts_weights"
+      },
+      {
+        "symbol": "I",
+        "meaning": "Matrix indices from zero through the pixel count times the label count",
+        "field": ""
+      },
+      {
+        "symbol": "A",
+        "meaning": "Label indices from C excluding its largest index",
+        "field": ""
+      },
+      {
+        "symbol": "\\ell",
+        "meaning": "Largest label index, equal to num_labels minus one",
+        "field": ""
+      }
+    ]
+  }
+}

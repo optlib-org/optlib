@@ -1,0 +1,209 @@
+{
+  "problem": {
+    "title": "Traveling salesman with time windows",
+    "description": "Asymmetric traveling salesman problem with time windows: a single vehicle leaves a depot, visits every customer exactly once within the customer's time window (waiting is allowed) and returns, minimizing total travel time.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [],
+    "allow_synthetic_data": true,
+    "parameters": {}
+  },
+  "specification": {
+    "ready": true,
+    "family": "Asymmetric traveling salesman problem with time windows (TSPTW-TT)",
+    "title": "Minimum-travel-time depot tour with customer time windows",
+    "formulation_summary": "Let C={1,...,n} be the customers, V={0}∪C the physical stops, and A={(i,j) in V×V : i≠j} the directed legs. Write c[i,j] for travel_times[i][j]. One incoming and one outgoing leg at every stop, together with increasing customer ranks, form a single depot tour even when some legs take zero time. Separate clocks for departure and return allow time to advance around the tour. The objective charges each selected leg once.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "type": "binary",
+        "description": "For (i,j) in A, 1 exactly when the vehicle travels directly from stop i to stop j as consecutive visits."
+      },
+      {
+        "name": "t",
+        "indices": [
+          "k"
+        ],
+        "type": "continuous",
+        "description": "Time in minutes at event k, with bounds [L[k],U[k]]. Departure has k=0 and bounds [0,0]. Customer k in C has its inclusive service-start window [a[k],b[k]]. Return has k=r=n+1 and bounds [0,H], where H=max(0,max over i in C of b[i]+c[i,0])."
+      },
+      {
+        "name": "u",
+        "indices": [
+          "i"
+        ],
+        "type": "continuous",
+        "description": "Customer visit rank for i in C, bounded between 1 and n. The position in the tour gives a valid assignment."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "sum over (i,j) in A of c[i,j] x[i,j]"
+    },
+    "constraints": [
+      {
+        "name": "departure",
+        "indices": [
+          "i"
+        ],
+        "expression": "sum over j in V with j≠i of x[i,j] = 1, for every i in V.",
+        "optional": false
+      },
+      {
+        "name": "arrival",
+        "indices": [
+          "j"
+        ],
+        "expression": "sum over i in V with i≠j of x[i,j] = 1, for every j in V.",
+        "optional": false
+      },
+      {
+        "name": "sequence",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "expression": "u[j] ≥ u[i]+1−n(1−x[i,j]), for distinct i,j in C. This family is empty when n=1.",
+        "optional": true
+      },
+      {
+        "name": "timing",
+        "indices": [
+          "i",
+          "j"
+        ],
+        "expression": "t[h(j)] ≥ t[i]+c[i,j]−M[i,j](1−x[i,j]), for every (i,j) in A. Here h(0)=r, h(j)=j for customers, and M[i,j]=max(0,U[i]+c[i,j]−L[h(j)]).",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "DATA_FIELDS": {
+        "num_customers": "Integer count n of customers, excluding depot 0.",
+        "travel_times": "travel_times[i][j] is the duration in minutes from origin i to destination j, including any service at i, in an (n+1) by (n+1) matrix. Row 0 gives outbound depot legs and column 0 gives return legs.",
+        "customer_windows": "customer_windows[i−1] is the pair [opening,closing] of inclusive visit-start times for customer i, in minutes from departure.",
+        "locations": "locations[i] is the [east,north] street intersection of physical stop i, in city blocks, with depot first.",
+        "service_minutes": "service_minutes[i] is the handling duration in minutes at physical stop i, with depot first."
+      },
+      "feasibility_witness": "Flat mapping from every x_i_j name to its planted 0 or 1 value. The continuous variables can be completed from the tour.",
+      "SOLUTION_FIELDS": {
+        "tour": "Ordered list of n+2 physical stop IDs, starting at 0, listing every customer once, and ending at 0."
+      },
+      "solution_mapping": "Decode by starting at 0 and following the unique outgoing x above 0.5 through the return. Encode by assigning 1 to each consecutive ordered pair in tour and 0 to every other arc. Earliest visit times and the objective are both recoverable from tour and the input matrix."
+    },
+    "parameter_schema": [
+      {
+        "name": "num_customers",
+        "type": "integer",
+        "default": 16,
+        "minimum": 1,
+        "maximum": 240,
+        "role": "size",
+        "description": "Number of delivery addresses served by one vehicle."
+      },
+      {
+        "name": "window_margin",
+        "type": "integer",
+        "default": 24,
+        "minimum": 0,
+        "maximum": 120,
+        "role": "difficulty",
+        "description": "Minutes of appointment flexibility on each side of a planned visit. Increasing this value widens the windows for a fixed seed and customer count."
+      }
+    ],
+    "data_recipe": [
+      "1. Read n from num_customers. Use depot ID 0 and customer IDs 1 through n. [parameter: num_customers; problem definition: one depot and n customers]",
+      "2. Draw a uniform random permutation of the customers before assigning addresses. Form the planted dispatch tour by placing depot 0 at both ends. [assumed: an unoptimized dispatch plan provides a feasible order independent of leg costs]",
+      "3. Use integer street coordinates from 0 through 24 on each axis and place the depot at [12,12]. Assign customers cyclically by ID to districts centered at [6,6], [18,6], [18,18] and [6,18]. Within each district, sample addresses uniformly without replacement from its centered 9 by 9 grid. [synthetic: four delivery districts supply local and cross-district trips]",
+      "4. Connect adjacent grid intersections in both directions. Eastbound travel on even rows, westbound travel on odd rows, northbound travel on even columns and southbound travel on odd columns take one minute per block. The reverse directions take three minutes. Compute shortest driving durations. Sample each customer's service duration uniformly from the integers 2 through 6 minutes and assign zero service at the depot. [synthetic: directional streets and customer handling times]",
+      "5. For distinct stops i and j, set travel_times[i][j] to shortest driving duration from i to j plus service_minutes[i]. Set diagonal entries to zero. [source: the supplied collection rule includes service at the origin in the directed matrix entry; https://lopez-ibanez.eu/tsptw-instances]",
+      "6. Starting at zero, accumulate travel_times along the planted tour. Record each planned customer visit time and round the final depot return up to a whole hour to define the end of the receiving shift. [assumed: the receiving shift covers the dispatch plan, with hours measured from departure]",
+      "7. Select floor(n/3) customer IDs uniformly without replacement to accept deliveries throughout the receiving shift. For each other customer, assign a two-hour receiving slot centered on the whole hour nearest its planned visit, rounding half-hour ties up. Customers with the same center share a slot, and slots centered an hour apart overlap by an hour. [synthetic: some premises are staffed throughout the shift and others book deliveries in shared receiving periods]",
+      "8. Read w from window_margin. Subtract w minutes from each base opening, flooring the result at zero, and add w minutes to each base closing. Store the inclusive windows in customer ID order. Encode all planted arc indicators, including the return to 0, in feasibility_witness. The planned times lie in the stored windows, visit positions supply ranks, and the last visit plus its return leg is within the model horizon. [parameter: window_margin; user requirement: a feasible witness for the single depot tour]"
+    ],
+    "boundary_conditions": [
+      "The vehicle starts at depot 0 at time zero. With waiting allowed and free, an earlier departure can realize any customer schedule attainable by a later departure.",
+      "At a customer j reached from i, the earliest visit starts at max(a[j],t[i]+c[i,j]). Equality with closing time is feasible. The matrix already includes origin service, so it is charged once per departure.",
+      "Each physical stop conserves tour flow with one arrival and one departure. A disconnected customer cycle would require ranks to increase strictly around that cycle.",
+      "The last customer returns to physical depot 0 using column 0. Its earliest return is t[last]+c[last,0]. The separate return clock has no appointment deadline. H retains the immediate return from every feasible last visit."
+    ],
+    "assumptions": {
+      "source_supported": "The routing problem uses a depot-rooted Hamiltonian tour, customer time windows and a travel-time objective. The collection documents directional matrix indexing and origin service. The 2013 report's later computational comparison evaluates makespan, while the Beam-ACO travel-cost study evaluates tour cost and window violations.",
+      "user_specified": "Use one vehicle, permit asymmetric durations and waiting, enforce every customer window, and minimize the sum of directed leg durations including the return. Synthetic data are permitted. The sole solution field is tour.",
+      "synthetic_data": "The grid, neighborhoods, street speeds, handling durations, dispatch order and appointment margins describe a synthetic city. All customer orders remain available to the optimizer subject to their windows.",
+      "inferred_model": "The bounded arc, rank and event-time MILP is an exact encoding constructed for this task. The time coefficient M makes an unused leg's row valid at both limiting clock bounds. Ranks preserve connectivity for nonnegative input matrices that contain zero-duration legs."
+    },
+    "evidence_links": [
+      "https://lopez-ibanez.eu/tsptw-instances",
+      "https://upcommons.upc.edu/bitstreams/b118cb94-57b0-462b-9640-d11e02fa4223/download",
+      "http://iridia.ulb.ac.be/IridiaTrSeries/link/IridiaTr2013-011.pdf"
+    ],
+    "limitations": [
+      "The retrieved excerpts and task supply no individual reference matrix or customer-window list for calibration. The recipe constructs new instances.",
+      "The 16-customer default is provisional. Feasibility follows from the witness construction. Time to SCIP's first incumbent under the configured solve limit has not been measured."
+    ],
+    "amendments": [
+      {
+        "attempt": 1,
+        "reason": "trivial",
+        "data_recipe": [
+          "1. Read n from num_customers. Use depot ID 0 and customer IDs 1 through n. [parameter: num_customers; problem definition: one depot and n customers]",
+          "2. Draw a uniform random permutation of the customers before assigning addresses. Form the planted dispatch tour by placing depot 0 at both ends. [assumed: an unoptimized dispatch plan provides a feasible order independent of leg costs]",
+          "3. Use integer street coordinates from 0 through 24 on each axis and place the depot at [12,12]. Assign customers cyclically by ID to districts centered at [6,6], [18,6], [18,18] and [6,18]. Within each district, sample addresses uniformly without replacement from its centered 9 by 9 grid. [synthetic: four delivery districts supply local and cross-district trips]",
+          "4. Connect adjacent grid intersections in both directions. Eastbound travel on even rows, westbound travel on odd rows, northbound travel on even columns and southbound travel on odd columns take one minute per block. The reverse directions take three minutes. Compute shortest driving durations. Sample each customer's service duration uniformly from the integers 2 through 6 minutes and assign zero service at the depot. [synthetic: directional streets and customer handling times]",
+          "5. For distinct stops i and j, set travel_times[i][j] to shortest driving duration from i to j plus service_minutes[i]. Set diagonal entries to zero. [source: the supplied collection rule includes service at the origin in the directed matrix entry; https://lopez-ibanez.eu/tsptw-instances]",
+          "6. Starting at zero, accumulate travel_times along the planted tour. Record each planned customer visit time and round the final depot return up to a whole hour to define the end of the receiving shift. [assumed: the receiving shift covers the dispatch plan, with hours measured from departure]",
+          "7. Select floor(n/3) customer IDs uniformly without replacement to accept deliveries throughout the receiving shift. For each other customer, assign a two-hour receiving slot centered on the whole hour nearest its planned visit, rounding half-hour ties up. Customers with the same center share a slot, and slots centered an hour apart overlap by an hour. [synthetic: some premises are staffed throughout the shift and others book deliveries in shared receiving periods]",
+          "8. Read w from window_margin. Subtract w minutes from each base opening, flooring the result at zero, and add w minutes to each base closing. Store the inclusive windows in customer ID order. Encode all planted arc indicators, including the return to 0, in feasibility_witness. The planned times lie in the stored windows, visit positions supply ranks, and the last visit plus its return leg is within the model horizon. [parameter: window_margin; user requirement: a feasible witness for the single depot tour]"
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "num_customers",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of delivery addresses served by one vehicle.",
+      "default": 16,
+      "minimum": 1,
+      "maximum": 240,
+      "adjustable": true
+    },
+    {
+      "name": "window_margin",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Minutes of appointment flexibility on each side of a planned visit. Increasing this value widens the windows for a fixed seed and customer count.",
+      "default": 24,
+      "minimum": 0,
+      "maximum": 120,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "b6df51af194371bfcb397bf508c5a7476e6179e28fbcd8512084ab9ad79670b0",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/tsp-time-windows-description/b6df51af1943/config.json --generator library/milp/tsp-time-windows-description/b6df51af1943/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

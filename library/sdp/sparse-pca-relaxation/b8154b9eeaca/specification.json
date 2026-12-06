@@ -1,0 +1,85 @@
+{
+  "ready": true,
+  "family": "Cardinality-constrained sparse PCA via semidefinite relaxation",
+  "title": "Semidefinite relaxation of sparse principal component analysis (d’Aspremont et al.)",
+  "formulation_summary": "Given a covariance matrix A and an integer budget k, solve program (2.3): maximize Tr(AX) over positive semidefinite X with trace one and entrywise absolute sum at most k. Section 6.3 uses this same constrained SDP for each budget on a shared covariance matrix. One model represents one (A, k) pair.",
+  "variables": {
+    "matrices": [
+      "X is a real symmetric positive semidefinite matrix of order n. X[i,j] represents the relaxed product of loadings i and j."
+    ],
+    "scalars": [
+      "For each 0 ≤ i < j < n, t_i_j is a continuous scalar with lower bound 0 and no upper bound. It bounds |X[i,j]|. Positive semidefiniteness already gives X[i,i] ≥ 0."
+    ],
+    "solution_fields": {
+      "component_matrix": "The full symmetric matrix X, in the same observed-variable order as covariance_matrix. Its entries are dimensionless loading products."
+    }
+  },
+  "objective": {
+    "sense": "maximize",
+    "constant": 0.0,
+    "expression": "Σ_i A[i,i] X[i,i] + 2 Σ_{i<j} A[i,j] X[i,j]. Each upper-triangular reference appears once. For X = xxᵀ, the objective equals the variance xᵀAx."
+  },
+  "constraints": [
+    "trace: Σ_i X[i,i] = 1.",
+    "abs_pos_i_j and abs_neg_i_j: t_i_j − X[i,j] ≥ 0 and t_i_j + X[i,j] ≥ 0 for every i < j.",
+    "budget: 2 Σ_{i<j} t_i_j ≤ k − 1. The diagonal contributes exactly one to the absolute sum. Each off-diagonal magnitude contributes twice. Taking t_i_j = |X[i,j]| shows that this encoding admits every X allowed by (2.3).",
+    "The matrix declaration imposes X ⪰ 0. The relaxation allows any rank."
+  ],
+  "data_schema": {
+    "n": "Positive integer count of observed variables. Both axes of A and X use the same zero-based order.",
+    "covariance_matrix": "covariance_matrix[i][j] is the covariance of observed variables i and j, in the product of their measurement units. A is a dense symmetric positive semidefinite n by n matrix.",
+    "k": "Dimensionless integer in [1,n]. It bounds loading cardinality in the original vector problem and the entrywise absolute sum in the SDP.",
+    "U": "U[r][i] is the synthetic background factor coefficient for factor r and observed variable i, in the measurement units of variable i for a unit-variance factor. Both indices range from 0 through n−1. The array retains every random draw.",
+    "v": "v[i] is the fixed dimensionless spike loading of observed variable i in the synthetic covariance construction."
+  },
+  "parameter_schema": [
+    {
+      "name": "n",
+      "type": "integer",
+      "default": 64,
+      "minimum": 2,
+      "maximum": 512,
+      "role": "size",
+      "description": "Number of observed variables. Setting n = 10 recovers the order of the Section 6.3 experiment."
+    },
+    {
+      "name": "budget_level",
+      "type": "integer",
+      "default": 5,
+      "minimum": 1,
+      "maximum": 10,
+      "role": "difficulty",
+      "description": "Ordered budget setting. At n = 10 it equals k. At other sizes it selects an integer within the scaled budget interval. Increasing it weakly loosens the sparsity constraint while keeping A fixed."
+    }
+  ],
+  "data_recipe": [
+    "1. Create n ordered observed variables. Use their order for the columns of U, entries of v and both covariance axes. [parameter: n]",
+    "2. At n = 10, construct the square background array and alternating spike specified in Section 6.3. [source: \"We generate a 10 × 10 matrix U with uniformly distributed coefficients in [0, 1]. We let v be a sparse vector with: v = (1, 0, 1, 0, 1, 0, 1, 0, 1, 0).\" https://arxiv.org/pdf/cs/0406021]",
+    "3. At other orders, use an n by n background array with the same uniform marginal distribution. Set v[i] = 1 exactly for even zero-based indices i < min(n,10), and zero elsewhere. [assumed: extending or truncating the documented spike retains its observed-variable positions and keeps its support sparse as n grows]",
+    "4. Draw the entries of U independently in row-major order from the seed supplied by the harness. The draws depend only on the seed and n, so sweeping the budget reproduces the same U. [assumed: independent uniform entries implement the stated uniform background and a fixed draw order makes the sweep reproducible]",
+    "5. Form A[i,j] = Σ_r U[r,i] U[r,j] + 15 v[i]v[j] on the upper triangle and mirror it. This Gram construction guarantees positive semidefiniteness. [source: \"We then form a test matrix A = UᵀU + σvvᵀ, where σ is a signal-to-noise ratio that we set equal to 15.\" https://arxiv.org/pdf/cs/0406021]",
+    "6. For the Section 6.3 sweep, use n = 10 and set k = budget_level. Use all ten levels in separate instances at the same seed for each matrix. The paper describes sampling 50 matrices, so its stated sweep comprises 50 groups of ten SDPs. [source: \"We sample 50 different matrices A using this technique. For each value of k between 1 and 10 and each A, we solve the following SDP\" https://arxiv.org/pdf/cs/0406021]",
+    "7. For n ≠ 10, take L = 2 and H = floor(n/4) when n ≥ 8. For 2 ≤ n < 8, take L = 1 and H = n. Set k = L + floor((budget_level−1)(H−L)/9). [assumed: the interpolation covers both endpoints of the requested synthetic interval and uses the source-valid interval at small orders where 2 ≤ k ≤ floor(n/4) is impossible]"
+  ],
+  "boundary_conditions": {
+    "initial_state": "Static model with no initial state.",
+    "final_state": "Static model with no terminal state.",
+    "conservation": "Unit trace fixes total diagonal mass at one. There are no flow or interperiod balances.",
+    "indicators": "The input value v[i] = 1 marks membership in the planted spike. The optimization has no binary indicators.",
+    "feasibility": "X = I/n with every off-diagonal auxiliary equal to zero satisfies all constraints for every generated A and k. At k = 1 the budget forces X to be diagonal, giving the checkable optimum max_i A[i,i]."
+  },
+  "assumptions": {
+    "source_supported": "Section 2.2 gives (2.3). Section 6.3 uses the same objective and constraints across the budget sweep and extracts a leading eigenvector afterward.",
+    "user_specified": "The requested solution field is component_matrix. Synthetic sizes and documented extensions of the benchmark are permitted.",
+    "synthetic_data": "Each seed supplies a fresh background array. The source fixes the order-ten spike and its coefficient. The Gram term and spike jointly determine every covariance.",
+    "inferred_model": "The off-diagonal epigraph is an exact linear encoding of the documented constraint. Independence of the uniform draws, the spike extension and the scaled budget mapping are generator choices. Budget sweeps use separate models sharing the same data draws."
+  },
+  "evidence_links": [
+    "https://arxiv.org/pdf/cs/0406021"
+  ],
+  "limitations": [
+    "The generator reproduces the documented random experiment by construction. The authors’ particular random draws are unavailable in the retrieved evidence.",
+    "A leading eigenvector extracted from an optimal X can have more than k nonzero entries. The SDP certifies an upper bound on the original sparse-vector optimum.",
+    "The proposed default has one order-64 PSD block, 2,016 auxiliary scalars and 4,034 linear rows. Its COPT runtime has not been measured."
+  ]
+}

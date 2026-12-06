@@ -1,0 +1,143 @@
+{
+  "problem": {
+    "title": "Singleton attractor of a Boolean network",
+    "description": "Generate new instances of the optimization problem behind MIPLIB instance bnatt400 (Singleton attractor of a Boolean network). Define the problem from the publication or other source that states it (the source URLs given with this task, or the publication the MIPLIB page cites); the MIPLIB instance is a reference for size and structure only.",
+    "data_requirements": "Synthetic data are allowed where original data are unavailable; record every assumption. Choose default sizes for which SCIP finds an incumbent within the configured solve limit, and declare size parameters in parameter_schema.",
+    "source_urls": [],
+    "allow_synthetic_data": true,
+    "parameters": {},
+    "miplib_instance": "bnatt400"
+  },
+  "specification": {
+    "ready": true,
+    "family": "Synchronous Boolean network fixed-point feasibility",
+    "title": "Singleton attractor of a Boolean network",
+    "formulation_summary": "Find a binary state x satisfying x = f(x). Use one variable per node and one linear inequality per entry of its truth table. At the input pattern selected by x, the inequality forces the target bit to equal the specified output. Every other entry has at least one mismatched input and its inequality is automatically satisfied. Thus the feasible vectors are exactly the singleton attractors, and infeasibility means the network has none.",
+    "variables": [
+      {
+        "name": "x",
+        "indices": [
+          "i"
+        ],
+        "type": "binary",
+        "description": "State of node i. A value of 1 means high activation and 0 means low activation."
+      }
+    ],
+    "objective": {
+      "sense": "minimize",
+      "expression": "0"
+    },
+    "constraints": [
+      {
+        "name": "update",
+        "indices": [
+          "i",
+          "a"
+        ],
+        "expression": "For each node i and each table index a from 0 through 2^k−1, let r be its ordered list of k regulators, b the k-bit expansion of a most significant bit first, and t = truth_tables[i][a]. Impose sum_{j:b[j]=0} x[r[j]] + sum_{j:b[j]=1} (1−x[r[j]]) + t*x[i] + (1−t)*(1−x[i]) >= 1. The first two sums count mismatches and the final two terms give 1 exactly when the target has the required output.",
+        "optional": false
+      }
+    ],
+    "data_schema": {
+      "DATA_FIELDS": {
+        "nodes": "Ordered list of node identifiers, the consecutive integers from 0 through n−1.",
+        "regulators": "regulators[i][j] is the identifier of the node supplying input position j of target i. Position 0 supplies the most significant bit.",
+        "truth_tables": "truth_tables[i][a] is the binary output of target i at input pattern a. A target with k inputs has exactly 2^k entries, including leading-zero patterns."
+      },
+      "feasibility_witness": "Flat dictionary with one entry named x_i for every node i, using its decimal identifier in the name. The value is its planted bit. This field is used for verification only.",
+      "SOLUTION_FIELDS": {
+        "node_state": "Binary vector in nodes order. Entry i is the activation of node i in the singleton attractor."
+      },
+      "solution_mapping": "Read node_state[i] from the integral value of x_i, rounding solver tolerance to the nearest bit. In the reverse direction assign x_i = node_state[i] for every i."
+    },
+    "parameter_schema": [
+      {
+        "name": "node_count",
+        "type": "integer",
+        "default": 400,
+        "minimum": 8,
+        "maximum": 3200,
+        "role": "size",
+        "description": "Number of interacting nodes. Each generated node has three regulators, so n nodes give n binary variables, 8n update rows and 32n nonzero matrix entries."
+      }
+    ],
+    "data_recipe": [
+      "1. Read node_count as n and form the ordered list of identifiers from 0 through n minus one. [user requirement: node_count controls network size and identifiers are consecutive]",
+      "2. Draw an independent fair activation bit for each node before generating the network. Record each bit under its model variable name x_i in feasibility_witness. [synthetic assumption: a sampled activation state supplies a feasible fixed point]",
+      "3. Partition consecutive identifiers into ceil(n/40) regulatory modules. Divide the nodes as evenly as possible, giving one extra node to each of the earliest modules until the remainder is exhausted. [synthetic assumption: local regulatory programs contain up to 40 interacting nodes]",
+      "4. When there are multiple modules, arrange them in a ring and choose one signaling node uniformly from each. In each module of size q, draw an ordered sample of floor(q/8) distinct receiving nodes. Choose the first receiving node's side of the ring uniformly, then alternate sides in sample order. Each receiver takes one input from the signaling node on its assigned side. With two modules both sides lead to the same neighbor. A single module uses only local regulation. [synthetic assumption: a shared signal from a neighboring module influences a subset of local targets]",
+      "5. Give each receiver two uniformly sampled distinct local regulators, append its external regulator, and shuffle the three input positions uniformly. For every other target, draw an ordered sample of three distinct local regulators. Exclude the target itself from local draws. [fitted choice: the supplied specification uses three inputs and eight table entries per target. Synthetic assumption: local regulator identities are exchangeable within a module]",
+      "6. Enumerate the three-input Boolean functions that output one on exactly four patterns and for which changing each input alone can change the output on at least one pattern. Independently draw one such function uniformly per target. Read the planted regulator bits in stored order, most significant bit first. Complement all eight outputs if the selected entry differs from the target's planted bit. Store the resulting table in binary counting order. [synthetic assumption: both activation levels occupy equal numbers of input contexts and each regulator has a functional effect. User requirement: each table specifies an output for every pattern]",
+      "7. Verify every target by reconstructing its index from the recorded witness and looking up its output in the stored table. All targets read the same witness vector. At the matching index the output term equals one, and at every other index at least one regulator mismatch contributes one. [source-supported condition in the supplied problem definition: a period-one attractor reproduces every node bit after one synchronous update]"
+    ],
+    "boundary_conditions": [
+      "The candidate state is free. Period one identifies the state after one update with the state before it, component by component. All lookups read that same state.",
+      "A target with zero regulators uses its sole table entry and the update row fixes its bit to that entry. A self-regulating target reads its own candidate bit in the indicated input position.",
+      "There is no conserved total activation. The only balance required is that each node reproduces its own bit. Multiple distinct fixed points are permitted."
+    ],
+    "assumptions": {
+      "source_supported": "MIPLIB identifies bnatt400 as a singleton-attractor model. Moon, Lee and Paulevé define the uncontrolled transition with cyclic time indexing. Their computational experiments enumerate minimal controls on eleven disease networks. Here the applicable condition is the uncontrolled transition at period one.",
+      "user_specified": "The inputs are ordered nodes, ordered regulators and complete truth tables with most-significant-bit-first indexing. The solution contains only node_state. Any fixed point is acceptable, with zero changed nodes and a constant feasibility objective.",
+      "synthetic_data": "The module layout, regulator draws and planted activation vector are synthetic. The fair truth-table distribution is an approximate fit. Interpreting singleton zero rows as evidence about table balance is an inference from aggregate counts.",
+      "inferred_model": "The three-input generator and direct truth-table inequalities are reconstruction choices. The formulation accepts the supplied regulator count separately for every target and enforces every entry, including for networks lacking a fixed point."
+    },
+    "evidence_links": [
+      "https://miplib.zib.de/instance_details_bnatt400.html",
+      "https://arxiv.org/pdf/2604.01018"
+    ],
+    "limitations": [
+      "The retrieved material does not identify bnatt400's individual regulators or truth tables. Its fractional matrix coefficients describe the benchmark encoding and do not uniquely determine those network inputs.",
+      "The default gives 400 binary variables, 3,200 rows and 12,800 nonzeros, all within the requested reference interval. The recipe supplies a feasible incumbent for every generated instance. SCIP's unaided time to find an incumbent under the configured limit has not been measured."
+    ],
+    "amendments": [
+      {
+        "attempt": 1,
+        "reason": "trivial",
+        "data_recipe": [
+          "1. Read node_count as n and form the ordered list of identifiers from 0 through n minus one. [user requirement: node_count controls network size and identifiers are consecutive]",
+          "2. Draw an independent fair activation bit for each node before generating the network. Record each bit under its model variable name x_i in feasibility_witness. [synthetic assumption: a sampled activation state supplies a feasible fixed point]",
+          "3. Partition consecutive identifiers into ceil(n/40) regulatory modules. Divide the nodes as evenly as possible, giving one extra node to each of the earliest modules until the remainder is exhausted. [synthetic assumption: local regulatory programs contain up to 40 interacting nodes]",
+          "4. When there are multiple modules, arrange them in a ring and choose one signaling node uniformly from each. In each module of size q, draw an ordered sample of floor(q/8) distinct receiving nodes. Choose the first receiving node's side of the ring uniformly, then alternate sides in sample order. Each receiver takes one input from the signaling node on its assigned side. With two modules both sides lead to the same neighbor. A single module uses only local regulation. [synthetic assumption: a shared signal from a neighboring module influences a subset of local targets]",
+          "5. Give each receiver two uniformly sampled distinct local regulators, append its external regulator, and shuffle the three input positions uniformly. For every other target, draw an ordered sample of three distinct local regulators. Exclude the target itself from local draws. [fitted choice: the supplied specification uses three inputs and eight table entries per target. Synthetic assumption: local regulator identities are exchangeable within a module]",
+          "6. Enumerate the three-input Boolean functions that output one on exactly four patterns and for which changing each input alone can change the output on at least one pattern. Independently draw one such function uniformly per target. Read the planted regulator bits in stored order, most significant bit first. Complement all eight outputs if the selected entry differs from the target's planted bit. Store the resulting table in binary counting order. [synthetic assumption: both activation levels occupy equal numbers of input contexts and each regulator has a functional effect. User requirement: each table specifies an output for every pattern]",
+          "7. Verify every target by reconstructing its index from the recorded witness and looking up its output in the stored table. All targets read the same witness vector. At the matching index the output term equals one, and at every other index at least one regulator mismatch contributes one. [source-supported condition in the supplied problem definition: a period-one attractor reproduces every node bit after one synchronous update]"
+        ]
+      }
+    ]
+  },
+  "parameter_schema": [
+    {
+      "name": "node_count",
+      "type": "integer",
+      "role": "size",
+      "description": "Number of interacting nodes. Each generated node has three regulators, so n nodes give n binary variables, 8n update rows and 32n nonzero matrix entries.",
+      "default": 400,
+      "minimum": 8,
+      "maximum": 3200,
+      "adjustable": true
+    }
+  ],
+  "generator_sha256": "428b77cea55e9b9f2aea7031c0e998b1bf3dcfe80401d7dfa93d45930da38be8",
+  "validation": {
+    "scope": "structural_and_numerical",
+    "structural_validation": "passed",
+    "reproducible_data": true,
+    "reproducible_model": true,
+    "distinct_models": true,
+    "mps_roundtrip": "passed",
+    "incumbent_validation": "passed",
+    "feasibility": "all_certified",
+    "solved_instances": 2,
+    "domain_validation": "not_available",
+    "feasibility_witness": "passed",
+    "feasibility_witnesses_checked": 2,
+    "feasibility_witnesses_not_provided": 0,
+    "usefulness": "passed",
+    "crosscheck": "agree",
+    "source_alignment": "agent_reviewed"
+  },
+  "implementation_recipe": null,
+  "source_of_truth": "generator.py and per-instance data.json",
+  "note": "Specification is the initial plan; accepted code, its docstrings and review record final implementation details.",
+  "reuse_command": "python run.py generate --config library/milp/bnatt400/428b77cea55e/config.json --generator library/milp/bnatt400/428b77cea55e/generator.py --run-dir NEW_RUN_DIRECTORY"
+}

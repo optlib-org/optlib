@@ -1,0 +1,130 @@
+{
+  "id": "traffic-route-congestion-qubo/30e0d2eee938",
+  "family_id": "traffic-route-congestion-qubo",
+  "version": "30e0d2eee938",
+  "collection": "qubo",
+  "title": "Traffic flow optimization by route assignment as a QUBO (Neukart et al.)",
+  "miplib_instance": null,
+  "description": "Given a set of cars, each with up to three proposed routes from its source to its destination (its current route and alternatives), each route a list of road segments, assign every car exactly one route so that the total congestion over all road segments is least. Neukart, Von Dollen, Compostella, Seidel, Yarkoni and Parney (Traffic flow optimization using a quantum annealer, 2017, Section 2.2) use a binary variable q_ij for car i taking route j and minimize Obj = sum_{s in S} cost(s) + lambda sum_i (sum_j q_ij - 1)^2, where cost(s) = (sum of q_ij over the car-route pairs whose route contains segment s)^2 is the congestion of road segment s, quadratic in the number of cars on it, and the penalty lambda is the largest number of times any car appears in the segment cost terms, which makes violating the one-route condition cost more than raising the occupancy of every route by one. The model uses the binary variables alone, with no other variables and no constraints, every penalty in the objective. A car with a single proposed route keeps it: its variable is fixed to 1 and its quadratic terms with other cars become linear terms of their variables, so it still counts in the congestion. As the QP contract requires, the quadratic objective is set with set_nonlinear_objective; the objective variable and the epigraph row that this recipe adds only carry the objective, which the harness reads back as the quadratic form in the binaries, and are not variables or constraints of the QUBO. Data: The paper uses the T-Drive trajectory data of Beijing taxis (Microsoft Research): 418 cars traveling to or from the city center and Beijing airport, mapped onto the OSMnx road graph of Beijing; each car gets its current route and the two simple paths from its source to its destination most dissimilar (Jaccard index) to the current route and to each other, which gives 1254 binary variables. Synthetic stand-in: a street graph (a grid or a random planar road network), cars with source and destination nodes drawn so that many cars share corridors, the shortest path as the current route and two dissimilar simple paths as alternatives; hundreds to thousands of cars.",
+  "formulation_summary": "Model one assignment interval. Each car has an ordered list of one to three proposed routes. Its first route is its current route. Two selected routes interact once for every road segment they share. Section 4 evaluates the Section 2.2 QUBO on 418 cars with 1,254 logical variables. The threshold of ten cars on a segment is an experimental reporting metric and does not enter the objective.",
+  "problem_class": "transportation",
+  "tags": [],
+  "created_utc": "2026-12-04T05:02:12.892261+00:00",
+  "workflow_version": "0.1.0",
+  "generator_sha256": "30e0d2eee93852b8f4a91f175c03be02ccb2144c896992a4e9784b73301ba880",
+  "model": "gpt-6.2-astra",
+  "review_model": null,
+  "parameter_schema": [
+    {
+      "name": "cars_per_district",
+      "type": "integer",
+      "role": "difficulty",
+      "description": "Maximum cars sharing a district's direct crossing. Increasing it concentrates demand on the crossings and their neighboring arterials.",
+      "default": 12,
+      "minimum": 3,
+      "maximum": 12,
+      "adjustable": true
+    },
+    {
+      "name": "num_cars",
+      "type": "integer",
+      "role": "size",
+      "description": "Cars in the assignment interval. The synthetic street network expands with the number of pickup and arrival districts.",
+      "default": 12,
+      "minimum": 4,
+      "maximum": 3344,
+      "adjustable": true
+    }
+  ],
+  "validated": {
+    "seeds": [
+      20261201,
+      20261202
+    ],
+    "profile": {
+      "cars_per_district": 12,
+      "num_cars": 418
+    },
+    "usefulness": "passed",
+    "tiers": {
+      "hard": 2
+    },
+    "diversity": "near_duplicates",
+    "fidelity": null,
+    "crosscheck": "inconclusive",
+    "dimensions": [
+      {
+        "variables": 1254,
+        "constraints": 0,
+        "nonzeros": 0,
+        "integer_variables": 1254,
+        "quadratic_nonzeros": 14233
+      }
+    ]
+  },
+  "difficulty_curve": null,
+  "definition": {
+    "url": "https://arxiv.org/pdf/1708.01625",
+    "relation": "cited",
+    "title": "Traffic flow optimization using a quantum annealer",
+    "authors": [
+      "Florian Neukart",
+      "David Von Dollen",
+      "Gabriele Compostella",
+      "Christian Seidel",
+      "Sheir Yarkoni",
+      "Bob Parney"
+    ],
+    "year": 2017
+  },
+  "scope": "Accepted by structural and numerical checks; source alignment agent-reviewed",
+  "data_rules": [
+    {
+      "field": "num_cars",
+      "rule": "Set n to the integer conversion of profile['num_cars'] and return n. Car IDs run from 0 through n \u2212 1.",
+      "basis": "parameter",
+      "evidence": "The num_cars parameter supplies n directly."
+    },
+    {
+      "field": "road_segments",
+      "rule": "Initialize one Python random.Random stream with seed. Set c to the integer conversion of profile['cars_per_district'] and D = floor((n + c \u2212 1)/c). Start with an empty road list and node counter 0. Each node allocation takes the next consecutive IDs. Each street appends [tail, head] to the road list and takes its zero-based list index as its segment ID. A chain adds one directed street per consecutive node pair, in order. First allocate D city nodes, then D airport nodes. In increasing district order d, add the direct street from city[d] to airport[d] and record it as that district's first crossing. Next process boundaries b = 0 through D. At each boundary draw L_b uniformly from the integers 1 through 3, allocate L_b + 1 arterial nodes, and chain them in order. Visit districts b \u2212 1 and b, in that order, skipping indices outside 0 through D \u2212 1. For each retained district d, add one exit street from the last arterial node to airport[d]. Then twice add a new entry street from city[d] to the first arterial node, recording each entry followed by the arterial chain and the shared exit as a crossing for d. The parallel entries have distinct segment IDs. After all boundaries, uniformly shuffle the car IDs. At zero-based position p in this permutation, process car i in district d = p mod D. Draw P_i uniformly from the integers 5 through 9 and allocate P_i private pickup nodes. Then draw A_i uniformly from the integers 5 through 9 and allocate A_i private arrival nodes. Append city[d] to the pickup node sequence and prepend airport[d] to the arrival node sequence. Record the endpoints, then add the pickup chain followed by the arrival chain. Make this car's route-pair choice before drawing the next car's chain lengths. Return the full road list, including streets absent from the selected proposals.",
+      "basis": "assumed",
+      "evidence": "The problem statement permits a synthetic street graph with shared corridors. The directed district strip, boundary construction, parallel entries, district assignment, chain-length distributions and ID allocation order are generator choices. The paper describes extracting the Beijing street graph with OSMnx."
+    },
+    {
+      "field": "num_nodes",
+      "rule": "Return the final node counter. It equals 2D + \u03a3_b(L_b + 1) + \u03a3_i(P_i + A_i), counting the city and airport junctions, boundary arterial nodes and private car nodes in allocation order.",
+      "basis": "assumed",
+      "evidence": "num_cars and cars_per_district determine D. The synthetic arterial, pickup and arrival length draws L_b, P_i and A_i described under road_segments determine how many additional nodes the generator allocates."
+    },
+    {
+      "field": "num_segments",
+      "rule": "Return the length of road_segments. Each appended street counts once, including each parallel entry. Equivalently, the count is D direct streets + \u03a3_b L_b arterial streets + 6D entry and exit streets + \u03a3_i(P_i + A_i) private streets. Each district touches two boundaries and gets two entries and one exit at each.",
+      "basis": "assumed",
+      "evidence": "num_cars and cars_per_district determine D. The synthetic length draws L_b, P_i and A_i described under road_segments determine how many arterial, pickup and arrival streets the generator appends, so they also determine the returned list length."
+    },
+    {
+      "field": "car_sources, car_destinations",
+      "rule": "Initialize both arrays with n zeros. For the car ID i at each shuffled position p, use district p mod D and the private nodes allocated for that car. Set car_sources[i] to the first pickup node and car_destinations[i] to the last arrival node. Every index is overwritten once. The returned arrays are indexed by car ID, even though the node IDs were allocated in shuffled order.",
+      "basis": "assumed",
+      "evidence": "The endpoints come from the synthetic district assignment and private-chain draws described under road_segments. The problem statement permits synthetic endpoints with shared corridors. The paper's nearest-node mapping uses observed trip endpoints."
+    },
+    {
+      "field": "candidate_routes",
+      "rule": "Initialize an empty proposal list for each car ID. After building car i's chains, form one segment-ID sequence per recorded crossing in its district by concatenating the pickup chain, crossing and arrival chain in traversal order. This gives five paths: one direct crossing and two entries onto each of the district's two boundary arterials. Sort the complete paths lexicographically by segment ID. Take the first minimum-length path as the current route, measuring length in segments. Here the direct crossing is uniquely shortest. Filter out every path equal to the current route. If at most two alternatives remain, return the current route followed by all remaining alternatives in sorted order, without a draw. Otherwise put the current route at index 0 followed by the sorted alternatives. For scoring only, convert each route a to its segment set S_a. For every unordered pair a < b compute U_ab = |S_a \u222a S_b|, then take K as the least common multiple of all U_ab. Set d_ab = |S_a \u25b3 S_b| \u00d7 (K / U_ab), the exact integer-scaled Jaccard distance. Enumerate all alternative pairs 1 \u2264 a < b in increasing index order. Score each by d_0a + d_0b + d_ab, retain all pairs attaining the maximum, and use the shared seeded stream to choose uniformly from that list. Store the ordered segment sequences for routes 0, a and b at car index i. This choice occurs inside the car loop. The generated graph always supplies four alternatives before scoring, so every returned row contains three routes.",
+      "basis": "assumed",
+      "evidence": "The problem statement specifies a shortest current route for the synthetic stand-in. The paper supports Jaccard-based selection of alternatives. The constructed path pool, sum of three distances and uniform choice among maximizing pairs specify the generator's implementation. \"To do this we used the Jaccard similarity index.\" https://arxiv.org/pdf/1708.01625"
+    },
+    {
+      "field": "feasibility_witness",
+      "rule": "After generating all proposals, visit cars in increasing ID order. For each car i with more than one proposal, emit a key q_i_j for every zero-based proposal index j, substituting the decimal indices into the key. Set its integer value to 1 when j = 0 and to 0 otherwise. Omit all keys for a car with only one proposal. This plants the assignment in which every car keeps its current route and satisfies the one-route condition.",
+      "basis": "parameter",
+      "evidence": "candidate_routes determines every key and value. Proposal index 0 denotes the current route, and the model treats a sole proposal as fixed to 1."
+    }
+  ],
+  "data_fidelity": null,
+  "level": {
+    "level": 1,
+    "reason": "The street network gives each car private pickup and arrival streets joined through shared district roads, and street-chain lengths are random. Each car has its shortest route and two alternatives chosen to maximize the sum of the three pairwise Jaccard distances, with ties broken at random, and shared road segments decide which route choices add to congestion together."
+  }
+}

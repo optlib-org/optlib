@@ -1,0 +1,94 @@
+{
+  "semantic_checks": [
+    "The model is a bounded linear minimization problem. Setup is binary. Production, closing inventory and overtime are nonnegative continuous decisions with finite upper bounds.",
+    "Each item has one balance per period. End items meet external demand exactly, and components meet the requirements of actual successor production in the same period. This charges components when an assembly is produced, including when it is produced ahead of demand.",
+    "Both solution maps preserve all four decisions directly. L0035 and L0202–L0212 retain zero-lot setups and the reported overtime quantity, with overtime indexed by machine and period."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use the given opening inventory in period zero, carry stock between consecutive periods, and satisfy each end item's demand on time.",
+      "executable_code": "L0179–L0184: `for t in range(periods):`, `opening = initial[i] if t == 0 else s[i][t - 1]`, `available = opening + x[i][t] - s[i][t]`, `model.addCons(available == data['demand'][str(i)][t], name=_name('service', i, t))`. L0155 and L0176 give closing stock a zero lower bound.",
+      "reason": "The equality accounts for every unit of demand in its due period. Nonnegative closing stock prevents borrowing from later production."
+    },
+    {
+      "requirement": "Consume each component in proportion to the production of every immediate successor.",
+      "executable_code": "L0186–L0188: `terms = [r * x[j][t] for j, r in data['component_requirements'][i]]`, `need = quicksum(terms) if terms else 0`, `model.addCons(available == need, name=_name('material', i, t))`.",
+      "reason": "Row i describes units of component i per unit of successor j. The equality sums all such uses, including shared and cross-cell uses, against the component's available quantity."
+    },
+    {
+      "requirement": "Bound each lot by remaining gross requirements and authorize it with a binary setup.",
+      "executable_code": "L0168–L0169: `gross, _ = _lot_for_lot(data, [0] * n)` and `lot_limit = [[sum(row[t:]) for t in range(periods)] for row in gross]`. L0174–L0175 create continuous x and binary y. L0189: `model.addCons(x[i][t] <= lot_limit[i][t] * y[i][t], name=_name('link', i, t))`.",
+      "reason": "All generated links go to a higher stage, including the cross-cell link at L0129. L0069–L0077 therefore process successors first. With zero opening stock and nonnegative needs, each gross lot equals its period need and leaves zero stock. The suffix sum includes the current and final periods. A zero setup forces zero production, and a setup of one permits any lot from zero through the bound."
+    },
+    {
+      "requirement": "Apply the inventory bound in every period and leave final stock as a costed decision.",
+      "executable_code": "L0170: `stock_limit = [[initial[i] + sum(row[:t + 1]) for t in range(periods)] for i, row in enumerate(lot_limit)]`. L0155 and L0176 impose these bounds. L0180 includes the final period in the balances, and L0195–L0196 include it in holding cost.",
+      "reason": "Final stock is bounded below by zero and above by initial stock plus cumulative lot limits. The last balance determines it from inventory carried in, production and use. Positive residual stock incurs the final holding charge."
+    },
+    {
+      "requirement": "Limit each machine's period load to regular time plus bounded overtime.",
+      "executable_code": "L0171 selects items with a nonzero processing or setup time. L0172–L0173 compute `max(0, sum(processing[i][k] * lot_limit[i][t] + setup_times[i][k] for i in items) - capacities[k])`. L0177 uses this overtime bound. L0192–L0194 sum `processing[i][k] * x[i][t] + setup_times[i][k] * y[i][t]` and impose `quicksum(terms) <= capacities[k] + o[k][t]`.",
+      "reason": "Each setup consumes its time even for a zero lot. The overtime bound covers the excess load when all routed items reach their lot limits and all setups are active. Filtering removes only zero contributions."
+    },
+    {
+      "requirement": "Minimize total setup, period-end holding and overtime costs.",
+      "executable_code": "L0195–L0196 sum `data['setup_costs'][i] * y[i][t] + data['holding_costs'][i] * s[i][t]` over all items and periods. L0197 sums `data['overtime_costs'][k] * o[k][t]` over all machines and periods. L0198: `model.setObjective(item_cost + overtime_cost, 'minimize')`.",
+      "reason": "Each cost is charged once per applicable decision at its specified rate, including setups without production and all overtime purchased."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification supplies the remaining-gross-requirement lot limit, the maximum useful overtime bound and the linear overtime price as inferred details of the overtime-enabled model.",
+    "The plant layout, bills of materials, orders, initial stocks, operation times, costs and regular capacities are synthetic. The 10000 monetary units per overtime unit at L0135 is a synthetic tariff."
+  ],
+  "notes": "The setup link permits a zero lot with an active setup. The capacity inequality permits overtime above the amount needed for the chosen load, up to its specified bound. Both decisions retain their costs and survive the solution maps.",
+  "source_alignment": "The supplied Akartunalı–Miller manuscript excerpt, Section 2, equations (1)–(8), supports the inventory balances, capacity coefficients, setup link, variable domains, and setup and holding costs. Page 12 documents overtime, setup times and the 40-item, 16-period, six-machine scale for set D. The user designates dg012142 as a structural reference and permits the documented inferences used for overtime pricing and bounds.",
+  "harness_checked_notes": [
+    "At the default dimensions, the loops imply 2016 variables, including 640 binaries, and 1376 rows. These counts are derived from the code. No solver run, witness validation or time-to-incumbent measurement was performed for this review."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Multilevel lot sizing chooses production, binary setups, closing inventories and machine overtime to minimize total setup, holding and overtime cost while meeting end-item demand, supplying immediate successors, linking production to setups and respecting machine time in every period.",
+    "checks": [
+      {
+        "requirement": "Generate end items with external demand and a bill of materials with immediate-successor quantities.",
+        "executable_code": "L0097–L0125 assign external demand to exactly the stage-2 items. The smallest possible period demand is round(18 × 0.7) − 8 = 5. L0046–L0061 and L0124–L0129 create links from parts to modules and from modules to finished items, with one or two component units per successor unit. Cross-cell links also run from parts to modules, so the bill of materials remains acyclic.",
+        "verdict": "Pass. The generated orders and links have the required meanings. The cell structure, link draws and demand profile are synthetic."
+      },
+      {
+        "requirement": "Generate machine setup times and include priced overtime as required for the set D model.",
+        "executable_code": "L0093–L0094 and L0103–L0114 give each item a processing time of 1 or 2 and a setup time of 20, 30, 40 or 50 on its assigned machine, with zero time on other machines. L0135 assigns an overtime price of 10000 per time unit to every machine. L0136–L0147 derive opening stocks from first-period gross requirements and regular capacities from mean machine loads.",
+        "verdict": "Pass. Setup times and overtime are source-supported set D features. The numerical values are synthetic, and the linear overtime price is the inference specified in the problem definition."
+      },
+      {
+        "requirement": "Balance end-item demand and component consumption exactly in every period.",
+        "executable_code": "L0179–L0188 visit every item and period. The left side is initial stock in period zero or prior closing stock thereafter, plus current production minus current closing stock. For an end item the right side is its current external demand. For a component it is the sum of r times current successor production over every [j, r] in that component's row. Both comparisons are equalities. L0154–L0156 and L0176 make closing stocks continuous and nonnegative.",
+        "verdict": "Pass. Each order and each immediate-successor consumption enters the required balance in the period it occurs."
+      },
+      {
+        "requirement": "Check both setup states and the production bound for every item and period.",
+        "executable_code": "With zero opening stock, L0069–L0077 process successors first and produce exactly each period's demand or component requirement, leaving zero stock. L0168–L0169 sum those gross quantities from the current period through the last to obtain M. For an end item M is remaining external demand. For a component it is the sum of each immediate successor's remaining gross requirement times its link coefficient, including every successor that uses a shared component. L0154–L0156, L0174–L0175 and L0189 give the two cases: y = 0 forces x = 0, and y = 1 permits every continuous x from 0 through M, subject to the balances and machine rows.",
+        "verdict": "Pass. The bound covers all remaining demand through every bill-of-materials level. Positive opening stock can reduce the production needed. Regular capacity does not cap a lot that can use overtime."
+      },
+      {
+        "requirement": "Constrain each machine's total processing and setup time in every period.",
+        "executable_code": "L0171 includes every item with a nonzero processing or setup coefficient on machine k. L0190–L0194 sum processing time times quantity plus setup time times the binary setup for every such item in period t, and bound the sum by regular capacity plus that machine-period's overtime. A setup of one consumes the full setup time even at zero production. A setup of zero contributes zero setup time. Every generated machine has assigned items under L0083–L0087 and L0097–L0114.",
+        "verdict": "Pass. Omitting zero coefficients leaves the full machine-period load unchanged."
+      },
+      {
+        "requirement": "Check the derived inventory and overtime bounds against attainable stock and required machine time.",
+        "executable_code": "L0170 and L0176 bound closing stock by initial stock plus the sum of lot limits through the current period. Summing the balance rows gives closing stock equal to initial stock plus cumulative production minus cumulative nonnegative demand or consumption, so this bound is implied. L0172–L0173 and L0177 cap overtime at the positive part of the load with all routed lots at their limits and all setups on, minus regular capacity. Every feasible production and setup plan therefore fits with overtime equal to its actual positive capacity excess.",
+        "verdict": "Pass. The overtime cap can exclude excess purchases, but reducing such a purchase to the actual excess preserves the plan and strictly lowers cost at the generated price of 10000."
+      },
+      {
+        "requirement": "Minimize the specified three costs with a nonconstant objective and data-dependent decisions.",
+        "executable_code": "L0195–L0198 minimize setup cost times y and holding cost times closing stock over all item-periods, plus overtime price times o over all machine-periods. L0132–L0135 give all three terms positive coefficients. For a concrete cost variation, start with the period-by-period plan in L0139–L0149 and increase first-period overtime on a finished-item machine. Its overtime bound has slack because first-period lot limits include 15 later periods of positive demand, and the all-lots first-period load exceeds the generated regular capacity. Each extra time unit costs 10000. Across instances, changing an end item's order changes the right side of its balance, so one fixed solution cannot satisfy every instance.",
+        "verdict": "Pass. The objective prices exactly setups, end-of-period stock and machine overtime, and feasible plans can have different costs."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}

@@ -1,0 +1,282 @@
+{
+  "generator_sha256": "931b7a390a9aa92900797af7818b682cd6a533255ec870bded409af74784e381",
+  "model": "gpt-6.2-astra",
+  "created_utc": "2026-12-04T10:57:00+00:00",
+  "title": "Optimal experimental design for ternary liquid-liquid equilibria",
+  "summary": "Choose the share of experimental effort $w_{i}$ for each candidate mixture $i \\in I$ that separates into two liquid phases, subject to $w_{i} \\ge 0$ and $\\sum_{i \\in I} w_{i} = 1$. Using composition measurements from both phases, the design either minimizes the sum of the estimation variances for the binary interaction parameters or maximizes information in the least informative parameter direction.",
+  "formulation_summary": "The semidefinite program allocates one continuous effort share to each eligible feed, with all shares summing to one. Each share weights four fixed information contributions derived from the equilibrium compositions. The model accumulates these contributions in scaled parameter coordinates, using four identity-shifted response matrices and one total information matrix. In the original parameter coordinates, the A criterion minimizes the trace of the inverse information matrix and the E criterion maximizes the smallest information eigenvalue.",
+  "objective": {
+    "sense": "minimize",
+    "expression": "For criterion A, sum_{k in K} Q[d+k,d+k] / (c * a_k^2). For criterion E, -unit * u."
+  },
+  "variables": [
+    {
+      "name": "w",
+      "indices": [
+        "i"
+      ],
+      "type": "continuous",
+      "description": "Share of total effort assigned to eligible feed i in I, bounded between zero and one inclusive. A positive share selects the feed for measurement."
+    },
+    {
+      "name": "B",
+      "indices": [
+        "p",
+        "j",
+        "k",
+        "l"
+      ],
+      "type": "continuous",
+      "description": "For each phase p in P and measured component j in J, B[p,j] is a symmetric positive semidefinite matrix with rows and columns in K. It stores the identity plus that response's weighted information in scaled coordinates."
+    },
+    {
+      "name": "M",
+      "indices": [
+        "k",
+        "l"
+      ],
+      "type": "continuous",
+      "description": "Symmetric positive semidefinite total information matrix with rows and columns in K, expressed in scaled coordinates."
+    },
+    {
+      "name": "Q",
+      "indices": [
+        "r",
+        "s"
+      ],
+      "type": "continuous",
+      "description": "For criterion A only, a symmetric positive semidefinite matrix with rows and columns in L. Its lower-right block supplies the diagonal entries used in the inverse-trace objective."
+    },
+    {
+      "name": "S",
+      "indices": [
+        "k",
+        "l"
+      ],
+      "type": "continuous",
+      "description": "For criterion E only, a symmetric positive semidefinite matrix with rows and columns in K. It represents the information remaining after subtracting the eigenvalue bound in scaled coordinates."
+    },
+    {
+      "name": "u",
+      "indices": [],
+      "type": "continuous",
+      "description": "For criterion E only, a free scalar. The product unit * u is a lower bound on the smallest information eigenvalue in the original parameter coordinates."
+    }
+  ],
+  "constraints": [
+    {
+      "name": "effort",
+      "indices": [],
+      "expression": "sum_{i in I} w[i] = 1.",
+      "optional": false
+    },
+    {
+      "name": "info",
+      "indices": [
+        "p",
+        "j",
+        "k",
+        "l"
+      ],
+      "expression": "B[p,j,k,l] = delta[k,l] + sum_{i in I} w[i] * F[i,p,j,k] * F[i,p,j,l], for p in P, j in J and k,l in K with k <= l.",
+      "optional": false
+    },
+    {
+      "name": "sum",
+      "indices": [
+        "k",
+        "l"
+      ],
+      "expression": "M[k,l] = sum_{p in P, j in J} B[p,j,k,l] - 4 * delta[k,l], for k,l in K with k <= l.",
+      "optional": false
+    },
+    {
+      "name": "block",
+      "indices": [
+        "k",
+        "l"
+      ],
+      "expression": "Q[k,l] / sqrt(c) - sqrt(c) * M[k,l] = 0, for k,l in K with k <= l under criterion A. Empty under criterion E.",
+      "optional": true
+    },
+    {
+      "name": "identity",
+      "indices": [
+        "k",
+        "l"
+      ],
+      "expression": "Q[k,d+l] / sqrt(c) = sqrt(c) * delta[k,l], for every ordered pair k,l in K under criterion A. Empty under criterion E.",
+      "optional": true
+    },
+    {
+      "name": "shift",
+      "indices": [
+        "k",
+        "l"
+      ],
+      "expression": "rho_k * (S[k,k] - M[k,k] + b_k * u) = 0 for k in K, and S[k,l] - M[k,l] = 0 for k,l in K with k < l, under criterion E. Empty under criterion A.",
+      "optional": true
+    }
+  ],
+  "data_recipe": "1. The generator is deterministic. The seed has no effect, and no data are randomly sampled. The example parameter ranges from 1 to 3 and defaults to 3. Examples 1 and 3 use water, toluene and aniline in that order. With components numbered 0, 1, 2, the nominal directional tau entries in order (01,02,10,12,20,21) are (7.77063,4.81462,4.93035,1.59806,1.27932,0.03509), and the alpha entries in order (01,02,12) are (0.2485,0.3412,0.3000). Example 2 uses water, trichloroethylene and acetone, with tau entries (5.98775,1.38800,3.60977,-0.19920,0.75701,-0.20102) and alpha entries (0.2485,0.3000,0.3000). Both matrices have zero diagonals, and alpha is symmetric. These nominal chemical systems and values are identified in the supplied specification as paper data.\n2. Estimate the six directional tau entries in the stated order. Example 3 appends the three alpha pairs in the stated order, varying both symmetric entries of each pair together. Let d be the resulting parameter count, six or nine, K = {0,...,d-1} and L = {0,...,2*d-1}. The criterion parameter defaults to A. The generator stores the supplied label, and the model selects the A formulation for the exact label A and the E formulation otherwise.\n3. Set m = grid_subdivisions, an integer from 6 to 200 with default 25. In increasing order of a and then b, enumerate all nonnegative integer pairs with a+b <= m. The feed is z = (a/m,b/m,(m-a-b)/m), with mole fractions in [0,1] and grid step 1/m. The full grid contains (m+1)*(m+2)/2 feeds, including 351 at the default. Subdivisions 10 and 50 give 66 and 1,326 feeds respectively.\n4. Calculate phase equilibria from the nominal nonrandom two-liquid activity model. On the active components of a composition x, set G_ab = exp(-alpha_ab * tau_ab), D_b = sum_a x_a * G_ab and C_b = sum_a x_a * tau_ab * G_ab / D_b. The log activity coefficient is ln(gamma_a) = C_a + sum_b x_b * G_ab * (tau_ab-C_b) / D_b. The chemical potential used for coexistence is mu_a(x) = ln(x_a) + ln(gamma_a).\n5. Compute a common-tangent endpoint pair separately on each binary edge where one exists. For the ternary interior, trace endpoint pairs in descending order of h = mu_1 - mu_2, starting with the water and component 1 edge as the initial guess. The levels are cap, 12, 11.5, ..., -12, -cap, where cap = (max(tau)-min(tau)) * (1+2*max(G)/min(G)) + ln(m) + 2. Continuation stops at the first level without a pair. The tangent calculation matches slopes and intercepts on branches identified by curvature. For an interior feed, bracket its tie line and refine the endpoints against the equilibrium and material-balance equations, using a common-tangent search as a fallback.\n6. Skip pure feeds. On a binary edge, retain a feed when its composition lies between the computed endpoints. For a retained pair x_low and x_high, ordered by increasing first active component, compute f from that component's lever rule. Require 0 <= f <= 1 and a maximum absolute residual below 2e-8 across the active chemical-potential differences and independent balances (1-f)*x_low + f*x_high - z. Store the phases in reverse endpoint order, water-richer first when water is present, with absent components exactly zero. The eligible set I = {0,...,n-1} follows increasing full-grid index. The default instance has n = 288 eligible feeds. The phase index set is P = {0,1}, and the measured component set is J = {0,1}.\n7. At each eligible feed, differentiate the active chemical-potential equalities and balances at fixed z. Use independent phase fractions and the lever fraction as unknowns, with each phase's last active fraction fixed by its sum of one. The code evaluates the composition Jacobian and parameter derivatives analytically, including dG_ab = -G_ab * (alpha_ab * d(tau_ab) + tau_ab * d(alpha_ab)). Solve the resulting linear system for all parameter directions. Restore the dependent fraction derivatives by the phase sum and set absent-component derivatives to zero. For measured fraction j in phase p of feed i, let s[i,p,j,k] be its derivative in parameter direction k. Store four elemental information matrices per feed, with H[i,p,j,k,l] = s[i,p,j,k] * s[i,p,j,l]. The grid equilibria, sensitivities and information entries are calculated instance data.\n8. To obtain the coefficients used in the optimization, recover a row factor v from each stored H. Choose the first index t attaining its largest diagonal and take v_l = H[t,l] / sqrt(H[t,t]) when H[t,t] > 0, using divisor one otherwise. Stack the 4*n rows and compute a thin singular value decomposition with descending singular values sigma_k and right singular vectors V[:,k]. Let a_k = max(sigma_k/sqrt(n), eps * max(1,sigma_0/sqrt(n))), where eps is machine epsilon for double precision. For each row set F[i,p,j,k] = (v * V[:,k]) / a_k, where the product in parentheses is a dot product. Define delta[k,l] as one for k=l and zero otherwise. Set unit = a_(d-1). For A, set c = max(1,1/unit). For E, set b_k = unit/a_k^2 and rho_k = 1/sqrt(max(1,b_k)).",
+  "changes": [
+    "The equilibrium calculation uses independent phase fractions and an explicit lever fraction. It accepts distinct branches through numerical tangent and curvature calculations.",
+    "The generator evaluates analytic Jacobians and forward parameter derivatives directly in place of general-purpose automatic differentiation.",
+    "The model factors the stored elemental matrices and rotates and scales their factors using a singular value decomposition. Each response matrix includes an identity offset, and the total-information equality removes all four offsets.",
+    "For A, the upper-left and cross blocks of Q equal c times the scaled information matrix and c times the identity, respectively. Reciprocal diagonal weights in the objective recover the physical inverse trace.",
+    "For E, the physical eigenvalue bound is represented by unit * u. The shift uses a diagonal metric and rescales its diagonal equalities."
+  ],
+  "checked_models": 2,
+  "latex": {
+    "objective": "\\begin{cases} \\displaystyle\\sum_{k \\in K} \\frac{Q_{d+k,d+k}}{c a_{k}^{2}} & g = \\text{A} \\\\ -\\eta u & g \\ne \\text{A} \\end{cases}",
+    "variables": {
+      "w": {
+        "symbol": "w_{i}",
+        "domain": "0 \\le w_{i} \\le 1",
+        "forall": "i \\in I"
+      },
+      "B": {
+        "symbol": "B_{p,j}",
+        "domain": "\\left[B_{p,j,k,\\ell}\\right]_{k,\\ell \\in K} \\succeq 0",
+        "forall": "p \\in P,\\ j \\in J"
+      },
+      "M": {
+        "symbol": "M",
+        "domain": "\\left[M_{k,\\ell}\\right]_{k,\\ell \\in K} \\succeq 0",
+        "forall": ""
+      },
+      "Q": {
+        "symbol": "Q",
+        "domain": "\\left[Q_{r,s}\\right]_{r,s \\in L} \\succeq 0 \\quad \\text{when } g = \\text{A}",
+        "forall": ""
+      },
+      "S": {
+        "symbol": "S",
+        "domain": "\\left[S_{k,\\ell}\\right]_{k,\\ell \\in K} \\succeq 0 \\quad \\text{when } g \\ne \\text{A}",
+        "forall": ""
+      },
+      "u": {
+        "symbol": "u",
+        "domain": "u \\in \\mathbb{R} \\quad \\text{when } g \\ne \\text{A}",
+        "forall": ""
+      }
+    },
+    "constraints": {
+      "effort": {
+        "rows": [
+          "\\sum_{i \\in I} w_{i} = 1"
+        ],
+        "forall": "",
+        "condition": ""
+      },
+      "info": {
+        "rows": [
+          "B_{p,j,k,\\ell} = \\delta_{k,\\ell} + \\sum_{i \\in I} w_{i} F_{i,p,j,k} F_{i,p,j,\\ell}"
+        ],
+        "forall": "p \\in P,\\ j \\in J,\\ k,\\ell \\in K \\text{ with } k \\le \\ell",
+        "condition": ""
+      },
+      "sum": {
+        "rows": [
+          "M_{k,\\ell} = \\sum_{p \\in P} \\sum_{j \\in J} B_{p,j,k,\\ell} - 4\\delta_{k,\\ell}"
+        ],
+        "forall": "k,\\ell \\in K \\text{ with } k \\le \\ell",
+        "condition": ""
+      },
+      "block": {
+        "rows": [
+          "\\frac{Q_{k,\\ell}}{\\sqrt{c}} - \\sqrt{c} M_{k,\\ell} = 0"
+        ],
+        "forall": "k,\\ell \\in K \\text{ with } k \\le \\ell",
+        "condition": "When $g = \\text{A}$."
+      },
+      "identity": {
+        "rows": [
+          "\\frac{Q_{k,d+\\ell}}{\\sqrt{c}} = \\sqrt{c} \\delta_{k,\\ell}"
+        ],
+        "forall": "k,\\ell \\in K",
+        "condition": "When $g = \\text{A}$."
+      },
+      "shift": {
+        "rows": [
+          "\\rho_{k} \\left(S_{k,k} - M_{k,k} + b_{k} u\\right) = 0",
+          "S_{k,\\ell} - M_{k,\\ell} = 0"
+        ],
+        "forall": "k \\in K \\text{ for the first row},\\qquad k,\\ell \\in K \\text{ with } k < \\ell \\text{ for the second row}",
+        "condition": "When $g \\ne \\text{A}$."
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "K",
+        "meaning": "Zero-based indices of the estimated parameters",
+        "field": "estimated_parameters"
+      },
+      {
+        "symbol": "d",
+        "meaning": "Number of entries in the estimated parameter list",
+        "field": ""
+      },
+      {
+        "symbol": "c",
+        "meaning": "Larger of one and the reciprocal of the eigenvalue scale",
+        "field": ""
+      },
+      {
+        "symbol": "a_{k}",
+        "meaning": "Singular value of the stacked elemental information factors divided by the square root of the eligible feed count, with the specified machine-precision floor",
+        "field": ""
+      },
+      {
+        "symbol": "g",
+        "meaning": "Criterion label",
+        "field": "criterion"
+      },
+      {
+        "symbol": "\\eta",
+        "meaning": "Eigenvalue scale equal to the last parameter scale",
+        "field": ""
+      },
+      {
+        "symbol": "I",
+        "meaning": "Zero-based positions in the eligible feed list",
+        "field": "candidate_grid_indices"
+      },
+      {
+        "symbol": "P",
+        "meaning": "Phase indices zero and one",
+        "field": "phase_compositions"
+      },
+      {
+        "symbol": "J",
+        "meaning": "Measured component indices zero and one",
+        "field": "elemental_information"
+      },
+      {
+        "symbol": "L",
+        "meaning": "Zero-based block matrix indices spanning twice the estimated parameter count",
+        "field": ""
+      },
+      {
+        "symbol": "\\delta_{k,\\ell}",
+        "meaning": "Identity entry equal to one for matching parameter indices and zero otherwise",
+        "field": ""
+      },
+      {
+        "symbol": "F_{i,p,j,k}",
+        "meaning": "Elemental information row factor projected onto the corresponding right singular vector and divided by the parameter scale",
+        "field": ""
+      },
+      {
+        "symbol": "\\rho_{k}",
+        "meaning": "Reciprocal square root of the larger of one and the diagonal shift coefficient",
+        "field": ""
+      },
+      {
+        "symbol": "b_{k}",
+        "meaning": "Eigenvalue scale divided by the squared parameter scale",
+        "field": ""
+      }
+    ]
+  }
+}

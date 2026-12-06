@@ -1,0 +1,76 @@
+{
+  "semantic_checks": [
+    "Every feasible venue assignment corresponds to exactly one game-bit vector. Each bit selects one of the two scheduled opponents as host. Opponents and weeks are fixed inputs.",
+    "For games h and g, let D equal 1 when their bits differ and 0 when they agree. A team with the same lower/higher-ID role in both games incurs 1 − D breaks on that transition. A team whose role changes incurs D breaks. The objective implements both cases exactly.",
+    "Each team contributes n − 2 consecutive-week comparisons. Both endpoint venues are free, and the season has no last-to-first comparison.",
+    "The quadratic form is indefinite. Two distinct games share at most one team, so each transition produces a distinct product with coefficient +2 or −2. Its two-game Hessian principal submatrix has zero diagonal and eigenvalues −2 and +2."
+  ],
+  "constraint_evidence": [
+    {
+      "requirement": "Use a fixed single round robin with one game per team per week and one meeting per unordered pair.",
+      "executable_code": "L0030 `n = 2 * m`; L0031 `q = n - 1`; L0036 `games.extend([a, b] for b in range(a + 1, n + 1))`; L0040 `for r in range(q):`; L0041 `oriented = [[r + 1, n] if r % 2 == 0 else [n, r + 1]]`; L0042–L0044 `for d in range(1, m):`, `plus = (r + d) % q + 1`, `minus = (r - d) % q + 1`; L0050 `g = first_game[a] + b - a - 1`; L0055 `random.Random(seed).shuffle(schedule)`",
+      "reason": "The fixed team meets each residue once. In round r, the offsets ±1 through ±(m − 1) cover every other residue once. Each distinct residue pair u,v has a unique round because 2r = u + v modulo odd q has a unique solution. The game-ID formula selects the pair's lexicographic position, and shuffling moves whole weeks."
+    },
+    {
+      "requirement": "Assign exactly one home team and one away team per game, with either opponent allowed to host.",
+      "executable_code": "L0062 `x = [model.addVar(name=f'x_{g}', vtype='B', lb=0, ub=1) for g in range(len(games))]`; L0087 `return {'lower_team_home': [int(round(values[f'x_{g}'])) for g in range(len(data['games']))]}`; L0092 `return {f'x_{g}': bits[g] for g in range(len(data['games']))}`",
+      "reason": "A bit of 1 assigns the lower-ID opponent home and a bit of 0 assigns the higher-ID opponent home. The other opponent is away in either case. The solution mappings preserve every binary vector in game-ID order. Each week consequently has n/2 hosts."
+    },
+    {
+      "requirement": "Count every internal transition once, with free initial and final venues.",
+      "executable_code": "L0063 `previous = [None] * (data['num_teams'] + 1)`; L0067–L0071 `for week in data['schedule']:`, `for g in week:`, `for team in games[g]:`, `h = previous[team]`, `if h is not None:`; L0078 `previous[team] = g`",
+      "reason": "Initially the guard skips each team's first game, including when that game's ID is zero. Each later game is paired with its immediate predecessor. The final game contributes its incoming transition, and the loop ends there. L0062 gives both endpoint games the full binary domain."
+    },
+    {
+      "requirement": "Minimize the exact total break count, including its constant term.",
+      "executable_code": "L0072 `same_role = (games[h][0] == team) == (games[g][0] == team)`; L0073 `sign = 1 if same_role else -1`; L0074 `positive_edges += int(same_role)`; L0075 `linear[h] -= sign`; L0076 `linear[g] -= sign`; L0077 `products.append(2 * sign * x[h] * x[g])`; L0080 `linear_cost = quicksum(c * x[g] for g, c in enumerate(linear) if c)`; L0081 `breaks = positive_edges + linear_cost + quicksum(products)`; L0082 `set_nonlinear_objective(model, breaks, 'minimize')`",
+      "reason": "For each transition the terms sum to int(same_role) − sign × (x_h + x_g − 2x_h x_g). The parenthesized expression equals D on all four binary pairs. The resulting objective counts one precisely when the team's venues agree."
+    }
+  ],
+  "counterexamples": [],
+  "assumptions": [
+    "The specification identifies the cyclic pairings and parity-based base orientation as an inferred implementation of the source's optimal-base construction.",
+    "The user specifies lexicographic game IDs and the lower-team-home bit convention. Each seed supplies a synthetic week permutation."
+  ],
+  "notes": "The base orientation supplies a witness. All game bits remain decision variables after the shuffle, so optimization can choose a different orientation for the resulting chronology.",
+  "source_alignment": "Page 2 of the supplied paper excerpt defines breaks and fixes the opponents. Page 6 gives the contracted graph with one node per game and n(n − 2) signed edges. Page 7 documents the optimal-base and week-permutation recipe. The code minimizes the break count equivalent to maximizing the signed cut. MINLPLib identifies the reference instance as sched-34-4711. Exact replay of its week order is unverified.",
+  "harness_checked_notes": [
+    "At 34 teams, the formulas give 561 game binaries, 1,088 distinct quadratic products and zero scheduling constraints, matching the supplied QPLIB dimensions.",
+    "L0052 records the constructed host bit under each game variable's name. This review used the supplied code and excerpts. Harness execution, QPS roundtrip and solve time were not verified here."
+  ],
+  "issues": [],
+  "approved": true,
+  "fidelity_review": {
+    "problem": "Given a fixed single round-robin timetable, choose one home team per game to minimize the total number of consecutive home-home or away-away appearances across all teams.",
+    "checks": [
+      {
+        "requirement": "Generate every unordered pair once and schedule every team exactly once in each of n−1 weeks.",
+        "executable_code": "L0029–L0036 set n=2m and enumerate all pairs a<b in lexicographic order. In L0040–L0045, week r pairs residue r with team n and pairs r+d with r−d modulo q=n−1 for d=1,…,m−1. These offsets cover every residue once that week. Each pair of distinct residues has a unique midpoint r because q is odd, so it appears in exactly one week. L0048–L0053 convert each pair to its lexicographic game ID.",
+        "verdict": "Pass. The schedule contains all n(n−1)/2 games, with n/2 games per week."
+      },
+      {
+        "requirement": "Start with an optimal n−2-break timetable and randomly permute its week columns.",
+        "executable_code": "In L0040–L0045, team n alternates venues. At a transition from zero-based round r to r+1, the two teams paired with n in those rounds both repeat their venue when r is odd and both alternate when r is even. Every other team alternates by the offset-parity rule. Exactly (n−2)/2 transitions have odd r, giving n−2 breaks before L0055 shuffles whole weeks with the supplied seed.",
+        "verdict": "Pass. The cyclic construction attains the source's minimum before shuffling. Each call returns one synthetic timetable, and five seeded calls provide five draws at a given size."
+      },
+      {
+        "requirement": "Keep opponents and weeks fixed while allowing both legal venue assignments for every game.",
+        "executable_code": "L0060–L0062 create one binary x[g] per game. L0067–L0078 read the supplied weeks and opponents without changing them. L0086–L0092 map the game bits directly to and from lower_team_home. For x[g]=1 the lower-ID team hosts, and for x[g]=0 the higher-ID team hosts. The witness constructed at L0052 is never used to fix a bit.",
+        "verdict": "Pass. Every venue assignment is representable. The default of 17 team pairs gives 34 teams and 561 independent game binaries."
+      },
+      {
+        "requirement": "Count each team's break once at every adjacent-week transition, including all four binary input cases.",
+        "executable_code": "L0063–L0078 retain the last game separately for each team. Since each team plays once per week, the loops contribute exactly n(n−2) terms, with no last-to-first transition. For successive game bits u,v, L0072–L0081 contribute I−s(u+v−2uv), where I=1 and s=1 for equal ID roles, and I=0 and s=−1 for opposite roles. In input order 00, 01, 10, 11, the direct product uv is 0, 0, 0, 1. The resulting contributions are 1, 0, 0, 1 for equal roles and 0, 1, 1, 0 for opposite roles.",
+        "verdict": "Pass. Each term is one exactly when the team's two venue statuses agree. All 1,088 transitions are included at n=34. Each game pair in the sum shares only one team, so its nonzero quadratic coefficient cannot cancel and the objective is nonconstant."
+      },
+      {
+        "requirement": "Minimize the break count without further restrictions on the venue decisions.",
+        "executable_code": "L0080–L0082 minimize the sum of the verified break indicators. PySCIPOpt's nonlinear-objective recipe represents this with a continuous objective variable z and a quadratic row breaks(x)≤z. For every binary vector x, the smallest feasible z is exactly its break count.",
+        "verdict": "Pass. The solver representation has one auxiliary continuous variable and one quadratic row in addition to the 561 default binaries. It has zero linear rows and preserves every venue assignment, its attainable minimum objective, and the optimal schedules."
+      }
+    ],
+    "counterexamples": [],
+    "issues": [],
+    "approved": true
+  }
+}
